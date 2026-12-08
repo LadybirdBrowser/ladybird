@@ -3,22 +3,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 from typing import Optional
-from typing import TextIO
 
-from Generators.libweb_bindings import overload_resolution
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import is_numeric_type
 from Generators.libweb_bindings.cpp_types import is_string_type
-from Generators.libweb_bindings.extended_attributes import wrap_with_extended_attribute_exposure_checks
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
-from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.realms import member_passes_realm_to_implementation
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
-from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
-from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
-from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
@@ -177,145 +168,4 @@ def idl_type_is_json_type(idl_type: IDLType, context: GenerationContext) -> bool
         or is_string_type(idl_type.name)
         or idl_type.name == "object"
         or context.enumeration(idl_type) is not None
-    )
-
-
-def define_the_regular_operations(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    unforgeable: bool = False,
-) -> None:
-    for name, operations in overload_resolution.operation_overload_sets(interface).items():
-        if any("LegacyUnforgeable" in operation.extended_attributes for operation in operations) != unforgeable:
-            continue
-        operation = operations[0]
-        if is_member_implemented_in_rust(operation):
-            # NB: The Rust bindings define the native function of an operation that they implement.
-            out.write(
-                wrap_with_extended_attribute_exposure_checks(
-                    includes,
-                    operation.extended_attributes,
-                    f"    {rust_member_definition_entry_point(interface, operation)}(&realm, &object);\n\n",
-                    f"{interface.name}.{name}",
-                )
-            )
-            continue
-        raise without_rust_bindings(interface, name)
-
-    implemented_operation_names = overload_resolution.operation_overload_sets(interface).keys()
-    defined_unimplemented_operation_names = set()
-    for operation in interface.regular_operations:
-        if "FIXME" not in operation.extended_attributes:
-            continue
-        if ("LegacyUnforgeable" in operation.extended_attributes) != unforgeable:
-            continue
-        if operation.name in implemented_operation_names:
-            continue
-        if operation.name in defined_unimplemented_operation_names:
-            continue
-        defined_unimplemented_operation_names.add(operation.name)
-        out.write(
-            wrap_with_extended_attribute_exposure_checks(
-                includes,
-                operation.extended_attributes,
-                f'    object.define_unimplemented_property("{operation.name}"_utf16_fly_string);\n',
-            )
-        )
-
-
-def define_the_static_operations(out: TextIO, includes: GeneratedIncludes, interface: Interface) -> None:
-    for name, operations in overload_resolution.operation_overload_sets(interface, static=True).items():
-        operation = operations[0]
-        if is_member_implemented_in_rust(operation):
-            # NB: The Rust bindings define the native function of a static operation that they implement.
-            out.write(
-                wrap_with_extended_attribute_exposure_checks(
-                    includes,
-                    operation.extended_attributes,
-                    f"    {rust_static_operation_definition_entry_point(interface, operation)}(&realm, &object);\n\n",
-                    f"{interface.name}.{name}",
-                )
-            )
-            continue
-        raise without_rust_bindings(interface, name)
-
-    implemented_operation_names = overload_resolution.operation_overload_sets(interface, static=True).keys()
-    defined_unimplemented_operation_names = set()
-    for operation in interface.static_operations:
-        if "FIXME" not in operation.extended_attributes:
-            continue
-        if operation.name in implemented_operation_names:
-            continue
-        if operation.name in defined_unimplemented_operation_names:
-            continue
-        defined_unimplemented_operation_names.add(operation.name)
-        out.write(
-            wrap_with_extended_attribute_exposure_checks(
-                includes,
-                operation.extended_attributes,
-                f'    object.define_unimplemented_property("{operation.name}"_utf16_fly_string);\n',
-            )
-        )
-
-
-def define_unscopable_members(out: TextIO, includes: GeneratedIncludes, interface: Interface) -> None:
-    unscopable_names = []
-    for attribute in interface.regular_attributes:
-        if "FIXME" not in attribute.extended_attributes and "Unscopable" in attribute.extended_attributes:
-            unscopable_names.append(attribute.name)
-    # NB: The Rust bindings define the operations marked [ImplementedIn=Rust], but the prototype object holds
-    #     @@unscopables, so it names them as well.
-    for name, operations in overload_resolution.operation_overload_sets(interface).items():
-        if all("Unscopable" in operation.extended_attributes for operation in operations):
-            unscopable_names.append(name)
-    if not unscopable_names:
-        return
-
-    includes.add("LibJS/Runtime/Object.h")
-    out.write(
-        """    auto unscopable_object = JS::Object::create(realm, nullptr);
-"""
-    )
-    for name in unscopable_names:
-        out.write(
-            f"""    MUST(unscopable_object->create_data_property("{name}"_utf16_fly_string, JS::Value(true)));
-"""
-        )
-    out.write(
-        """    object.define_direct_property(vm.well_known_symbol_unscopables(), unscopable_object, JS::Attribute::Configurable);
-
-"""
-    )
-
-
-def define_the_stringifier(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    unforgeable: bool = False,
-) -> None:
-    if interface.stringifier is None:
-        return
-
-    extended_attributes = interface.stringifier.extended_attributes
-    if ("LegacyUnforgeable" in extended_attributes) != unforgeable:
-        return
-
-    if not is_stringifier_implemented_in_rust(interface):
-        raise without_rust_bindings(interface, "toString")
-    # NB: The Rust bindings define toString() for a stringifier that they implement.
-    definition = f"    {rust_member_definition_entry_point(interface, interface.stringifier)}(&realm, &object);\n"
-    out.write(
-        wrap_with_extended_attribute_exposure_checks(
-            includes,
-            extended_attributes,
-            definition,
-            f"{interface.name}.toString",
-        )
-    )
-    out.write(
-        """
-
-"""
     )

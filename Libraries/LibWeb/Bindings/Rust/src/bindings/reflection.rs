@@ -22,7 +22,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
     Array, ErrorKind, ErrorType, Gc, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey,
-    RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm, wrappable_of,
+    RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
 use libweb_rust::dom::node::NodeCell;
@@ -36,9 +36,7 @@ use crate::bindings::conversions::{
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{DomNode, this_node, to_dom_node, wrap_wrappable};
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
-use crate::bindings::interface::{
-    SecurityCheckType, define_attribute, entry_point_arguments, perform_a_security_check,
-};
+use crate::bindings::interface::{SecurityCheckType, define_attribute, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::{CallContext, Exception, with_custom_element_reactions};
@@ -1292,21 +1290,8 @@ fn is_ascii_digit(unit: u16) -> bool {
     (u16::from(b'0')..=u16::from(b'9')).contains(&unit)
 }
 
-/// Defines the reflected attribute of the number on an interface prototype object, as the C++ bindings of its interface
-/// would define the attribute.
-///
-/// # Safety
-///
-/// The pointers must be a realm and the interface prototype object of the realm, and the number that of a
-/// reflected attribute of the interface.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_define_reflected_attribute(
-    realm: *mut c_void,
-    prototype: *mut c_void,
-    number: usize,
-) {
-    // SAFETY: The caller passes live pointers.
-    let (vm, realm, prototype) = unsafe { entry_point_arguments(realm, prototype) };
+/// Defines the reflected attribute of the number on an interface prototype object.
+pub(crate) fn define_reflected_attribute(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, number: usize) {
     let attribute = &REFLECTED_ATTRIBUTES[number];
     if ContentAttribute::short(attribute.content_attribute).is_none() {
         let interned = &INTERNED_CONTENT_ATTRIBUTES[number];

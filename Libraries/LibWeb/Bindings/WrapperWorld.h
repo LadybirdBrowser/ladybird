@@ -44,10 +44,6 @@ private:
     [[maybe_unused]] u64 m_padding_for_a_free_cell { 0 };
 };
 
-// Whether the realm is one of the main world, for the C++ bindings that LibWeb generates. Defined in
-// Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs.
-extern "C" bool web_bindings_realm_is_of_main_world(void* realm);
-
 // NB: Whether the cell is of the principal realm of the window: the realm itself, or an object whose shape has it.
 WEB_API bool is_of_principal_realm_of_window(GC::Cell const&, HTML::Window const&);
 // NB: Whether the cell is an object that holds the other cell as its host data, as the wrapper of an object that is

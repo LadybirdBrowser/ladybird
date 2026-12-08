@@ -8,7 +8,6 @@
 //! for a value or a pair asynchronously iterable declaration.
 
 use core::cell::Cell;
-use core::ptr::NonNull;
 
 use libjs_rust::api::{
     Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
@@ -18,8 +17,8 @@ use libjs_rust::api::{
 
 use crate::bindings::CallContext;
 use crate::bindings::interface::{Interface, SecurityCheckType, define_operation, perform_a_security_check};
+use crate::bindings::intrinsics::ensure_iterator_prototype_object;
 use crate::bindings::promise::{NativeSteps, WebIdlPromise, create_promise};
-use crate::bindings::services::web_bindings_ensure_web_iterator_prototype;
 
 /// What the steps that get the next iteration result fulfill their promise with at the end of the iteration,
 /// https://webidl.spec.whatwg.org/#end-of-iteration
@@ -150,16 +149,14 @@ pub(crate) fn create_default_async_iterator<T: DefaultAsyncIteratorClasses>(
         ongoing_promise: Cell::new(None),
         is_finished: Cell::new(false),
     });
-    // SAFETY: The realm is live, and the interface is asynchronously iterable.
-    let prototype = unsafe { web_bindings_ensure_web_iterator_prototype(realm.as_ptr().cast(), T::INTERFACE_NAME) };
-    let prototype = NonNull::new(prototype.cast::<Object>()).expect("LibWeb returns the iterator prototype object");
-    // SAFETY: LibWeb returns a live object, the iterator class has no hooks, and the host data is a live cell.
+    let prototype = ensure_iterator_prototype_object(vm, realm, T::INTERFACE_NAME);
+    // SAFETY: The iterator class has no hooks, and the host data is a live cell.
     let object = unsafe {
         HostObject::create(
             vm,
             realm,
             T::async_iterator_class(),
-            Some(Gc::from_non_null(prototype)),
+            Some(prototype),
             None,
             Some(iterator.as_non_null().cast()),
         )

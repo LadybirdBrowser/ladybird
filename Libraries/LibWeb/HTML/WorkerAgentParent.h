@@ -8,6 +8,9 @@
 
 #include <AK/HashMap.h>
 #include <AK/Utf16String.h>
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
+#include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/Worker.h>
 #include <LibWeb/Forward.h>

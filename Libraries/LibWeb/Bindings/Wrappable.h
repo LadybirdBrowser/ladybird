@@ -66,8 +66,8 @@ void web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(Wrappa
 void web_bindings_clear_cached_accessor_value_of_main_world_wrapper(Wrappable*, u8 const* name, size_t name_length);
 void web_bindings_preserve_main_world_wrapper_of_node(DOM::Node*);
 // Sets up the web interfaces of a global in the realm of its wrapper in the main world, whose global object that
-// wrapper is, with the generated setup, which takes the realm.
-void web_bindings_initialize_web_interfaces(Wrappable*, void (*initialize_global_object)(void* realm));
+// wrapper is: the interfaces exposed to it and the members of its interface, whose InterfaceName is `interface_name`.
+void web_bindings_initialize_web_interfaces(Wrappable*, u16 interface_name);
 }
 
 #ifndef WEB_WRAPPABLE

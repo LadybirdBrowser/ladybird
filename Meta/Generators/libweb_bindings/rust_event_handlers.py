@@ -23,13 +23,8 @@ from Generators.libweb_bindings.rust_reflection import is_element_interface
 from Generators.libweb_bindings.rust_reflection import rust_string_literal
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import node_class_name
-from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
-
-# The C++ entry point that defines an event handler IDL attribute on an interface prototype object or a global object,
-# given its number.
-DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT = "web_rust_define_event_handler_attribute"
 
 # The types of event handler IDL attributes, as the typedefs EventHandler, OnErrorEventHandler and
 # OnBeforeUnloadEventHandler resolve.
@@ -79,19 +74,6 @@ def checks_host_class(interface: Interface, context: GenerationContext) -> bool:
     """Whether the getter and the setter of the event handler IDL attributes of an interface check the this value by
     the wrapper host class of the interface, which the C++ bindings pass when they define the attribute."""
     return node_class_name(interface, context) is None and global_scope_event_target_flag(interface) is None
-
-
-def define_event_handler_attribute_call(interface: Interface, attribute: Attribute, context: GenerationContext) -> str:
-    """The C++ call that defines an event handler IDL attribute on `object`."""
-    number = event_handler_attribute_number(interface, attribute, context)
-    host_class = f"&{wrapper_host_class_name(interface)}" if checks_host_class(interface, context) else "nullptr"
-    return f"{DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(&realm, &object, {number}, {host_class});"
-
-
-DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION = (
-    f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* realm, void* object, size_t number, '
-    "JSHostClass const* host_class);\n\n"
-)
 
 
 def event_type(interface: Interface, attribute: Attribute) -> str:

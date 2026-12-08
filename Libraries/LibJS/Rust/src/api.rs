@@ -64,8 +64,8 @@ pub use crate::layout::environment::{DeclarativeEnvironment, Environment, Global
 pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 pub use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, SharedFunctionInstanceData};
 pub use crate::layout::host_class::{
-    JS_HOST_CLASS_ARRAY, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_IS_PLATFORM_OBJECT,
-    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_MODULE,
+    JS_HOST_CLASS_ARRAY, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE,
+    JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_MODULE,
     JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
     JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JS_RESOLVED_BINDING_BINDING_NAME, JS_RESOLVED_BINDING_NULL,
@@ -128,8 +128,8 @@ pub use crate::runtime::native_function::{
 };
 pub use crate::runtime::number_object::NumberObject;
 pub use crate::runtime::object::{
-    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, IntegrityLevel, Object, PropertyKind,
-    PropertyLookupPhase, ShouldThrowExceptions,
+    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, IntegrityLevel, NativeIntrinsicAccessor, Object,
+    PropertyKind, PropertyLookupPhase, ShouldThrowExceptions,
 };
 pub use crate::runtime::object_environment::ObjectEnvironment;
 pub use crate::runtime::primitive_string::PrimitiveString;

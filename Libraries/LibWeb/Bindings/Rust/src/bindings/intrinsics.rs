@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The objects that the bindings create in a realm on first use, which Web::Bindings::Intrinsics finds here by name:
-//! the namespace objects, the interface prototype objects and the interface objects of the interfaces implemented in
-//! C++, with the named properties objects, the iterator prototypes and the legacy factory functions, and the functions
-//! of the [LegacyUnforgeable] attributes, which every wrapper in the realm shares. The interface prototype objects are
-//! also in a table by the value of their interface's Web::Bindings::InterfaceName, which each new wrapper reads, next
-//! to the shape that new wrappers of the interface share.
+//! The objects that the bindings create in a realm on first use, which they keep by the value of the
+//! Web::Bindings::InterfaceName of their interface or namespace: the namespace objects, the interface prototype objects
+//! and the interface objects, with the named properties objects, the iterator prototypes and the legacy factory
+//! functions, and the functions of the [LegacyUnforgeable] attributes, which every wrapper in the realm shares. The
+//! bindings generator writes what each of them is, as static tables of definitions that this module walks. The
+//! interface prototype objects are also in a table by the value of their interface's Web::Bindings::InterfaceName,
+//! which each new wrapper reads, next to the shape that new wrappers of the interface share.
 
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
@@ -18,42 +19,58 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Attribute, ErrorKind, ErrorType, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator,
-    JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
-    JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
-    RawNativeFunctionPointer, Realm, Shape, Trace, Value, Visitor, Vm, completion_from_abi, completion_into_abi,
-    host_class_of, object_from_abi, vm_from_abi,
+    Attribute, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator,
+    JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_OBJECT,
+    JSCompletion, JSHostClass, JSHostFunctionHooks, JSObject, JSVM, NativeIntrinsicAccessor, Object, PrimitiveString,
+    PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, RawNativeFunctionResult, Realm,
+    Shape, Trace, Value, Visitor, Vm, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::interface::realm_argument;
-use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::interface::{
+    NavigatorCompatibilityMode, interface_prototype_object, navigator_compatibility_mode,
+    realm_exposes_experimental_member, realm_is_secure_context,
+};
+use crate::bindings::realm_data::{RealmData, realm_data, wrapper_world_of};
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
 
-/// The kinds of the objects that Web::Bindings::Intrinsics keeps by name, as Web::Bindings::IntrinsicKind names them.
+/// The kinds of the objects that the bindings create in a realm on first use, which they keep by the kind and the value
+/// of Web::Bindings::InterfaceName of their interface or namespace.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
-pub enum IntrinsicKind {
-    Namespace = 0,
-    Prototype = 1,
-    Constructor = 2,
+pub(crate) enum IntrinsicKind {
+    Namespace,
+    Prototype,
+    Constructor,
+    NamedPropertiesObject,
+    IteratorPrototype,
+    LegacyFactoryFunction,
 }
 
-/// The type of the accessor function of a [LegacyUnforgeable] attribute, as Web::Bindings::UnforgeableFunctionType
-/// names them.
+/// The type of the accessor function of a [LegacyUnforgeable] attribute.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
-pub enum UnforgeableFunctionType {
-    Getter = 0,
-    Setter = 1,
+pub(crate) enum UnforgeableFunctionType {
+    Getter,
+    Setter,
 }
 
-/// The objects that the bindings created in a realm, by their kind and name.
+/// The key of an object that the bindings created in a realm: its kind and the value of Web::Bindings::InterfaceName
+/// of its interface or namespace.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct IntrinsicKey(IntrinsicKind, u16);
+
+/// The key of the accessor function of a [LegacyUnforgeable] attribute: the value of Web::Bindings::InterfaceName of
+/// its interface, the identifier of the attribute, and the type of the function.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct UnforgeableFunctionKey(u16, &'static str, UnforgeableFunctionType);
+
+/// The objects that the bindings created in a realm, by their kind and interface.
 #[derive(Default, Trace)]
 pub(crate) struct Intrinsics {
-    objects: GcRefCell<IntrinsicMap<(IntrinsicKind, Utf16FlyString)>>,
-    unforgeable_functions: GcRefCell<IntrinsicMap<(Utf16FlyString, Utf16FlyString, UnforgeableFunctionType)>>,
+    objects: GcRefCell<IntrinsicMap<IntrinsicKey>>,
+    unforgeable_functions: GcRefCell<IntrinsicMap<UnforgeableFunctionKey>>,
     /// The table of interfaces, by the value of Web::Bindings::InterfaceName, which is empty until the first interface
     /// is added to it.
     /// OPTIMIZATION: Each new wrapper needs the interface prototype object of its interface, which the table gives by
@@ -228,136 +245,381 @@ unsafe fn create_wrapper_with_shape_and_allocator(
     unsafe { HostObject::create_with_shared_shape(vm, table, shape, wrappable, host_data) }
 }
 
-// SAFETY: A kind holds no cells.
-unsafe impl Trace for IntrinsicKind {
+// SAFETY: A key holds no cells.
+unsafe impl Trace for IntrinsicKey {
     fn trace(&self, _: &mut Visitor) {}
 }
 
-// SAFETY: A type holds no cells.
-unsafe impl Trace for UnforgeableFunctionType {
+// SAFETY: A key holds no cells.
+unsafe impl Trace for UnforgeableFunctionKey {
     fn trace(&self, _: &mut Visitor) {}
 }
 
-/// The object of the kind and name in the realm, or null if the bindings have yet to create it.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, and `name` the raw word of a live AK::Utf16FlyString.
-unsafe fn intrinsic(realm: *mut c_void, kind: IntrinsicKind, name: usize) -> *mut JSObject {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { Utf16FlyString::from_raw_borrowed(name) };
-    let data = realm_data(vm, realm);
-    let objects = data.intrinsics.objects.borrow();
-    objects
-        .get(&(kind, name))
-        .map_or(core::ptr::null_mut(), |object| object.as_ptr().cast())
+/// The steps that define the properties of an object that the bindings create in a realm: an interface prototype
+/// object, an interface object, a namespace object, an iterator prototype object, or the global object.
+pub(crate) type InitializeObject = fn(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>);
+
+/// The steps that create an object in the realm.
+pub(crate) type CreateObject = fn(vm: &Vm, realm: Gc<Realm>) -> Gc<Object>;
+
+/// The [[Construct]] steps of an interface object or a legacy factory function, which complete with the new object as
+/// a value.
+pub(crate) type ConstructSteps =
+    unsafe extern "C" fn(constructor: *mut c_void, new_target: *mut c_void) -> RawNativeFunctionResult;
+
+/// What the bindings generator writes for an interface that has an interface object,
+/// https://webidl.spec.whatwg.org/#interface-object
+pub(crate) struct InterfaceDefinition {
+    /// The identifier of the interface, the name of its interface object.
+    pub(crate) name: &'static str,
+    /// The class of the interface prototype object, whose name errors print.
+    pub(crate) prototype_host_class: &'static JSHostClass,
+    /// The class of the interface object, whose user data is the interface's InterfaceObjectMetadata.
+    pub(crate) constructor_host_class: &'static JSHostClass,
+    pub(crate) initialize_prototype: InitializeObject,
+    pub(crate) initialize_constructor: InitializeObject,
+    /// Creates the named properties object of the interface, which is the [[Prototype]] of its interface prototype
+    /// object: https://webidl.spec.whatwg.org/#named-properties-object
+    pub(crate) create_named_properties_object: Option<CreateObject>,
+    pub(crate) legacy_factory_function: Option<&'static LegacyFactoryFunctionDefinition>,
+    /// Defines the unforgeable members of the interface and of the interfaces it inherits from on a new wrapper.
+    pub(crate) define_unforgeable_members: Option<InitializeObject>,
 }
 
-/// Remembers the object as the one of the kind and name in the realm.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `name` the raw word of a live AK::Utf16FlyString, and `object` a live
-/// object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_intrinsic(
-    realm: *mut c_void,
-    kind: IntrinsicKind,
-    name: usize,
-    object: *mut JSObject,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let (name, object) = unsafe { (Utf16FlyString::from_raw_borrowed(name), object_from_abi(object)) };
-    let data = realm_data(vm, realm);
-    data.intrinsics.objects.borrow_mut(vm).insert((kind, name), object);
+/// What the bindings generator writes for the [LegacyFactoryFunction] of an interface,
+/// https://webidl.spec.whatwg.org/#legacy-factory-functions
+pub(crate) struct LegacyFactoryFunctionDefinition {
+    pub(crate) name: &'static str,
+    pub(crate) length: i32,
+    /// The class of the function, whose user data is its InterfaceObjectMetadata.
+    pub(crate) host_class: &'static JSHostClass,
 }
 
-/// The object of the kind and name in the realm, which `create` creates and remembers in the realm the first time it is
-/// asked for, for the generated C++ bindings of the interfaces implemented in C++ and of the namespaces.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `name` the raw word of a live AK::Utf16FlyString, and `create` a function
-/// that remembers the object of the kind and name in the realm that it is given.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_ensure_intrinsic(
-    realm: *mut c_void,
-    kind: IntrinsicKind,
-    name: usize,
-    create: unsafe extern "C" fn(realm: *mut c_void),
-) -> *mut JSObject {
-    // SAFETY: Guaranteed by the caller.
-    let object = unsafe { intrinsic(realm, kind, name) };
-    if !object.is_null() {
+/// What the bindings generator writes for a namespace, https://webidl.spec.whatwg.org/#namespace-object
+pub(crate) struct NamespaceDefinition {
+    pub(crate) initialize: InitializeObject,
+    /// The identifiers of the interfaces whose [LegacyNamespace] is the namespace, with their interface objects'
+    /// accessors.
+    pub(crate) interfaces: &'static [(&'static str, NativeIntrinsicAccessor)],
+}
+
+/// What the bindings generator writes for the iterator prototype object of an interface, whose [[Prototype]] is
+/// %IteratorPrototype% or %AsyncIteratorPrototype%: https://webidl.spec.whatwg.org/#dfn-iterator-prototype-object
+pub(crate) struct IteratorPrototypeDefinition {
+    pub(crate) is_async: bool,
+    pub(crate) initialize: InitializeObject,
+}
+
+/// What the bindings generator writes for each value of Web::Bindings::InterfaceName.
+pub(crate) enum IntrinsicDefinition {
+    None,
+    Interface(&'static InterfaceDefinition),
+    Namespace(&'static NamespaceDefinition),
+}
+
+/// The user data of the host class of every interface object and legacy factory function.
+pub(crate) struct InterfaceObjectMetadata {
+    pub(crate) namespaced_name: &'static str,
+    /// The [[Construct]] steps of the interface object, or none if the interface has no constructor.
+    pub(crate) construct: Option<ConstructSteps>,
+}
+
+/// The conditions under which an interface or a namespace is exposed on a global object, past its [Exposed]:
+/// https://webidl.spec.whatwg.org/#dfn-exposed
+pub(crate) struct ExposureConditions {
+    pub(crate) secure_context: bool,
+    /// The name that a site-compatibility rule lists to expose an [Experimental] interface.
+    pub(crate) experimental_name: Option<&'static str>,
+    pub(crate) navigator_compatibility_mode: Option<NavigatorCompatibilityMode>,
+}
+
+/// A property of a global object that holds an interface object, a legacy factory function or a namespace object.
+pub(crate) struct ExposedInterface {
+    pub(crate) name: &'static str,
+    pub(crate) accessor: NativeIntrinsicAccessor,
+    pub(crate) conditions: ExposureConditions,
+}
+
+#[cfg(web_idl_bindings)]
+fn intrinsic_definition(interface_name: u16) -> &'static IntrinsicDefinition {
+    &crate::bindings::generated::interface_objects::INTRINSIC_DEFINITIONS[usize::from(interface_name)]
+}
+
+#[cfg(web_idl_bindings)]
+fn iterator_prototype_definition(interface_name: u16) -> &'static IteratorPrototypeDefinition {
+    crate::bindings::generated::interface_objects::iterator_prototype_definition(interface_name)
+}
+
+/// Sets up the global object of the realm, a wrapper of the global whose interface the value of
+/// Web::Bindings::InterfaceName names: the interfaces exposed on it, and the members of that interface.
+#[cfg(web_idl_bindings)]
+pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) {
+    let global = realm.global_object();
+    crate::bindings::generated::interface_objects::initialize_global_object(vm, realm, global, interface_name);
+}
+
+/// Sets up the global object of the realm, a wrapper of a window.
+#[cfg(web_idl_bindings)]
+pub(crate) fn initialize_window_global_object(vm: &Vm, realm: Gc<Realm>) {
+    initialize_global_object(
+        vm,
+        realm,
+        crate::bindings::generated::interface_objects::WINDOW_INTERFACE_NAME,
+    );
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn initialize_global_object(_: &Vm, _: Gc<Realm>, _: u16) {
+    unreachable!("a global has no interfaces without its bindings")
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn initialize_window_global_object(_: &Vm, _: Gc<Realm>) {
+    unreachable!("a window has no interfaces without its bindings")
+}
+
+#[cfg(not(web_idl_bindings))]
+fn intrinsic_definition(_: u16) -> &'static IntrinsicDefinition {
+    unreachable!("an interface has no interface object without its bindings")
+}
+
+#[cfg(not(web_idl_bindings))]
+fn iterator_prototype_definition(_: u16) -> &'static IteratorPrototypeDefinition {
+    unreachable!("an interface has no iterator prototype object without its bindings")
+}
+
+fn interface_definition(interface_name: u16) -> &'static InterfaceDefinition {
+    match intrinsic_definition(interface_name) {
+        IntrinsicDefinition::Interface(definition) => definition,
+        _ => unreachable!("the bindings ask for the interface objects of an interface"),
+    }
+}
+
+/// The object of the kind in the realm for the interface or namespace, if the bindings created it.
+fn intrinsic(vm: &Vm, realm: Gc<Realm>, kind: IntrinsicKind, interface_name: u16) -> Option<Gc<Object>> {
+    realm_data(vm, realm)
+        .intrinsics
+        .objects
+        .borrow()
+        .get(&IntrinsicKey(kind, interface_name))
+        .copied()
+}
+
+fn set_intrinsic(vm: &Vm, realm: Gc<Realm>, kind: IntrinsicKind, interface_name: u16, object: Gc<Object>) {
+    realm_data(vm, realm)
+        .intrinsics
+        .objects
+        .borrow_mut(vm)
+        .insert(IntrinsicKey(kind, interface_name), object);
+}
+
+/// The interface prototype object of the interface in the realm, which the first call for it creates, with the
+/// interface object.
+pub(crate) fn ensure_interface_prototype_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    if let Some(prototype) = intrinsic(vm, realm, IntrinsicKind::Prototype, interface_name) {
+        return prototype;
+    }
+    create_interface_prototype_object_and_interface_object(vm, realm, interface_name);
+    intrinsic(vm, realm, IntrinsicKind::Prototype, interface_name).expect("the bindings created the prototype")
+}
+
+/// The interface object of the interface in the realm, which the first call for it creates, with the interface
+/// prototype object.
+pub(crate) fn ensure_interface_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    if let Some(constructor) = intrinsic(vm, realm, IntrinsicKind::Constructor, interface_name) {
+        return constructor;
+    }
+    create_interface_prototype_object_and_interface_object(vm, realm, interface_name);
+    intrinsic(vm, realm, IntrinsicKind::Constructor, interface_name).expect("the bindings created the interface object")
+}
+
+/// The legacy factory function of the interface in the realm, which the first call for it creates.
+pub(crate) fn ensure_legacy_factory_function(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    if let Some(function) = intrinsic(vm, realm, IntrinsicKind::LegacyFactoryFunction, interface_name) {
+        return function;
+    }
+    create_interface_prototype_object_and_interface_object(vm, realm, interface_name);
+    intrinsic(vm, realm, IntrinsicKind::LegacyFactoryFunction, interface_name)
+        .expect("the bindings created the legacy factory function")
+}
+
+/// The namespace object of the namespace in the realm, which the first call for it creates,
+/// https://webidl.spec.whatwg.org/#namespace-object
+pub(crate) fn ensure_namespace_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    if let Some(object) = intrinsic(vm, realm, IntrinsicKind::Namespace, interface_name) {
         return object;
     }
-    // SAFETY: Guaranteed by the caller.
-    unsafe { create(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let object = unsafe { intrinsic(realm, kind, name) };
-    assert!(
-        !object.is_null(),
-        "the bindings create the object that they are asked for"
-    );
+    let IntrinsicDefinition::Namespace(definition) = intrinsic_definition(interface_name) else {
+        unreachable!("the bindings ask for the namespace object of a namespace");
+    };
+    let object_prototype = realm.intrinsics().object_prototype(vm);
+    let object = Object::create(vm, realm, Some(object_prototype));
+    (definition.initialize)(vm, realm, object);
+    set_intrinsic(vm, realm, IntrinsicKind::Namespace, interface_name, object);
+    let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
+    for (name, accessor) in definition.interfaces {
+        object.define_intrinsic_accessor(vm, &PropertyKey::from_utf8(name), attributes, *accessor);
+    }
     object
+}
+
+/// The iterator prototype object of the interface in the realm, which the first call for it creates.
+pub(crate) fn ensure_iterator_prototype_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    if let Some(prototype) = intrinsic(vm, realm, IntrinsicKind::IteratorPrototype, interface_name) {
+        return prototype;
+    }
+    let definition = iterator_prototype_definition(interface_name);
+    let parent = if definition.is_async {
+        realm.intrinsics().async_iterator_prototype()
+    } else {
+        realm.intrinsics().iterator_prototype(vm)
+    };
+    let prototype = Object::create(vm, realm, Some(parent));
+    (definition.initialize)(vm, realm, prototype);
+    set_intrinsic(vm, realm, IntrinsicKind::IteratorPrototype, interface_name, prototype);
+    prototype
+}
+
+/// The accessor of the property of a global object or a namespace object that holds the interface object of an
+/// interface, which creates it in the realm on the first get.
+pub(crate) fn interface_object_accessor<const INTERFACE_NAME: u16>(vm: &Vm, realm: Gc<Realm>) -> Value {
+    Value::from_object(ensure_interface_object(vm, realm, INTERFACE_NAME))
+}
+
+/// The accessor of the property of a global object that holds the legacy factory function of an interface.
+pub(crate) fn legacy_factory_function_accessor<const INTERFACE_NAME: u16>(vm: &Vm, realm: Gc<Realm>) -> Value {
+    Value::from_object(ensure_legacy_factory_function(vm, realm, INTERFACE_NAME))
+}
+
+/// The accessor of the property of a global object that holds the namespace object of a namespace.
+pub(crate) fn namespace_object_accessor<const INTERFACE_NAME: u16>(vm: &Vm, realm: Gc<Realm>) -> Value {
+    Value::from_object(ensure_namespace_object(vm, realm, INTERFACE_NAME))
+}
+
+/// Defines the properties of the global object of the realm that hold the interfaces and the namespaces exposed on it,
+/// which create their objects on the first get. The conditions are what the settings object of the realm has, which is
+/// the same in every world.
+pub(crate) fn define_exposed_interfaces(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    global: Gc<Object>,
+    interfaces: &[ExposedInterface],
+) {
+    let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
+    let is_secure_context = realm_is_secure_context(realm);
+    let navigator_compatibility_mode = navigator_compatibility_mode();
+    for interface in interfaces {
+        let conditions = &interface.conditions;
+        if conditions.secure_context && !is_secure_context {
+            continue;
+        }
+        if let Some(name) = conditions.experimental_name
+            && !realm_exposes_experimental_member(realm, name)
+        {
+            continue;
+        }
+        if conditions
+            .navigator_compatibility_mode
+            .is_some_and(|mode| mode != navigator_compatibility_mode)
+        {
+            continue;
+        }
+        global.define_intrinsic_accessor(
+            vm,
+            &PropertyKey::from_utf8(interface.name),
+            attributes,
+            interface.accessor,
+        );
+    }
 }
 
 /// The accessor function of the type of the [LegacyUnforgeable] attribute of the interface in the realm, which every
 /// wrapper in the realm shares, created with `behaviour` the first time it is asked for.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `interface_name` and `attribute_name` the raw words of live
-/// AK::Utf16FlyStrings, and `behaviour` the native function of the accessor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_ensure_unforgeable_function(
-    realm: *mut c_void,
-    interface_name: usize,
-    attribute_name: usize,
+pub(crate) fn ensure_unforgeable_function(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    interface_name: u16,
+    attribute_name: &'static str,
     behaviour: RawNativeFunctionPointer,
     function_type: UnforgeableFunctionType,
-) -> *mut JSObject {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let key = unsafe {
-        (
-            Utf16FlyString::from_raw_borrowed(interface_name),
-            Utf16FlyString::from_raw_borrowed(attribute_name),
-            function_type,
-        )
-    };
+) -> Gc<FunctionObject> {
+    let key = UnforgeableFunctionKey(interface_name, attribute_name, function_type);
     let data = realm_data(vm, realm);
     if let Some(function) = data.intrinsics.unforgeable_functions.borrow().get(&key) {
-        return function.as_ptr().cast();
+        return function.downcast().expect("an unforgeable function is a function");
     }
 
     let (length, prefix) = match function_type {
         UnforgeableFunctionType::Getter => (0, "get"),
         UnforgeableFunctionType::Setter => (1, "set"),
     };
-    let name = PropertyKey::from(key.1.clone());
-    let function =
-        RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None).upcast::<Object>();
+    let name = PropertyKey::from_utf8(attribute_name);
+    let function = RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None);
     data.intrinsics
         .unforgeable_functions
         .borrow_mut(vm)
-        .insert(key, function);
-    function.as_ptr().cast()
+        .insert(key, function.upcast());
+    function.upcast()
 }
 
-/// The generated C++ that ensures the interface prototype object of an interface in the realm, which takes the realm.
-pub type EnsureInterfacePrototypeObject = unsafe extern "C" fn(realm: *mut c_void) -> *mut JSObject;
+/// Defines a [LegacyUnforgeable] attribute on a wrapper, with the accessor functions that every wrapper in the realm
+/// shares. If `cached_in_main_world`, the engine keeps the value of the attribute on a wrapper of the main world after
+/// the first get, as LibWeb invalidates it there when it changes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the generated bindings pass the attribute, its functions and where it lives"
+)]
+pub(crate) fn define_unforgeable_attribute(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Gc<Object>,
+    interface_name: u16,
+    name: &'static str,
+    getter: RawNativeFunctionPointer,
+    setter: RawNativeFunctionPointer,
+    cached_in_main_world: bool,
+) {
+    let getter_function =
+        ensure_unforgeable_function(vm, realm, interface_name, name, getter, UnforgeableFunctionType::Getter);
+    let setter_function = setter.map(|setter| {
+        ensure_unforgeable_function(
+            vm,
+            realm,
+            interface_name,
+            name,
+            Some(setter),
+            UnforgeableFunctionType::Setter,
+        )
+    });
+    let property_key = PropertyKey::from_utf8(name);
+    let attributes = PropertyAttributes::new(Attribute::ENUMERABLE);
+    if cached_in_main_world && wrapper_world_of(vm, realm).is_main_world() {
+        object.define_direct_cached_accessor(
+            vm,
+            &property_key,
+            Some(getter_function),
+            setter_function,
+            attributes,
+            false,
+        );
+    } else {
+        object.define_direct_accessor(vm, &property_key, Some(getter_function), setter_function, attributes);
+    }
+}
+
+/// Defines the unforgeable members of the interface on a new wrapper of it or of an interface that inherits from it.
+pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<Object>, interface_name: u16) {
+    if let Some(define) = interface_definition(interface_name).define_unforgeable_members {
+        define(vm, realm, wrapper);
+    }
+}
 
 /// A new wrapper of the wrappable in the realm, of the host class of the wrappers of the interface that the
 /// Web::Bindings::InterfaceName `interface_name` names, for the generated C++ bindings. Its prototype is the interface
-/// prototype object of the interface, which the table of interfaces of the realm has, or which `ensure_prototype`
-/// ensures, and goes in the table then. If `keeps_shape`, the wrapper gets the shape that new wrappers of the
-/// interface share in the realm, which the table keeps from the first of them on.
+/// prototype object of the interface, which the table of interfaces of the realm has, or which the bindings create,
+/// and which goes in the table then. If `keeps_shape`, the wrapper gets the shape that new wrappers of the interface
+/// share in the realm, which the table keeps from the first of them on. The unforgeable members of the interface are
+/// then defined on the wrapper.
 /// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
 ///               interface prototype object, which leads to the same shape for every wrapper of the interface.
 /// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
@@ -365,8 +627,8 @@ pub type EnsureInterfacePrototypeObject = unsafe extern "C" fn(realm: *mut c_voi
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, `wrappable` a
-/// live cell, and `ensure_prototype` safe to call with the realm.
+/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, and
+/// `wrappable` a live cell.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
     realm: *mut c_void,
@@ -374,9 +636,7 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
     host_class: &'static JSHostClass,
     wrappable: NonNull<c_void>,
     keeps_shape: bool,
-    ensure_prototype: EnsureInterfacePrototypeObject,
 ) -> *mut JSObject {
-    let realm_pointer = realm;
     let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
     // SAFETY: Guaranteed by the caller.
     let realm = unsafe { Gc::from_non_null(realm) };
@@ -387,19 +647,12 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
         if let Some(wrapper) =
             unsafe { create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable)) }
         {
+            define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
             return wrapper.as_ptr().cast();
         }
     }
 
-    let prototype = match interface_prototype_in_table(realm, interface_name) {
-        Some(prototype) => prototype,
-        None => {
-            // SAFETY: Guaranteed by the caller, and the generated C++ returns the live interface prototype object.
-            let prototype = unsafe { object_from_abi(ensure_prototype(realm_pointer)) };
-            add_interface_prototype_to_table(realm, interface_name, prototype);
-            prototype
-        }
-    };
+    let prototype = interface_prototype_object(realm, interface_name);
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe {
         if keeps_shape {
@@ -408,64 +661,48 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
             HostObject::create(vm, realm, host_class, Some(prototype), Some(wrappable), None)
         }
     };
+    define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
     wrapper.as_ptr().cast()
 }
 
-/// The generated C++ that defines the properties of an interface prototype object or an interface object, which takes
-/// the realm and the object.
-pub type InitializeInterfaceObject = unsafe extern "C" fn(realm: *mut c_void, object: *mut JSObject);
+/// Creates the interface prototype object and the interface object of the interface in the realm, then its legacy
+/// factory function if it has one, and remembers them in the realm.
+fn create_interface_prototype_object_and_interface_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) {
+    let definition = interface_definition(interface_name);
 
-/// Creates the interface prototype object and the interface object of an interface implemented in C++ in the realm,
-/// of the host classes `prototype_host_class` and `constructor_host_class`, which `initialize_prototype` and
-/// `initialize_constructor` then define the properties of, and remembers them by the namespaced name of the
-/// interface.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `name` and `namespaced_name` the raw words of live AK::Utf16FlyStrings, the
-/// host classes must live forever, the first of kind JS_HOST_CLASS_OBJECT and the second of JS_HOST_CLASS_FUNCTION,
-/// and the functions must be safe to call with the realm and the objects.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_create_interface_prototype_object_and_interface_object(
-    realm: *mut c_void,
-    prototype_host_class: &'static JSHostClass,
-    constructor_host_class: &'static JSHostClass,
-    name: usize,
-    namespaced_name: usize,
-    initialize_prototype: InitializeInterfaceObject,
-    initialize_constructor: InitializeInterfaceObject,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm_gc) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let (name, namespaced_name) = unsafe {
-        (
-            Utf16FlyString::from_raw_borrowed(name),
-            Utf16FlyString::from_raw_borrowed(namespaced_name),
-        )
-    };
-    let intrinsics = &realm_data(vm, realm_gc).intrinsics;
+    // https://webidl.spec.whatwg.org/#named-properties-object
+    // The interface prototype object's [[Prototype]] is its named properties object, so that has to exist first.
+    if let Some(create_named_properties_object) = definition.create_named_properties_object {
+        let named_properties_object = create_named_properties_object(vm, realm);
+        set_intrinsic(
+            vm,
+            realm,
+            IntrinsicKind::NamedPropertiesObject,
+            interface_name,
+            named_properties_object,
+        );
+    }
 
     // SAFETY: The class is of kind JS_HOST_CLASS_OBJECT, and the object has neither a wrappable nor host data.
     let prototype =
-        unsafe { HostObject::create(vm, realm_gc, prototype_host_class, None, None, None) }.upcast::<Object>();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { initialize_prototype(realm, prototype.as_ptr().cast()) };
-    intrinsics
-        .objects
-        .borrow_mut(vm)
-        .insert((IntrinsicKind::Prototype, namespaced_name.clone()), prototype);
+        unsafe { HostObject::create(vm, realm, definition.prototype_host_class, None, None, None) }.upcast::<Object>();
+    (definition.initialize_prototype)(vm, realm, prototype);
+    set_intrinsic(vm, realm, IntrinsicKind::Prototype, interface_name, prototype);
 
     // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the function has no host data.
-    let constructor =
-        unsafe { HostFunction::create_without_own_properties(vm, realm_gc, constructor_host_class, name, None, None) }
-            .upcast::<Object>();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { initialize_constructor(realm, constructor.as_ptr().cast()) };
-    intrinsics
-        .objects
-        .borrow_mut(vm)
-        .insert((IntrinsicKind::Constructor, namespaced_name), constructor);
+    let constructor = unsafe {
+        HostFunction::create_without_own_properties(
+            vm,
+            realm,
+            definition.constructor_host_class,
+            Utf16FlyString::from_utf8(definition.name),
+            None,
+            None,
+        )
+    }
+    .upcast::<Object>();
+    (definition.initialize_constructor)(vm, realm, constructor);
+    set_intrinsic(vm, realm, IntrinsicKind::Constructor, interface_name, constructor);
 
     prototype.define_direct_property(
         vm,
@@ -473,38 +710,44 @@ pub unsafe extern "C" fn web_bindings_create_interface_prototype_object_and_inte
         Value::from_object(constructor),
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
     );
+
+    if let Some(legacy_factory_function) = definition.legacy_factory_function {
+        let function = create_legacy_factory_function(vm, realm, legacy_factory_function, prototype);
+        set_intrinsic(
+            vm,
+            realm,
+            IntrinsicKind::LegacyFactoryFunction,
+            interface_name,
+            function,
+        );
+    }
 }
 
-/// Creates the legacy factory function of the name in the realm, of the host class `constructor_host_class`, whose
-/// "prototype" is `prototype`, the interface prototype object of its interface, and remembers it by its name:
-/// https://webidl.spec.whatwg.org/#create-a-legacy-factory-function
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `name` the raw word of a live AK::Utf16FlyString, the host class must live
-/// forever and be of kind JS_HOST_CLASS_FUNCTION, and `prototype` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_create_legacy_factory_function(
-    realm: *mut c_void,
-    constructor_host_class: &'static JSHostClass,
-    name: usize,
-    length: i32,
-    prototype: *mut JSObject,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let (name, prototype) = unsafe { (Utf16FlyString::from_raw_borrowed(name), object_from_abi(prototype)) };
+/// The named properties object of the interface in the realm, which the bindings create before its interface prototype
+/// object.
+pub(crate) fn named_properties_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    intrinsic(vm, realm, IntrinsicKind::NamedPropertiesObject, interface_name)
+        .expect("the bindings create the named properties object first")
+}
 
+/// A new legacy factory function in the realm, whose "prototype" is `prototype`, the interface prototype object of its
+/// interface: https://webidl.spec.whatwg.org/#create-a-legacy-factory-function
+fn create_legacy_factory_function(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    definition: &'static LegacyFactoryFunctionDefinition,
+    prototype: Gc<Object>,
+) -> Gc<Object> {
     // 4. Let F be CreateBuiltinFunction(steps, length, id, « », realm).
     // NB: CreateBuiltinFunction() gives F an [[InitialName]] of id, which Function.prototype.toString() has to include.
+    let name = Utf16FlyString::from_utf8(definition.name);
     // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the function has no host data.
     let function = unsafe {
-        HostFunction::create_without_own_properties(vm, realm, constructor_host_class, name.clone(), None, None)
+        HostFunction::create_without_own_properties(vm, realm, definition.host_class, name.clone(), None, None)
     }
     .upcast::<Object>();
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-    function.define_direct_property(vm, &vm.names.length, Value::from_i32(length), configurable);
+    function.define_direct_property(vm, &vm.names.length, Value::from_i32(definition.length), configurable);
     let name_value = Value::from_string(PrimitiveString::create_from_fly_string(vm, &name));
     function.define_direct_property(vm, &vm.names.name, name_value, configurable);
     function.define_direct_property(
@@ -513,22 +756,7 @@ pub unsafe extern "C" fn web_bindings_create_legacy_factory_function(
         Value::from_object(prototype),
         PropertyAttributes::new(0),
     );
-    realm_data(vm, realm)
-        .intrinsics
-        .objects
-        .borrow_mut(vm)
-        .insert((IntrinsicKind::Constructor, name), function);
-}
-
-/// The start of Web::Bindings::InterfaceObjectMetadata, the user data of the host class of every interface object and
-/// legacy factory function.
-#[repr(C)]
-struct InterfaceObjectMetadata {
-    namespaced_name: *const u8,
-    namespaced_name_length: usize,
-    /// The [[Construct]] steps of the interface object, which complete with the new object as a value, or none if the
-    /// interface has no constructor.
-    construct: Option<unsafe extern "C" fn(constructor: *mut JSObject, new_target: *mut JSObject) -> JSCompletion>,
+    function
 }
 
 impl InterfaceObjectMetadata {
@@ -544,13 +772,7 @@ impl InterfaceObjectMetadata {
     }
 
     fn namespaced_name(&self) -> &'static str {
-        // SAFETY: The name is a string literal of the generated bindings, in ASCII.
-        unsafe {
-            core::str::from_utf8_unchecked(ak::slice_from_raw_parts(
-                self.namespaced_name,
-                self.namespaced_name_length,
-            ))
-        }
+        self.namespaced_name
     }
 }
 
@@ -581,14 +803,12 @@ unsafe extern "C" fn construct_interface_object(
         ));
     };
     // SAFETY: The steps take the interface object and the new target of a construction.
-    let completion = completion_from_abi(unsafe { construct(function, new_target) });
+    let completion = unsafe { construct(function.cast(), new_target.cast()) }.into_completion();
     completion_into_abi(completion.map(Value::as_object))
 }
 
 /// The [[Call]] and [[Construct]] behavior of every interface object and legacy factory function.
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals, reason = "C++ names the hooks by this symbol")]
-pub static web_bindings_interface_object_hooks: JSHostFunctionHooks = JSHostFunctionHooks {
+static INTERFACE_OBJECT_HOOKS: JSHostFunctionHooks = JSHostFunctionHooks {
     call: Some(call_interface_object),
     construct: Some(construct_interface_object),
     finalize: None,
@@ -596,9 +816,7 @@ pub static web_bindings_interface_object_hooks: JSHostFunctionHooks = JSHostFunc
 
 /// The parent of the class of every interface prototype object. The classes share the parent's allocator, as each of
 /// them has only one object per realm.
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
-pub static web_bindings_interface_prototype_object_parent_host_class: JSHostClass = JSHostClass::new(
+static INTERFACE_PROTOTYPE_OBJECT_PARENT_HOST_CLASS: JSHostClass = JSHostClass::new(
     JS_HOST_CLASS_OBJECT,
     "InterfacePrototypeObject",
     None,
@@ -608,12 +826,48 @@ pub static web_bindings_interface_prototype_object_parent_host_class: JSHostClas
 
 /// The parent of the class of every interface object and legacy factory function. The classes share the parent's
 /// allocator, as each of them has only one object per realm.
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
-pub static web_bindings_interface_constructor_parent_host_class: JSHostClass = JSHostClass::new(
+static INTERFACE_CONSTRUCTOR_PARENT_HOST_CLASS: JSHostClass = JSHostClass::new(
     JS_HOST_CLASS_FUNCTION,
     "InterfaceConstructor",
     None,
-    (&raw const web_bindings_interface_object_hooks).cast(),
+    (&raw const INTERFACE_OBJECT_HOOKS).cast(),
     JS_HOST_CLASS_HAS_CONSTRUCTOR,
 );
+
+/// The class of the interface prototype object of an interface, whose name is the internal class name that errors
+/// print, such as "[object Node] is not a constructor".
+pub(crate) const fn interface_prototype_object_host_class(
+    name: &'static str,
+    has_immutable_prototype: bool,
+) -> JSHostClass {
+    let flags = if has_immutable_prototype {
+        JS_HOST_CLASS_IMMUTABLE_PROTOTYPE
+    } else {
+        0
+    };
+    JSHostClass::new(
+        JS_HOST_CLASS_OBJECT,
+        name,
+        Some(&INTERFACE_PROTOTYPE_OBJECT_PARENT_HOST_CLASS),
+        core::ptr::null(),
+        flags,
+    )
+}
+
+/// The class of the interface object of an interface, or of a legacy factory function, whose user data is its
+/// metadata.
+pub(crate) const fn interface_object_host_class(
+    name: &'static str,
+    metadata: &'static InterfaceObjectMetadata,
+) -> JSHostClass {
+    JSHostClass {
+        user_data: core::ptr::from_ref(metadata).cast(),
+        ..JSHostClass::new(
+            JS_HOST_CLASS_FUNCTION,
+            name,
+            Some(&INTERFACE_CONSTRUCTOR_PARENT_HOST_CLASS),
+            (&raw const INTERFACE_OBJECT_HOOKS).cast(),
+            JS_HOST_CLASS_HAS_CONSTRUCTOR,
+        )
+    }
+}

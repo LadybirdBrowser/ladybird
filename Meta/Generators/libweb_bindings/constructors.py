@@ -12,6 +12,7 @@ from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interf
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import Interface
 
@@ -150,10 +151,9 @@ def write_html_constructor(
     includes.add("LibWeb/DOM/ElementFactory.h")
     includes.add("LibWeb/HTML/CustomElements/CustomElementAlgorithms.h")
 
+    symbol = f"web_bindings_{title_case_to_snake_case(interface.name)}_html_constructor_interface"
     out.write(
-        f"""extern "C" JSCompletion web_rust_html_constructor(JSObject* new_target, HTMLConstructorInterface const*);
-
-static DOM::Element* create_element_for_html_constructor(DOM::Document* document, FlatPtr local_name)
+        f"""static DOM::Element* create_element_for_html_constructor(DOM::Document* document, FlatPtr local_name)
 {{
     // NB: Every class of elements keeps Cell::initialize(), which does nothing, see
     //     RustElementObjectHooks::is_payload_class() in DOM/ElementObjects.cpp.
@@ -166,30 +166,16 @@ static bool is_valid_local_name_for_html_constructor(FlatPtr local_name)
     return valid_local_names.contains_slow(Utf16FlyString::from_raw(local_name));
 }}
 
-JSCompletion {interface.constructor_class}::construct(JSObject*, JSObject* new_target)
-{{
-    static constexpr HTMLConstructorInterface interface {{
-        .name = "{interface.name}",
-        .name_length = {len(interface.name)},
-        .interface_name = to_underlying(InterfaceName::{interface.name}),
-        .create_element = create_element_for_html_constructor,
-        .is_valid_local_name = is_valid_local_name_for_html_constructor,
-    }};
-    return web_rust_html_constructor(new_target, &interface);
-}}
-
-"""
-    )
-
-
-# The [[Construct]] steps of the interface object, which the Rust bindings run for the generated C++, complete with the
-# new object as a value.
-def write_construct_through_rust(out: TextIO, interface: Interface, entry_point: str) -> None:
-    out.write(
-        f"""JSCompletion {interface.constructor_class}::construct(JSObject* constructor, JSObject* new_target)
-{{
-    return {entry_point}(constructor, new_target);
-}}
+// NB: The [[Construct]] steps of the interface object, in the Rust bindings, run the [HTMLConstructor] steps with what
+//     this gives of the interface, see Bindings/RustBindings.rs.
+extern "C" HTMLConstructorInterface const {symbol};
+HTMLConstructorInterface const {symbol} {{
+    .name = "{interface.name}",
+    .name_length = {len(interface.name)},
+    .interface_name = to_underlying(InterfaceName::{interface.name}),
+    .create_element = create_element_for_html_constructor,
+    .is_valid_local_name = is_valid_local_name_for_html_constructor,
+}};
 
 """
     )

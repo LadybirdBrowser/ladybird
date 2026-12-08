@@ -25,9 +25,6 @@ from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
 
-# The C++ entry point that defines a reflected attribute on an interface prototype object, given its number.
-DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT = "web_rust_define_reflected_attribute"
-
 # The extended attributes that a reflected attribute implemented in Rust can have.
 SUPPORTED_EXTENDED_ATTRIBUTES = {
     "CEReactions",

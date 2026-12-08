@@ -5,15 +5,10 @@
 
 from typing import TextIO
 
-from Generators.libweb_bindings.callback_interfaces import write_callback_interface_declaration
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.global_mixins import global_mixin_header_is_provided_by_bindings
-from Generators.libweb_bindings.global_mixins import write_global_mixin_declaration
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import write_legacy_platform_object_function_declarations
-from Generators.libweb_bindings.named_and_indexed_properties import write_named_properties_object_declaration
 from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.wrappers import LOCATION_WRAPPER_HOOKS
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
@@ -30,15 +25,10 @@ def write_declaration(
     out: TextIO, includes: GeneratedIncludes, context: GenerationContext, interface: Interface
 ) -> None:
     if interface.is_callback_interface:
-        write_callback_interface_declaration(out, includes, context, interface)
         return
 
     if interface.is_namespace:
         raise without_rust_bindings(interface, "its members, as a namespace,")
-
-    includes.add("LibJS/Runtime/NativeFunction.h")
-    includes.add("LibJS/Runtime/Object.h")
-    includes.add("LibWeb/Bindings/InterfaceObject.h")
 
     if interface_needs_wrapper(interface):
         includes.add("LibJS/HostObjectABI.h")
@@ -62,40 +52,3 @@ GC::Ref<JS::HostObject> {create_wrapper_function_name(interface)}(JS::Realm&, GC
         out.write("\n")
 
         write_legacy_platform_object_function_declarations(out, interface)
-
-    out.write(
-        f"""struct {interface.constructor_class} {{
-public:
-    static void initialize(JS::Realm&, JS::NativeFunction&);
-"""
-    )
-    # NB: The interface object of an interface without a constructor throws a TypeError when it is constructed, see
-    #     construct_interface_object() in Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
-    if interface.constructors:
-        out.write("    static JSCompletion construct(JSObject* constructor, JSObject* new_target);\n")
-    out.write(
-        """\
-};
-
-"""
-    )
-    out.write(
-        f"""struct {interface.prototype_class} {{
-public:
-    static void initialize(JS::Realm&, JS::Object&);
-"""
-    )
-    # NB: The unforgeable attributes of a [Global] interface live on the global object, which its global mixin defines.
-    if "Global" not in interface.extended_attributes:
-        out.write("    static void define_unforgeable_attributes(JS::Realm&, JS::Object&);\n")
-    out.write(
-        """};
-
-"""
-    )
-    if "Global" in interface.extended_attributes and global_mixin_header_is_provided_by_bindings(interface):
-        includes.add_binding(f"{interface.name}GlobalMixin")
-    elif "Global" in interface.extended_attributes:
-        write_global_mixin_declaration(out, context, interface)
-    if interface_supports_named_properties(interface):
-        write_named_properties_object_declaration(out, includes, interface)

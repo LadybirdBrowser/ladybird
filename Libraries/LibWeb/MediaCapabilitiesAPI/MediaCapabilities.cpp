@@ -6,7 +6,9 @@
  */
 
 #include <LibCore/Promise.h>
+#include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
+#include <LibGC/WeakInlines.h>
 #include <LibMedia/MediaSupport.h>
 #include <LibMediaClient/Client.h>
 #include <LibMediaCodecs/CodecParameters.h>
