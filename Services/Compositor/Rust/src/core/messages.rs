@@ -245,6 +245,7 @@ impl MessagesFromWebContent<'_> {
             ..
         } = message.display_list;
         let storage = match raster
+            .shared_memory_mapper()
             .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
             .and_then(|sent| chunks_of_list_sent_whole(sent, &chunks_in_paint_order))
             .and_then(DisplayListStorage::of_chunks)
@@ -594,6 +595,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         let sent = match self
             .core
             .raster()
+            .shared_memory_mapper()
             .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
         {
             Ok(sent) => sent,
