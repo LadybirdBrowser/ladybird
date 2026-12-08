@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::RustFfiTokenizerHandle;
 use crate::code_units::RustFfiHtmlUtf16View;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
@@ -18,7 +17,6 @@ use crate::tokenizer::HtmlTokenizer;
 use crate::tokenizer::State;
 use ak::Utf16View;
 use std::borrow::Cow;
-use std::ffi::c_void;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,19 +72,20 @@ pub struct RustFfiPreloadScannerEntry {
 /// A preload scanner that keeps its place in the parser's input from one run to the next, so that a speculative HTML
 /// parser started while another script blocks the parser goes on from where the last one stopped, rather than scanning
 /// the same input again.
-pub struct RustFfiPreloadScanner {
+pub struct PreloadScanner {
     tokenizer: HtmlTokenizer,
     template_depth: u64,
     foreign_depth: u64,
     scripting_enabled: bool,
 }
 
-impl RustFfiPreloadScanner {
-    fn new(scripting_enabled: bool) -> Self {
+impl PreloadScanner {
+    /// A preload scanner for a speculative HTML parser of a parser whose scripting is enabled if `scripting_enabled`.
+    pub fn new(scripting_enabled: bool) -> Self {
         let mut tokenizer = HtmlTokenizer::new(Vec::<u8>::new());
         // More input can arrive, so the scanner waits at the end of what it has for the rest of a token.
         tokenizer.set_input_stream_closed(false);
-        RustFfiPreloadScanner {
+        PreloadScanner {
             tokenizer,
             template_depth: 0,
             foreign_depth: 0,
@@ -102,7 +101,24 @@ impl RustFfiPreloadScanner {
         self.tokenizer.append_input(code_units);
     }
 
-    fn scan(&mut self, callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) {
+    /// Hands the scanner the input of the parser whose tokenizer is `tokenizer` that it hasn't seen yet. Returns false if
+    /// the scanner had to start over at the parser's current position, because the parser got past where it stopped,
+    /// input was inserted before there, or the caller asked for it with `start_over`.
+    pub fn append_parser_input(&mut self, tokenizer: &mut HtmlTokenizer, start_over: bool) -> bool {
+        if start_over {
+            tokenizer.forget_speculative_scan_end();
+        }
+        let (input, continues) = tokenizer.input_for_speculative_scan();
+        if !continues {
+            self.reset();
+        }
+        self.append_input(input);
+        continues
+    }
+
+    /// Scans the input the scanner has for resources the speculative HTML parser can fetch, stopping at the end of it or
+    /// once `callback` returns false.
+    pub fn scan(&mut self, callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) {
         while let Some(token) = self.tokenizer.next_token(false, false) {
             let should_continue = match token.token_type {
                 TokenType::StartTag => {
@@ -135,64 +151,6 @@ impl RustFfiPreloadScanner {
     }
 }
 
-/// Create a preload scanner for a speculative HTML parser.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_preload_scanner_create(scripting_enabled: bool) -> *mut RustFfiPreloadScanner {
-    Box::into_raw(Box::new(RustFfiPreloadScanner::new(scripting_enabled)))
-}
-
-/// Destroy a preload scanner.
-///
-/// # Safety
-/// `scanner` must come from `rust_html_preload_scanner_create`, and must not be used afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_preload_scanner_destroy(scanner: *mut RustFfiPreloadScanner) {
-    if !scanner.is_null() {
-        // SAFETY: The caller passes a scanner from rust_html_preload_scanner_create.
-        drop(unsafe { Box::from_raw(scanner) });
-    }
-}
-
-/// Hand the scanner the input of the parser that it hasn't seen yet. Returns false if the scanner had to start over at
-/// the parser's current position, because the parser got past where it stopped, input was inserted before there, or
-/// the caller asked for it with `start_over`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_preload_scanner_append_parser_input(
-    scanner: Option<&mut RustFfiPreloadScanner>,
-    tokenizer: Option<&mut RustFfiTokenizerHandle>,
-    start_over: bool,
-) -> bool {
-    let (Some(scanner), Some(tokenizer)) = (scanner, tokenizer) else {
-        return false;
-    };
-    if start_over {
-        tokenizer.tokenizer.forget_speculative_scan_end();
-    }
-    let (input, continues) = tokenizer.tokenizer.input_for_speculative_scan();
-    if !continues {
-        scanner.reset();
-    }
-    scanner.append_input(input);
-    continues
-}
-
-/// Scan the input the scanner has for resources the speculative HTML parser can fetch, stopping at the end of it or
-/// once `callback` returns false.
-///
-/// # Safety
-/// `callback` must not retain pointers from the provided entry beyond the callback invocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_preload_scanner_scan(
-    scanner: Option<&mut RustFfiPreloadScanner>,
-    ctx: *mut c_void,
-    callback: unsafe extern "C" fn(ctx: *mut c_void, entry: *const RustFfiPreloadScannerEntry) -> bool,
-) {
-    let Some(scanner) = scanner else {
-        return;
-    };
-    scanner.scan(&mut |entry| unsafe { callback(ctx, &raw const *entry) });
-}
-
 #[cfg(test)]
 pub(crate) fn scan(input: &[u8], scripting_enabled: bool, callback: impl FnMut(&RustFfiPreloadScannerEntry) -> bool) {
     // SAFETY: The tests pass valid UTF-8.
@@ -206,7 +164,7 @@ pub(crate) fn scan_utf16(
     scripting_enabled: bool,
     mut callback: impl FnMut(&RustFfiPreloadScannerEntry) -> bool,
 ) {
-    let mut scanner = RustFfiPreloadScanner::new(scripting_enabled);
+    let mut scanner = PreloadScanner::new(scripting_enabled);
     scanner.append_input(Utf16View::Utf16(input));
     scanner.tokenizer.set_input_stream_closed(true);
     scanner.scan(&mut callback);
@@ -1085,7 +1043,7 @@ mod tests {
         input.encode_utf16().collect()
     }
 
-    fn scan_urls(scanner: &mut RustFfiPreloadScanner) -> Vec<String> {
+    fn scan_urls(scanner: &mut PreloadScanner) -> Vec<String> {
         let mut urls = Vec::new();
         scanner.scan(&mut |entry| {
             urls.push(entry.url.to_test_string());
@@ -1096,7 +1054,7 @@ mod tests {
 
     #[test]
     fn goes_on_from_where_it_stopped() {
-        let mut scanner = RustFfiPreloadScanner::new(true);
+        let mut scanner = PreloadScanner::new(true);
 
         // The input runs out inside a tag, and then inside the text of a script.
         scanner.append_input(Utf16View::Utf16(&code_units(r#"<img src="./a.png"><img sr"#)));

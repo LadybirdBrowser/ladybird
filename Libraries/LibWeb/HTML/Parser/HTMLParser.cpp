@@ -56,7 +56,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
-#include <LibWeb/HTML/Parser/SpeculativeHTMLParser.h>
 #include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -129,7 +128,6 @@ bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document con
 HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, ParserScriptingMode, bool parsing_fragment, bool script_created, bool input_stream_is_open, EncodingConfidence);
 void rust_html_parser_destroy(HtmlParser*);
 void rust_html_parser_visit_edges(HtmlParser const*, GC::Cell::Visitor*);
-RustFfiTokenizerHandle* rust_html_parser_tokenizer(HtmlParser const*);
 void rust_html_parser_begin_fragment(HtmlParser const*, DOM::Element const& root, DOM::DocumentFragment const& root_insertion_target, DOM::Element const& context, DOM::QuirksMode);
 void rust_html_parser_set_sanitizer(HtmlParser const*, bool allows_comments);
 void rust_html_parser_run(HtmlParser const*, bool stop_at_insertion_point);
@@ -164,7 +162,6 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16String input, StringView encoding, EncodingConfidence encoding_confidence)
     : m_source(move(input))
     , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(m_source), scripting_mode, false, false, false, encoding_confidence))
-    , m_scripting_mode(scripting_mode)
     , m_document(document)
 {
     m_document->set_parser({}, *this);
@@ -176,7 +173,6 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input, Utf16View encoding, EncodingConfidence encoding_confidence)
     : m_source(Utf16String::from_utf16(input))
     , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, false, false, false, encoding_confidence))
-    , m_scripting_mode(scripting_mode)
     , m_document(document)
 {
     m_document->set_parser({}, *this);
@@ -188,14 +184,12 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input)
     : m_source(Utf16String::from_utf16(input))
     , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, true, false, false, EncodingConfidence::Irrelevant))
-    , m_scripting_mode(scripting_mode)
     , m_document(document)
 {
 }
 
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, ScriptCreatedParser script_created, EncodingConfidence encoding_confidence)
     : m_rust_parser(Parser::rust_html_parser_create(this, {}, scripting_mode, false, script_created == ScriptCreatedParser::Yes, true, encoding_confidence))
-    , m_scripting_mode(scripting_mode)
     , m_document(document)
 {
     m_document->set_parser({}, *this);
@@ -213,8 +207,6 @@ void HTMLParser::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_document);
-    visitor.visit(m_active_speculative_html_parser);
-    visitor.visit(m_speculative_html_parser);
 
     Parser::rust_html_parser_visit_edges(m_rust_parser, &visitor);
 }
@@ -1237,56 +1229,6 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
     return Color::from_bgra(argb);
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#start-the-speculative-html-parser
-void HTMLParser::start_the_speculative_html_parser()
-{
-    // 1. Optionally, return.
-    // NOTE: We do not opt out.
-
-    // 2. If parser's active speculative HTML parser is not null, then stop the speculative HTML parser for parser.
-    if (m_active_speculative_html_parser)
-        stop_the_speculative_html_parser();
-
-    // 3. Let speculativeParser be a new speculative HTML parser, with the same state as parser.
-    // OPTIMIZATION: The spec says user agents can restart speculative parsing more efficiently, as long as the end
-    //               result is equivalent. So, while this parser hasn't got past where the last speculative parser
-    //               stopped, the new one goes on from there rather than scanning the input up to there again. That
-    //               keeps a document with many parser-blocking scripts from being scanned once for each of them.
-    if (!m_speculative_html_parser)
-        m_speculative_html_parser = SpeculativeHTMLParser::create(*m_document, m_scripting_mode);
-    auto speculative_parser = m_speculative_html_parser;
-    speculative_parser->take_unscanned_input(Parser::rust_html_parser_tokenizer(m_rust_parser), m_document->base_url());
-
-    // 4. Let speculativeDoc be a new isomorphic representation of parser's Document, where all elements are instead
-    //    speculative mock elements. Let speculativeParser parse into speculativeDoc.
-    // NOTE: The Rust preload scanner emits speculative fetch candidates directly, so we do not materialize a
-    // speculativeDoc tree or speculative mock elements.
-
-    // 5. Set parser's active speculative HTML parser to speculativeParser.
-    m_active_speculative_html_parser = speculative_parser;
-
-    // 6. In parallel, run speculativeParser until it is stopped or until it reaches the end of its input stream.
-    speculative_parser->run();
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
-void HTMLParser::stop_the_speculative_html_parser()
-{
-    // 1. Let speculativeParser be parser's active speculative HTML parser.
-    auto speculative_parser = m_active_speculative_html_parser;
-
-    // 2. If speculativeParser is null, then return.
-    if (!speculative_parser)
-        return;
-
-    // 3. Throw away any pending content in speculativeParser's input stream, and discard any future content that would
-    //    have been added to it.
-    speculative_parser->stop();
-
-    // 4. Set parser's active speculative HTML parser to null.
-    m_active_speculative_html_parser = nullptr;
-}
-
 // The steps of the HTML parser in Rust/src/html/parser.rs reach the parser's document, the callbacks its owner set and
 // its speculative HTML parser through these.
 extern "C" {
@@ -1357,21 +1299,6 @@ extern "C" PendingParsingBlockingScript web_html_parser_pending_parsing_blocking
 extern "C" void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser& parser)
 {
     parser.execute_pending_parsing_blocking_script();
-}
-
-extern "C" void web_html_parser_start_the_speculative_html_parser(HTMLParser& parser)
-{
-    parser.start_the_speculative_html_parser();
-}
-
-extern "C" void web_html_parser_stop_the_speculative_html_parser(HTMLParser& parser)
-{
-    parser.stop_the_speculative_html_parser();
-}
-
-extern "C" bool web_html_parser_has_active_speculative_html_parser(HTMLParser& parser)
-{
-    return parser.m_active_speculative_html_parser != nullptr;
 }
 
 extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)

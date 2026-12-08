@@ -78,6 +78,8 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::speculative_html_parser::SpeculativeHtmlParser;
+use crate::html::speculative_html_parser::document_base_url;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
@@ -137,9 +139,6 @@ unsafe extern "C" {
     fn web_html_parser_pending_parsing_blocking_script(host: Host) -> PendingParsingBlockingScript;
     /// Takes the document's pending parsing-blocking script and executes it.
     fn web_html_parser_execute_pending_parsing_blocking_script(host: Host);
-    fn web_html_parser_start_the_speculative_html_parser(host: Host);
-    fn web_html_parser_stop_the_speculative_html_parser(host: Host);
-    fn web_html_parser_has_active_speculative_html_parser(host: Host) -> bool;
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     fn web_html_parser_defer_resume_check(host: Host);
     /// Sets `*out_encoding` to the name of the encoding the document has.
@@ -1178,6 +1177,12 @@ pub struct HtmlParser {
     allow_declarative_shadow_roots: Cell<bool>,
     /// Whether the parser's parser sanitizer configuration, which the host keeps, is non-null.
     has_sanitizer_config: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/parsing.html#active-speculative-html-parser
+    /// NB: Whether the speculative HTML parser below is the active one.
+    has_active_speculative_html_parser: Cell<bool>,
+    /// The speculative HTML parser that the active one is whenever it's not null, so that it can go on from where it
+    /// stopped while this parser hasn't got past there.
+    speculative_html_parser: Cell<Option<Box<SpeculativeHtmlParser>>>,
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
     aborted: Cell<bool>,
@@ -1316,14 +1321,60 @@ impl HtmlParser {
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#active-speculative-html-parser
     pub(crate) fn has_active_speculative_html_parser(&self) -> bool {
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_has_active_speculative_html_parser(self.host) }
+        self.has_active_speculative_html_parser.get()
+    }
+
+    // https://html.spec.whatwg.org/multipage/parsing.html#start-the-speculative-html-parser
+    fn start_the_speculative_html_parser(&self) {
+        // 1. Optionally, return.
+        // NOTE: We do not opt out.
+
+        // 2. If parser's active speculative HTML parser is not null, then stop the speculative HTML parser for parser.
+        if self.has_active_speculative_html_parser.get() {
+            self.stop_the_speculative_html_parser();
+        }
+
+        // 3. Let speculativeParser be a new speculative HTML parser, with the same state as parser.
+        // OPTIMIZATION: The spec says user agents can restart speculative parsing more efficiently, as long as the end
+        //               result is equivalent. So, while this parser hasn't got past where the last speculative parser
+        //               stopped, the new one goes on from there rather than scanning the input up to there again. That
+        //               keeps a document with many parser-blocking scripts from being scanned once for each of them.
+        let mut speculative_parser = self.speculative_html_parser.take().unwrap_or_else(|| {
+            Box::new(SpeculativeHtmlParser::new(
+                self.scripting_mode != ParserScriptingMode::Disabled,
+            ))
+        });
+        let document_base_url = document_base_url(self.document());
+        self.with_tokenizer(|tokenizer| speculative_parser.take_unscanned_input(tokenizer, document_base_url));
+
+        // 4. Let speculativeDoc be a new isomorphic representation of parser's Document, where all elements are instead
+        //    speculative mock elements. Let speculativeParser parse into speculativeDoc.
+        // NOTE: The preload scanner emits speculative fetch candidates directly, so we do not materialize a
+        //       speculativeDoc tree or speculative mock elements.
+
+        // 5. Set parser's active speculative HTML parser to speculativeParser.
+        self.has_active_speculative_html_parser.set(true);
+
+        // 6. In parallel, run speculativeParser until it is stopped or until it reaches the end of its input stream.
+        // SAFETY: This is called on the main thread, from an entry point of this module.
+        let mut main_thread = unsafe { main_thread() };
+        // SAFETY: The parser's document is live.
+        let document = unsafe { NodeRef::from_cell(self.document(), &main_thread) };
+        speculative_parser.run(&mut main_thread, document, || {
+            self.has_active_speculative_html_parser.get()
+        });
+        self.speculative_html_parser.set(Some(speculative_parser));
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
     pub(crate) fn stop_the_speculative_html_parser(&self) {
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_stop_the_speculative_html_parser(self.host) };
+        // 1. Let speculativeParser be parser's active speculative HTML parser.
+        // 2. If speculativeParser is null, then return.
+        // 3. Throw away any pending content in speculativeParser's input stream, and discard any future content that
+        //    would have been added to it.
+        // NB: Starting the speculative HTML parser again hands it the input it has not scanned anew.
+        // 4. Set parser's active speculative HTML parser to null.
+        self.has_active_speculative_html_parser.set(false);
     }
 
     /// Sets the insertion point of the parser to undefined, together with any old insertion point a script end tag
@@ -1587,8 +1638,7 @@ impl HtmlParser {
             //     when the script is ready.
 
             // 3. Start the speculative HTML parser for this instance of the HTML parser.
-            // SAFETY: The host is live.
-            unsafe { web_html_parser_start_the_speculative_html_parser(self.host) };
+            self.start_the_speculative_html_parser();
 
             self.parser_pause_flag.set(true);
             self.schedule_resume_check();
@@ -1643,8 +1693,7 @@ impl HtmlParser {
         if self.has_pending_parsing_blocking_script() {
             // AD-HOC: Start the speculative HTML parser while the script blocks the parser, as for an HTML script.
             if self.script_nesting_level.get() == 0 {
-                // SAFETY: The host is live.
-                unsafe { web_html_parser_start_the_speculative_html_parser(self.host) };
+                self.start_the_speculative_html_parser();
             }
             self.parser_pause_flag.set(true);
             self.schedule_resume_check();
@@ -1722,8 +1771,7 @@ impl HtmlParser {
         }
 
         // 7. Stop the speculative HTML parser for this instance of the HTML parser.
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_stop_the_speculative_html_parser(self.host) };
+        self.stop_the_speculative_html_parser();
 
         // 8. Unblock the tokenizer for this instance of the HTML parser, such that tasks that invoke the tokenizer can
         //    again be run.
@@ -1976,6 +2024,8 @@ pub unsafe extern "C" fn rust_html_parser_create(
         script_created,
         allow_declarative_shadow_roots: Cell::new(false),
         has_sanitizer_config: Cell::new(false),
+        has_active_speculative_html_parser: Cell::new(false),
+        speculative_html_parser: Cell::new(None),
         aborted: Cell::new(false),
         parser_pause_flag: Cell::new(false),
         stop_parsing: Cell::new(false),
@@ -2015,12 +2065,6 @@ pub unsafe extern "C" fn rust_html_parser_visit_edges(parser: &HtmlParser, visit
         // SAFETY: The visitor is the live one the caller passes, and the host is a live cell.
         unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()).visit_foreign_cell(host) };
     }
-}
-
-/// The tokenizer of the parser, which the preload scanner of its speculative HTML parser takes its input from.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_tokenizer(parser: &HtmlParser) -> *mut RustFfiTokenizerHandle {
-    parser.tokenizer.get()
 }
 
 /// The namespace of tree construction that `namespace` is.

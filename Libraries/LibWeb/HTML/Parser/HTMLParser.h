@@ -55,9 +55,6 @@ extern "C" {
 void web_html_parser_did_run(HTMLParser&);
 PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
-void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
-void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
-bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
 void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool increment);
 DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node* intended_parent, CustomElementRegistry* registry, size_t local_name, RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction, bool parsing_fragment, bool has_disabled_attribute);
@@ -164,9 +161,6 @@ public:
 private:
     friend void web_html_parser_did_run(HTMLParser&);
     friend void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
-    friend void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
-    friend void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
-    friend bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
     friend void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool);
     friend DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node*, CustomElementRegistry*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, bool, SanitizerAction, bool, bool);
@@ -194,11 +188,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
 
-    // https://html.spec.whatwg.org/multipage/parsing.html#start-the-speculative-html-parser
-    void start_the_speculative_html_parser();
-    // https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
-    void stop_the_speculative_html_parser();
-
     void execute_pending_parsing_blocking_script();
     void did_run();
 
@@ -207,20 +196,10 @@ private:
     // The state of the parser, its tokenizer and its tree construction stage, see Rust/src/html/parser.rs.
     Parser::HtmlParser* m_rust_parser { nullptr };
 
-    // https://html.spec.whatwg.org/multipage/parsing.html#scripting-mode
-    ParserScriptingMode m_scripting_mode {};
-
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
     Optional<SanitizerConfiguration> m_sanitizer_configuration;
 
     GC::Ptr<DOM::Document> m_document;
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#active-speculative-html-parser
-    GC::Ptr<SpeculativeHTMLParser> m_active_speculative_html_parser;
-
-    // The speculative HTML parser that the active one is whenever it's not null, so that it can go on from where it
-    // stopped while this parser hasn't got past there.
-    GC::Ptr<SpeculativeHTMLParser> m_speculative_html_parser;
 };
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
