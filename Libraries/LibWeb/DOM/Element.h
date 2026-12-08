@@ -1034,16 +1034,4 @@ bool call_with_code_units(Utf16View const& string)
 // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
 inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
 
-enum class ValidateAndExtractError : u8 {
-    InvalidNamespacePrefix = RustFFI::VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX,
-    InvalidAttributeLocalName = RustFFI::VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME,
-    InvalidElementLocalName = RustFFI::VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME,
-    PrefixWithNullNamespace = RustFFI::VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE,
-    XMLPrefixWithNonXMLNamespace = RustFFI::VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE,
-    XMLNSPrefixWithNonXMLNSNamespace = RustFFI::VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE,
-    XMLNSNamespaceWithoutXMLNSPrefix = RustFFI::VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX,
-};
-
-GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError);
-
 }
