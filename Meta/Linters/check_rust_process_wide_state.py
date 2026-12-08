@@ -27,6 +27,7 @@ import sys
 # `file:name` -> why a per-copy instance is harmless: a cache of a pure function, per-thread scratch,
 # or a stub in a test binary.
 ALLOWED = {
+    "Libraries/LibCore/Rust/src/event_loop_handle.rs:CURRENT_THREAD": "per-thread record of the running thread for the ThreadBound values of this copy of the crate, which only that copy's code makes, reaches and drops: no C function takes a ThreadBound or an EventLoopHandle, and a task posted to a Core::EventLoop is run and destroyed through function pointers of the copy that posted it",
     "Libraries/LibGfx/Rust/src/path.rs:GLYPH_OUTLINE_CACHE": "per-thread memo of a pure function keyed by process-unique FontId and glyph_id; a second copy costs memory, never an answer",
     "Libraries/LibGfx/Rust/src/text_layout.rs:SHAPING_CACHE": "per-thread memo of a pure function; a second copy costs memory, never an answer",
     "Libraries/LibGfx/Rust/src/glyph_ink.rs:INK_EXTENT_DRAW_FUNCS": "immutable HarfBuzz callback table built once; each copy builds the same table, so a second copy costs one more, never an answer",
