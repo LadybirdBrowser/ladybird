@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An audio file opened on its own shows its audio element at the height of its controls, centered in the viewport.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.style.width = "400px";
+        iframe.style.height = "300px";
+        iframe.src = "../../../Assets/tone.mp3";
+        document.body.append(iframe);
+        await new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        const frameWindow = iframe.contentWindow;
+        const audio = iframe.contentDocument.body.firstElementChild;
+        const rect = audio.getBoundingClientRect();
+        println(`Element: ${audio.localName}`);
+        println(`Height is more than 0px and less than 150px: ${rect.height > 0 && rect.height < 150}`);
+        println(`Centered horizontally: ${Math.abs(2 * rect.left + rect.width - frameWindow.innerWidth) <= 1}`);
+        println(`Centered vertically: ${Math.abs(2 * rect.top + rect.height - frameWindow.innerHeight) <= 1}`);
+    });
+</script>
