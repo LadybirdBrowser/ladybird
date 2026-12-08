@@ -17,9 +17,7 @@
 #include <LibAudio/AudioDevices.h>
 #include <LibAudio/AudioServerEndpoint.h>
 #include <LibAudio/Export.h>
-#include <LibAudio/OutputSession.h>
 #include <LibAudio/PlaybackGroupId.h>
-#include <LibAudio/PlaybackStream.h>
 #include <LibAudio/RecordStream.h>
 #include <LibAudio/RecordStreamFailure.h>
 #include <LibAudio/SharedAudioFrameRing.h>
@@ -30,10 +28,9 @@
 
 namespace Audio {
 
-class RemotePlaybackStream;
 class RemoteRecordStream;
 
-// A process's connection to the AudioServer, with the one pump thread that keeps every stream's ring filled.
+// A process's connection to the AudioServer, with the one pump thread that delivers what every capture stream records.
 class AUDIO_API ClientConnection final
     : public IPC::ConnectionToServer<AudioClientEndpoint, AudioServerEndpoint>
     , public AudioClientEndpoint {
@@ -61,27 +58,6 @@ public:
 
     Core::EventLoop& event_loop() { return m_event_loop; }
 
-    // Resolves once the server reports the device format; rejects if it cannot open a device or dies first. The stream
-    // keeps its session, as does its creation until then.
-    NonnullRefPtr<PlaybackStream::CreatePromise> create_stream(OutputState, u32 target_latency_ms, NonnullRefPtr<OutputSession>, PlaybackStream::AudioDataRequestCallback);
-    void session_rebound(Badge<OutputSession>, u64 session_id, PlaybackGroupId);
-    void session_destroyed(Badge<OutputSession>, u64 session_id);
-
-    enum class StreamRequest : u8 {
-        Resume,
-        Drain,
-        Discard,
-    };
-    // Control thread. on_complete runs here when the server reports the request done or the connection dies, with the
-    // stream if it is still alive; it holds no reference to the stream.
-    using RequestCompletion = Function<void(RemotePlaybackStream*)>;
-    void send_request(Badge<RemotePlaybackStream>, u64 stream_id, StreamRequest, RequestCompletion on_complete);
-    void stream_destroyed(Badge<RemotePlaybackStream>, u64 stream_id);
-    void register_stream(Badge<RemotePlaybackStream>, RemotePlaybackStream&);
-    void unregister_stream(Badge<RemotePlaybackStream>, RemotePlaybackStream&);
-    // Any thread.
-    void wake_pump();
-
     // Reports the server's devices now and on every change, and an error once when the connection dies.
     void watch_devices(AudioDeviceListCallback);
     // Has the server report its devices again, as a change.
@@ -108,21 +84,7 @@ private:
     virtual void record_stream_closed(u64 stream_id) override;
 
     void pump_thread_main();
-    RefPtr<RemotePlaybackStream> find_live_stream(u64 stream_id);
     void forget_capture_source(u64 stream_id);
-
-    struct PendingRequest {
-        u64 stream_id { 0 };
-        RequestCompletion on_complete;
-    };
-
-    struct PendingStream {
-        NonnullRefPtr<PlaybackStream::CreatePromise> promise;
-        NonnullRefPtr<OutputSession> session;
-        PlaybackStream::AudioDataRequestCallback callback;
-        OutputState initial_state { OutputState::Suspended };
-        u32 target_latency_ms { 0 };
-    };
 
     struct PendingRecordStream {
         NonnullRefPtr<RecordStream::CreatePromise> promise;
@@ -141,9 +103,6 @@ private:
 
     Core::EventLoop& m_event_loop;
     u64 m_next_stream_id { 1 };
-    u64 m_next_request_id { 1 };
-    HashMap<u64, PendingStream> m_pending_streams;
-    HashMap<u64, PendingRequest> m_pending_requests;
     AudioDeviceListCallback m_on_device_list;
     HashMap<u64, CaptureSource> m_capture_sources;
     bool m_is_dead { false };
@@ -151,7 +110,6 @@ private:
     // Streams register themselves for their lifetime; the pump takes a reference only if one is still alive.
     Mutex m_pump_mutex;
     ConditionVariable m_pump_condition { m_pump_mutex };
-    Vector<RemotePlaybackStream*> m_streams;
     Vector<RemoteRecordStream*> m_record_streams;
     HashMap<u64, SharedAudioFrameRing> m_capture_rings;
     bool m_pump_should_exit { false };

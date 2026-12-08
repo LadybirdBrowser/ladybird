@@ -17,8 +17,7 @@
 #include <unistd.h>
 
 // The AudioServer that the unit tests of the Rust client of LibAudio play through, hosted on the event loop of the
-// calling thread as TestRemotePlaybackStream.cpp hosts it. Libraries/LibAudio/Rust/src/test_support.rs declares these
-// functions.
+// calling thread. Libraries/LibAudio/Rust/src/test_support.rs declares these functions.
 
 #define TEST_HOOK __attribute__((visibility("default")))
 

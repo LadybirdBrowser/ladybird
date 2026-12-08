@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The outputs that sinks open through the AudioServer, which these tests host as Tests/AudioServer's
-// TestRemotePlaybackStream.cpp does.
+// The outputs that sinks open through the AudioServer, which these tests host.
 
 use super::*;
 use crate::sinks::audio_playback_sink::AudioPlaybackSink;
