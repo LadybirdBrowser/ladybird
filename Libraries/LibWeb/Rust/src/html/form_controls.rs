@@ -109,20 +109,6 @@ pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
         .map_or(0, ak::Utf16String::into_raw)
 }
 
-/// Invokes the reset algorithm of `element`, a resettable element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    reset_algorithm(&mut main_thread, element);
-}
-
 /// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///

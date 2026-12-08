@@ -3498,10 +3498,13 @@ impl TreeBuilder {
         // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
         // AD-HOC: DOM node construction stays on the C++ side of LibWeb, so this step crosses the FFI boundary.
         // NB: An element is not associated with a form element that was replaced with its children as part of
-        //     sanitization, see step 21 of "create an element for the token".
+        //     sanitization, nor while the parser's fragment context element is non-null, see step 22 of "create an
+        //     element for the token", so the form element is null then.
         let form_element = self
             .form_element
-            .filter(|form_element| !self.insertion_target_redirection_map.contains_key(form_element))
+            .filter(|form_element| {
+                !self.parsing_fragment && !self.insertion_target_redirection_map.contains_key(form_element)
+            })
             .unwrap_or(0);
         let parsing_template_contents = self.parsing_template_contents();
         unsafe {

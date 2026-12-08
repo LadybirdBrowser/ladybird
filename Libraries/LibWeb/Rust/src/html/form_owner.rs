@@ -873,20 +873,9 @@ fn is_inclusive_ancestor(ancestor: NodeRef, node: NodeRef) -> bool {
 }
 
 /// Associates `element`, which the HTML parser creates, with `form`, the element pointed to by the form element
-/// pointer, and sets its parser inserted flag, for C++.
+/// pointer, and sets its parser inserted flag.
 /// https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_associate_with_parser_form(element: &NodeCell, form: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: See above.
-    let form = unsafe { NodeRef::from_cell(form, &main_thread) };
-    associate(&mut main_thread, element, Some(form));
-    set_parser_inserted_flag(&mut main_thread, element, true);
+pub(crate) fn associate_with_parser_form(main_thread: &mut MainThread<'_>, element: NodeRef, form: NodeRef) {
+    associate(main_thread, element, Some(form));
+    set_parser_inserted_flag(main_thread, element, true);
 }
