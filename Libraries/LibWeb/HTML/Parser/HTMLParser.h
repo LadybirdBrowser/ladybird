@@ -132,8 +132,8 @@ public:
     SanitizerConfiguration const* sanitizer_configuration() const { return m_sanitizer_configuration.has_value() ? &*m_sanitizer_configuration : nullptr; }
     void set_sanitizer_configuration(SanitizerConfiguration const&);
 
-    void configure_element_created_by_rust_parser(DOM::Element&);
-    GC::Ref<DOM::Element> create_element_for_rust_parser(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, bool had_duplicate_attribute, GC::Ptr<HTMLFormElement>, bool parsing_template_contents);
+    // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+    GC::Ref<DOM::Element> create_element_for(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, Optional<Utf16View> is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute);
     void set_script_source_line_from_rust_parser(DOM::Element&, size_t source_line_number);
     void mark_script_already_started_from_rust_parser(HTMLScriptElement&);
     static void prepare_script_element(HTMLOrSVGScriptElement&);
@@ -189,8 +189,6 @@ private:
     void start_the_speculative_html_parser();
     // https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
     void stop_the_speculative_html_parser();
-
-    GC::Ref<DOM::Element> create_element_for(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent);
 
     void execute_pending_parsing_blocking_script();
     void did_run();

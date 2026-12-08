@@ -61,6 +61,12 @@ use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
+use crate::html::form_controls::is_resettable;
+use crate::html::form_controls::reset_algorithm;
+use crate::html::form_owner::associate_with_parser_form;
+use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::form_owner::is_form_associated_element;
+use crate::html::form_owner::is_listed;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
 use crate::html::presentational_hints::attribute;
@@ -151,7 +157,9 @@ unsafe extern "C" {
     fn ladybird_html_parser_handle_element_popped(element: usize);
     fn ladybird_html_parser_set_script_source_line(parser: Host, element: usize, source_line_number: usize);
     fn ladybird_html_parser_mark_script_already_started(parser: Host, element: usize);
-    fn ladybird_html_parser_create_element(
+    /// Runs steps 3 to 20 of "create an element for the token" but step 8, whose result `is` gives, for the token
+    /// with the given tag name and attributes and the parser `parser`, and gives the element.
+    fn web_html_parser_create_element_for_the_token(
         parser: Host,
         intended_parent: usize,
         namespace_: RustFfiHtmlNamespace,
@@ -160,10 +168,10 @@ unsafe extern "C" {
         local_name: usize,
         attributes: *const RustFfiHtmlParserAttribute,
         attribute_count: usize,
+        is: Option<&RustFfiHtmlUtf16View>,
+        has_disabled_attribute: bool,
         had_duplicate_attribute: bool,
-        form_element: usize,
-        parsing_template_contents: bool,
-    ) -> usize;
+    ) -> NonNull<NodeCell>;
     fn ladybird_html_parser_attach_declarative_shadow_root(
         host: usize,
         mode: RustFfiHtmlShadowRootMode,
@@ -195,6 +203,104 @@ unsafe extern "C" {
 unsafe fn node_from_handle(handle: usize, main_thread: &MainThread<'_>) -> NodeRef {
     // SAFETY: Guaranteed by the caller.
     unsafe { NodeRef::from_cell(&*(handle as *const NodeCell), main_thread) }
+}
+
+/// The value of the attribute of the token named `name`, if it has one.
+fn token_attribute_value<'a>(
+    attributes: &'a [RustFfiHtmlParserAttribute],
+    name: &str,
+) -> Option<&'a RustFfiHtmlUtf16View> {
+    attributes
+        .iter()
+        // SAFETY: Tree construction passes attributes whose local names are live strings.
+        .find(|attribute| units_equal_ascii(unsafe { ak::utf16_string_units(&attribute.local_name) }, name))
+        .map(|attribute| &attribute.value)
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+///
+/// # Safety
+///
+/// Tree construction calls this on the main thread with live nodes and as many live attributes as it says.
+#[allow(clippy::too_many_arguments, reason = "the signature that tree construction calls")]
+unsafe extern "C" fn create_an_element_for_the_token(
+    parser: Host,
+    intended_parent: usize,
+    namespace_: RustFfiHtmlNamespace,
+    namespace_uri_ptr: *const u16,
+    namespace_uri_len: usize,
+    local_name: usize,
+    attributes: *const RustFfiHtmlParserAttribute,
+    attribute_count: usize,
+    had_duplicate_attribute: bool,
+    form_element: usize,
+    parsing_template_contents: bool,
+) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let token_attributes = unsafe { ak::slice_from_raw_parts(attributes, attribute_count) };
+
+    // 8. Let is be the value of the "is" attribute in token, if such an attribute exists; otherwise null.
+    let is = token_attribute_value(token_attributes, "is");
+    let has_disabled_attribute = token_attribute_value(token_attributes, "disabled").is_some();
+
+    // NB: C++ runs the other steps up to step 20, which make the element and can run script.
+    // SAFETY: Guaranteed by the caller. The attributes and their strings live across the call.
+    let element = unsafe {
+        web_html_parser_create_element_for_the_token(
+            parser,
+            intended_parent,
+            namespace_,
+            namespace_uri_ptr,
+            namespace_uri_len,
+            local_name,
+            attributes,
+            attribute_count,
+            is,
+            has_disabled_attribute,
+            had_duplicate_attribute,
+        )
+    };
+
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: C++ gives a live element, and the caller passes live nodes.
+    let (element, intended_parent) = unsafe {
+        (
+            NodeRef::from_cell(element.as_ref(), &main_thread),
+            node_from_handle(intended_parent, &main_thread),
+        )
+    };
+    let is_form_associated_element_but_not_custom =
+        is_form_associated_element(element) && !is_form_associated_custom_element(element);
+
+    // 21. If element is a resettable element and not a form-associated custom element, then invoke its reset
+    //     algorithm. (This initializes the element's value and checkedness based on the element's attributes.)
+    if is_form_associated_element_but_not_custom && is_resettable(element) {
+        reset_algorithm(&mut main_thread, element);
+    }
+
+    // 22. If element is a form-associated element and not a form-associated custom element, the form element pointer
+    //     is not null, the parser is not parsing template contents, the parser's fragment context element is null,
+    //     element is either not listed or doesn't have a form attribute, the intendedParent is in the same tree as
+    //     the element pointed to by the form element pointer, and the parser's insertion target redirection map[the
+    //     element pointed to by the form element pointer] does not exist, then associate element with the form
+    //     element pointed to by the form element pointer and set element's parser inserted flag.
+    // NB: Tree construction passes a null form element if the parser's fragment context element is non-null or the
+    //     insertion target redirection map has an entry for the element pointed to by the form element pointer.
+    if form_element != 0 && !parsing_template_contents && is_form_associated_element_but_not_custom {
+        // SAFETY: The caller passes live nodes.
+        let form = unsafe { node_from_handle(form_element, &main_thread) };
+        let has_form_attribute = element
+            .read(&main_thread)
+            .as_element()
+            .is_some_and(|element| has_attribute(element, "form"));
+        if (!is_listed(element) || !has_form_attribute) && intended_parent.root() == form.root() {
+            associate_with_parser_form(&mut main_thread, element, form);
+        }
+    }
+
+    // 23. Return element.
+    handle_of(Some(element))
 }
 
 /// The handle of `node`, for tree construction, or 0 for none.
@@ -599,7 +705,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     parent_node,
     element_cannot_be_inserted,
     node_index,
-    create_element: ladybird_html_parser_create_element,
+    create_element: create_an_element_for_the_token,
     append_child,
     insert_node,
     reinsert_last_node,

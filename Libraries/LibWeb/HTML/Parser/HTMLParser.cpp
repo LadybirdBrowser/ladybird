@@ -119,7 +119,7 @@ extern "C" u8 ladybird_html_parser_sanitizer_action(void*, size_t);
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
 extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
 extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t);
-extern "C" size_t ladybird_html_parser_create_element(void*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, RustFfiHtmlParserAttribute const*, size_t, bool, size_t, bool);
+extern "C" DOM::Element* web_html_parser_create_element_for_the_token(void*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, RustFfiHtmlParserAttribute const*, size_t, RustFfiHtmlUtf16View const*, bool, bool);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
 struct FragmentFastPathBuilder;
@@ -328,51 +328,6 @@ void HTMLParser::set_sanitizer_configuration(SanitizerConfiguration const& confi
 void HTMLParser::abort(UpdateReadiness update_readiness)
 {
     Parser::rust_html_parser_abort(m_rust_parser, update_readiness == UpdateReadiness::Yes);
-}
-
-void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)
-{
-    // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
-    auto* script_element = as_if<HTMLOrSVGScriptElement>(element);
-    if (!script_element)
-        return;
-
-    if (!m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
-        script_element->set_parser_document(Badge<HTMLParser> {}, document());
-    if (m_scripting_mode != ParserScriptingMode::Fragment)
-        script_element->set_force_async(Badge<HTMLParser> {}, false);
-    if (m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
-        script_element->set_already_started(Badge<HTMLParser> {}, true);
-}
-
-GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, bool had_duplicate_attribute, GC::Ptr<HTMLFormElement> form_element, bool parsing_template_contents)
-{
-    auto element = create_element_for(local_name, attributes, namespace_, intended_parent);
-    configure_element_created_by_rust_parser(element);
-
-    // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is done.
-    if (had_duplicate_attribute)
-        element->set_had_duplicate_attribute_during_tokenization({});
-
-    // 22. If element is a form-associated element and not a form-associated custom element, the form element pointer
-    //     is not null, the parser is not parsing template contents, the parser's fragment context element is null,
-    //     element is either not listed or doesn't have a form attribute, the intendedParent is in the same tree as
-    //     the element pointed to by the form element pointer, and the parser's insertion target redirection map[the
-    //     element pointed to by the form element pointer] does not exist, then associate element with the form
-    //     element pointed to by the form element pointer and set element's parser inserted flag.
-    // NB: The Rust tree builder passes a null form element if the insertion target redirection map has an entry for
-    //     the element pointed to by the form element pointer.
-    if (form_element && !parsing_template_contents && !m_parsing_fragment) {
-        auto* html_element = as_if<HTML::HTMLElement>(*element);
-        if (html_element && html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
-            if ((!html_element->is_listed() || !html_element->has_attribute(HTML::AttributeNames::form))
-                && &intended_parent.root() == &form_element->root()) {
-                DOM::RustFFI::rust_html_associate_with_parser_form(html_element, form_element.ptr());
-            }
-        }
-    }
-
-    return element;
 }
 
 void HTMLParser::prepare_script_element(HTMLOrSVGScriptElement& script)
@@ -788,7 +743,8 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent)
+// NB: Rust/src/html/parser.rs runs step 8, whose result is_attribute gives, and steps 21 to 23.
+GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, Optional<Utf16View> is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute)
 {
     // 1. If the active speculative HTML parser is not null, then return the result of creating a speculative mock element given namespace, token's tag name, and token's attributes.
     // The active speculative HTML parser runs synchronously to completion, so it is null whenever the real parser
@@ -804,14 +760,6 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
 
     // 4. Let localName be token's tag name.
 
-    auto attribute_value = [&](Utf16FlyString const& name) -> Optional<Utf16View> {
-        for (auto const& attribute : attributes) {
-            if (attribute.local_name == name.raw_identity())
-                return utf16_view_from_ffi(attribute.value);
-        }
-        return {};
-    };
-
     // 5. Let sanitizerConfig be the parser's parser sanitizer configuration.
     auto const* sanitizer_config = sanitizer_configuration();
 
@@ -825,7 +773,7 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
 
     // 8. Let is be the value of the "is" attribute in token, if such an attribute exists; otherwise null.
     Optional<Utf16FlyString> is_value;
-    if (auto is_attribute = attribute_value(AttributeNames::is); is_attribute.has_value())
+    if (is_attribute.has_value())
         is_value = Utf16FlyString::from_utf16(*is_attribute);
 
     // 9. If is is non-null, sanitizerConfig is non-null, and the result of checking if a sanitizer config allows an
@@ -888,7 +836,7 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
     if (!m_parsing_fragment && local_name == HTML::TagNames::link && namespace_ == Namespace::HTML) {
         auto& link_element = as<HTMLLinkElement>(*element);
         link_element.set_parser_document(Badge<HTMLParser> {}, document);
-        link_element.set_was_enabled_when_created_by_parser(Badge<HTMLParser> {}, !attribute_value(HTML::AttributeNames::disabled).has_value());
+        link_element.set_was_enabled_when_created_by_parser(Badge<HTMLParser> {}, !has_disabled_attribute);
     }
 
     // AD-HOC: Let style elements know which document they were originally parsed for.
@@ -964,20 +912,20 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
     // FIXME: 20. If element has an xmlns attribute in the XMLNS namespace whose value is not exactly the same as the element's namespace, that is a parse error.
     //            Similarly, if element has an xmlns:xlink attribute in the XMLNS namespace whose value is not the XLink Namespace, that is a parse error.
 
-    if (auto* html_element = as_if<HTML::HTMLElement>(*element)) {
-        if (html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
-            // 21. If element is a resettable element and not a form-associated custom element, then invoke its reset algorithm.
-            //     (This initializes the element's value and checkedness based on the element's attributes.)
-            // NB: libweb_rust invokes the reset algorithm, which the class of the element defines in either language, see
-            //     Rust/src/html/form_controls.rs.
-            if (html_element->is_resettable())
-                DOM::RustFFI::rust_html_run_reset_algorithm(html_element);
-        }
+    // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
+    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(*element)) {
+        if (!m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_parser_document(Badge<HTMLParser> {}, parser_document);
+        if (m_scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_force_async(Badge<HTMLParser> {}, false);
+        if (m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_already_started(Badge<HTMLParser> {}, true);
     }
 
-    // NB: Step 21 (parser form association) is performed by create_element_for_rust_parser().
+    // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is done.
+    if (had_duplicate_attribute)
+        element->set_had_duplicate_attribute_during_tokenization({});
 
-    // 23. Return element.
     return element;
 }
 
@@ -1713,17 +1661,13 @@ extern "C" void ladybird_html_parser_mark_script_already_started(void* parser, s
         parser_from_html_parser_ffi(parser).mark_script_already_started_from_rust_parser(*script);
 }
 
-extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, bool had_duplicate_attribute, size_t form_element, bool parsing_template_contents)
+extern "C" DOM::Element* web_html_parser_create_element_for_the_token(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, RustFfiHtmlUtf16View const* is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute)
 {
-    auto& html_parser = parser_from_html_parser_ffi(parser);
-    auto local_name = Utf16FlyString::from_raw(local_name_raw);
-    auto& intended_parent_node = node_from_html_parser_ffi(intended_parent);
-    GC::Ptr<HTMLFormElement> form_element_ptr;
-    if (form_element)
-        form_element_ptr = as<HTMLFormElement>(node_from_html_parser_ffi(form_element));
-    auto element = html_parser.create_element_for_rust_parser(local_name, { attributes, attribute_count }, namespace_from_html_parser_ffi(namespace_, namespace_uri_ptr, namespace_uri_len), intended_parent_node, had_duplicate_attribute, form_element_ptr, parsing_template_contents);
-
-    return reinterpret_cast<size_t>(element.ptr());
+    auto namespace_uri = namespace_from_html_parser_ffi(namespace_, namespace_uri_ptr, namespace_uri_len);
+    Optional<Utf16View> is_value;
+    if (is_attribute)
+        is_value = utf16_view_from_ffi(*is_attribute);
+    return parser_from_html_parser_ffi(parser).create_element_for(Utf16FlyString::from_raw(local_name_raw), { attributes, attribute_count }, namespace_uri, node_from_html_parser_ffi(intended_parent), is_value, has_disabled_attribute, had_duplicate_attribute).ptr();
 }
 
 extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script);
