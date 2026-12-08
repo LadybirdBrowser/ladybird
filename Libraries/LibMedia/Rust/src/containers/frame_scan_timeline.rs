@@ -127,23 +127,6 @@ fn duration_from_ticks(ticks: u64) -> Duration {
     Duration::from_time_units(ticks as i64, 1, FRAME_DURATION_TIMEBASE as u32)
 }
 
-fn lower_bound_index<T, Needle: Copy>(haystack: &[T], needle: Needle, comparator: impl Fn(&T, Needle) -> i32) -> usize {
-    let mut low: usize = 0;
-    let mut high = haystack.len();
-
-    while low < high {
-        let middle = low.wrapping_add(high.wrapping_sub(low) / 2);
-
-        if comparator(&haystack[middle], needle) < 0 {
-            low = middle.wrapping_add(1);
-        } else {
-            high = middle;
-        }
-    }
-
-    low
-}
-
 fn multiply_divide_would_overflow(multiplicand: u64, multiplier: u64, divisor: u64) -> bool {
     assert!(divisor != 0);
     let product = u128::from(multiplicand).wrapping_mul(u128::from(multiplier));
@@ -157,13 +140,7 @@ fn multiply_divide(multiplicand: u64, multiplier: u64, divisor: u64) -> u64 {
 }
 
 fn find_containing_byte_range(byte_ranges: &[ByteRange], byte_position: usize) -> Option<ByteRange> {
-    let index = lower_bound_index(
-        byte_ranges,
-        byte_position,
-        |range: &ByteRange, position: usize| {
-            if range.end <= position { -1 } else { 1 }
-        },
-    );
+    let index = byte_ranges.partition_point(|range| range.end <= byte_position);
     if index >= byte_ranges.len() || byte_position < byte_ranges[index].start {
         return None;
     }
@@ -649,13 +626,9 @@ impl FrameScanTimeline {
         byte_ranges: &[ByteRange],
     ) {
         for byte_range in byte_ranges {
-            let first_range_index = lower_bound_index(
-                &state.scanned_ranges,
-                byte_range.start,
-                |range: &ScannedByteRange, position: usize| {
-                    if range.byte_start < position { -1 } else { 1 }
-                },
-            );
+            let first_range_index = state
+                .scanned_ranges
+                .partition_point(|range| range.byte_start < byte_range.start);
 
             let search_start = max(byte_range.start, self.first_frame_position);
             let mut search_end = byte_range.end;
