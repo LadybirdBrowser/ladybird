@@ -16,14 +16,14 @@ use crate::playback_session::PlaybackSession;
 use crate::sinks::audio_output_factory::AudioOutputFactory;
 use crate::thread_pool;
 use crate::video_presentation::video_presentation_server_connection::VideoPresentationServerConnection;
-use ak::error::{Error, ErrorOr};
+use ak::error::ErrorOr;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::output_session::OutputSession;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping, WritableSharedMemoryMapping};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
-use libipc_rust::transport::{Transport, TransportCallback};
-use libipc_rust::wire::{EndpointMessage, Misbehavior};
+use libipc_rust::transport::Transport;
+use libipc_rust::wire::Misbehavior;
 use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
 use libmedia_rust::codec_id::{ALL_CODEC_IDS, CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
@@ -41,14 +41,6 @@ use std::sync::Arc;
 
 pub type ClientConnection = Connection<media_server_endpoint::Endpoint, media_client::Endpoint>;
 type ClientDispatcherSlot = DispatcherSlot<media_server_endpoint::Endpoint, media_client::Endpoint>;
-
-// The Browser holds the controller connection and brokers the one renderer connection. The server serves that
-// one renderer, so it exits when either connection goes away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Controller,
-    Renderer,
-}
 
 struct VideoPresentationChannel {
     channel_id: u64,
@@ -80,41 +72,27 @@ pub struct ProcessHooks {
     pub create_audio_output_factory: fn(audio_output_session: &Arc<OutputSession>) -> Arc<AudioOutputFactory>,
 }
 
+// A renderer's connection, which the controller brokers. The server serves its renderers, so it exits when the last
+// one goes away.
 pub struct ConnectionFromClient {
-    weak_self: LoopBoundWeak<ConnectionFromClient>,
-    client_id: i32,
-    process_hooks: ProcessHooks,
-    event_loop: EventLoopHandle,
-    connection: Arc<ClientConnection>,
-    dispatcher: ClientDispatcherSlot,
-
-    role: Role,
-
-    transport_requests: RefCell<HashMap<u64, TransportRequest>>,
-    next_transport_request_id: Cell<u64>,
+    next_video_presentation_channel_id: Cell<u64>,
+    video_presentation_connection: RefCell<Option<VideoPresentationChannel>>,
+    media_streams: RefCell<HashMap<u64, Arc<IncrementallyPopulatedStream>>>,
+    playback_sessions: RefCell<HashMap<u64, Rc<PlaybackSession>>>,
 
     thread_pool_work_limit: thread_pool::WorkLimit,
 
-    playback_sessions: RefCell<HashMap<u64, Rc<PlaybackSession>>>,
-    media_streams: RefCell<HashMap<u64, Arc<IncrementallyPopulatedStream>>>,
-    video_presentation_connection: RefCell<Option<VideoPresentationChannel>>,
-    next_video_presentation_channel_id: Cell<u64>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RequestedServer {
-    AudioServer,
-    VideoDecoderServer,
-}
-
-struct TransportRequest {
-    server: RequestedServer,
-    callback: TransportCallback,
-}
-
-struct RendererConnection {
-    handle: TransportHandle,
+    dispatcher: ClientDispatcherSlot,
+    connection: Arc<ClientConnection>,
+    event_loop: EventLoopHandle,
+    process_hooks: ProcessHooks,
     client_id: i32,
+    weak_self: LoopBoundWeak<ConnectionFromClient>,
+}
+
+pub(crate) struct RendererConnection {
+    pub(crate) handle: TransportHandle,
+    pub(crate) client_id: i32,
 }
 
 struct DecodedAudioSamples {
@@ -137,7 +115,6 @@ impl ConnectionFromClient {
     // The messages of the connection are dispatched on the event loop, whose thread this must be.
     pub fn create(
         transport: Transport,
-        role: Role,
         event_loop: EventLoopHandle,
         process_hooks: ProcessHooks,
     ) -> Rc<ConnectionFromClient> {
@@ -155,9 +132,6 @@ impl ConnectionFromClient {
                 event_loop,
                 connection,
                 dispatcher,
-                role,
-                transport_requests: RefCell::new(HashMap::new()),
-                next_transport_request_id: Cell::new(1),
                 thread_pool_work_limit: thread_pool::WorkLimit::new(MAXIMUM_THREAD_POOL_WORK_PER_CLIENT),
                 playback_sessions: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
@@ -173,16 +147,8 @@ impl ConnectionFromClient {
         self.client_id
     }
 
-    pub fn role(&self) -> Role {
-        self.role
-    }
-
     pub fn is_open(&self) -> bool {
         self.connection.is_open()
-    }
-
-    fn post<Message: EndpointMessage<Endpoint = media_client::Endpoint>>(&self, message: Message) {
-        let _ = self.connection.post(message);
     }
 
     fn dispatch(self: &Rc<Self>) {
@@ -193,54 +159,14 @@ impl ConnectionFromClient {
     fn die(&self) {
         let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(&self.client_id));
         // A renderer can be connected while the previous one is going away, and the server must stay up for it.
-        let a_renderer_remains = CONNECTIONS
-            .with_borrow(|connections| connections.values().any(|connection| connection.role == Role::Renderer));
-        if self.role == Role::Controller || !a_renderer_remains {
+        let a_renderer_remains = CONNECTIONS.with_borrow(|connections| !connections.is_empty());
+        if !a_renderer_remains {
             (self.process_hooks.terminate_immediately)(0);
         }
         drop(connection);
     }
 
-    // Controller only: asks the Browser for this server's connection to the AudioServer. The callback runs on this
-    // thread when the answer arrives.
-    pub fn request_audio_server_transport(&self, callback: TransportCallback) {
-        assert!(self.role == Role::Controller);
-        let request_id = self.add_transport_request(RequestedServer::AudioServer, callback);
-        self.post(client_messages::RequestAudioServerConnection { request_id });
-    }
-
-    // Controller only: asks the Browser for this server's connection to its VideoDecoderServer. The Browser answers
-    // once it has one, and the callback runs on this thread when the answer arrives.
-    pub fn request_video_decoder_server_transport(&self, callback: TransportCallback) {
-        assert!(self.role == Role::Controller);
-        let request_id = self.add_transport_request(RequestedServer::VideoDecoderServer, callback);
-        self.post(client_messages::RequestVideoDecoderServerConnection { request_id });
-    }
-
-    fn add_transport_request(&self, server: RequestedServer, callback: TransportCallback) -> u64 {
-        let request_id = self.next_transport_request_id.get();
-        self.next_transport_request_id.set(request_id.wrapping_add(1));
-        self.transport_requests
-            .borrow_mut()
-            .insert(request_id, TransportRequest { server, callback });
-        request_id
-    }
-
-    // Takes the request only if it was made for the given server.
-    fn take_transport_request(&self, request_id: u64, server: RequestedServer) -> Option<TransportCallback> {
-        let mut transport_requests = self.transport_requests.borrow_mut();
-        if transport_requests.get(&request_id)?.server != server {
-            return None;
-        }
-        transport_requests.remove(&request_id).map(|request| request.callback)
-    }
-
-    pub fn report_unresponsive_video_decoder_server(&self) {
-        assert!(self.role == Role::Controller);
-        self.post(client_messages::VideoDecoderServerUnresponsive);
-    }
-
-    fn create_renderer_connection(
+    pub(crate) fn create_renderer_connection(
         event_loop: &EventLoopHandle,
         process_hooks: ProcessHooks,
     ) -> ErrorOr<RendererConnection> {
@@ -248,7 +174,7 @@ impl ConnectionFromClient {
         let handle = TransportHandle(remote_handle);
 
         // The static connection map owns this connection until its peer disconnects.
-        let client = ConnectionFromClient::create(local_transport, Role::Renderer, event_loop.clone(), process_hooks);
+        let client = ConnectionFromClient::create(local_transport, event_loop.clone(), process_hooks);
 
         Ok(RendererConnection {
             handle,
@@ -256,14 +182,7 @@ impl ConnectionFromClient {
         })
     }
 
-    fn verify_renderer_role(&self) -> Result<(), Misbehavior> {
-        if self.role == Role::Renderer {
-            return Ok(());
-        }
-        Err(Misbehavior("Only the renderer may use media sessions"))
-    }
-
-    fn install_video_presentation_channel(&self, handle: TransportHandle) {
+    pub(crate) fn install_video_presentation_channel(&self, handle: TransportHandle) {
         let transport = match Transport::from_handle(handle.0) {
             Ok(transport) => transport,
             Err(error) => {
@@ -422,94 +341,6 @@ fn create_and_map_shared_buffer(
 }
 
 impl media_server::Handler for Rc<ConnectionFromClient> {
-    fn connect_new_client(
-        &mut self,
-        _: messages::ConnectNewClient,
-    ) -> Result<messages::ConnectNewClientResponse, Misbehavior> {
-        if self.role != Role::Controller {
-            return Err(Misbehavior("Only the controller may connect a new media client"));
-        }
-
-        let connection = match ConnectionFromClient::create_renderer_connection(&self.event_loop, self.process_hooks) {
-            Ok(connection) => connection,
-            Err(error) => {
-                ak::dbgln!("Failed to connect a media client: {}", error);
-                return Ok(messages::ConnectNewClientResponse {
-                    handle: None,
-                    client_id: -1,
-                });
-            }
-        };
-        Ok(messages::ConnectNewClientResponse {
-            handle: Some(connection.handle),
-            client_id: connection.client_id,
-        })
-    }
-
-    fn audio_server_connection_ready(
-        &mut self,
-        message: messages::AudioServerConnectionReady,
-    ) -> Result<(), Misbehavior> {
-        if self.role != Role::Controller {
-            return Err(Misbehavior("Only the controller may connect an audio server"));
-        }
-        let callback = self.take_transport_request(message.request_id, RequestedServer::AudioServer);
-        let Some(callback) = callback else {
-            return Err(Misbehavior("An audio server connection answered no request"));
-        };
-        let Some(handle) = message.handle else {
-            callback(Err(Error::from_string_literal(
-                "The Browser did not connect an audio server",
-            )));
-            return Ok(());
-        };
-        callback(Transport::from_handle(handle.0).map_err(Error::from));
-        Ok(())
-    }
-
-    fn video_decoder_server_connection_ready(
-        &mut self,
-        message: messages::VideoDecoderServerConnectionReady,
-    ) -> Result<(), Misbehavior> {
-        if self.role != Role::Controller {
-            return Err(Misbehavior("Only the controller may connect a video decoder server"));
-        }
-        let callback = self.take_transport_request(message.request_id, RequestedServer::VideoDecoderServer);
-        let Some(callback) = callback else {
-            return Err(Misbehavior("A video decoder server connection answered no request"));
-        };
-        let Some(handle) = message.handle else {
-            callback(Err(Error::from_string_literal(
-                "The Browser did not connect a video decoder server",
-            )));
-            return Ok(());
-        };
-        callback(Transport::from_handle(handle.0).map_err(Error::from));
-        Ok(())
-    }
-
-    fn connect_video_presentation_channel(
-        &mut self,
-        message: messages::ConnectVideoPresentationChannel,
-    ) -> Result<(), Misbehavior> {
-        if self.role != Role::Controller {
-            return Err(Misbehavior(
-                "Only the controller may connect a video presentation channel",
-            ));
-        }
-
-        let renderer = find_connection(message.client_id).filter(|renderer| renderer.role == Role::Renderer);
-        let Some(renderer) = renderer else {
-            ak::dbgln!(
-                "MediaServer: No renderer connection {} to take a video presentation channel",
-                message.client_id
-            );
-            return Ok(());
-        };
-        renderer.install_video_presentation_channel(message.handle);
-        Ok(())
-    }
-
     fn request_file_media_support(&mut self, message: messages::RequestFileMediaSupport) -> Result<(), Misbehavior> {
         let connection = self.connection.clone();
         let main_thread_event_loop = self.event_loop.clone();
@@ -559,7 +390,6 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn decode_audio_data(&mut self, message: messages::DecodeAudioData) -> Result<(), Misbehavior> {
-        self.verify_renderer_role()?;
         let data = message
             .data
             .shared_memory
@@ -607,7 +437,6 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn create_media_stream(&mut self, message: messages::CreateMediaStream) -> Result<(), Misbehavior> {
-        self.verify_renderer_role()?;
         let stream_id = message.stream_id;
         if self.media_streams.borrow().contains_key(&stream_id) {
             return Err(Misbehavior("Duplicate media stream ID"));
@@ -666,7 +495,6 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn create_playback_session(&mut self, message: messages::CreatePlaybackSession) -> Result<(), Misbehavior> {
-        self.verify_renderer_role()?;
         if self.playback_sessions.borrow().contains_key(&message.session_id) {
             return Err(Misbehavior("Duplicate playback session ID"));
         }

@@ -9,16 +9,16 @@
 #include <AK/Function.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/TransportHandle.h>
-#include <MediaServer/MediaClientEndpoint.h>
-#include <MediaServer/MediaServerEndpoint.h>
+#include <MediaServer/MediaServerControlClientEndpoint.h>
+#include <MediaServer/MediaServerControlEndpoint.h>
 
 namespace MediaClient {
 
 // The Browser's connection to a MediaServer it launched, over which it connects renderers to the server and answers
 // the server's requests for connections to other services.
 class MediaServerControllerClient final
-    : public IPC::ConnectionToServer<MediaClientEndpoint, MediaServerEndpoint>
-    , public MediaClientEndpoint {
+    : public IPC::ConnectionToServer<MediaServerControlClientEndpoint, MediaServerControlEndpoint>
+    , public MediaServerControlClientEndpoint {
     C_OBJECT_ABSTRACT(MediaServerControllerClient);
 
 public:
@@ -39,7 +39,6 @@ private:
     virtual void request_audio_server_connection(u64 request_id) override;
     virtual void request_video_decoder_server_connection(u64 request_id) override;
     virtual void video_decoder_server_unresponsive() override;
-    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
 };
 
 }

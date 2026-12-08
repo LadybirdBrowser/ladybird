@@ -11,5 +11,7 @@ pub use libmedia_rust::ipc_types::*;
 
 include!(concat!(env!("OUT_DIR"), "/MediaClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaServerEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/MediaServerControlEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/MediaServerControlClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/VideoDecoderClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/VideoDecoderServerEndpoint.rs"));

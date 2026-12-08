@@ -64,23 +64,6 @@ ErrorOr<OwnPtr<IPC::MessageBuffer>> ClientConnection::handle_raw(IPC::RawMessage
     return nullptr;
 }
 
-void ClientConnection::request_audio_server_connection(u64 request_id)
-{
-    dbgln("A MediaServer asked a non-controller for an AudioServer connection");
-    async_audio_server_connection_ready(request_id, OptionalNone {});
-}
-
-void ClientConnection::request_video_decoder_server_connection(u64 request_id)
-{
-    dbgln("A MediaServer asked a non-controller for a VideoDecoderServer connection");
-    async_video_decoder_server_connection_ready(request_id, OptionalNone {});
-}
-
-void ClientConnection::video_decoder_server_unresponsive()
-{
-    dbgln("A MediaServer reported an unresponsive VideoDecoderServer to a non-controller");
-}
-
 bool ClientConnection::post(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments)
 {
     auto message = IPC::adopt_encoded_message(bytes, attachments);
