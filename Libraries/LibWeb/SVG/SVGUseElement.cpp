@@ -234,7 +234,11 @@ void SVGUseElement::process_the_url(Optional<Utf16String> const& href)
 
 bool SVGUseElement::is_referenced_element_same_document() const
 {
-    return m_href->equals(document_containing_reference().base_url(), URL::ExcludeFragment::Yes);
+    auto const& document = document_containing_reference();
+    if (m_href->equals(document.base_url(), URL::ExcludeFragment::Yes))
+        return true;
+
+    return m_href->equals(document.url(), URL::ExcludeFragment::Yes);
 }
 
 void SVGUseElement::svg_element_changed(SVGElement& svg_element)

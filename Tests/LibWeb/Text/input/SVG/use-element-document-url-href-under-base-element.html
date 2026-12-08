@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<base href="not-the-document-url/">
+<svg style="display: none">
+    <symbol id="target"><rect width="10" height="10" /></symbol>
+    <use />
+</svg>
+<script>
+    test(() => {
+        const use = document.querySelector("use");
+        use.setAttribute("href", location.href.split("#")[0] + "#target");
+        const width = internals.getShadowRoot(use).querySelector("rect")?.getAttribute("width") ?? "none";
+        println(`Href naming the document URL under a base element: width of the cloned rect: ${width}`);
+    });
+</script>
