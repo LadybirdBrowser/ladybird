@@ -7,9 +7,9 @@ enum DOMParserSupportedType {
 };
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
-[Exposed=Window, RustBindings]
+[Exposed=Window, ImplementedIn=Rust]
 interface DOMParser {
-    [ImplementedIn=Rust] constructor();
+    constructor();
 
-    [ImplementedIn=Rust] Document parseFromString((TrustedHTML or DOMString) string, DOMParserSupportedType type);
+    Document parseFromString((TrustedHTML or DOMString) string, DOMParserSupportedType type);
 };
