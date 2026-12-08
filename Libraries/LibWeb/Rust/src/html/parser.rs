@@ -19,9 +19,12 @@
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use ak::Utf16View;
+use libgc_api::Visitor;
+use libgc_api::capi::GCVisitor;
 use libweb_html_tokenizer::RustFfiTokenizerHandle;
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
@@ -37,13 +40,20 @@ use libweb_html_tokenizer::parser::TreeHost;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use libweb_html_tokenizer::tokenizer::State;
 
+use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
+use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::remove::remove;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::template::set_template_contents;
+use crate::html::template::template_contents;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -123,7 +133,6 @@ unsafe extern "C" {
     fn ladybird_html_parser_document_is_iframe_srcdoc_document(parser: Host) -> bool;
     fn ladybird_html_parser_log_parse_error(parser: Host, message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
-    fn ladybird_html_parser_visit_node(visitor: *mut c_void, node: usize);
     fn ladybird_html_parser_create_document_type(
         parser: Host,
         name: RustFfiHtmlUtf16View,
@@ -138,13 +147,9 @@ unsafe extern "C" {
         local_name: usize,
         value: RustFfiHtmlUtf16View,
     );
-    fn ladybird_html_parser_remove_node(node: usize);
     fn ladybird_html_parser_handle_element_popped(element: usize);
     fn ladybird_html_parser_set_script_source_line(parser: Host, element: usize, source_line_number: usize);
     fn ladybird_html_parser_mark_script_already_started(parser: Host, element: usize);
-    fn ladybird_html_parser_parent_node(node: usize) -> usize;
-    fn ladybird_html_parser_element_cannot_be_inserted(target_parent: usize, element: usize) -> bool;
-    fn ladybird_html_parser_node_index(node: usize) -> usize;
     fn ladybird_html_parser_create_element(
         parser: Host,
         intended_parent: usize,
@@ -167,7 +172,6 @@ unsafe extern "C" {
     );
     fn ladybird_html_parser_reinsert_last_node(parent: usize, offset: usize, last_node: usize);
     fn ladybird_html_parser_move_all_children(from: usize, to: usize);
-    fn ladybird_html_parser_template_content(element: usize) -> usize;
     fn ladybird_html_parser_attach_declarative_shadow_root(
         host: usize,
         mode: RustFfiHtmlShadowRootMode,
@@ -177,14 +181,155 @@ unsafe extern "C" {
         delegates_focus: bool,
         keep_custom_element_registry_null: bool,
     ) -> usize;
-    fn ladybird_html_parser_set_template_content(element: usize, content: usize);
-    fn ladybird_html_parser_is_shadow_host(node: usize) -> bool;
     fn ladybird_html_parser_sanitizer_action(parser: Host, element: usize) -> u8;
-    fn ladybird_html_parser_child_at_index(parent: usize, index: usize) -> usize;
-    fn ladybird_html_parser_declarative_shadow_root_attributes(element: usize) -> u32;
 }
 
-/// The DOM operations of tree construction, which C++ runs on the document of the C++ HTMLParser it is handed.
+/// The node whose handle tree construction has, `handle`.
+///
+/// # Safety
+///
+/// `handle` must be a live node.
+unsafe fn node_from_handle(handle: usize, main_thread: &MainThread<'_>) -> NodeRef {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { NodeRef::from_cell(&*(handle as *const NodeCell), main_thread) }
+}
+
+/// The handle of `node`, for tree construction, or 0 for none.
+fn handle_of(node: Option<NodeRef>) -> usize {
+    node.map_or(0, |node| core::ptr::from_ref(node.cell()).expose_provenance())
+}
+
+unsafe extern "C" fn visit_node(visitor: *mut c_void, node: usize) {
+    if let Some(node) = NonNull::new(core::ptr::with_exposed_provenance_mut::<c_void>(node)) {
+        // SAFETY: Tree construction passes the GC::Cell::Visitor it was handed, and live nodes.
+        unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()).visit_foreign_cell(node) };
+    }
+}
+
+unsafe extern "C" fn remove_node(node: usize) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let node = unsafe { node_from_handle(node, &main_thread) };
+    remove(&mut main_thread, node, true);
+}
+
+unsafe extern "C" fn parent_node(node: usize) -> usize {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    handle_of(unsafe { node_from_handle(node, &main_thread) }.parent())
+}
+
+unsafe extern "C" fn child_at_index(parent: usize, index: usize) -> usize {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let parent = unsafe { node_from_handle(parent, &main_thread) };
+    handle_of(core::iter::successors(parent.first_child(), |child| child.next_sibling()).nth(index))
+}
+
+unsafe extern "C" fn node_index(node: usize) -> usize {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    unsafe { node_from_handle(node, &main_thread) }
+        .read(&main_thread)
+        .index()
+}
+
+unsafe extern "C" fn is_shadow_host(node: usize) -> bool {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    unsafe { node_from_handle(node, &main_thread) }.shadow_root().is_some()
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
+// NB: The conditions of step 2.
+unsafe extern "C" fn element_cannot_be_inserted(target_parent: usize, element: usize) -> bool {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (target_parent, element) = unsafe {
+        (
+            node_from_handle(target_parent, &main_thread).read(&main_thread),
+            node_from_handle(element, &main_thread).read(&main_thread),
+        )
+    };
+
+    // - element's parent is non-null;
+    element.parent().is_some()
+        // - element is a host-including inclusive ancestor of targetParent; or
+        || element.is_host_including_inclusive_ancestor_of(target_parent)
+        // - targetParent is a Document node that already has an element child,
+        || (target_parent.node_type() == NodeType::DOCUMENT_NODE && target_parent.children().any(Node::is_element))
+}
+
+unsafe extern "C" fn template_content(element: usize) -> usize {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    handle_of(Some(template_contents(unsafe {
+        node_from_handle(element, &main_thread)
+    })))
+}
+
+unsafe extern "C" fn set_template_content(element: usize, content: usize) {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (element, content) = unsafe {
+        (
+            node_from_handle(element, &main_thread),
+            node_from_handle(content, &main_thread),
+        )
+    };
+    assert!(
+        content.document_fragment_core().is_some(),
+        "template contents are a DocumentFragment"
+    );
+    set_template_contents(element, content);
+}
+
+// NB: The shadowroot* attribute states of a template element, as the bit flags that tree construction takes.
+unsafe extern "C" fn declarative_shadow_root_attributes(element: usize) -> u32 {
+    // SAFETY: Tree construction calls this on the main thread.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let template = unsafe { node_from_handle(element, &main_thread) }
+        .read(&main_thread)
+        .as_element()
+        .expect("a template is an element");
+    let mut result = 0;
+    if let Some(mode) = attribute(template, "shadowrootmode") {
+        if equals_ignoring_case(mode.units(), "open") {
+            result |= 1;
+        } else if equals_ignoring_case(mode.units(), "closed") {
+            result |= 2;
+        }
+    }
+    if has_attribute(template, "shadowrootdelegatesfocus") {
+        result |= 1 << 2;
+    }
+    if has_attribute(template, "shadowrootserializable") {
+        result |= 1 << 3;
+    }
+    if attribute(template, "shadowrootslotassignment")
+        .is_some_and(|slot_assignment| equals_ignoring_case(slot_assignment.units(), "manual"))
+    {
+        result |= 1 << 4;
+    }
+    if has_attribute(template, "shadowrootclonable") {
+        result |= 1 << 5;
+    }
+    if has_attribute(template, "shadowrootcustomelementregistry") {
+        result |= 1 << 6;
+    }
+    result
+}
+
+/// The DOM operations of tree construction. The ones C++ runs take the C++ HTMLParser, whose document they build.
 static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     document_node: ladybird_html_parser_document_node,
     document_html_element: ladybird_html_parser_document_html_element,
@@ -192,30 +337,30 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     document_is_iframe_srcdoc_document: ladybird_html_parser_document_is_iframe_srcdoc_document,
     log_parse_error: ladybird_html_parser_log_parse_error,
     parse_errors_enabled: ladybird_html_parser_parse_errors_enabled,
-    visit_node: ladybird_html_parser_visit_node,
+    visit_node,
     create_document_type: ladybird_html_parser_create_document_type,
     create_comment: ladybird_html_parser_create_comment,
     insert_text: ladybird_html_parser_insert_text,
     add_missing_attribute: ladybird_html_parser_add_missing_attribute,
-    remove_node: ladybird_html_parser_remove_node,
+    remove_node,
     handle_element_popped: ladybird_html_parser_handle_element_popped,
     set_script_source_line: ladybird_html_parser_set_script_source_line,
     mark_script_already_started: ladybird_html_parser_mark_script_already_started,
-    parent_node: ladybird_html_parser_parent_node,
-    element_cannot_be_inserted: ladybird_html_parser_element_cannot_be_inserted,
-    node_index: ladybird_html_parser_node_index,
+    parent_node,
+    element_cannot_be_inserted,
+    node_index,
     create_element: ladybird_html_parser_create_element,
     append_child: ladybird_html_parser_append_child,
     insert_node: ladybird_html_parser_insert_node,
     reinsert_last_node: ladybird_html_parser_reinsert_last_node,
     move_all_children: ladybird_html_parser_move_all_children,
-    template_content: ladybird_html_parser_template_content,
+    template_content,
     attach_declarative_shadow_root: ladybird_html_parser_attach_declarative_shadow_root,
-    set_template_content: ladybird_html_parser_set_template_content,
-    is_shadow_host: ladybird_html_parser_is_shadow_host,
+    set_template_content,
+    is_shadow_host,
     sanitizer_action: ladybird_html_parser_sanitizer_action,
-    child_at_index: ladybird_html_parser_child_at_index,
-    declarative_shadow_root_attributes: ladybird_html_parser_declarative_shadow_root_attributes,
+    child_at_index,
+    declarative_shadow_root_attributes,
     set_script_text_from_parser: web_html_parser_set_script_text_from_parser,
 };
 

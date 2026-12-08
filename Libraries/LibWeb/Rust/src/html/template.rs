@@ -67,7 +67,7 @@ pub(crate) fn template_contents(template: NodeRef) -> NodeRef {
 }
 
 /// Sets the template contents of `template` to `contents`.
-fn set_template_contents(template: NodeRef, contents: NodeRef) {
+pub(crate) fn set_template_contents(template: NodeRef, contents: NodeRef) {
     template_core(&template).contents.set(Some(contents.pointer()));
 }
 
@@ -154,28 +154,4 @@ pub unsafe extern "C" fn rust_html_template_contents(template: &NodeCell) -> Non
     // SAFETY: The element is live.
     let template = unsafe { NodeRef::from_cell(template, &main_thread) };
     NonNull::from(template_contents(template).cell())
-}
-
-/// Sets the template contents of `template`, a template element, to `contents`, a DocumentFragment, for the HTML
-/// parser, which attaches a declarative shadow root in their place.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_template_contents(template: &NodeCell, contents: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (template, contents) = unsafe {
-        (
-            NodeRef::from_cell(template, &main_thread),
-            NodeRef::from_cell(contents, &main_thread),
-        )
-    };
-    assert!(
-        contents.document_fragment_core().is_some(),
-        "template contents are a DocumentFragment"
-    );
-    set_template_contents(template, contents);
 }

@@ -219,7 +219,6 @@ static Utf16String decode_html_parser_input(StringView input, StringView encodin
 
 extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const*, size_t);
 extern "C" bool ladybird_html_parser_parse_errors_enabled();
-extern "C" void ladybird_html_parser_visit_node(void*, size_t);
 extern "C" size_t ladybird_html_parser_document_node(void*);
 extern "C" size_t ladybird_html_parser_document_html_element(void*);
 extern "C" void ladybird_html_parser_set_document_quirks_mode(void*, RustFfiHtmlQuirksMode);
@@ -229,24 +228,15 @@ extern "C" size_t ladybird_html_parser_create_comment(void*, RustFfiHtmlUtf16Vie
 extern "C" void ladybird_html_parser_insert_text(size_t, size_t, RustFfiHtmlUtf16View, bool);
 extern "C" void ladybird_html_parser_add_missing_attribute(void*, size_t, size_t, RustFfiHtmlUtf16View);
 extern "C" u8 ladybird_html_parser_sanitizer_action(void*, size_t);
-extern "C" size_t ladybird_html_parser_child_at_index(size_t, size_t);
-extern "C" u32 ladybird_html_parser_declarative_shadow_root_attributes(size_t);
-extern "C" void ladybird_html_parser_remove_node(size_t);
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
 extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
 extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t);
-extern "C" size_t ladybird_html_parser_parent_node(size_t);
-extern "C" bool ladybird_html_parser_element_cannot_be_inserted(size_t, size_t);
-extern "C" size_t ladybird_html_parser_node_index(size_t);
 extern "C" size_t ladybird_html_parser_create_element(void*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, RustFfiHtmlParserAttribute const*, size_t, bool, size_t, bool);
 extern "C" void ladybird_html_parser_append_child(size_t, size_t);
 extern "C" void ladybird_html_parser_insert_node(size_t, size_t, size_t, bool);
 extern "C" void ladybird_html_parser_reinsert_last_node(size_t, size_t, size_t);
 extern "C" void ladybird_html_parser_move_all_children(size_t, size_t);
-extern "C" size_t ladybird_html_parser_template_content(size_t);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
-extern "C" void ladybird_html_parser_set_template_content(size_t, size_t);
-extern "C" bool ladybird_html_parser_is_shadow_host(size_t);
 
 namespace Parser {
 
@@ -2142,13 +2132,6 @@ extern "C" bool ladybird_html_parser_parse_errors_enabled()
     return HTML_PARSER_DEBUG;
 }
 
-extern "C" void ladybird_html_parser_visit_node(void* visitor, size_t node)
-{
-    if (node == 0)
-        return;
-    static_cast<GC::Cell::Visitor*>(visitor)->visit(node_from_html_parser_ffi(node));
-}
-
 static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len)
 {
     switch (namespace_) {
@@ -2412,44 +2395,6 @@ extern "C" u8 ladybird_html_parser_sanitizer_action(void* parser, size_t element
     return to_underlying(sanitizer_action_for_element_name(dom_element.local_name(), dom_element.namespace_uri(), *sanitizer_config));
 }
 
-extern "C" size_t ladybird_html_parser_child_at_index(size_t parent, size_t index)
-{
-    auto& parent_node = node_from_html_parser_ffi(parent);
-    if (index >= parent_node.child_count())
-        return 0;
-    return reinterpret_cast<size_t>(parent_node.child_at_index(index));
-}
-
-// NB: Returns the shadowroot* attribute states of a template element, encoded as bit flags for the Rust tree builder.
-extern "C" u32 ladybird_html_parser_declarative_shadow_root_attributes(size_t element)
-{
-    auto& template_element = as<HTMLTemplateElement>(node_from_html_parser_ffi(element));
-    u32 result = 0;
-    auto mode = template_element.get_attribute(HTML::AttributeNames::shadowrootmode);
-    if (mode.has_value()) {
-        if (mode->equals_ignoring_ascii_case("open"sv))
-            result |= 1;
-        else if (mode->equals_ignoring_ascii_case("closed"sv))
-            result |= 2;
-    }
-    if (template_element.has_attribute(HTML::AttributeNames::shadowrootdelegatesfocus))
-        result |= 1 << 2;
-    if (template_element.has_attribute(HTML::AttributeNames::shadowrootserializable))
-        result |= 1 << 3;
-    if (auto slot_assignment = template_element.get_attribute(HTML::AttributeNames::shadowrootslotassignment); slot_assignment.has_value() && slot_assignment->equals_ignoring_ascii_case("manual"sv))
-        result |= 1 << 4;
-    if (template_element.has_attribute(HTML::AttributeNames::shadowrootclonable))
-        result |= 1 << 5;
-    if (template_element.has_attribute(HTML::AttributeNames::shadowrootcustomelementregistry))
-        result |= 1 << 6;
-    return result;
-}
-
-extern "C" void ladybird_html_parser_remove_node(size_t node)
-{
-    node_from_html_parser_ffi(node).remove(true);
-}
-
 extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
 {
     // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
@@ -2483,39 +2428,6 @@ extern "C" void ladybird_html_parser_mark_script_already_started(void* parser, s
 {
     if (auto* script = as_if<HTMLScriptElement>(node_from_html_parser_ffi(element)))
         parser_from_html_parser_ffi(parser).mark_script_already_started_from_rust_parser(*script);
-}
-
-extern "C" size_t ladybird_html_parser_parent_node(size_t node)
-{
-    auto* parent = node_from_html_parser_ffi(node).parent();
-    return reinterpret_cast<size_t>(parent);
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
-// NB: The conditions of step 2.
-extern "C" bool ladybird_html_parser_element_cannot_be_inserted(size_t target_parent, size_t element)
-{
-    auto& target_parent_node = node_from_html_parser_ffi(target_parent);
-    auto& element_node = node_from_html_parser_ffi(element);
-
-    // - element's parent is non-null;
-    if (element_node.parent())
-        return true;
-
-    // - element is a host-including inclusive ancestor of targetParent; or
-    if (element_node.is_host_including_inclusive_ancestor_of(target_parent_node))
-        return true;
-
-    // - targetParent is a Document node that already has an element child,
-    if (is<DOM::Document>(target_parent_node) && target_parent_node.has_child_of_type<DOM::Element>())
-        return true;
-
-    return false;
-}
-
-extern "C" size_t ladybird_html_parser_node_index(size_t node)
-{
-    return node_from_html_parser_ffi(node).index();
 }
 
 extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, bool had_duplicate_attribute, size_t form_element, bool parsing_template_contents)
@@ -2594,11 +2506,6 @@ extern "C" void ladybird_html_parser_move_all_children(size_t from, size_t to)
         MUST(to_node.append_child(from_node.remove_child(*child).release_value()));
 }
 
-extern "C" size_t ladybird_html_parser_template_content(size_t element)
-{
-    return reinterpret_cast<size_t>(template_contents(as<HTMLTemplateElement>(node_from_html_parser_ffi(element))).ptr());
-}
-
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t host, RustFfiHtmlShadowRootMode mode, RustFfiHtmlSlotAssignmentMode slot_assignment, bool clonable, bool serializable, bool delegates_focus, bool keep_custom_element_registry_null)
 {
     auto& host_element = as<DOM::Element>(node_from_html_parser_ffi(host));
@@ -2626,18 +2533,6 @@ extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t hos
     if (keep_custom_element_registry_null)
         shadow_root->set_keep_custom_element_registry_null(true);
     return reinterpret_cast<size_t>(shadow_root.ptr());
-}
-
-extern "C" void ladybird_html_parser_set_template_content(size_t element, size_t content)
-{
-    auto& template_element = as<HTMLTemplateElement>(node_from_html_parser_ffi(element));
-    DOM::RustFFI::rust_html_set_template_contents(&template_element, &as<DOM::DocumentFragment>(node_from_html_parser_ffi(content)));
-}
-
-extern "C" bool ladybird_html_parser_is_shadow_host(size_t node)
-{
-    auto* element = as_if<DOM::Element>(&node_from_html_parser_ffi(node));
-    return element && element->is_shadow_host();
 }
 
 }
