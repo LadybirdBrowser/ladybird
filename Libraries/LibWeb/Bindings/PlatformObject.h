@@ -9,7 +9,6 @@
 #include <AK/StringView.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Weakable.h>
-#include <LibJS/HostObjectABI.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Bindings/Wrappable.h>

@@ -161,15 +161,6 @@ def is_buffer_source_type(idl_type: IDLType) -> bool:
     return idl_type.name in BUFFER_SOURCE_TYPES
 
 
-def add_buffer_source_type_include(idl_type: IDLType, includes: GeneratedIncludes) -> None:
-    if idl_type.name == "DataView":
-        includes.add("LibJS/Runtime/DataView.h")
-    elif idl_type.name == "ArrayBuffer":
-        includes.add("LibJS/Runtime/ArrayBuffer.h")
-    else:
-        includes.add("LibJS/Runtime/TypedArray.h")
-
-
 def add_include_for_contained_storage_type(
     contained_storage_type: ContainedStorageType,
     includes: GeneratedIncludes,
@@ -499,8 +490,8 @@ def add_header_includes_for_idl_type(
         return
 
     if is_buffer_source_type(idl_type):
-        includes.add("LibGC/Ptr.h")
-        add_buffer_source_type_include(idl_type, includes)
+        # NB: The C++ steps receive a copy of the bytes held by a buffer source, see rust_cpp_steps.py.
+        includes.add("AK/ByteBuffer.h")
         return
 
     if cpp_type_for_idl_type(idl_type, context) == type_name:

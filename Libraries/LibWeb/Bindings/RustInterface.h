@@ -13,7 +13,6 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/HostObjectABI.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
