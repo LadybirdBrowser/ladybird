@@ -212,31 +212,27 @@ pub(crate) fn current_global_object_associated_document(cx: &BrandedCallContext<
     unsafe { DomNode::from_ptr(document) }.expect("a Window has an associated Document")
 }
 
-/// The elements that the legacy factory functions of HTML create.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-pub(crate) enum LegacyFactoryFunctionElement {
+pub(crate) enum HTMLElementLocalName {
     Audio = 0,
-    Image = 1,
-    Option = 2,
+    Body = 1,
+    Head = 2,
+    Html = 3,
+    Image = 4,
+    Option = 5,
+    Title = 6,
 }
 
 unsafe extern "C" {
     /// Creates an element given the document, the local name of the element, and the HTML namespace.
-    fn web_dom_create_element_for_legacy_factory_function(
-        document: *mut c_void,
-        element: LegacyFactoryFunctionElement,
-    ) -> *mut c_void;
+    fn web_dom_create_an_html_element(document: *mut c_void, element: HTMLElementLocalName) -> *mut c_void;
 }
 
-/// The result of creating an element given the document, the local name of the element, and the HTML namespace, as a
-/// legacy factory function of HTML creates it. https://dom.spec.whatwg.org/#concept-create-element
-pub(crate) fn create_element_for_legacy_factory_function(
-    document: DomNode,
-    element: LegacyFactoryFunctionElement,
-) -> DomNode {
+/// https://dom.spec.whatwg.org/#concept-create-element
+pub(crate) fn create_an_html_element(document: DomNode, local_name: HTMLElementLocalName) -> DomNode {
     // SAFETY: The document is live.
-    let element = unsafe { web_dom_create_element_for_legacy_factory_function(document.as_ptr(), element) };
+    let element = unsafe { web_dom_create_an_html_element(document.as_ptr(), local_name) };
     // SAFETY: LibWeb returns a live element.
     unsafe { DomNode::from_ptr(element) }.expect("LibWeb creates an element")
 }
