@@ -54,10 +54,33 @@ impl<'a> Streamer<'a> {
         Ok(bytes[0])
     }
 
+    fn read_octets(&mut self, mut octets: &mut [u8]) -> DecoderErrorOr<()> {
+        while !octets.is_empty() {
+            let bytes_read = self.stream_cursor.read_into(octets)?;
+            if bytes_read == 0 {
+                return Err(DecoderError::corrupted("Failed to read octet"));
+            }
+            octets = &mut octets[bytes_read..];
+        }
+        Ok(())
+    }
+
+    fn read_big_endian_integer(&mut self, first_octet: Option<u8>, length: usize) -> DecoderErrorOr<u64> {
+        let mut octets = [0u8; 8];
+        assert!(length <= octets.len());
+        let mut unread_octets = &mut octets[8usize.wrapping_sub(length)..];
+        if let Some(first_octet) = first_octet {
+            unread_octets[0] = first_octet;
+            unread_octets = &mut unread_octets[1..];
+        }
+        self.read_octets(unread_octets)?;
+        Ok(u64::from_be_bytes(octets))
+    }
+
     pub fn read_i16(&mut self) -> DecoderErrorOr<i16> {
-        let high_byte = self.read_octet()?;
-        let low_byte = self.read_octet()?;
-        Ok(((i32::from(high_byte) << 8) | i32::from(low_byte)) as i16)
+        let mut octets = [0u8; 2];
+        self.read_octets(&mut octets)?;
+        Ok(i16::from_be_bytes(octets))
     }
 
     pub fn read_element_id(&mut self) -> DecoderErrorOr<u32> {
@@ -66,18 +89,8 @@ impl<'a> Streamer<'a> {
         if length > 4 {
             return Err(DecoderError::corrupted("Element ID must be 4 bytes or less"));
         }
-        let mut result = u32::from(length_byte);
-        let mut bytes_left = length;
-        loop {
-            bytes_left = bytes_left.wrapping_sub(1);
-            if bytes_left == 0 {
-                break;
-            }
-            result <<= 8;
-            result |= u32::from(self.read_octet()?);
-        }
-
-        Ok(result)
+        let result = self.read_big_endian_integer(Some(length_byte), length as usize)?;
+        Ok(result as u32)
     }
 
     pub fn read_element_size(&mut self) -> DecoderErrorOr<Option<usize>> {
@@ -87,16 +100,7 @@ impl<'a> Streamer<'a> {
             return Err(DecoderError::corrupted("Element Data Size 8 bytes or less"));
         }
 
-        let mut result = usize::from(length_byte);
-        let mut bytes_left = length;
-        loop {
-            bytes_left = bytes_left.wrapping_sub(1);
-            if bytes_left == 0 {
-                break;
-            }
-            result <<= 8;
-            result |= usize::from(self.read_octet()?);
-        }
+        let mut result = self.read_big_endian_integer(Some(length_byte), length as usize)? as usize;
 
         let mask = 0xFFFFFFFFFFFFFFFFusize >> 64u32.wrapping_sub(7u32.wrapping_mul(length));
         result &= mask;
@@ -115,17 +119,8 @@ impl<'a> Streamer<'a> {
             return Err(DecoderError::corrupted("VINT is too large"));
         }
 
-        let mut bytes_left = length;
-        let mut result = u64::from(length_byte) & (0xFFu64 >> length);
-        loop {
-            bytes_left = bytes_left.wrapping_sub(1);
-            if bytes_left == 0 {
-                break;
-            }
-            result <<= 8;
-            result |= u64::from(self.read_octet()?);
-        }
-        Ok(result)
+        let first_octet = (u64::from(length_byte) & (0xFFu64 >> length)) as u8;
+        self.read_big_endian_integer(Some(first_octet), length as usize)
     }
 
     pub fn read_variable_size_signed_integer(&mut self) -> DecoderErrorOr<i64> {
@@ -135,16 +130,8 @@ impl<'a> Streamer<'a> {
             return Err(DecoderError::corrupted("VINT is too large"));
         }
 
-        let mut bytes_left = length;
-        let mut result = i64::from(length_byte) & (0xFFi64 >> length);
-        loop {
-            bytes_left = bytes_left.wrapping_sub(1);
-            if bytes_left == 0 {
-                break;
-            }
-            result <<= 8;
-            result |= i64::from(self.read_octet()?);
-        }
+        let first_octet = (i64::from(length_byte) & (0xFFi64 >> length)) as u8;
+        let mut result = self.read_big_endian_integer(Some(first_octet), length as usize)? as i64;
         result = result.wrapping_sub((1i64 << length.wrapping_mul(7).wrapping_sub(1)).wrapping_sub(1));
         Ok(result)
     }
@@ -165,12 +152,7 @@ impl<'a> Streamer<'a> {
         if integer_length > 8 {
             return Err(DecoderError::corrupted("Integer Element is too large"));
         }
-        let mut result: u64 = 0;
-        for _ in 0..integer_length {
-            result <<= 8;
-            result |= u64::from(self.read_octet()?);
-        }
-        Ok(result)
+        self.read_big_endian_integer(None, integer_length as usize)
     }
 
     pub fn read_i64(&mut self) -> DecoderErrorOr<i64> {
@@ -181,11 +163,7 @@ impl<'a> Streamer<'a> {
         if integer_length > 8 {
             return Err(DecoderError::corrupted("Signed Integer Element is too large"));
         }
-        let mut result: i64 = 0;
-        for _ in 0..integer_length {
-            result <<= 8;
-            result |= i64::from(self.read_octet()?);
-        }
+        let mut result = self.read_big_endian_integer(None, integer_length as usize)? as i64;
         let shift = 64u64.wrapping_sub(integer_length.wrapping_mul(8)) as u32;
         result <<= shift;
         result >>= shift;
@@ -204,10 +182,7 @@ impl<'a> Streamer<'a> {
             ));
         }
 
-        let mut read_data: u64 = 0;
-        for _ in 0..length {
-            read_data = (read_data << 8u32).wrapping_add(u64::from(self.read_octet()?));
-        }
+        let read_data = self.read_big_endian_integer(None, length as usize)?;
         if length == 4 {
             return Ok(f64::from(f32::from_bits(read_data as u32)));
         }
@@ -242,3 +217,6 @@ impl<'a> Streamer<'a> {
         self.stream_cursor
     }
 }
+
+#[cfg(test)]
+mod tests;
