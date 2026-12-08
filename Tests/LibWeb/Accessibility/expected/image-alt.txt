@@ -5,6 +5,7 @@ document
 "
     text leaf name="
 "
+    image
     text leaf name="
 "
     image name="Chart"

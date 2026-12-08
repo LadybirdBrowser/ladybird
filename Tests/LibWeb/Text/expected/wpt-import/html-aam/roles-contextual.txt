@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 38 tests
 
-37 Pass
-1 Fail
+38 Pass
 Pass	el-a
 Pass	el-aside
 Pass	el-aside-in-main
@@ -17,7 +16,7 @@ Pass	el-aside-in-section-aria-labelledby
 Pass	el-aside-in-section-title
 Pass	el-footer-ancestorbody
 Pass	el-header-ancestorbody
-Fail	el-img-no-name
+Pass	el-img-no-name
 Pass	el-img-empty-alt-aria-label
 Pass	el-img-empty-alt-aria-labelledby
 Pass	el-section

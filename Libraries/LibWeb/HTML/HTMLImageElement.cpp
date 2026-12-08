@@ -783,7 +783,9 @@ Optional<ARIA::Role> HTMLImageElement::default_role() const
     // https://w3c.github.io/aria/#image
     // NOTE: The "image" role value is a synonym for the older "img" role value; however, the el-img test in
     //       https://wpt.fyi/results/html-aam/roles.html expects the value to be "image" (not "img").
-    if (!alt().is_empty())
+    // NB: Only an alt attribute that is present and empty makes an img decorative. A missing alt is not a
+    //     declaration that the image says nothing.
+    if (!has_attribute(AttributeNames::alt) || !alt().is_empty())
         return ARIA::Role::image;
     // https://www.w3.org/TR/html-aam/#el-img-empty-alt
     // An img whose alt is empty is decorative, and its implicit role none keeps it out of the accessibility tree. But
