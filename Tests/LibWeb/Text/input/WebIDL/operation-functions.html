@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An operation of an interface with many members.
+        const proto = Document.prototype;
+        const first = proto.createElement;
+        println(`typeof: ${typeof first}`);
+        println(`same function each time: ${first === proto.createElement}`);
+        println(`name: ${first.name}, length: ${first.length}`);
+        println(`callable: ${first.call(document, "p").localName}`);
+
+        const descriptor = Object.getOwnPropertyDescriptor(proto, "createTextNode");
+        println(`descriptor: ${typeof descriptor.value} ${descriptor.writable} ${descriptor.enumerable} ${descriptor.configurable}`);
+        println(`descriptor has no accessor parts: ${!("get" in descriptor) && !("set" in descriptor)}`);
+        println(`descriptor value is the property: ${descriptor.value === proto.createTextNode}`);
+
+        // Reads that do not go through a plain property lookup, of operations nothing has read yet.
+        const names = Object.getOwnPropertyNames(Element.prototype);
+        const dataValues = names.map(name => Object.getOwnPropertyDescriptor(Element.prototype, name)).filter(d => "value" in d);
+        println(`data properties hold functions: ${dataValues.length > 10 && dataValues.every(d => typeof d.value === "function")}`);
+        let functionsSeen = 0;
+        for (const key in Range.prototype) {
+            const value = Object.getOwnPropertyDescriptor(Range.prototype, key)?.value;
+            if (typeof value === "function") functionsSeen++;
+        }
+        println(`for-in then descriptors see functions: ${functionsSeen > 10}`);
+        const entries = Object.entries(Object.getOwnPropertyDescriptors(Selection.prototype));
+        println(`getOwnPropertyDescriptors: ${entries.filter(([, d]) => "value" in d).every(([, d]) => typeof d.value === "function")}`);
+
+        // Writes to an operation nothing has read yet.
+        const replacement = () => "replaced";
+        proto.createComment = replacement;
+        println(`assigned: ${proto.createComment === replacement} ${document.createComment()}`);
+        println(`deleted: ${delete proto.createCDATASection} ${"createCDATASection" in proto}`);
+        Object.defineProperty(proto, "createAttribute", { enumerable: false });
+        const redefined = Object.getOwnPropertyDescriptor(proto, "createAttribute");
+        println(`redefined attributes keep the function: ${typeof redefined.value} ${redefined.enumerable} ${redefined.writable}`);
+        Object.defineProperty(proto, "createEvent", { get: () => 42, configurable: true });
+        println(`made an accessor: ${document.createEvent}`);
+
+        // Use through an instance, with and without a warm cache.
+        const adopt = () => document.adoptNode;
+        let all = true;
+        for (let i = 0; i < 100; i++) all &&= adopt() === proto.adoptNode;
+        println(`inherited read: ${all}`);
+        for (let i = 0; i < 100; i++) document.createDocumentFragment();
+        println(`called in a loop: ${document.createDocumentFragment().nodeType}`);
+
+        // Each realm has functions of its own.
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        const otherProto = frame.contentWindow.Document.prototype;
+        println(`other realm has other functions: ${otherProto.createRange !== proto.createRange}`);
+        println(`other realm function is of that realm: ${otherProto.createRange instanceof frame.contentWindow.Function}`);
+        println(`this realm function is of this realm: ${proto.createRange instanceof Function}`);
+        println(`other realm importNode first: ${typeof otherProto.importNode} ${typeof proto.importNode} ${otherProto.importNode !== proto.importNode}`);
+        frame.remove();
+
+        // Frozen and sealed prototypes keep their operations.
+        const frozenFrame = document.createElement("iframe");
+        document.body.appendChild(frozenFrame);
+        const frozenProto = frozenFrame.contentWindow.Node.prototype;
+        Object.freeze(frozenProto);
+        const frozenDescriptor = Object.getOwnPropertyDescriptor(frozenProto, "cloneNode");
+        println(`frozen: ${typeof frozenDescriptor.value} ${frozenDescriptor.writable} ${frozenDescriptor.configurable}`);
+        println(`frozen call: ${frozenFrame.contentDocument.body.cloneNode().localName}`);
+        frozenFrame.remove();
+
+    });
+</script>
