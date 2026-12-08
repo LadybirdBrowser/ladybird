@@ -11,7 +11,7 @@ use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeIntent, StorageFreedCallback, VideoDecoder};
 use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::frame_plane_layout;
@@ -118,14 +118,12 @@ impl VideoDecoder for RawYUVVideoDecoder {
         if !coded_frame.data().is_empty() && coded_frame.data().len() != layout.total_byte_count {
             return Err(DecoderError::corrupted("Raw YUV frame is not the size of its planes"));
         }
-        let mut data = Vec::new();
-        libmedia_rust::decoder_try_alloc!(data.try_reserve_exact(coded_frame.data().len()));
-        data.extend_from_slice(coded_frame.data());
+        let data = try_copy_bytes(coded_frame.data())?;
         self.pending_frames.push_back(PendingFrame {
             timestamp: coded_frame.presentation_timestamp(),
             duration: coded_frame.duration(),
             format: self.format,
-            data: data.into_boxed_slice(),
+            data,
         });
         Ok(())
     }

@@ -13,7 +13,7 @@ use crate::containers::adts::reader::{FrameIterator, Reader, Resynchronize};
 use crate::containers::frame_scan_timeline::{
     self, DurationSource, FrameScanTimeline, SampleDuration, absorb_data_errors,
 };
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::demuxer::{
     CursorTrackControl, Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackControl, DemuxerTrackReader,
     ScanStateChangeHandler, has_flag,
@@ -353,10 +353,7 @@ impl DemuxerTrackReader for TrackContext {
         let mut codec_configuration = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let mut configuration = Vec::new();
-            crate::decoder_try_alloc!(configuration.try_reserve_exact(self.codec_configuration.len()));
-            configuration.extend_from_slice(&self.codec_configuration);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(&self.codec_configuration)?);
         }
 
         // Every frame can begin decoding, so every frame is a keyframe to seek to.

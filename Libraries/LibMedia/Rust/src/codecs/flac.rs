@@ -5,8 +5,7 @@
  */
 
 use crate::codecs::bit_reader::BitReader;
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use crate::decoder_try_alloc;
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions, StreamSeekMode};
 use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
@@ -47,11 +46,9 @@ pub fn codec_initialization_data_from_isobmff_configuration(configuration: &[u8]
         return Err(DecoderError::corrupted("FLAC configuration has an unsupported version"));
     }
 
-    let mut initialization_data = Vec::new();
-    decoder_try_alloc!(initialization_data.try_reserve_exact(configuration.len()));
-    initialization_data.extend_from_slice(configuration);
+    let mut initialization_data = try_copy_bytes(configuration)?;
     initialization_data[..4].copy_from_slice(b"fLaC");
-    Ok(initialization_data.into_boxed_slice())
+    Ok(initialization_data)
 }
 
 fn propagate_abort(result: DecoderErrorOr<()>) -> DecoderErrorOr<bool> {

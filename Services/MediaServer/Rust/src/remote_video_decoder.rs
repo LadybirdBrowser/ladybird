@@ -18,7 +18,7 @@ use libmedia_rust::codec_parameters::{ParsedCodec, normalize_parsed_codec_for_su
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::decoder_selection::MAXIMUM_DECODER_COUNT_IN_SET;
 use libmedia_rust::thread_safe_weakable::{ThreadSafeWeakRef, ThreadSafeWeakable};
 use libmedia_rust::track_type::TrackType;
@@ -864,9 +864,7 @@ impl RemoteVideoDecoder {
         first_hosted_decoder_index: u32,
         decoder_search: DecoderSearch,
     ) -> DecoderErrorOr<VideoDecoderInSet> {
-        let mut codec_configuration = Vec::new();
-        libmedia_rust::decoder_try_alloc!(codec_configuration.try_reserve_exact(codec_initialization_data.len()));
-        codec_configuration.extend_from_slice(codec_initialization_data);
+        let codec_configuration = try_copy_bytes(codec_initialization_data)?.into_vec();
         let state = Arc::new(SharedState::new());
         let mut decoder = Box::new(RemoteVideoDecoder::new(
             *codec,
@@ -1162,10 +1160,7 @@ impl VideoDecoder for RemoteVideoDecoder {
         }
 
         if let Some(new_codec_configuration) = coded_frame.new_codec_configuration() {
-            let mut codec_configuration = Vec::new();
-            libmedia_rust::decoder_try_alloc!(codec_configuration.try_reserve_exact(new_codec_configuration.len()));
-            codec_configuration.extend_from_slice(new_codec_configuration);
-            self.codec_configuration = codec_configuration;
+            self.codec_configuration = try_copy_bytes(new_codec_configuration)?.into_vec();
         }
 
         let ring_offset = self.write_to_ring(coded_frame.data())?;

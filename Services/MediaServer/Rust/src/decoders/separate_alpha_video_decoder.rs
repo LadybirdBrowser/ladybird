@@ -10,7 +10,7 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codecs::{vp8, vp9};
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::gfx::AlphaType;
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeIntent, StorageFreedCallback, VideoDecoder};
 use libmedia_rust::video_frame::VideoFrame;
@@ -56,10 +56,7 @@ impl VideoDecoder for SeparateAlphaVideoDecoder {
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
         // A configuration that comes with a frame without alpha is kept for the next frame that has some.
         if let Some(configuration) = coded_frame.new_codec_configuration() {
-            let mut configuration_awaiting_alpha = Vec::new();
-            libmedia_rust::decoder_try_alloc!(configuration_awaiting_alpha.try_reserve_exact(configuration.len()));
-            configuration_awaiting_alpha.extend_from_slice(configuration);
-            self.configuration_awaiting_alpha = Some(configuration_awaiting_alpha.into_boxed_slice());
+            self.configuration_awaiting_alpha = Some(try_copy_bytes(configuration)?);
         }
 
         let Some(alpha_data) = coded_frame.alpha_data() else {
@@ -72,15 +69,9 @@ impl VideoDecoder for SeparateAlphaVideoDecoder {
 
         let mut alpha_configuration = None;
         if let Some(configuration_awaiting_alpha) = &self.configuration_awaiting_alpha {
-            let mut configuration = Vec::new();
-            libmedia_rust::decoder_try_alloc!(configuration.try_reserve_exact(configuration_awaiting_alpha.len()));
-            configuration.extend_from_slice(configuration_awaiting_alpha);
-            alpha_configuration = Some(configuration.into_boxed_slice());
+            alpha_configuration = Some(try_copy_bytes(configuration_awaiting_alpha)?);
         }
-        let mut alpha_frame_data = Vec::new();
-        libmedia_rust::decoder_try_alloc!(alpha_frame_data.try_reserve_exact(alpha_data.len()));
-        alpha_frame_data.extend_from_slice(alpha_data);
-        let alpha_frame = coded_frame.with_data(alpha_frame_data.into_boxed_slice(), alpha_configuration);
+        let alpha_frame = coded_frame.with_data(try_copy_bytes(alpha_data)?, alpha_configuration);
         self.decoders
             .receive_coded_data(coded_frame, Some(&alpha_frame), intent)?;
         self.configuration_awaiting_alpha = None;

@@ -9,7 +9,7 @@ use crate::codec_parameters::ParsedCodec;
 use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
 use crate::containers::wav::reader::Reader;
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_zeroed_bytes};
 use crate::demuxer::{
     CursorTrackControl, Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackControl, DemuxerTrackReader,
     ScanStateChangeHandler, has_flag,
@@ -272,9 +272,7 @@ impl DemuxerTrackReader for TrackContext {
         }
 
         let data_size = frame_count.wrapping_mul(bytes_per_frame) as usize;
-        let mut data = Vec::new();
-        crate::decoder_try_alloc!(data.try_reserve_exact(data_size));
-        data.resize(data_size, 0);
+        let mut data = try_zeroed_bytes(data_size)?.into_vec();
         status.cursor.seek_to_position(status.position as usize)?;
         let read_byte_count = status.cursor.read_into(&mut data)? as u64;
         // A stream that ends before its header said, or never said, delivers what it has in whole frames.
