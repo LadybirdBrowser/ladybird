@@ -521,9 +521,7 @@ fn the_observer_sees_every_message_and_the_end() {
 fn a_wait_until_readable_ends_at_its_deadline() {
     let (_a, b) = paired();
     let start = Instant::now();
-    b.wait_until_readable(Some(MonotonicDeadline::from_nanoseconds(
-        crate::transport::clock_monotonic_nanoseconds() + 50_000_000,
-    )));
+    b.wait_until_readable(Some(MonotonicTime::now() + ak::time::Duration::from_milliseconds(50)));
     assert!(start.elapsed() >= Duration::from_millis(40));
 }
 

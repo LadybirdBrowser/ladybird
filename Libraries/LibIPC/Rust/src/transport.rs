@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use ak::time::MonotonicTime;
+
 pub use crate::receive_queue::ReceivedMessage;
 #[cfg(target_vendor = "apple")]
 pub use crate::transport_mach_port::{MachPortPair, TransportMachPort};
@@ -43,46 +45,9 @@ pub type ArrivalListener = Box<dyn Fn(usize, bool) + Send>;
 /// The bytes of a message that waits to be sent, which it owns, wherever they are.
 pub type OwnedPayload = Box<dyn AsRef<[u8]> + Send>;
 
-/// The time on `CLOCK_MONOTONIC`, which AK's `MonotonicTime` reads, and which keeps counting while the system sleeps.
-#[cfg(unix)]
-#[allow(unsafe_code)]
-pub(crate) fn clock_monotonic_nanoseconds() -> i64 {
-    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // NB: now points to a local that the call writes to, and the clock always exists.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
-    now.tv_sec * 1_000_000_000 + now.tv_nsec
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-pub(crate) fn clock_monotonic_nanoseconds() -> i64 {
-    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-    static TICKS_PER_NANOSECOND: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
-        let mut ticks_per_second = 0;
-        unsafe { QueryPerformanceFrequency(&raw mut ticks_per_second) };
-        ticks_per_second as f64 / 1_000_000_000.0
-    });
-    let mut now = 0;
-    unsafe { QueryPerformanceCounter(&raw mut now) };
-    (now as f64 / *TICKS_PER_NANOSECOND) as i64
-}
-
-/// A point in time on `CLOCK_MONOTONIC`, the clock of AK's `MonotonicTime`, which keeps counting while the system
-/// sleeps. A wait checks it again after every wakeup, so that it ends when its caller's deadline passes.
-#[derive(Clone, Copy)]
-pub struct MonotonicDeadline {
-    nanoseconds: i64,
-}
-
-impl MonotonicDeadline {
-    pub fn from_nanoseconds(nanoseconds: i64) -> Self {
-        Self { nanoseconds }
-    }
-
-    fn remaining(self) -> Option<Duration> {
-        let now = clock_monotonic_nanoseconds();
-        (now < self.nanoseconds).then(|| Duration::from_nanos(self.nanoseconds.abs_diff(now)))
-    }
+fn time_remaining_until(deadline: MonotonicTime) -> Option<Duration> {
+    let remaining = deadline - MonotonicTime::now();
+    (remaining > ak::time::Duration::zero()).then(|| remaining.to_std_duration())
 }
 
 /// The bytes of a message to post: owned already, or lent by a caller that hands them over only if the message has to
@@ -381,7 +346,7 @@ impl<Barrier> Inbox<Barrier> {
     }
 
     /// Waits until there is a message to take, the peer is gone, the wait is interrupted, or the deadline passes.
-    pub(crate) fn wait_until_readable(&self, deadline: Option<MonotonicDeadline>) {
+    pub(crate) fn wait_until_readable(&self, deadline: Option<MonotonicTime>) {
         let mut incoming = self.lock();
         while incoming.messages.is_empty()
             && !self.peer_eof()
@@ -391,7 +356,7 @@ impl<Barrier> Inbox<Barrier> {
             match deadline {
                 None => incoming = self.wait(incoming),
                 Some(deadline) => {
-                    let Some(remaining) = deadline.remaining() else {
+                    let Some(remaining) = time_remaining_until(deadline) else {
                         break;
                     };
                     incoming = self.wait_for(incoming, remaining);
