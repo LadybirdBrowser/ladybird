@@ -9,14 +9,8 @@
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/AudioDiscardIntervals.h>
 #include <LibMediaCodecs/CodedFrame.h>
-#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibTest/TestCase.h>
-
-TEST_SETUP
-{
-    Media::install_video_decoders({ Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() });
-    Media::install_audio_decoders({ Media::audio_decoders() });
-}
 
 namespace {
 
@@ -95,7 +89,7 @@ TEST_CASE(intervals_behind_the_output_are_forgotten)
 
 TEST_CASE(decoder_drops_the_discarded_output_of_its_frames)
 {
-    auto decoder = TRY_OR_FAIL(Media::create_audio_decoder(Media::ParsedCodec { Media::CodecID::S16LE }, Audio::SampleSpecification { SAMPLE_RATE, Audio::ChannelMap::mono() }, {})).decoder;
+    auto decoder = TRY_OR_FAIL(Media::FFmpeg::FFmpegAudioDecoder::try_create(Media::CodecID::S16LE, Audio::SampleSpecification { SAMPLE_RATE, Audio::ChannelMap::mono() }, {}));
 
     // The first frame's output starts 200 frames before zero, and the second's last 300 frames are not presented.
     auto first_frame = numbered_pcm_frame(0, frames(-200), frames(200), AK::Duration::zero());

@@ -6,28 +6,7 @@
 
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
-#include <LibMediaCodecs/AudioDecoderRegistry.h>
-#include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
-#include <LibMediaCodecs/VideoDecoderRegistry.h>
-
-namespace Media {
-
-Optional<DecoderCapabilities> decoder_capabilities(ParsedCodec const& codec)
-{
-    switch (track_type_from_codec_id(codec.codec_id())) {
-    case TrackType::Audio:
-        return audio_decoder_capabilities(codec);
-    case TrackType::Video:
-        return video_decoder_capabilities(codec);
-    case TrackType::Subtitles:
-    case TrackType::Unknown:
-        return {};
-    }
-    VERIFY_NOT_REACHED();
-}
-
-}
 
 namespace IPC {
 

@@ -24,9 +24,6 @@ class ParsedCodec;
 
 using DecoderCapabilitiesFunction = Optional<DecoderCapabilities> (*)(ParsedCodec const&);
 
-// Asks the installed decoders for the codec's track type.
-MEDIACODECS_API Optional<DecoderCapabilities> decoder_capabilities(ParsedCodec const&);
-
 }
 
 namespace IPC {
