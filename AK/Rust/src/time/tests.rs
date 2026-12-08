@@ -1416,6 +1416,17 @@ fn monotonic_time_reads_clock_monotonic() {
 }
 
 #[test]
+fn coarse_monotonic_time_follows_monotonic_time_within_a_tick() {
+    let before = MonotonicTime::now();
+    let first = MonotonicTime::now_coarse();
+    let second = MonotonicTime::now_coarse();
+    let after = MonotonicTime::now();
+    assert!(first <= second);
+    assert!(second <= after);
+    assert!(before - first <= Duration::from_milliseconds(100));
+}
+
+#[test]
 fn unix_date_time() {
     assert_eq!(UnixDateTime::default(), UnixDateTime::epoch());
     assert_eq!(UnixDateTime::earliest().offset_to_epoch(), Duration::min());

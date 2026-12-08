@@ -20,6 +20,16 @@ struct SharedMemoryCodec<Duration> {
         u32 nanoseconds { 0 };
     };
 
+    static_assert(sizeof(Representation) == 16);
+    static_assert(alignof(Representation) == 8);
+    static_assert(__builtin_offsetof(Representation, seconds) == 0);
+    static_assert(__builtin_offsetof(Representation, nanoseconds) == 8);
+
+    static_assert(sizeof(Duration) == sizeof(Representation));
+    static_assert(alignof(Duration) == alignof(Representation));
+    static_assert(__builtin_offsetof(Duration, m_seconds) == __builtin_offsetof(Representation, seconds));
+    static_assert(__builtin_offsetof(Duration, m_nanoseconds) == __builtin_offsetof(Representation, nanoseconds));
+
     static constexpr Representation encode(Duration value) { return { value.m_seconds, value.m_nanoseconds }; }
     static constexpr Optional<Duration> decode(Representation representation)
     {

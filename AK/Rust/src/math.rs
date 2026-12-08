@@ -169,9 +169,91 @@ pub fn sincos<T: Float>(x: T) -> (T, T) {
     T::sincos(x)
 }
 
+// Values outside of the range of I saturate to its limits. Floats round to the nearest integer, with ties going to
+// even, and NaN becomes zero.
+pub trait ClampTo<I> {
+    fn clamp_to(self) -> I;
+}
+
+macro_rules! impl_clamp_to_from_float {
+    ($($float:ty),*) => {
+        $(
+            impl_clamp_to_from_float!(@targets $float, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+        )*
+    };
+    (@targets $float:ty, $($integer:ty),*) => {
+        $(
+            impl ClampTo<$integer> for $float {
+                #[inline]
+                fn clamp_to(self) -> $integer {
+                    self.round_ties_even() as $integer
+                }
+            }
+        )*
+    };
+}
+
+macro_rules! impl_clamp_to_from_integer {
+    ($($source:ty),*) => {
+        $(
+            impl_clamp_to_from_integer!(@targets $source, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+        )*
+    };
+    (@targets $source:ty, $($integer:ty),*) => {
+        $(
+            impl ClampTo<$integer> for $source {
+                #[inline]
+                fn clamp_to(self) -> $integer {
+                    <$integer>::try_from(self).unwrap_or(if self > 0 { <$integer>::MAX } else { <$integer>::MIN })
+                }
+            }
+        )*
+    };
+}
+
+impl_clamp_to_from_float!(f32, f64);
+impl_clamp_to_from_integer!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+
+#[inline]
+pub fn clamp_to<I, T: ClampTo<I>>(value: T) -> I {
+    value.clamp_to()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clamp_to_rounds_ties_to_even_and_saturates() {
+        assert_eq!(clamp_to::<i64, _>(2.5f64), 2);
+        assert_eq!(clamp_to::<i64, _>(3.5f64), 4);
+        assert_eq!(clamp_to::<i64, _>(-2.5f64), -2);
+        assert_eq!(clamp_to::<i64, _>(-2.6f64), -3);
+        assert_eq!(clamp_to::<i64, _>(i64::MAX as f64), i64::MAX);
+        assert_eq!(clamp_to::<i64, _>(i64::MIN as f64), i64::MIN);
+        assert_eq!(clamp_to::<i64, _>(f64::INFINITY), i64::MAX);
+        assert_eq!(clamp_to::<i64, _>(f64::NEG_INFINITY), i64::MIN);
+        assert_eq!(clamp_to::<i64, _>(f64::NAN), 0);
+        assert_eq!(clamp_to::<i32, _>(2_147_483_646.6f64), i32::MAX);
+        assert_eq!(clamp_to::<i32, _>(2_147_483_647.5f64), i32::MAX);
+        assert_eq!(clamp_to::<u8, _>(-1.0f32), 0);
+        assert_eq!(clamp_to::<u8, _>(254.5f32), 254);
+        assert_eq!(clamp_to::<u8, _>(255.5f32), 255);
+        assert_eq!(clamp_to::<u32, _>(f32::NAN), 0);
+    }
+
+    #[test]
+    fn clamp_to_saturates_integers() {
+        assert_eq!(clamp_to::<i64, _>(u64::MAX), i64::MAX);
+        assert_eq!(clamp_to::<i64, _>(123u64), 123);
+        assert_eq!(clamp_to::<i64, _>(usize::MAX), i64::MAX);
+        assert_eq!(clamp_to::<u32, _>(-1i64), 0);
+        assert_eq!(clamp_to::<u32, _>(i64::MAX), u32::MAX);
+        assert_eq!(clamp_to::<i8, _>(-200i32), i8::MIN);
+        assert_eq!(clamp_to::<i8, _>(200u8), i8::MAX);
+        assert_eq!(clamp_to::<u64, _>(i64::MIN), 0);
+        assert_eq!(clamp_to::<i32, _>(-5i64), -5);
+    }
 
     #[test]
     fn hypot_does_not_overflow_for_large_finite_arguments() {

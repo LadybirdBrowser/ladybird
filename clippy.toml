@@ -54,3 +54,5 @@ disallowed-methods = [
 ]
 # A DOM node handle hashes and compares by the node it names, which stays the same while the node's state changes.
 ignore-interior-mutability = ["libweb_rust::dom::node::Node"]
+# The operators of these saturate, as those of AK::Duration and the times it offsets do.
+arithmetic-side-effects-allowed = ["ak::time::Duration", "ak::time::MonotonicTime", "ak::time::UnixDateTime"]
