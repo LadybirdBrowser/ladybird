@@ -35,5 +35,23 @@
         "user_agent": [
             "hide_Chromium"
         ]
+    },
+    {
+        "sites": [
+            "https://imusic.ch",
+            "https://imusic.co",
+            "https://imusic.com",
+            "https://imusic.de",
+            "https://imusic.dk",
+            "https://imusic.es",
+            "https://imusic.fi",
+            "https://imusic.fr",
+            "https://imusic.nl",
+            "https://imusic.no",
+            "https://imusic.se"
+        ],
+        "user_agent": [
+            "hide_Chromium"
+        ]
     }
 ]
