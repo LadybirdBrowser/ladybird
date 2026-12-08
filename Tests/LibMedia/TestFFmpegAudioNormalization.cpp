@@ -10,17 +10,9 @@
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <LibMediaCodecs/AudioDecoder.h>
-#include <LibMediaCodecs/AudioDecoderRegistry.h>
-#include <LibMediaCodecs/CodecParameters.h>
-#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibTest/TestCase.h>
 #include <Tests/LibMedia/RustDemuxer.h>
-
-TEST_SETUP
-{
-    Media::install_video_decoders({ Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() });
-    Media::install_audio_decoders({ Media::audio_decoders() });
-}
 
 template<typename Integer>
 requires(IsIntegral<Integer>)
@@ -122,8 +114,7 @@ static void decode_and_expect()
             break;
         }
         if (auto codec_initialization_data = frame.value().new_codec_configuration(); codec_initialization_data.has_value()) {
-            auto codec = Media::parsed_codec_for_coded_frame(frame.value(), track.parsed_codec());
-            decoder = TRY_OR_FAIL(Media::create_audio_decoder(codec, track.audio_data().sample_specification, *codec_initialization_data)).decoder;
+            decoder = TRY_OR_FAIL(Media::FFmpeg::FFmpegAudioDecoder::try_create(frame.value().codec_id(), track.audio_data().sample_specification, *codec_initialization_data));
         }
         VERIFY(decoder);
         TRY_OR_FAIL(decoder->receive_coded_data(frame.value()));

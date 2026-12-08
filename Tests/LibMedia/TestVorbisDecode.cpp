@@ -5,15 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <Tests/LibMedia/TestMediaCommon.h>
-
-TEST_SETUP
-{
-    Media::install_video_decoders({ Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() });
-    Media::install_audio_decoders({ Media::audio_decoders() });
-}
 
 TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 {

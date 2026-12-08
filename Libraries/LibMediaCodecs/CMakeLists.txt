@@ -1,6 +1,4 @@
 set(SOURCES
-    AlphaVideoDecoders.cpp
-    AudioDecoderRegistry.cpp
     AudioDiscardIntervals.cpp
     CodecParameters.cpp
     Codecs/AAC.cpp
@@ -10,7 +8,6 @@ set(SOURCES
     Codecs/H265.cpp
     Codecs/HDR10Plus.cpp
     Codecs/MPEG4Audio.cpp
-    Codecs/RawYUV.cpp
     Codecs/StreamFormatTracker.cpp
     Codecs/SupplementalEnhancementInformation.cpp
     Codecs/VideoBitstreamMetadataTracker.cpp
@@ -37,11 +34,7 @@ set(SOURCES
     GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
     I420Picture.cpp
-    NonReferenceFrameDetector.cpp
-    PairedVideoDecoders.cpp
-    RawYUVVideoDecoder.cpp
     RustProcessState.cpp
-    SeparateAlphaVideoDecoder.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp
     VideoFrame.cpp
