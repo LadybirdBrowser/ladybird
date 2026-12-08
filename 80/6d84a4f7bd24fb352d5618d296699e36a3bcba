@@ -1,0 +1,17 @@
+Ladybird now makes a named radio button group one sequential-focus
+stop (its checked member, or else its first focusable member), moves
+within the group with the arrow keys (wrapping, skipping disabled
+members, Left and Right swapped in RTL, checking the target with a
+click), and submits a form without a default button on Enter only from
+a field that blocks implicit submission. Run headless through
+Playwright, Chrome 158 and Firefox 151 produce the test’s output line
+for line. They differ only on the arrow keys between unnamed radios
+(Chrome moves to the next one, Firefox stays put), which the change
+leaves alone and the test doesn’t cover. WebKit 26.5 follows macOS
+conventions instead: no wrapping, and Shift+Tab enters an unchecked
+group at its last member. Blink’s rules are in RadioInputType::
+IsKeyboardFocusableSlow() and HandleKeydownEvent(), which uses
+FindNextFocusableRadioButtonInGroup(), and Enter-submission without a
+default button in HTMLInputElement::CanTriggerImplicitSubmission(),
+which is true only for text fields. Gecko’s arrow handling is in
+HTMLInputElement’s RadioButtonMove logic, through GetNextRadioButton().
