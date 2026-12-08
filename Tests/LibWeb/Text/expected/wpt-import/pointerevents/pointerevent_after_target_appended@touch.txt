@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 8 tests
+
+2 Pass
+6 Fail
+Fail	pointer events from touch received before/after child attached at pointerdown
+Fail	pointer events from touch received before/after child attached at pointerup
+Fail	pointer events from touch received before/after child moved at pointerdown
+Fail	pointer events from touch received before/after child moved at pointerup
+Fail	mouse events from touch received before/after child attached at mousedown
+Pass	mouse events from touch received before/after child attached at mouseup
+Fail	mouse events from touch received before/after child moved at mousedown
+Pass	mouse events from touch received before/after child moved at mouseup
