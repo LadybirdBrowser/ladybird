@@ -6,6 +6,7 @@
 
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/MediaClient/ClientConnection.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace MediaClient {
 
@@ -45,6 +46,18 @@ void Client::shutdown()
 RustFFI::MediaSupport Client::query_file_media_support(StringView type, StringView subtype, Optional<StringView> codecs_parameter)
 {
     return RustFFI::media_client_query_file_media_support(m_client, type.bytes(), subtype.bytes(), codecs_parameter.has_value(), codecs_parameter.value_or({}).bytes());
+}
+
+Optional<Vector<Media::CodedFrame>> Client::demux_video_frames(ReadonlyBytes media)
+{
+    Vector<Media::CodedFrame> frames;
+    auto demuxed = RustFFI::media_client_demux_video_frames(m_client, media, &frames, [](void* frames, u8 codec_id, bool is_keyframe, RustFFI::FfiDuration duration, ReadonlyBytes data) {
+        auto flags = is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None;
+        static_cast<Vector<Media::CodedFrame>*>(frames)->append(Media::CodedFrame { static_cast<Media::CodecID>(codec_id), AK::Duration::zero(), AK::Duration::zero(), duration_from_ffi(duration), flags, MUST(FixedArray<u8>::create(data)) });
+    });
+    if (!demuxed)
+        return {};
+    return frames;
 }
 
 }

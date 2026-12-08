@@ -184,6 +184,35 @@ pub unsafe extern "C" fn media_client_query_file_media_support(
         .support
 }
 
+// Hands each frame of the first video track of the media to receive_frame(), which copies it, and returns whether there
+// were any.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_demux_video_frames(
+    client: *const Client,
+    media: ak::Span<'_, u8>,
+    frame_sink: *mut c_void,
+    receive_frame: unsafe extern "C" fn(*mut c_void, u8, bool, FfiDuration, ak::Span<'_, u8>),
+) -> bool {
+    // SAFETY: The caller holds a reference to the client.
+    let client = unsafe { borrow_rc(client) };
+    let Some(demuxed) = client.demux_video_frames(media.as_slice()) else {
+        return false;
+    };
+    for frame in &demuxed.frames {
+        // SAFETY: C++ copies the data during the call.
+        unsafe {
+            receive_frame(
+                frame_sink,
+                demuxed.codec_id as u8,
+                frame.is_keyframe,
+                FfiDuration::from_duration(frame.duration),
+                ak::Span::new(&frame.data),
+            );
+        }
+    }
+    true
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_forget_client_of_this_thread() {
     Client::forget_client_of_this_thread();

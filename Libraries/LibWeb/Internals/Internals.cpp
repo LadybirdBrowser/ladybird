@@ -29,9 +29,6 @@
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -1874,7 +1871,6 @@ struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> 
 
 WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ErrorOr<ByteBuffer> media)
 {
-    static constexpr size_t MAXIMUM_FRAME_COUNT = 1000;
     static constexpr AK::Duration DEFAULT_FRAME_DURATION = AK::Duration::from_milliseconds(33);
 
     auto invalid_media = [] {
@@ -1884,28 +1880,18 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_e
     if (media.is_error())
         return invalid_media();
 
-    auto demuxer_or_error = Media::create_demuxer(Media::IncrementallyPopulatedStream::create_from_buffer(media.release_value()));
-    if (demuxer_or_error.is_error())
+    auto client = MediaClient::Client::acquire();
+    if (client.is_error())
         return invalid_media();
-    auto demuxer = demuxer_or_error.release_value();
-    auto video_tracks = demuxer->get_tracks_for_type(Media::TrackType::Video);
-    if (video_tracks.is_error() || video_tracks.value().is_empty())
-        return invalid_media();
-    auto const& media_track = video_tracks.value().first();
-    if (demuxer->create_context_for_track(media_track).is_error())
+    auto frames = client.value()->demux_video_frames(media.value());
+    if (!frames.has_value())
         return invalid_media();
 
     auto player = adopt_ref(*new EncodedVideoFilePlayer);
-    while (player->frames.size() < MAXIMUM_FRAME_COUNT) {
-        auto frame = demuxer->get_next_sample_for_track(media_track);
-        if (frame.is_error()) {
-            if (frame.error().category() == Media::DecoderErrorCategory::EndOfStream)
-                break;
-            return invalid_media();
-        }
-        player->frames.append(frame.release_value());
-        if (player->frames.last().duration() <= AK::Duration::zero())
-            player->frames.last().set_duration(DEFAULT_FRAME_DURATION);
+    player->frames = frames.release_value();
+    for (auto& frame : player->frames) {
+        if (frame.duration() <= AK::Duration::zero())
+            frame.set_duration(DEFAULT_FRAME_DURATION);
     }
     if (player->frames.is_empty() || !player->frames.first().is_keyframe())
         return invalid_media();

@@ -6,6 +6,7 @@
 
 // The connection of the unit tests, which have no C++ side: a media server scripted by the test, on the test's thread.
 
+use ak::time::Duration;
 use core::ffi::c_void;
 use libipc_rust::Attachment;
 use libipc_rust::wire::{Decode, Decoder, EndpointMessage, SyncMessage, decode_message_header};
@@ -101,7 +102,10 @@ impl ClientConnection {
         Some(decode(&response))
     }
 
-    pub(crate) fn wait_for_specific_endpoint_message<M: EndpointMessage + Decode>(&self) -> Option<M> {
+    pub(crate) fn wait_for_specific_endpoint_message<M: EndpointMessage + Decode>(
+        &self,
+        _timeout: Option<Duration>,
+    ) -> Option<M> {
         let message = with_peer(|peer| {
             let index = peer.unprocessed_messages.iter().position(|bytes| {
                 let mut decoder = Decoder::new(bytes, []);

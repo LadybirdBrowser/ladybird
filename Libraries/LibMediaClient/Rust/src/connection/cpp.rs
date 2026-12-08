@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
+use ak::time::Duration;
 use core::ffi::c_void;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, RawAttachment, RawMessage};
 use libipc_rust::wire::{Decode, EndpointMessage, SyncMessage};
@@ -34,6 +36,8 @@ unsafe extern "C" {
     fn media_client_connection_wait_for_message(
         connection: NonNull<CppClientConnection>,
         message_id: i32,
+        has_timeout: bool,
+        timeout: DurationRepresentation,
         message_sink: *mut c_void,
         take_message: unsafe extern "C" fn(*mut c_void, RawMessage<'_>),
     ) -> bool;
@@ -95,8 +99,11 @@ impl ClientConnection {
     }
 
     // Waits for a message of the given ID from the peer, handling none of the others meanwhile, which stay queued in
-    // order. None if the peer goes away first.
-    pub(crate) fn wait_for_specific_endpoint_message<M: EndpointMessage + Decode>(&self) -> Option<M> {
+    // order. None if the peer goes away or the timeout passes first.
+    pub(crate) fn wait_for_specific_endpoint_message<M: EndpointMessage + Decode>(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Option<M> {
         unsafe extern "C" fn take_message<M: EndpointMessage + Decode>(
             message_sink: *mut c_void,
             message: RawMessage<'_>,
@@ -124,6 +131,8 @@ impl ClientConnection {
             media_client_connection_wait_for_message(
                 self.connection,
                 M::MESSAGE_ID,
+                timeout.is_some(),
+                timeout.unwrap_or_default().to_shared_memory_representation(),
                 (&raw mut message).cast(),
                 take_message::<M>,
             )

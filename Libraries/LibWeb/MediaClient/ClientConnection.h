@@ -36,7 +36,7 @@ public:
     void detach() { m_client = nullptr; }
 
     bool post(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
-    bool wait_for_message(i32 message_id, Function<void(IPC::FfiRawMessage)> const& hand_over);
+    bool wait_for_message(i32 message_id, Optional<AK::Duration> timeout, Function<void(IPC::FfiRawMessage)> const& hand_over);
 
 private:
     virtual void die() override;
