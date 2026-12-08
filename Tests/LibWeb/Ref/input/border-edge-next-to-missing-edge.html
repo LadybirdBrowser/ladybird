@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/border-edge-next-to-missing-edge-ref.html" />
+<style>
+    div, fieldset {
+        position: absolute;
+        top: 10px;
+    }
+    .triangle {
+        left: 10px;
+        width: 0;
+        height: 0;
+        border-top: 80px solid green;
+        border-right: 80px solid transparent;
+    }
+    .opposite-edges {
+        left: 110px;
+        width: 80px;
+        height: 40px;
+        border-top: 20px solid green;
+        border-bottom: 20px solid transparent;
+    }
+    fieldset {
+        left: 210px;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+        width: 60px;
+        height: 60px;
+        color: green;
+        border: none;
+        border-top: 20px solid blue;
+        border-right: 20px solid green;
+    }
+    legend {
+        padding: 0;
+        width: 0;
+        height: 0;
+    }
+</style>
+<div class="triangle"></div>
+<div class="opposite-edges"></div>
+<fieldset><legend></legend></fieldset>
