@@ -335,7 +335,11 @@ void BodyStreamPullSource::drain_into_stream()
     if (!result.taken.is_empty()) {
         VERIFY(!m_on_resource_header);
         m_has_taken_bytes = true;
+        size_t byte_count = 0;
+        for (auto const& taken : result.taken)
+            byte_count += taken.size();
         ByteBuffer bytes;
+        bytes.ensure_capacity(byte_count);
         for (auto const& taken : result.taken)
             bytes.append(taken.bytes());
         // A failed enqueue ends the whole body, erroring stream with the exception if it is readable.
