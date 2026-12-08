@@ -218,7 +218,6 @@ static Utf16String decode_html_parser_input(StringView input, StringView encodin
 }
 
 extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const*, size_t);
-extern "C" void ladybird_html_parser_stop_parsing(void*);
 extern "C" bool ladybird_html_parser_parse_errors_enabled();
 extern "C" void ladybird_html_parser_visit_node(void*, size_t);
 extern "C" size_t ladybird_html_parser_document_node(void*);
@@ -236,7 +235,6 @@ extern "C" void ladybird_html_parser_remove_node(size_t);
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
 extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
 extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t);
-extern "C" void ladybird_html_parser_process_meta_element(void*, size_t);
 extern "C" size_t ladybird_html_parser_parent_node(size_t);
 extern "C" bool ladybird_html_parser_element_cannot_be_inserted(size_t, size_t);
 extern "C" size_t ladybird_html_parser_node_index(size_t);
@@ -249,13 +247,45 @@ extern "C" size_t ladybird_html_parser_template_content(size_t);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 extern "C" void ladybird_html_parser_set_template_content(size_t, size_t);
 extern "C" bool ladybird_html_parser_is_shadow_host(size_t);
-extern "C" void ladybird_html_parser_set_script_text_from_parser(size_t);
 
-static RustFfiTokenizerHandle* create_tokenizer(Utf16View input)
-{
-    if (input.has_latin1_storage())
-        return rust_html_tokenizer_create_from_latin1(input.latin1_span());
-    return rust_html_tokenizer_create_from_utf16({ reinterpret_cast<u16 const*>(input.utf16_span().data()), input.length_in_code_units() });
+namespace Parser {
+
+extern "C" {
+
+// Defined in Rust/src/html/parser.rs.
+HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, ParserScriptingMode, bool parsing_fragment, bool script_created, bool input_stream_is_open, EncodingConfidence);
+void rust_html_parser_destroy(HtmlParser*);
+void rust_html_parser_visit_edges(HtmlParser const*, GC::Cell::Visitor*);
+RustFfiTokenizerHandle* rust_html_parser_tokenizer(HtmlParser const*);
+void rust_html_parser_begin_fragment(HtmlParser const*, size_t root, size_t root_insertion_target, size_t context_element, RustFfiHtmlNamespace context_namespace, u16 const* context_namespace_uri, size_t context_namespace_uri_length, size_t context_local_name, RustFfiHtmlParserContextAttribute const* context_attributes, size_t context_attribute_count, RustFfiHtmlQuirksMode, size_t form_element);
+void rust_html_parser_set_sanitizer(HtmlParser const*, bool allows_comments);
+void rust_html_parser_run(HtmlParser const*, bool stop_at_insertion_point);
+void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_insertion_point);
+void rust_html_parser_schedule_resume_check(HtmlParser const*);
+void rust_html_parser_run_resume_check(HtmlParser const*);
+void rust_html_parser_abort(HtmlParser const*, bool update_readiness);
+void rust_html_parser_pop_all_open_elements(HtmlParser const*);
+void rust_html_parser_discard_insertion_points(HtmlParser const*);
+bool rust_html_parser_is_insertion_point_defined(HtmlParser const*);
+void rust_html_parser_update_insertion_point(HtmlParser const*);
+void rust_html_parser_insert_input_at_insertion_point(HtmlParser const*, RustFfiHtmlUtf16View);
+void rust_html_parser_append_to_input_stream(HtmlParser const*, RustFfiHtmlUtf16View);
+void rust_html_parser_close_input_stream(HtmlParser const*);
+bool rust_html_parser_is_input_stream_closed(HtmlParser const*);
+void rust_html_parser_insert_eof(HtmlParser const*);
+void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HtmlParser const*);
+void rust_html_parser_set_allow_declarative_shadow_roots(HtmlParser const*, bool);
+bool rust_html_parser_aborted(HtmlParser const*);
+bool rust_html_parser_stopped(HtmlParser const*);
+bool rust_html_parser_is_paused(HtmlParser const*);
+bool rust_html_parser_is_script_created(HtmlParser const*);
+size_t rust_html_parser_script_nesting_level(HtmlParser const*);
+EncodingConfidence rust_html_parser_encoding_confidence(HtmlParser const*);
+void rust_html_parser_set_encoding_confidence(HtmlParser const*, EncodingConfidence);
+bool rust_html_parser_streaming_body_is_exhausted(HtmlParser const*);
+void rust_html_parser_did_exhaust_streaming_body(HtmlParser const*);
+}
+
 }
 
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, StringView input, StringView encoding, EncodingConfidence encoding_confidence)
@@ -265,12 +295,10 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16String input, StringView encoding, EncodingConfidence encoding_confidence)
     : m_source(move(input))
-    , m_tokenizer(create_tokenizer(m_source))
+    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(m_source), scripting_mode, false, false, false, encoding_confidence))
     , m_scripting_mode(scripting_mode)
-    , m_encoding_confidence(encoding_confidence)
     , m_document(document)
 {
-    m_rust_parser = rust_html_parser_create();
     m_document->set_parser({}, *this);
     auto standardized_encoding = TextCodec::get_standardized_encoding(encoding);
     VERIFY(standardized_encoding.has_value());
@@ -279,39 +307,30 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input, Utf16View encoding, EncodingConfidence encoding_confidence)
     : m_source(Utf16String::from_utf16(input))
-    , m_tokenizer(create_tokenizer(input))
+    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, false, false, false, encoding_confidence))
     , m_scripting_mode(scripting_mode)
-    , m_encoding_confidence(encoding_confidence)
     , m_document(document)
 {
-    m_rust_parser = rust_html_parser_create();
     m_document->set_parser({}, *this);
     auto standardized_encoding = TextCodec::get_standardized_encoding(encoding);
     VERIFY(standardized_encoding.has_value());
     m_document->set_encoding(utf16_string_from_standardized_encoding_label(standardized_encoding.value()));
 }
 
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input, FragmentParser fragment_parser)
+HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input)
     : m_source(Utf16String::from_utf16(input))
-    , m_tokenizer(create_tokenizer(input))
-    , m_parsing_fragment(fragment_parser == FragmentParser::Yes)
+    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, true, false, false, EncodingConfidence::Irrelevant))
+    , m_parsing_fragment(true)
     , m_scripting_mode(scripting_mode)
-    , m_encoding_confidence(EncodingConfidence::Irrelevant)
     , m_document(document)
 {
-    VERIFY(m_parsing_fragment);
-    m_rust_parser = rust_html_parser_create();
 }
 
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, ScriptCreatedParser script_created, EncodingConfidence encoding_confidence)
-    : m_tokenizer(create_tokenizer({}))
+    : m_rust_parser(Parser::rust_html_parser_create(this, {}, scripting_mode, false, script_created == ScriptCreatedParser::Yes, true, encoding_confidence))
     , m_scripting_mode(scripting_mode)
-    , m_script_created(script_created == ScriptCreatedParser::Yes)
-    , m_encoding_confidence(encoding_confidence)
     , m_document(document)
 {
-    rust_html_tokenizer_set_input_stream_closed(m_tokenizer, false);
-    m_rust_parser = rust_html_parser_create();
     m_document->set_parser({}, *this);
 }
 
@@ -320,14 +339,7 @@ HTMLParser::~HTMLParser() = default;
 void HTMLParser::finalize()
 {
     Base::finalize();
-    if (m_rust_parser) {
-        rust_html_parser_destroy(m_rust_parser);
-        m_rust_parser = nullptr;
-    }
-    if (m_tokenizer) {
-        rust_html_tokenizer_destroy(m_tokenizer);
-        m_tokenizer = nullptr;
-    }
+    Parser::rust_html_parser_destroy(exchange(m_rust_parser, nullptr));
 }
 
 void HTMLParser::visit_edges(Cell::Visitor& visitor)
@@ -343,62 +355,12 @@ void HTMLParser::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_ready_for_more_input_callback);
     visitor.visit(m_parsing_complete_callback);
 
-    rust_html_parser_visit_edges(m_rust_parser, &visitor);
+    Parser::rust_html_parser_visit_edges(m_rust_parser, &visitor);
 }
 
 void HTMLParser::run(StopAtInsertionPoint stop_at_insertion_point)
 {
-    m_stop_parsing = false;
-
-    // NB: document.close() leaves the explicit "EOF" character to us when a script that we are executing has paused
-    //     the parser. Once such a script is done, the outermost invocation tokenizes up to that character and finishes.
-    bool finish_script_created_parser = false;
-
-    for (;;) {
-        if (m_parser_pause_flag)
-            break;
-
-        if (m_script_created && m_script_nesting_level == 0 && m_post_parse_action && rust_html_tokenizer_is_input_stream_closed(m_tokenizer)
-            && stop_at_insertion_point == StopAtInsertionPoint::Yes) {
-            stop_at_insertion_point = StopAtInsertionPoint::No;
-            finish_script_created_parser = true;
-        }
-
-        auto result = rust_html_parser_run_document(
-            m_rust_parser,
-            m_tokenizer,
-            this,
-            m_scripting_mode != ParserScriptingMode::Disabled,
-            m_allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes,
-            stop_at_insertion_point == StopAtInsertionPoint::Yes);
-        if (result == RustFfiHtmlParserRunResult::Ok)
-            break;
-
-        if (result == RustFfiHtmlParserRunResult::ExecuteScript) {
-            auto script = rust_html_parser_take_pending_script(m_rust_parser);
-            VERIFY(script);
-            process_script_end_tag_from_rust_parser(as<HTMLScriptElement>(node_from_html_parser_ffi(script)));
-            continue;
-        }
-
-        if (result == RustFfiHtmlParserRunResult::ExecuteSvgScript) {
-            auto script = rust_html_parser_take_pending_svg_script(m_rust_parser);
-            VERIFY(script);
-            if (process_svg_script_end_tag_from_rust_parser(as<SVG::SVGScriptElement>(node_from_html_parser_ffi(script))))
-                break;
-            continue;
-        }
-
-        VERIFY_NOT_REACHED();
-    }
-
-    rust_html_tokenizer_parser_did_run(m_tokenizer);
-
-    if (finish_script_created_parser && !m_parser_pause_flag)
-        invoke_post_parse_action();
-
-    if (m_document->parser().ptr() == this)
-        m_document->schedule_text_fragment_search_after_parser_progress({});
+    Parser::rust_html_parser_run(m_rust_parser, stop_at_insertion_point == StopAtInsertionPoint::Yes);
 }
 
 void HTMLParser::run(URL::URL const& url, StopAtInsertionPoint stop_at_insertion_point)
@@ -408,65 +370,122 @@ void HTMLParser::run(URL::URL const& url, StopAtInsertionPoint stop_at_insertion
     run_until_completion(stop_at_insertion_point);
 }
 
+void HTMLParser::run_until_completion(StopAtInsertionPoint stop_at_insertion_point)
+{
+    m_post_parse_action = [this] { the_end(*m_document, this); };
+    Parser::rust_html_parser_run_until_completion(m_rust_parser, stop_at_insertion_point == StopAtInsertionPoint::Yes);
+}
+
 bool HTMLParser::is_insertion_point_defined() const
 {
-    return rust_html_tokenizer_is_insertion_point_defined(m_tokenizer);
+    return Parser::rust_html_parser_is_insertion_point_defined(m_rust_parser);
 }
 
 void HTMLParser::update_insertion_point()
 {
-    rust_html_tokenizer_update_insertion_point(m_tokenizer);
+    Parser::rust_html_parser_update_insertion_point(m_rust_parser);
 }
 
 void HTMLParser::insert_input_at_insertion_point(Utf16View input)
 {
-    if (input.has_latin1_storage()) {
-        rust_html_tokenizer_insert_latin1_input(m_tokenizer, input.latin1_span());
-        return;
-    }
-    rust_html_tokenizer_insert_utf16_input(m_tokenizer, { reinterpret_cast<u16 const*>(input.utf16_span().data()), input.length_in_code_units() });
+    Parser::rust_html_parser_insert_input_at_insertion_point(m_rust_parser, utf16_view_to_ffi(input));
 }
 
 void HTMLParser::append_to_input_stream(Utf16View input)
 {
-    if (input.is_empty())
-        return;
-    if (input.has_latin1_storage()) {
-        rust_html_tokenizer_append_latin1_input(m_tokenizer, input.latin1_span());
-        return;
-    }
-    rust_html_tokenizer_append_utf16_input(m_tokenizer, { reinterpret_cast<u16 const*>(input.utf16_span().data()), input.length_in_code_units() });
+    Parser::rust_html_parser_append_to_input_stream(m_rust_parser, utf16_view_to_ffi(input));
 }
 
 void HTMLParser::close_input_stream()
 {
-    rust_html_tokenizer_set_input_stream_closed(m_tokenizer, true);
+    Parser::rust_html_parser_close_input_stream(m_rust_parser);
 }
 
 bool HTMLParser::is_input_stream_closed() const
 {
-    return rust_html_tokenizer_is_input_stream_closed(m_tokenizer);
+    return Parser::rust_html_parser_is_input_stream_closed(m_rust_parser);
 }
 
 void HTMLParser::insert_eof()
 {
-    rust_html_tokenizer_insert_eof(m_tokenizer);
+    Parser::rust_html_parser_insert_eof(m_rust_parser);
 }
 
 void HTMLParser::switch_the_tokenizer_to_the_plaintext_state()
 {
-    rust_html_tokenizer_switch_to_plaintext_state(m_tokenizer);
+    Parser::rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(m_rust_parser);
 }
 
 void HTMLParser::pop_all_open_elements()
 {
-    rust_html_parser_pop_all_open_elements(m_rust_parser);
+    Parser::rust_html_parser_pop_all_open_elements(m_rust_parser);
+}
+
+bool HTMLParser::streaming_body_is_exhausted() const
+{
+    return Parser::rust_html_parser_streaming_body_is_exhausted(m_rust_parser);
+}
+
+void HTMLParser::did_exhaust_streaming_body(Badge<IncrementalDocumentParser>)
+{
+    Parser::rust_html_parser_did_exhaust_streaming_body(m_rust_parser);
+}
+
+void HTMLParser::set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence confidence)
+{
+    Parser::rust_html_parser_set_encoding_confidence(m_rust_parser, confidence);
+}
+
+void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow)
+{
+    Parser::rust_html_parser_set_allow_declarative_shadow_roots(m_rust_parser, allow == AllowDeclarativeShadowRoots::Yes);
+}
+
+bool HTMLParser::aborted() const
+{
+    return Parser::rust_html_parser_aborted(m_rust_parser);
+}
+
+bool HTMLParser::stopped() const
+{
+    return Parser::rust_html_parser_stopped(m_rust_parser);
+}
+
+bool HTMLParser::is_paused() const
+{
+    return Parser::rust_html_parser_is_paused(m_rust_parser);
+}
+
+bool HTMLParser::is_script_created() const
+{
+    return Parser::rust_html_parser_is_script_created(m_rust_parser);
+}
+
+EncodingConfidence HTMLParser::encoding_confidence() const
+{
+    return Parser::rust_html_parser_encoding_confidence(m_rust_parser);
+}
+
+size_t HTMLParser::script_nesting_level() const
+{
+    return Parser::rust_html_parser_script_nesting_level(m_rust_parser);
+}
+
+void HTMLParser::schedule_resume_check()
+{
+    Parser::rust_html_parser_schedule_resume_check(m_rust_parser);
 }
 
 void HTMLParser::set_sanitizer_configuration(SanitizerConfiguration const& configuration)
 {
     m_sanitizer_configuration = configuration;
-    rust_html_parser_set_sanitizer(m_rust_parser, true, sanitizer_config_allows_comments(configuration));
+    Parser::rust_html_parser_set_sanitizer(m_rust_parser, sanitizer_config_allows_comments(configuration));
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
+void HTMLParser::abort(UpdateReadiness update_readiness)
+{
+    Parser::rust_html_parser_abort(m_rust_parser, update_readiness == UpdateReadiness::Yes);
 }
 
 void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)
@@ -514,67 +533,14 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString 
     return element;
 }
 
-bool HTMLParser::process_script_end_tag_from_rust_parser(HTMLScriptElement& script)
+void HTMLParser::prepare_script_element(HTMLOrSVGScriptElement& script)
 {
-    // If the active speculative HTML parser is null and the JavaScript execution context stack is empty, then perform a microtask checkpoint.
-    // The active speculative HTML parser is null here; start/stop are paired around the spin_until below.
-    if (javascript_execution_context_stack_is_empty())
-        perform_a_microtask_checkpoint();
-
-    // Let the old insertion point have the same value as the current insertion point.
-    rust_html_tokenizer_store_insertion_point(m_tokenizer);
-
-    // Let the insertion point be just before the next input character.
-    rust_html_tokenizer_update_insertion_point(m_tokenizer);
-
-    // Increment the parser's script nesting level by one.
-    increment_script_nesting_level();
-
-    // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
-    // Set script’s script text value to its child text content.
-    script.set_script_text_from_parser();
-
-    // If the active speculative HTML parser is null, then prepare the script element script.
-    // This might cause some script to execute, which might cause new characters to be inserted into the tokenizer,
-    // and might cause the tokenizer to output more tokens, resulting in a reentrant invocation of the parser.
-    // The active speculative HTML parser is null here (see above).
     script.prepare_script(Badge<HTMLParser> {});
+}
 
-    // Decrement the parser's script nesting level by one.
-    decrement_script_nesting_level();
-
-    // If the parser's script nesting level is zero, then set the parser pause flag to false.
-    if (script_nesting_level() == 0)
-        m_parser_pause_flag = false;
-
-    // Let the insertion point have the value of the old insertion point.
-    rust_html_tokenizer_restore_insertion_point(m_tokenizer);
-
-    // At this stage, if the pending parsing-blocking script is not null, then:
-    if (!m_parsing_fragment && document().pending_parsing_blocking_script()) {
-        // -> If the script nesting level is not zero:
-        if (script_nesting_level() != 0) {
-            // Set the parser pause flag to true,
-            m_parser_pause_flag = true;
-            // and abort the processing of any nested invocations of the tokenizer, yielding control back to the caller.
-            // (Tokenization will resume when the caller returns to the "outer" tree construction stage.)
-            return true;
-        }
-
-        // -> Otherwise:
-        // The spec's "While the pending parsing-blocking script is not null" loop and the contained "spin the event
-        // loop" step are implemented asynchronously: pause the parser, schedule a resume check, and yield back to
-        // the caller. The remaining steps (4-13) run from resume_after_parser_blocking_script when the script is
-        // ready.
-
-        // 3. Start the speculative HTML parser for this instance of the HTML parser.
-        start_the_speculative_html_parser();
-
-        m_parser_pause_flag = true;
-        schedule_resume_check();
-    }
-
-    return m_parser_pause_flag;
+void HTMLParser::execute_pending_parsing_blocking_script()
+{
+    document().take_pending_parsing_blocking_script({}).execute_script();
 }
 
 void HTMLParser::set_script_source_line_from_rust_parser(DOM::Element& element, size_t source_line_number)
@@ -588,160 +554,10 @@ void HTMLParser::mark_script_already_started_from_rust_parser(HTMLScriptElement&
     script.set_already_started(Badge<HTMLParser> {}, true);
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
-// -> A start tag whose tag name is "meta"
-void HTMLParser::process_meta_element_from_rust_parser(HTMLMetaElement& element)
+void HTMLParser::did_run()
 {
-    // If the active speculative HTML parser is null:
-    if (m_active_speculative_html_parser)
-        return;
-
-    // NB: Both steps below require tentative confidence.
-    if (m_encoding_confidence != EncodingConfidence::Tentative)
-        return;
-
-    // 1. If the element has a charset attribute, and getting an encoding from its value results in an encoding, and the
-    //    confidence is currently tentative, then change the encoding to the resulting encoding.
-    if (auto charset = element.get_attribute(AttributeNames::charset); charset.has_value()) {
-        if (auto encoding = TextCodec::get_standardized_encoding(charset->utf16_view()); encoding.has_value()) {
-            change_the_encoding(*encoding);
-            return;
-        }
-    }
-
-    // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match for
-    //    "Content-Type", and the element has a content attribute, and applying the algorithm for extracting a character
-    //    encoding from a meta element to that attribute's value returns an encoding, and the confidence is currently
-    //    tentative, then change the encoding to the extracted encoding.
-    auto http_equiv = element.get_attribute_ns({}, AttributeNames::http_equiv);
-    if (!http_equiv.has_value() || !http_equiv->equals_ignoring_ascii_case(u"content-type"sv))
-        return;
-
-    auto content = element.get_attribute(AttributeNames::content);
-    if (!content.has_value())
-        return;
-
-    auto content_as_utf8 = content->to_utf8_but_should_be_ported_to_utf16().to_byte_string();
-    if (auto encoding = extract_character_encoding_from_meta_element(content_as_utf8); encoding.has_value())
-        change_the_encoding(*encoding);
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#change-the-encoding
-void HTMLParser::change_the_encoding(StringView new_encoding)
-{
-    VERIFY(m_encoding_confidence == EncodingConfidence::Tentative);
-    VERIFY(m_document->has_encoding());
-
-    auto current_encoding = TextCodec::get_standardized_encoding(m_document->encoding().value());
-    VERIFY(current_encoding.has_value());
-
-    // 1. If the encoding that is already being used to interpret the input stream is UTF-16BE/LE, then set the
-    //    confidence to certain and return. The new encoding is ignored; if it was anything but the same encoding, then
-    //    it would be clearly incorrect.
-    if (current_encoding->is_one_of_ignoring_ascii_case("UTF-16BE"sv, "UTF-16LE"sv)) {
-        m_encoding_confidence = EncodingConfidence::Certain;
-        return;
-    }
-
-    // 2. If the new encoding is UTF-16BE/LE, then change it to UTF-8.
-    if (new_encoding.is_one_of_ignoring_ascii_case("UTF-16BE"sv, "UTF-16LE"sv))
-        new_encoding = "UTF-8"sv;
-
-    // 3. If the new encoding is x-user-defined, then change it to windows-1252.
-    if (new_encoding.equals_ignoring_ascii_case("x-user-defined"sv))
-        new_encoding = "windows-1252"sv;
-
-    // 4. If the new encoding is identical or equivalent to the encoding that is already being used to interpret the
-    //    input stream, then set the confidence to certain and return. This happens when the encoding information found
-    //    in the file matches what the encoding sniffing algorithm determined to be the encoding, and in the second pass
-    //    through the parser if the first pass found that the encoding sniffing algorithm described in the earlier
-    //    section failed to find the right encoding.
-    if (current_encoding->equals_ignoring_ascii_case(new_encoding)) {
-        m_encoding_confidence = EncodingConfidence::Certain;
-        return;
-    }
-
-    // 5. If all the bytes up to the last byte converted by the current decoder have the same Unicode interpretations in
-    //    both the current encoding and the new encoding, and if the user agent supports changing the converter on the
-    //    fly, then the user agent may change to the new converter for the encoding on the fly. Set the document's
-    //    character encoding and the encoding used to convert the input stream to the new encoding, set the confidence
-    //    to certain, and return.
-    if (m_change_encoding_callback && m_change_encoding_callback->function()(new_encoding)) {
-        m_document->set_encoding(utf16_string_from_standardized_encoding_label(new_encoding));
-        m_encoding_confidence = EncodingConfidence::Certain;
-        return;
-    }
-
-    // FIXME: 6. Otherwise, restart the navigate algorithm, with historyHandling set to "replace" and other inputs kept the
-    //           same, but this time skip the encoding sniffing algorithm and instead just set the encoding to the new encoding
-    //           and the confidence to certain. Whenever possible, this should be done without actually contacting the network
-    //           layer (the bytes should be re-parsed from memory), even if, e.g., the document is marked as not being
-    //           cacheable. If this is not possible and contacting the network layer would involve repeating a request that
-    //           uses a method other than `GET`, then instead set the confidence to certain and ignore the new encoding. The
-    //           resource will be misinterpreted. User agents may notify the user of the situation, to aid in application
-    //           development.
-    dbgln_if(HTML_PARSER_DEBUG, "Unable to change HTML parser encoding from '{}' to '{}' without restarting navigation", *current_encoding, new_encoding);
-    m_encoding_confidence = EncodingConfidence::Certain;
-}
-
-void HTMLParser::stop_parsing_from_rust_parser()
-{
-    stop_parsing();
-}
-
-bool HTMLParser::process_svg_script_end_tag_from_rust_parser(SVG::SVGScriptElement& script)
-{
-    // Let the old insertion point have the same value as the current insertion point.
-    rust_html_tokenizer_store_insertion_point(m_tokenizer);
-
-    // Let the insertion point be just before the next input character.
-    rust_html_tokenizer_update_insertion_point(m_tokenizer);
-
-    // Increment the parser's script nesting level by one.
-    increment_script_nesting_level();
-
-    // Set the parser pause flag to true.
-    m_parser_pause_flag = true;
-
-    // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
-    // Set script’s script text value to its child text content.
-    script.set_script_text_from_parser();
-
-    // If the active speculative HTML parser is null and the user agent supports SVG, then Process the SVG script element according to the SVG rules. [SVG]
-    // The active speculative HTML parser is null here.
-    // NB: SVG defines the SVG script element as equivalent to the HTML script element, so it is prepared as one.
-    script.prepare_script(Badge<HTMLParser> {});
-
-    // Decrement the parser's script nesting level by one.
-    decrement_script_nesting_level();
-
-    // If the parser's script nesting level is zero, then set the parser pause flag to false.
-    if (script_nesting_level() == 0)
-        m_parser_pause_flag = false;
-
-    // Let the insertion point have the value of the old insertion point.
-    rust_html_tokenizer_restore_insertion_point(m_tokenizer);
-
-    // If the SVG script registered itself as a pending parsing-blocking script (external fetch in flight),
-    // pause the parser and schedule a resume check. The parser will resume from
-    // resume_after_parser_blocking_script when the fetch completes.
-    if (!m_parsing_fragment && document().pending_parsing_blocking_script()) {
-        // AD-HOC: Start the speculative HTML parser while the script blocks the parser, as for an HTML script.
-        if (script_nesting_level() == 0)
-            start_the_speculative_html_parser();
-        m_parser_pause_flag = true;
-        schedule_resume_check();
-    }
-
-    return m_parser_pause_flag;
-}
-
-void HTMLParser::run_until_completion(StopAtInsertionPoint stop_at_insertion_point)
-{
-    m_post_parse_action = [this] { the_end(*m_document, this); };
-    run(stop_at_insertion_point);
-    if (!m_parser_pause_flag)
-        invoke_post_parse_action();
+    if (m_document->parser().ptr() == this)
+        m_document->schedule_text_fragment_search_after_parser_progress({});
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#the-end
@@ -858,7 +674,7 @@ void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> pa
     //     lets the insertion point have the value of the old insertion point, which would define it again for a
     //     parser that has stopped, so the old insertion points are discarded as well.
     if (parser)
-        rust_html_tokenizer_discard_insertion_points(parser->m_tokenizer);
+        Parser::rust_html_parser_discard_insertion_points(parser->m_rust_parser);
 
     // NB: The normal parser fetches nothing more.
     discard_speculative_preloads(*document);
@@ -1509,153 +1325,6 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
     return element;
 }
 
-void HTMLParser::schedule_resume_check()
-{
-    if (m_resume_check_pending)
-        return;
-    if (!m_parser_pause_flag)
-        return;
-    m_resume_check_pending = true;
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLParser& self) {
-        self.m_resume_check_pending = false;
-        perform_pre_progress_microtask_checkpoint();
-        self.resume_after_parser_blocking_script();
-    }));
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-incdata
-// Async equivalent of "spin the event loop until ... ready to be parser-executed" from the per-iteration block of the
-// "text" insertion mode (steps 4-13). Driven by schedule_resume_check.
-void HTMLParser::resume_after_parser_blocking_script()
-{
-    if (!m_parser_pause_flag)
-        return;
-    if (m_aborted || m_stop_parsing)
-        return;
-
-    // The spec reaches the steps below only from the "text" insertion mode's script end-tag handling, at script-nesting
-    // level zero: While the level is nonzero (parser is being re-entered from a running script) that handling instead
-    // sets the parser pause flag and yields — leaving the pending script to the outer tree-construction stage. This
-    // async continuation is a deferred invocation, and a nested event-loop spin under a running script (sync XHR send)
-    // pumps those. So it can fire while a script is still executing; e.g. the one that wrote the pending script with
-    // document.write(). Yield the same way: Leave the parser paused, and let whatever ran the script (script end-tag
-    // handling, or tail of this method) re-schedule the check once the nesting level is back to zero. Gecko does the
-    // same in nsHtml5TreeOpExecutor::RunFlushLoop, which defers through ContinueParsingDocumentAfterCurrentScript while
-    // IsScriptExecuting; Blink/WebKit instead assert !IsExecutingScript() in HTMLDocumentParser::NotifyScriptLoaded and
-    // in HTMLScriptRunner's executeScriptsWaitingForLoad, since their sync XHR blocks without running tasks.
-    if (script_nesting_level() != 0)
-        return;
-
-    auto pending = document().pending_parsing_blocking_script();
-    if (!pending)
-        return;
-
-    // 5. If the parser's Document has a style sheet that is blocking scripts or the script's ready to be
-    //    parser-executed is false: spin the event loop until the parser's Document has no style sheet that is blocking
-    //    scripts and the script's ready to be parser-executed becomes true.
-    // The async equivalent: return without taking the script; schedule_resume_check re-fires this method when the
-    // relevant state changes.
-    if (m_document->has_a_style_sheet_that_is_blocking_scripts())
-        return;
-    if (!pending->is_ready_to_be_parser_executed())
-        return;
-
-    // 3. Start the speculative HTML parser for this instance of the HTML parser.
-    // (Done at the pause point in the corresponding insertion-mode handler, so that speculation runs during the wait.)
-
-    // 4. Block the tokenizer for this instance of the HTML parser, such that the event loop will not run tasks that
-    //    invoke the tokenizer.
-    // (No-op: pausing is expressed by returning from run() and m_parser_pause_flag, not a tokenizer-level block flag.)
-
-    // 6. If this parser has been aborted in the meantime, return.
-    if (m_aborted)
-        return;
-
-    // 7. Stop the speculative HTML parser for this instance of the HTML parser.
-    stop_the_speculative_html_parser();
-
-    // 8. Unblock the tokenizer for this instance of the HTML parser, such that tasks that invoke the tokenizer can
-    //    again be run. (No-op, see step 4.)
-
-    // 9. Let the insertion point be just before the next input character.
-    rust_html_tokenizer_update_insertion_point(m_tokenizer);
-
-    // 10. Increment the parser's script nesting level by one (it should be zero before this step, so this sets it to
-    //     one).
-    VERIFY(script_nesting_level() == 0);
-    increment_script_nesting_level();
-
-    // Step 8 unblocked the tokenizer above. Our async "spin the event loop" implementation uses the parser pause flag
-    // to yield while waiting for the pending script, so clear it before executing the script. This allows
-    // document.write() calls made by the script to synchronously re-enter the parser up to the insertion point.
-    m_parser_pause_flag = false;
-
-    // 1. Let the script be the pending parsing-blocking script.
-    // 2. Set the pending parsing-blocking script to null.
-    // 11. Execute the script element the script.
-    document().take_pending_parsing_blocking_script({}).execute_script();
-
-    // 12. Decrement the parser's script nesting level by one.
-    decrement_script_nesting_level();
-
-    // If the parser's script nesting level is zero (which it always should be at this point), then set the parser pause
-    // flag to false.
-    VERIFY(script_nesting_level() == 0);
-    m_parser_pause_flag = false;
-
-    // 13. Let the insertion point be undefined again.
-    rust_html_tokenizer_undefine_insertion_point(m_tokenizer);
-
-    // The spec's loop would handle the next pending parsing-blocking script before continuing normal tokenization.
-    // In this async implementation, pause again and resume when that next script is ready.
-    if (document().has_pending_parsing_blocking_script()) {
-        m_parser_pause_flag = true;
-        schedule_resume_check();
-        return;
-    }
-
-    // The spec's "While the pending parsing-blocking script is not null" iteration is realized by run() pausing again
-    // on the next </script> end tag if the executed script set up a new pending blocking script (e.g. via
-    // document.write).
-    run();
-
-    // AD-HOC: The spec converts input bytes as the tokenizer consumes them, so a declaration can still re-encode
-    //         anything unconsumed. IncrementalDocumentParser pushes decoded characters instead and withholds bytes
-    //         whose encoding is still in question while the tokenizer is stopped; this hands them over, and can pause
-    //         us again.
-    if (!m_parser_pause_flag && m_ready_for_more_input_callback)
-        m_ready_for_more_input_callback->function()();
-
-    if (m_parser_pause_flag)
-        return;
-
-    invoke_post_parse_action();
-}
-
-void HTMLParser::invoke_post_parse_action()
-{
-    // AD-HOC: A resume from a parser-blocking script also lands here, with the input byte stream still open when more
-    //         bytes are on the way. The input retained for a late encoding declaration is only safe to drop once it
-    //         closes.
-    if (rust_html_tokenizer_is_input_stream_closed(m_tokenizer)) {
-        if (auto callback = exchange(m_parsing_complete_callback, nullptr))
-            callback->function()();
-    }
-    if (auto action = exchange(m_post_parse_action, nullptr))
-        action();
-}
-
-void HTMLParser::increment_script_nesting_level()
-{
-    ++m_script_nesting_level;
-}
-
-void HTMLParser::decrement_script_nesting_level()
-{
-    VERIFY(m_script_nesting_level);
-    --m_script_nesting_level;
-}
-
 DOM::Document& HTMLParser::document()
 {
     return *m_document;
@@ -2084,7 +1753,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     //               detached from its document parser state. The detached root below supplies the temporary
     //               tree-builder state, while all output nodes are created for their final document. This avoids
     //               initializing a complete Document for every fragment.
-    auto parser = GC::Heap::the().allocate<HTMLParser>(*document, scripting_mode, input, FragmentParser::Yes);
+    auto parser = GC::Heap::the().allocate<HTMLParser>(*document, scripting_mode, input);
     parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots);
     parser->m_context_element = context;
 
@@ -2159,10 +1828,8 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
             });
         }
     }
-    rust_html_parser_begin_fragment(
+    Parser::rust_html_parser_begin_fragment(
         parser->m_rust_parser,
-        parser->m_tokenizer,
-        scripting_mode == HTML::ParserScriptingMode::Disabled,
         reinterpret_cast<size_t>(root.ptr()),
         reinterpret_cast<size_t>(fragment.ptr()),
         reinterpret_cast<size_t>(context),
@@ -2173,7 +1840,6 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
         context_attributes.data(),
         context_attributes.size(),
         quirks_mode_to_html_parser_ffi(context_document.mode()),
-        allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes,
         parser->m_form_element ? reinterpret_cast<size_t>(parser->m_form_element.ptr()) : 0);
 
     // NB: The parser sanitizer configuration is set after the Rust parser state has been initialized for the fragment.
@@ -2293,7 +1959,7 @@ void HTMLParser::start_the_speculative_html_parser()
     if (!m_speculative_html_parser)
         m_speculative_html_parser = SpeculativeHTMLParser::create(*m_document, m_scripting_mode);
     auto speculative_parser = m_speculative_html_parser;
-    speculative_parser->take_unscanned_input(m_tokenizer, m_document->base_url());
+    speculative_parser->take_unscanned_input(Parser::rust_html_parser_tokenizer(m_rust_parser), m_document->base_url());
 
     // 4. Let speculativeDoc be a new isomorphic representation of parser's Document, where all elements are instead
     //    speculative mock elements. Let speculativeParser parse into speculativeDoc.
@@ -2325,58 +1991,150 @@ void HTMLParser::stop_the_speculative_html_parser()
     m_active_speculative_html_parser = nullptr;
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-void HTMLParser::abort(UpdateReadiness update_readiness)
+// The steps of the HTML parser in Rust/src/html/parser.rs reach the parser's document, the callbacks its owner set and
+// its speculative HTML parser through these.
+extern "C" {
+void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
+void web_html_parser_perform_pre_progress_microtask_checkpoint();
+void web_html_parser_set_script_text_from_parser(size_t element);
+void web_html_parser_prepare_script(size_t element);
+bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser&);
+void web_html_parser_discard_speculative_preloads(HTMLParser&);
+void web_html_parser_update_the_current_document_readiness(HTMLParser&, bool complete);
+void web_html_parser_release_service_worker_jobs(HTMLParser&);
+void web_html_parser_document_encoding(HTMLParser&, ReadonlyBytes& out_encoding);
+}
+
+extern "C" bool web_html_parser_has_post_parse_action(HTMLParser& parser)
 {
-    // 1. Assert: the parser's aborted is false.
-    VERIFY(!m_aborted);
+    return static_cast<bool>(parser.m_post_parse_action);
+}
 
-    // 2. Set the parser's aborted to true.
-    m_aborted = true;
+extern "C" void web_html_parser_invoke_post_parse_action(HTMLParser& parser)
+{
+    if (auto action = exchange(parser.m_post_parse_action, nullptr))
+        action();
+}
 
-    // 3. Throw away any pending content in the input stream, and discard any future content that would have been added to it.
-    rust_html_tokenizer_abort(m_tokenizer);
+extern "C" void web_html_parser_invoke_parsing_complete_callback(HTMLParser& parser)
+{
+    if (auto callback = exchange(parser.m_parsing_complete_callback, nullptr))
+        callback->function()();
+}
 
-    // 4. Stop the speculative HTML parser for this HTML parser.
-    stop_the_speculative_html_parser();
-    discard_speculative_preloads(*m_document);
+extern "C" void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser& parser)
+{
+    if (parser.m_ready_for_more_input_callback)
+        parser.m_ready_for_more_input_callback->function()();
+}
 
-    // FIXME: 5. Flush pending text.
+extern "C" void web_html_parser_did_run(HTMLParser& parser)
+{
+    parser.did_run();
+}
 
-    // FIXME: 6. If the parser's fragment context element is non-null (fragment case):
-    //           1. For each script element script of the stack of open elements, set script's already started to true,
-    //              its parser document to null, and its intended document to null.
-    //           2. If the parser's Document's pending parsing-blocking script is non-null, then unblock rendering on
-    //              it, and set the parser's Document's pending parsing-blocking script to null.
-    //           3. For each script of the parser's Document's list of scripts that will execute when the document has
-    //              finished parsing, unblock rendering on script.
+extern "C" void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty()
+{
+    if (javascript_execution_context_stack_is_empty())
+        perform_a_microtask_checkpoint();
+}
 
-    // 7. If updateReadiness is true, then update the current document readiness to "interactive".
-    if (update_readiness == UpdateReadiness::Yes)
-        m_document->update_readiness(DocumentReadyState::Interactive);
+extern "C" void web_html_parser_perform_pre_progress_microtask_checkpoint()
+{
+    perform_pre_progress_microtask_checkpoint();
+}
 
-    // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
-    pop_all_open_elements();
+// https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
+extern "C" void web_html_parser_set_script_text_from_parser(size_t element)
+{
+    // Set script's script text value to its child text content.
+    as<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)).set_script_text_from_parser();
+}
 
-    // 9. If updateReadiness is true, then update the current document readiness to "complete".
-    if (update_readiness == UpdateReadiness::Yes)
-        m_document->update_readiness(DocumentReadyState::Complete);
+extern "C" void web_html_parser_prepare_script(size_t element)
+{
+    HTMLParser::prepare_script_element(as<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)));
+}
 
-    // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
-    //     document of an aborted parser does not do.
-    if (m_document->has_service_worker_jobs_waiting_for_dom_content_loaded())
-        m_document->page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*m_document).id);
+extern "C" bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser& parser)
+{
+    return parser.document().pending_parsing_blocking_script();
+}
+
+extern "C" PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser& parser)
+{
+    auto* pending = parser.document().pending_parsing_blocking_script();
+    if (!pending)
+        return PendingParsingBlockingScript::None;
+    if (parser.document().has_a_style_sheet_that_is_blocking_scripts() || !pending->is_ready_to_be_parser_executed())
+        return PendingParsingBlockingScript::NotReady;
+    return PendingParsingBlockingScript::Ready;
+}
+
+extern "C" void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser& parser)
+{
+    parser.execute_pending_parsing_blocking_script();
+}
+
+extern "C" void web_html_parser_start_the_speculative_html_parser(HTMLParser& parser)
+{
+    parser.start_the_speculative_html_parser();
+}
+
+extern "C" void web_html_parser_stop_the_speculative_html_parser(HTMLParser& parser)
+{
+    parser.stop_the_speculative_html_parser();
+}
+
+extern "C" bool web_html_parser_has_active_speculative_html_parser(HTMLParser& parser)
+{
+    return parser.m_active_speculative_html_parser != nullptr;
+}
+
+extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
+{
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(parser), [](HTMLParser& self) {
+        Parser::rust_html_parser_run_resume_check(self.m_rust_parser);
+    }));
+}
+
+extern "C" void web_html_parser_discard_speculative_preloads(HTMLParser& parser)
+{
+    discard_speculative_preloads(parser.document());
+}
+
+extern "C" void web_html_parser_update_the_current_document_readiness(HTMLParser& parser, bool complete)
+{
+    parser.document().update_readiness(complete ? DocumentReadyState::Complete : DocumentReadyState::Interactive);
+}
+
+extern "C" void web_html_parser_release_service_worker_jobs(HTMLParser& parser)
+{
+    auto& document = parser.document();
+    if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())
+        document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(document).id);
+}
+
+extern "C" void web_html_parser_document_encoding(HTMLParser& parser, ReadonlyBytes& out_encoding)
+{
+    auto encoding = TextCodec::get_standardized_encoding(parser.document().encoding().value());
+    VERIFY(encoding.has_value());
+    out_encoding = encoding->bytes();
+}
+
+extern "C" bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser& parser, ReadonlyBytes encoding_name)
+{
+    auto new_encoding = StringView { encoding_name };
+    if (!parser.m_change_encoding_callback || !parser.m_change_encoding_callback->function()(new_encoding))
+        return false;
+    parser.document().set_encoding(utf16_string_from_standardized_encoding_label(new_encoding));
+    return true;
 }
 
 extern "C" void ladybird_html_parser_log_parse_error(void* parser, u8 const* message_ptr, size_t message_len)
 {
     (void)parser_from_html_parser_ffi(parser);
     dbgln_if(HTML_PARSER_DEBUG, "Rust parser parse error: {}", ffi_string_view(message_ptr, message_len));
-}
-
-extern "C" void ladybird_html_parser_stop_parsing(void* parser)
-{
-    parser_from_html_parser_ffi(parser).stop_parsing_from_rust_parser();
 }
 
 extern "C" bool ladybird_html_parser_parse_errors_enabled()
@@ -2727,11 +2485,6 @@ extern "C" void ladybird_html_parser_mark_script_already_started(void* parser, s
         parser_from_html_parser_ffi(parser).mark_script_already_started_from_rust_parser(*script);
 }
 
-extern "C" void ladybird_html_parser_process_meta_element(void* parser, size_t element)
-{
-    parser_from_html_parser_ffi(parser).process_meta_element_from_rust_parser(as<HTMLMetaElement>(node_from_html_parser_ffi(element)));
-}
-
 extern "C" size_t ladybird_html_parser_parent_node(size_t node)
 {
     auto* parent = node_from_html_parser_ffi(node).parent();
@@ -2885,13 +2638,6 @@ extern "C" bool ladybird_html_parser_is_shadow_host(size_t node)
 {
     auto* element = as_if<DOM::Element>(&node_from_html_parser_ffi(node));
     return element && element->is_shadow_host();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
-extern "C" void ladybird_html_parser_set_script_text_from_parser(size_t element)
-{
-    // Set script's script text value to its child text content.
-    as<HTMLScriptElement>(node_from_html_parser_ffi(element)).set_script_text_from_parser();
 }
 
 }

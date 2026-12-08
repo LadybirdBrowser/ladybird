@@ -197,6 +197,7 @@ ffi_entry!(crate::html::details::MainThreadFfiEntry);
 ffi_entry!(crate::html::dialog::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::script::MainThreadFfiEntry);
+ffi_entry!(crate::html::parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::form::MainThreadFfiEntry);
 ffi_entry!(crate::html::form_controls::MainThreadFfiEntry);
 ffi_entry!(crate::html::form_owner::MainThreadFfiEntry);

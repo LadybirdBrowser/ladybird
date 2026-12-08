@@ -4,36 +4,30 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::RunResult;
 use super::RustFfiHtmlNamespace;
-use super::RustFfiHtmlParserHandle;
-use super::RustFfiHtmlParserRunResult;
-use super::rust_html_parser_create;
-use super::rust_html_parser_destroy;
-use super::rust_html_parser_pop_all_open_elements;
-use super::rust_html_parser_run_document;
+use super::TreeConstruction;
 use super::test_host;
 use super::test_host::FakeInsertion;
 use super::test_host::FakeInsertionCall;
 use super::test_host::FakeNodeKind;
-use crate::RustFfiTokenizerHandle;
-use crate::make_handle;
-use crate::rust_html_tokenizer_destroy;
+use super::test_host::TEST_HOST;
 use crate::tokenizer::HtmlTokenizer;
 use ak::Utf16View;
 
 const HTML_ELEMENT: FakeNodeKind = FakeNodeKind::Element(RustFfiHtmlNamespace::Html);
 
 struct ScriptCreatedParser {
-    parser: *mut RustFfiHtmlParserHandle,
-    tokenizer: *mut RustFfiTokenizerHandle,
+    parser: TreeConstruction,
+    tokenizer: HtmlTokenizer,
 }
 
 impl ScriptCreatedParser {
     fn open() -> Self {
         test_host::reset();
         let mut parser = Self {
-            parser: rust_html_parser_create(),
-            tokenizer: make_handle(HtmlTokenizer::new(Vec::<u8>::new())),
+            parser: TreeConstruction::default(),
+            tokenizer: HtmlTokenizer::new(Vec::<u8>::new()),
         };
         parser.tokenizer().set_input_stream_closed(false);
         parser.tokenizer().update_insertion_point();
@@ -41,21 +35,22 @@ impl ScriptCreatedParser {
     }
 
     fn tokenizer(&mut self) -> &mut HtmlTokenizer {
-        unsafe { &mut (*self.tokenizer).tokenizer }
+        &mut self.tokenizer
     }
 
     fn run(&mut self, stop_at_insertion_point: bool) {
         let result = unsafe {
-            rust_html_parser_run_document(
-                self.parser,
-                self.tokenizer,
+            TreeConstruction::run(
+                &raw mut self.parser,
+                &TEST_HOST,
+                &raw mut self.tokenizer,
                 test_host::fake_parser_host(),
                 true,
                 false,
                 stop_at_insertion_point,
             )
         };
-        assert_eq!(result, RustFfiHtmlParserRunResult::Ok);
+        assert_eq!(result, RunResult::Ok);
     }
 
     fn write(&mut self, markup: &str) {
@@ -80,16 +75,7 @@ impl ScriptCreatedParser {
     fn close(&mut self) {
         self.tokenizer().insert_eof();
         self.run(false);
-        unsafe { rust_html_parser_pop_all_open_elements(self.parser) };
-    }
-}
-
-impl Drop for ScriptCreatedParser {
-    fn drop(&mut self) {
-        unsafe {
-            rust_html_parser_destroy(self.parser);
-            rust_html_tokenizer_destroy(self.tokenizer);
-        }
+        unsafe { TreeConstruction::pop_all_open_elements(&raw mut self.parser, &TEST_HOST) };
     }
 }
 
