@@ -2598,7 +2598,7 @@ impl<'context> InlineFormattingContext<'context> {
 
     fn text_overflow_applies(&self) -> bool {
         let facts = self.facts(self.containing_block);
-        if facts.is_anonymous() {
+        if facts.is_anonymous_box() {
             // NB: The text of a composition is compressed to fit rather than cut off.
             if self.pass.arena().text_wrapper_kind(self.containing_block)
                 == Some(super::tree_plan::TextWrapperKind::TextCombine)
