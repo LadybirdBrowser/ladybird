@@ -17,6 +17,15 @@ ConnectionFromWebContent::ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>
     , m_web_content_client_id(m_compositor_state->register_web_content_client(*this))
     , m_canvas_host(m_compositor_state->skia_backend_context(), m_compositor_state->canvas_surface_registry(), m_video_frame_holds)
 {
+    set_message_readiness_check([this](IPC::Message const& message) {
+        return m_compositor_state->is_web_content_message_ready(m_web_content_client_id, message.message_id());
+    });
+}
+
+void ConnectionFromWebContent::did_parse_raw_message(IPC::RawMessage& message)
+{
+    if (message.endpoint_magic() == CompositorWebContentServerEndpoint::static_magic())
+        m_compositor_state->prepare_message_from_web_content(m_web_content_client_id, message);
 }
 
 void ConnectionFromWebContent::die()

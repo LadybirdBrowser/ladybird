@@ -15,12 +15,76 @@ use libcompositing_rust::display_list::layers::UnvalidatedLayerPlan;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
 use libcompositing_rust::display_list::window::RecordedWindow;
-use libcompositing_rust::ipc_types::compositor_web_content_server::messages::*;
+use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::*};
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, LayerPlanOnWire, SharedDisplayList};
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{Color, FloatPoint};
+use libipc_rust::wire::decode_message_header;
+use libipc_rust::{Attachment, DecodeError, Decoder, EndpointMessage};
 use std::sync::Arc;
+
+pub enum PreparedWebContentMessage {
+    DisplayList(Box<PreparedDisplayListUpdate>),
+    VisualContextTree(Box<PreparedVisualContextUpdate>),
+    RasterizeDisplayList(Box<PreparedRasterization>),
+    Canvas2dStream(UpdateCanvas2dStream),
+}
+
+type PrepareMessage = fn(
+    &mut Decoder<'_>,
+    WebContentClientId,
+    &DisplayListChunkStores,
+    FfiSharedMemoryMapper,
+) -> Result<PreparedWebContentMessage, DecodeError>;
+
+impl PreparedWebContentMessage {
+    fn preparation(message_id: i32) -> Option<PrepareMessage> {
+        Some(match message_id {
+            UpdateDisplayList::MESSAGE_ID => |decoder, client, stores, mapper| {
+                Ok(Self::DisplayList(Box::new(PreparedDisplayListUpdate::new(
+                    decoder.decode()?,
+                    client,
+                    stores,
+                    |buffer, sizes| mapper.receive_display_list_chunks(buffer, sizes),
+                ))))
+            },
+            UpdateVisualContextTree::MESSAGE_ID => |decoder, _, _, _| {
+                Ok(Self::VisualContextTree(Box::new(PreparedVisualContextUpdate::new(
+                    decoder.decode()?,
+                ))))
+            },
+            RasterizeDisplayList::MESSAGE_ID => |decoder, _, _, mapper| {
+                Ok(Self::RasterizeDisplayList(Box::new(PreparedRasterization::new(
+                    decoder.decode()?,
+                    mapper,
+                ))))
+            },
+            UpdateCanvas2dStream::MESSAGE_ID => |decoder, _, _, _| Ok(Self::Canvas2dStream(decoder.decode()?)),
+            _ => return None,
+        })
+    }
+
+    pub fn handles(message_id: i32) -> bool {
+        Self::preparation(message_id).is_some()
+    }
+
+    pub fn decode_and_prepare(
+        bytes: &[u8],
+        attachments: Vec<Attachment>,
+        client: WebContentClientId,
+        stores: &DisplayListChunkStores,
+        mapper: FfiSharedMemoryMapper,
+    ) -> Result<Self, DecodeError> {
+        let mut decoder = Decoder::new(bytes, attachments);
+        let (magic, id) = decode_message_header(&mut decoder)?;
+        if magic != compositor_web_content_server::ENDPOINT_MAGIC {
+            return Err(DecodeError::InvalidValue("endpoint magic"));
+        }
+        let prepare = Self::preparation(id).ok_or(DecodeError::InvalidValue("message ID"))?;
+        prepare(&mut decoder, client, stores, mapper)
+    }
+}
 
 pub struct PreparedDisplayListUpdate {
     pub context_id: CompositorContextId,

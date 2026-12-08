@@ -85,6 +85,10 @@ public:
     AnimatedImage const* animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId) const;
     // The messages of WebContent and of a presentation that the scroll and input logic takes undecoded.
     IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
+    // Hands a message that is prepared on another thread over to that thread as it arrives, payload and all.
+    void prepare_message_from_web_content(WebContentClientId, IPC::RawMessage&);
+    // Whether the next message of the client can be handled yet: one prepared on another thread can once that is done.
+    bool is_web_content_message_ready(WebContentClientId, i32 message_id) const;
     IPC::RawMessage::OutcomeInRust handle_message_from_presentation(PresentationId, IPC::RawMessage&);
     IPC::RawMessage::OutcomeInRust handle_message_from_control(IPC::RawMessage&);
     IPC::RawMessage::OutcomeInRust handle_message_from_render_clock(WebContentClientId, IPC::RawMessage&);
@@ -303,6 +307,11 @@ private:
         bool origin_clean { true };
     };
     HashMap<Compositing::CanvasId, PlaceholderCanvas> m_placeholder_canvases;
+
+    // What the threads that prepare the messages of WebContent wake the event loop through, to have it resume the
+    // connection a message was prepared for.
+    class ClientWorkQueueWake;
+    NonnullRefPtr<ClientWorkQueueWake> m_client_work_queue_wake;
 
     // The logic of the compositor, which is Rust (compositor_core): the contexts, their scrolling and input, and when and
     // what of their frames is painted and presented. It is never entered while one of its own calls runs.

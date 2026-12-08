@@ -7,6 +7,7 @@
 //! What the scroll and input logic of the contexts asks of the process around it. None of these calls comes back into
 //! that logic before it returns.
 
+use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::time::Duration;
@@ -19,6 +20,45 @@ use std::ffi::c_void;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WebContentClientId(pub u64);
+
+/// One reference to the C++ wake object, handed over by the host.
+#[repr(C)]
+pub struct FfiClientWorkQueueHost {
+    wake: FfiCppObject,
+    wake_client: unsafe extern "C" fn(*mut c_void, u64),
+    worker_started: extern "C" fn(),
+}
+
+pub struct ClientWorkQueueHost {
+    wake: CppObject,
+    wake_client: unsafe extern "C" fn(*mut c_void, u64),
+    pub(crate) worker_started: extern "C" fn(),
+}
+
+// SAFETY: The object is atomically reference counted and its drop can release a reference on any thread.
+unsafe impl Send for ClientWorkQueueHost {}
+// SAFETY: The callback schedules through a thread-safe weak event loop reference. Only what it schedules reads the
+// event-loop state, on its own thread.
+unsafe impl Sync for ClientWorkQueueHost {}
+
+impl ClientWorkQueueHost {
+    /// # Safety
+    ///
+    /// The caller relinquishes a reference to a live, thread-safe wake object with its callbacks.
+    pub unsafe fn new(ffi: FfiClientWorkQueueHost) -> Self {
+        Self {
+            // SAFETY: The wake object and the callbacks come from the host, which relinquishes one reference.
+            wake: unsafe { CppObject::adopt(ffi.wake) }.expect("a compositor work queue has a wake object"),
+            wake_client: ffi.wake_client,
+            worker_started: ffi.worker_started,
+        }
+    }
+
+    pub fn wake_client(&self, client: WebContentClientId) {
+        // SAFETY: The host holds a reference to the wake object, and the callback is thread-safe.
+        unsafe { (self.wake_client)(self.wake.as_ptr(), client.0) };
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PresentationId(pub u64);
