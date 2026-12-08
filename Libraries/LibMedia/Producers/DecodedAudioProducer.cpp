@@ -21,7 +21,11 @@ namespace Media {
 DecoderErrorOr<NonnullRefPtr<DecodedAudioProducer>> DecodedAudioProducer::try_create(Core::EventLoop& main_thread_event_loop, NonnullRefPtr<Demuxer> const& demuxer, Track const& track, AK::Duration auto_suspend_idle_timeout)
 {
     auto converter = DECODER_TRY_ALLOC(FFmpeg::FFmpegAudioConverter::try_create());
+    return try_create_with_converter(main_thread_event_loop, demuxer, track, move(converter), auto_suspend_idle_timeout);
+}
 
+DecoderErrorOr<NonnullRefPtr<DecodedAudioProducer>> DecodedAudioProducer::try_create_with_converter(Core::EventLoop& main_thread_event_loop, NonnullRefPtr<Demuxer> const& demuxer, Track const& track, NonnullOwnPtr<Audio::AudioConverter>&& converter, AK::Duration auto_suspend_idle_timeout)
+{
     TRY(demuxer->create_context_for_track(track));
     auto thread_data = DECODER_TRY_ALLOC(try_make_ref_counted<DecodedAudioProducer::ThreadData>(main_thread_event_loop, demuxer, track, auto_suspend_idle_timeout, move(converter)));
     auto producer = DECODER_TRY_ALLOC(try_make_ref_counted<DecodedAudioProducer>(thread_data));
@@ -156,8 +160,9 @@ void DecodedAudioProducer::ThreadData::set_error_handler(ErrorHandler&& handler)
 
 ErrorOr<void> DecodedAudioProducer::ThreadData::set_output_sample_specification(Audio::SampleSpecification sample_specification)
 {
-    TRY(m_converter->set_output_sample_specification(sample_specification));
-    return {};
+    return m_converter.with_locked([&](auto& converter) {
+        return converter->set_output_sample_specification(sample_specification);
+    });
 }
 
 void DecodedAudioProducer::ThreadData::set_wake_handler(PipelineWakeHandler handler)
@@ -332,7 +337,7 @@ DecoderErrorOr<bool> DecodedAudioProducer::ThreadData::replace_drained_decoder()
         return false;
     auto frame = m_frame_awaiting_decoder_replacement.release_value();
     auto replacement = exchange(m_replacement_decoder, {});
-    m_converter->flush();
+    m_converter.with_locked([](auto& converter) { converter->flush(); });
     m_decoder.clear();
     if (!replacement.has_value()) {
         if (!frame.new_codec_configuration().has_value())
@@ -531,7 +536,7 @@ void DecodedAudioProducer::ThreadData::flush_decoder()
 {
     if (m_decoder != nullptr)
         m_decoder->flush();
-    m_converter->flush();
+    m_converter.with_locked([](auto& converter) { converter->flush(); });
     m_last_output_frame = NumericLimits<i64>::min();
 }
 
@@ -540,7 +545,7 @@ DecoderErrorOr<void> DecodedAudioProducer::ThreadData::retrieve_next_block(Audio
     VERIFY(m_decoder);
 
     while (true) {
-        auto retrieve_result = m_converter->retrieve_block(block);
+        auto retrieve_result = m_converter.with_locked([&](auto& converter) { return converter->retrieve_block(block); });
         if (!retrieve_result.is_error()) {
             if (block.first_frame_index() < m_last_output_frame)
                 block.set_first_frame_index(m_last_output_frame);
@@ -554,14 +559,14 @@ DecoderErrorOr<void> DecodedAudioProducer::ThreadData::retrieve_next_block(Audio
         if (write_result.is_error()) {
             if (write_result.error().category() != DecoderErrorCategory::EndOfStream)
                 return write_result.release_error();
-            m_converter->signal_end_of_stream();
+            m_converter.with_locked([](auto& converter) { converter->signal_end_of_stream(); });
             continue;
         }
 
         note_decoded_sample_specification(block.sample_specification());
         if (m_reports_debug_info.load(MemoryOrder::memory_order_relaxed))
             update_decoder_name_in_debug_info();
-        auto push_result = m_converter->push_block(block);
+        auto push_result = m_converter.with_locked([&](auto& converter) { return converter->push_block(block); });
         if (push_result.is_error())
             return DecoderError::format(DecoderErrorCategory::NotImplemented, "Sample specification conversion failed: {}", push_result.error().string_literal());
     }

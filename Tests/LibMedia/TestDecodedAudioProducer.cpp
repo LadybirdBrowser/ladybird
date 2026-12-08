@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ConditionVariable.h>
 #include <AK/ScopeGuard.h>
 #include <LibMedia/DecoderRegistrations.h>
+#include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
 #include <Tests/LibMedia/StateLosingAudioDecoder.h>
 #include <Tests/LibMedia/TestMediaCommon.h>
 
@@ -402,4 +404,93 @@ TEST_CASE(reporting_started_while_nothing_is_consumed_names_the_audio_decoder)
     EXPECT(info.decoding.decoder_name.has_value());
     EXPECT(info.decoding.codec.has_value());
     EXPECT(info.decoded_sample_specification.has_value());
+}
+
+struct ConverterCallOverlap : public AtomicRefCounted<ConverterCallOverlap> {
+    Mutex mutex;
+    ConditionVariable condition { mutex };
+    bool decode_thread_has_held_a_push { false };
+    bool decode_thread_is_pushing { false };
+    bool setter_was_entered { false };
+    bool setter_overlapped_a_push { false };
+};
+
+// Holds the decode thread inside its first push until the output specification is set, or until a timeout passes.
+class PushHoldingAudioConverter final : public Audio::AudioConverter {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    PushHoldingAudioConverter(NonnullRefPtr<ConverterCallOverlap> overlap)
+        : m_inner(MUST(Media::FFmpeg::FFmpegAudioConverter::try_create()))
+        , m_overlap(move(overlap))
+    {
+    }
+
+    virtual ErrorOr<void> set_output_sample_specification(Audio::SampleSpecification specification) override
+    {
+        {
+            MutexLocker locker { m_overlap->mutex };
+            if (m_overlap->decode_thread_is_pushing)
+                m_overlap->setter_overlapped_a_push = true;
+            m_overlap->setter_was_entered = true;
+            m_overlap->condition.broadcast();
+        }
+        return m_inner->set_output_sample_specification(specification);
+    }
+
+    virtual ErrorOr<void> push_block(Media::AudioBlock const& block) override
+    {
+        {
+            MutexLocker locker { m_overlap->mutex };
+            if (!m_overlap->decode_thread_has_held_a_push) {
+                m_overlap->decode_thread_has_held_a_push = true;
+                m_overlap->decode_thread_is_pushing = true;
+                m_overlap->condition.broadcast();
+                auto deadline = MonotonicTime::now() + AK::Duration::from_milliseconds(500);
+                while (!m_overlap->setter_was_entered && MonotonicTime::now() < deadline)
+                    m_overlap->condition.wait_for(deadline - MonotonicTime::now());
+                m_overlap->decode_thread_is_pushing = false;
+            }
+        }
+        return m_inner->push_block(block);
+    }
+
+    virtual Media::DecoderErrorOr<void> retrieve_block(Media::AudioBlock& into) override { return m_inner->retrieve_block(into); }
+    virtual void signal_end_of_stream() override { m_inner->signal_end_of_stream(); }
+    virtual void flush() override { m_inner->flush(); }
+
+private:
+    NonnullOwnPtr<Audio::AudioConverter> m_inner;
+    NonnullRefPtr<ConverterCallOverlap> m_overlap;
+};
+
+TEST_CASE(setting_the_output_specification_waits_for_the_decode_thread_to_finish_converting)
+{
+    auto& loop = never_destroyed_event_loop();
+
+    auto stream = load_test_file("WAV/tone_44100_stereo.wav"sv);
+    auto demuxer = create_demuxer(stream);
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Audio));
+    VERIFY(!tracks.is_empty());
+
+    auto overlap = make_ref_counted<ConverterCallOverlap>();
+    auto converter = make<PushHoldingAudioConverter>(overlap);
+    auto producer = TRY_OR_FAIL(Media::DecodedAudioProducer::try_create_with_converter(loop, demuxer, tracks[0], move(converter)));
+    producer->start();
+
+    {
+        MutexLocker locker { overlap->mutex };
+        auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(5);
+        while (!overlap->decode_thread_is_pushing && MonotonicTime::now() < deadline)
+            overlap->condition.wait_for(deadline - MonotonicTime::now());
+        if (!overlap->decode_thread_is_pushing) {
+            FAIL("Timed out waiting for the decode thread to push a block");
+            return;
+        }
+    }
+
+    TRY_OR_FAIL(producer->set_output_sample_specification(Audio::SampleSpecification(96'000, Audio::ChannelMap::stereo())));
+    MutexLocker locker { overlap->mutex };
+    EXPECT(!overlap->setter_overlapped_a_push);
+    EXPECT(overlap->setter_was_entered);
 }
