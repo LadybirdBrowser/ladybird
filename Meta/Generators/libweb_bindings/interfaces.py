@@ -64,6 +64,41 @@ GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES = {
 }
 
 
+def write_window_global_object_initialization(out: TextIO, includes: GeneratedIncludes) -> None:
+    """The setup of the interfaces of a window on the global object of a new realm, a wrapper of the window, which the
+    Rust bindings ask for once LibWeb sets the [[HostDefined]] field of the realm up."""
+    includes.add("LibJS/HostClassBuilder.h")
+    includes.add("LibJS/Runtime/Realm.h")
+    includes.add("LibWeb/Bindings/Intrinsics.h")
+    includes.add("LibWeb/Bindings/WindowExposedInterfaces.h")
+    includes.add_binding("WindowGlobalMixin")
+    out.write(
+        """
+// Sets up the interfaces exposed to a window and the members of the Window interface on the global object of the realm,
+// a wrapper of the window, for the Rust bindings, see Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
+extern "C" void web_bindings_initialize_window_global_object(void* realm_pointer);
+void web_bindings_initialize_window_global_object(void* realm_pointer)
+{
+    auto& realm = *static_cast<JS::Realm*>(realm_pointer);
+    auto& global_object = realm.global_object();
+
+    if (!global_object.shape().prototype())
+        global_object.set_prototype(JS::HostABI::object_from_abi(web_bindings_ensure_intrinsic(&realm, IntrinsicKind::Prototype, "Window"_utf16_fly_string.raw_identity(), create_web_prototype_and_constructor<WindowPrototype>)));
+
+    // OPTIMIZATION: The Window wrapper becomes the internal prototype of its WindowProxy. Mark it
+    // as a prototype before adding its many own properties so that attaching it does not copy them.
+    global_object.convert_to_prototype_if_needed();
+
+    add_window_exposed_interfaces(global_object);
+
+    WindowGlobalMixin window_global_mixin;
+    window_global_mixin.initialize(realm, global_object);
+    window_global_mixin.define_unforgeable_attributes(realm, global_object);
+}
+"""
+    )
+
+
 def write_wrapper_host_class(
     out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
 ) -> None:
@@ -246,6 +281,9 @@ def write_implementation(
         includes.add_binding(f"{interface.name}GlobalMixin")
 
     write_wrapper_implementation(out, context, includes, interface)
+
+    if interface.name == "Window":
+        write_window_global_object_initialization(out, includes)
 
     if interface.name in GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES:
         exposure_prefix = GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES[interface.name]

@@ -31,6 +31,10 @@ unsafe extern "C" {
     /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, a RealmExecutionContext cell
     /// that the settings object keeps alive and holds in a pointer at that offset.
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
+
+    /// Sets up the interfaces exposed to a window and the members of the Window interface on the global object of the
+    /// realm, a wrapper of the window, see the generated Window.cpp.
+    fn web_bindings_initialize_window_global_object(realm: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
@@ -484,17 +488,27 @@ pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
     wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global")
 }
 
-/// The realm of the realm execution context, a RealmExecutionContext cell.
+/// Sets up the web interfaces of a window in the realm of the realm execution context, a RealmExecutionContext cell
+/// from create_a_new_javascript_realm(), whose global object is a wrapper of the window, and gives the global object
+/// the internals property if C++ created an Internals object for the window.
 ///
 /// # Safety
 ///
-/// `realm_execution_context` must be a live RealmExecutionContext cell.
+/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data, and
+/// `internals` null or the cell of a live Internals object.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_realm_of_realm_execution_context(
+pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
     realm_execution_context: NonNull<c_void>,
-) -> *mut c_void {
+    internals: Option<NonNull<c_void>>,
+) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { realm_of_cell(realm_execution_context) }.as_ptr().cast()
+    let realm = unsafe { realm_of_cell(realm_execution_context) };
+    // SAFETY: The realm is live, and its global object is a wrapper of a window.
+    unsafe { web_bindings_initialize_window_global_object(realm.as_ptr().cast()) };
+    if let Some(internals) = internals {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { crate::internals::internals::define_internals_property(realm, internals) };
+    }
 }
 
 /// The [[HostDefined]] field of the realm of the realm execution context, a RealmExecutionContext cell: the
