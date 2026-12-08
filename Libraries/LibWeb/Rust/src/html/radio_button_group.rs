@@ -668,6 +668,11 @@ pub unsafe extern "C" fn rust_html_input_legacy_canceled_activation_behavior(inp
 pub unsafe extern "C" fn rust_html_input_legacy_canceled_activation_behavior_was_not_run(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (_main_thread, input) = unsafe { input_entry(input) };
+    forget_legacy_pre_activation_state(input);
+}
+
+/// Forgets what the legacy-pre-activation behavior of `input`, an input element, saved.
+pub(crate) fn forget_legacy_pre_activation_state(input: NodeRef) {
     membership(input)
         .legacy_pre_activation_behavior_checked_element_in_group
         .set(None);
