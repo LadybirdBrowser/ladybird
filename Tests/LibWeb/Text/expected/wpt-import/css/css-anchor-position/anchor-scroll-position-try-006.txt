@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+4 Pass
+2 Fail
+Pass	Should use the last (fourth) position option initially
+Pass	Should still use the last position option as long as it fits.
+Pass	Should use the third position option with enough space below, and not enough above
+Fail	Should use the second position option with enough space right
+Fail	Should still use the second position option as long as it fits
+Pass	Should use the first position option with enough space below and right

@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Should use the first fallback position at the initial scroll offset
+Pass	Should use the second fallback position after scrolling left

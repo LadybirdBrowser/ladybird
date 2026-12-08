@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Should use the last fallback position initially
+Pass	Should use the third fallback position with enough space right
+Pass	Should use the second fallback position with enough space below
+Pass	Should use the first fallback position with enough space right and below

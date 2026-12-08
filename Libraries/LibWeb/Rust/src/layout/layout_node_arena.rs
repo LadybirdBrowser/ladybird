@@ -2579,6 +2579,7 @@ impl LayoutNodeArena {
         };
         if previous_offset.unwrap_or_default() != offset {
             self.note_scroll_offsets_moved();
+            self.mark_position_option_boxes_scrolled();
         }
         let bound_row = self.bound_row(element);
         let mut cursor = (!bound_row.is_invalid()).then_some(bound_row);
@@ -2612,6 +2613,7 @@ impl LayoutNodeArena {
         };
         if previous_offset != offset {
             self.note_scroll_offsets_moved();
+            self.mark_position_option_boxes_scrolled();
         }
         let bound_row = self.bound_pseudo_element_row(generator, generated_for);
         if !bound_row.is_invalid() {
@@ -2623,6 +2625,31 @@ impl LayoutNodeArena {
     pub(crate) fn set_viewport_scroll_offset(&mut self, offset: CssPixelPoint) {
         if std::mem::replace(&mut self.viewport_scroll_offset, offset) != offset {
             self.note_scroll_offsets_moved();
+            self.mark_position_option_boxes_scrolled();
+        }
+    }
+
+    /// https://drafts.csswg.org/css-anchor-position-1/#determine-position-fallback-styles
+    /// Marks the boxes laid out with position options for relayout, as whether an option fits depends on where its
+    /// anchors are scrolled to.
+    /// NB: Each option can read other anchors, through anchor() or a position-anchor of its own, so any scroll may change
+    ///     which of them fits.
+    fn mark_position_option_boxes_scrolled(&mut self) {
+        if self.position_options_in_use.is_empty() {
+            return;
+        }
+        let scrolled: Vec<NodeSlotId> = self
+            .position_options_in_use
+            .keys()
+            .copied()
+            .filter(|&node| self.slot_is_live(node))
+            .collect();
+        for node in scrolled {
+            let confined = self.node_is_partial_relayout_boundary(node);
+            if confined {
+                self.set_node_flag(node, NodeFlag::NeedsOwnGeometryUpdate, true);
+            }
+            self.set_needs_layout_update(node, !confined);
         }
     }
 
@@ -2784,8 +2811,8 @@ impl LayoutNodeArena {
         new: Option<LayoutStyleRef>,
     ) {
         if previous == new
-            || self.last_successful_position_options.is_empty()
-            || !self.last_successful_position_options.contains_key(&slot)
+            || (!self.last_successful_position_options.contains_key(&slot)
+                && !self.position_options_in_use.contains_key(&slot))
         {
             return;
         }
@@ -2799,6 +2826,7 @@ impl LayoutNodeArena {
         };
         if made_fallback_sensitive_change {
             self.last_successful_position_options.remove(&slot);
+            self.position_options_in_use.remove(&slot);
         }
     }
 
@@ -5664,6 +5692,14 @@ impl LayoutNodeArena {
             }
             None => {}
         }
+    }
+
+    /// The position option the committed layout of the box `node` uses, if it has position options.
+    pub(crate) fn position_option_in_use(
+        &self,
+        node: NodeSlotId,
+    ) -> Option<super::abspos_inputs::PositionOptionChoice> {
+        self.position_options_in_use.get(&node).copied()
     }
 
     /// https://drafts.csswg.org/css-anchor-position-1/#last-successful-position-option

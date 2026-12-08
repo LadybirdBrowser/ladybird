@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Should be above the anchor when at initial scroll position
+Pass	Scroll down until the top edge of #anchor touches container but not overflowing
+Pass	Scroll further down, making the first fallback position overflow by 1px
+Pass	Scroll back up so that both the first and second options fit.
+Pass	Scroll further up, where the second option no longer fits
+Pass	Scroll bottom-right to make the first two options overflow

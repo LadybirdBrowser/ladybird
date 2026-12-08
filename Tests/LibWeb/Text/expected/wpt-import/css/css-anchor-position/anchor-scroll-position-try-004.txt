@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Should use the first fallback position at the initial scroll offsets
+Pass	Should use the second fallback position after scrolling viewport down
+Pass	Should use the third fallback position after scrolling the vrl scroller left
