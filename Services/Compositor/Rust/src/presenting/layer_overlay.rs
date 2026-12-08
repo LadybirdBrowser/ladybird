@@ -13,6 +13,7 @@
 use crate::overlays::{
     CompositorLayersOverlayState, OverlayLabel, OverlayLabelShaper, OverlayRecorder, OverlayRecords, font_family_name,
 };
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::layers::{LayerIdentity, LayerIndex, SpaceToFrame};
 use libcompositing_rust::display_list::tiles::TileCoord;
 use libcompositing_rust::ipc_types::{
@@ -22,7 +23,6 @@ use libcompositing_rust::ipc_types::{
     Compositing_CompositorTileHighlightDescription as CompositorTileHighlightDescription,
     Compositing_VisualContextNodeKind as VisualContextNodeKind,
 };
-use libcompositing_rust::time::{Duration, MonotonicTime};
 use libgfx_rust::{Color, FloatPoint, IntPoint, IntRect, IntSize};
 use libipc_rust::wire::Utf8String;
 use std::collections::{BTreeMap, HashMap, HashSet, btree_map};
@@ -183,7 +183,7 @@ impl LastRaster {
         if !self.is_highlighted() {
             return 0.0;
         }
-        1.0 - self.age.nanoseconds() as f32 / RASTER_HIGHLIGHT_FADE_DURATION.nanoseconds() as f32
+        1.0 - self.age.to_nanoseconds() as f32 / RASTER_HIGHLIGHT_FADE_DURATION.to_nanoseconds() as f32
     }
 }
 

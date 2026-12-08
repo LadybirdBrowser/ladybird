@@ -6,7 +6,7 @@
 
 //! A fade that turns back from whatever opacity it has reached.
 
-use crate::time::{Duration, MonotonicTime};
+use ak::time::{Duration, MonotonicTime};
 
 #[derive(Clone, Copy, Default)]
 pub struct OverlayFade {

@@ -6,6 +6,7 @@
 
 //! Selects the snap positions of the wheel scrolls the compositor performs on snap containers, from the geometry the display list carries, the way the main thread selects them for the scrolls it performs itself. The context owns the scroll animations; this controller decides where they go and remembers what a gesture has asked for so far.
 
+use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libcompositing_rust::scrolling::scroll_snap_selection::{
     MomentumFlingEstimator, SnapAxisCandidates, SnapContainerGeometry, SnapSelectionStrategy,
@@ -16,7 +17,6 @@ use libcompositing_rust::scrolling::{
     ScrollGesturePhase, ScrollStateSnapshot, SnapDestination, SpatialNodeIndex, StartedUserScroll,
     USER_SCROLL_SETTLE_DELAY,
 };
-use libcompositing_rust::time::MonotonicTime;
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]

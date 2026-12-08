@@ -6,7 +6,7 @@
 
 //! Display ticks paced to a maximum frame rate.
 
-use libcompositing_rust::time::MonotonicTime;
+use ak::time::MonotonicTime;
 
 /// A display tick that was asked for and not delivered yet, paced to the rate it was last asked for at.
 pub struct PacedTickRequest {

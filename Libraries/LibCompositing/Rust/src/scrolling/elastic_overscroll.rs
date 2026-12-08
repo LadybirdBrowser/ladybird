@@ -9,8 +9,8 @@
 // Deltas, stretches and the scrollport are in the same pixels. Velocities are in those pixels per second.
 
 use super::max;
-use crate::time::MonotonicTime;
 use ak::math;
+use ak::time::MonotonicTime;
 use libgfx_rust::{FloatPoint, FloatSize};
 
 // A pull stretches by the overscroll divided by the stiffness, and a released stretch S0 with velocity V0 is

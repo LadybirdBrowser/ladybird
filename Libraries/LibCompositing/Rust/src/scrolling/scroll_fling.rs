@@ -12,8 +12,8 @@ use super::smooth_scroll_animation::{
     MAXIMUM_MOMENTUM_DURATION_IN_SECONDS, MOMENTUM_DISTANCE_SHARE_PER_FRAME, MOMENTUM_FRAME_DURATION_IN_SECONDS,
 };
 use super::{max, min};
-use crate::time::{Duration, MonotonicTime};
 use ak::math;
+use ak::time::{Duration, MonotonicTime};
 use libgfx_rust::FloatPoint;
 use std::collections::VecDeque;
 

@@ -7,7 +7,7 @@
 //! A wheel gesture keeps scrolling the scroller its first event was routed to, so the compositor has to tell whether a wheel event continues the gesture it latched or starts another one.
 
 use super::{ScrollGesturePhase, USER_SCROLL_SETTLE_DELAY};
-use crate::time::{Duration, MonotonicTime};
+use ak::time::{Duration, MonotonicTime};
 use libgfx_rust::FloatPoint;
 
 pub const WHEEL_GESTURE_MOMENTUM_GRACE_AFTER_END: Duration = Duration::from_milliseconds(100);

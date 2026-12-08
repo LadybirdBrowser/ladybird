@@ -8,8 +8,8 @@
 //! still once it changes twice in short succession, so one that is drawn anew now and then stays still.
 
 use crate::host::WebContentClientId;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::time::{Duration, MonotonicTime};
 use std::collections::HashMap;
 
 pub const TIME_UNTIL_CANVAS_COMES_TO_REST: Duration = Duration::from_milliseconds(1000);
