@@ -5,6 +5,7 @@
  */
 
 use crate::sinks::audio_output_factory::AudioOutputFactory;
+use crate::sinks::swap_ring::SwapRing;
 use ak::error::{Error, ErrorOr};
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::playback_stream::{OutputState, PlaybackStream};
@@ -36,9 +37,7 @@ struct LockedOutputThreadData {
     time_reader: MediaTimeReader,
     pull_thread_time_reader: MediaTimeReader,
 
-    blocks: [Box<AudioBlock>; BLOCK_QUEUE_CAPACITY],
-    block_head: usize,
-    block_count: usize,
+    blocks: SwapRing<Box<AudioBlock>, BLOCK_QUEUE_CAPACITY>,
     // The frame on the playback's timeline that the output plays next. Unset until the clock first moves, and after
     // a seek or a pause, so that it is taken from the clock again.
     next_frame_to_play: Option<i64>,
@@ -80,9 +79,7 @@ impl OutputThreadData {
                 sample_specification: SampleSpecification::default(),
                 time_reader: time_reader.clone(),
                 pull_thread_time_reader: time_reader,
-                blocks: std::array::from_fn(|_| Box::default()),
-                block_head: 0,
-                block_count: 0,
+                blocks: SwapRing::new(),
                 next_frame_to_play: None,
                 seek_id: 0,
                 last_seek_id: 0,
@@ -108,8 +105,7 @@ impl OutputThreadData {
     }
 
     fn clear_queue_while_locked(data: &mut LockedOutputThreadData) {
-        data.block_head = 0;
-        data.block_count = 0;
+        data.blocks.clear();
     }
 
     fn report_status_while_locked(
@@ -145,7 +141,7 @@ impl OutputThreadData {
         if data.input_seek_in_flight || data.input_is_suspended {
             return false;
         }
-        !data.waiting_for_upstream_data && data.block_count < BLOCK_QUEUE_CAPACITY
+        !data.waiting_for_upstream_data && !data.blocks.is_full()
     }
 
     fn run(self: &Arc<Self>) {
@@ -163,7 +159,7 @@ impl OutputThreadData {
                         data.pull_thread_time_reader.current_time() >= written_audio_end
                     });
                     if let Some(end_of_input_checkpoint) = data.end_of_input_checkpoint
-                        && data.block_count == 0
+                        && data.blocks.is_empty()
                         && written_audio_has_been_heard
                     {
                         let seek_id = data.seek_id;
@@ -207,9 +203,7 @@ impl OutputThreadData {
                 continue;
             }
             if status == PipelineStatus::HaveData {
-                let tail = data.block_head.wrapping_add(data.block_count) % BLOCK_QUEUE_CAPACITY;
-                std::mem::swap(&mut data.blocks[tail], &mut block);
-                data.block_count = data.block_count.wrapping_add(1);
+                data.blocks.swap_in_back(&mut block);
                 data.waiting_for_upstream_data = false;
             } else if status == PipelineStatus::Suspended {
                 // The input dropped what it was decoding, and only a seek gets it going again.
@@ -259,17 +253,14 @@ impl OutputThreadData {
                 let output_start = frames_written.wrapping_mul(channel_count);
                 let output_length = frame_count.wrapping_sub(frames_written).wrapping_mul(channel_count);
                 let output = &mut buffer[output_start..output_start.wrapping_add(output_length)];
-                if data.block_count == 0 {
+                let Some(block) = data.blocks.front() else {
                     output.fill(0.0);
                     *next_frame = next_frame.saturating_add(frame_count.wrapping_sub(frames_written) as i64);
                     break;
-                }
-
-                let block = &data.blocks[data.block_head];
+                };
                 if block.end_frame_index() <= *next_frame || *block.sample_specification() != data.sample_specification
                 {
-                    data.block_head = data.block_head.wrapping_add(1) % BLOCK_QUEUE_CAPACITY;
-                    data.block_count = data.block_count.wrapping_sub(1);
+                    data.blocks.advance_front();
                     continue;
                 }
 
@@ -292,8 +283,7 @@ impl OutputThreadData {
                 data.written_audio_end = Some(Duration::from_time_units(*next_frame, 1, sample_rate));
                 // A block that has all been written is let go of, so that the queue is empty once the last of it is.
                 if *next_frame >= block.end_frame_index() {
-                    data.block_head = data.block_head.wrapping_add(1) % BLOCK_QUEUE_CAPACITY;
-                    data.block_count = data.block_count.wrapping_sub(1);
+                    data.blocks.advance_front();
                 }
             }
             buffer.len()
