@@ -20,14 +20,9 @@ use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
-
-unsafe extern "C" {
-    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
-    /// generated bindings.
-    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
-}
 
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
 pub(crate) struct CustomEventInit {
@@ -131,7 +126,7 @@ pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
     let vm = detail_settings_object.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(detail_settings_object).realm();
     // SAFETY: The realm of the settings object is live, and C++ lends the live cell of an object of the interface.
-    let wrapper = unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, detail.as_ptr()) };
+    let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, detail.as_ptr()) };
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
     // SAFETY: The bindings return a live wrapper.
     let detail = Value::from_object(unsafe { Gc::from_non_null(wrapper) });

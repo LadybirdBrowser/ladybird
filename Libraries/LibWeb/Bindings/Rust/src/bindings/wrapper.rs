@@ -69,6 +69,16 @@ pub static web_bindings_rust_interface_wrapper_host_class: JSHostClass = JSHostC
     JS_HOST_CLASS_IS_PLATFORM_OBJECT,
 );
 
+/// The wrapper of an object of an interface implemented in Rust that C++ code names, see the generated bindings.
+#[cfg(web_idl_bindings)]
+pub(crate) use crate::bindings::generated::wrap_rust_interface_object;
+
+/// Without the generated bindings, C++ code names no interface that is implemented in Rust.
+#[cfg(not(web_idl_bindings))]
+pub(crate) unsafe fn wrap_rust_interface_object(_: *mut c_void, _: u16, _: *mut c_void) -> *mut c_void {
+    unreachable!("without the generated bindings, C++ code names no interface that is implemented in Rust")
+}
+
 unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
     fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
@@ -79,10 +89,6 @@ unsafe extern "C" {
     /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
     /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
     fn web_bindings_wrappable_rust_interface_owner(wrappable: *mut c_void, interface_name: *mut u16) -> *mut c_void;
-
-    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, which the
-    /// generated Rust bindings define.
-    pub(crate) fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
 
     /// The custom element definition of the element, a HTML::CustomElementDefinition, if it is a custom element that has
     /// one, or else null.
@@ -729,7 +735,7 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
         unsafe { web_bindings_create_wrapper(realm.as_ptr().cast(), wrappable.as_ptr()) }
     } else {
         // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
-        unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, owner) }
+        unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, owner) }
     };
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the wrappable is created");
     // SAFETY: The wrapper is live, and the caller's local keeps it alive until its world remembers it.
