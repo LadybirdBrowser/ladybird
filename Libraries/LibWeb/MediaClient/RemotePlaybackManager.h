@@ -14,9 +14,9 @@
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
 #include <LibAudio/PlaybackGroupId.h>
+#include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Size.h>
-#include <LibMedia/VideoSinkHandle.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/MediaClient/RustFFI.h>
@@ -78,10 +78,10 @@ public:
     Optional<Track> preferred_video_track() const;
     Optional<Track> preferred_audio_track() const;
 
-    Media::VideoSinkHandle reserve_video_sink_handle(Track const&);
-    void disable_video_sink_by_handle(Media::VideoSinkHandle);
-    void set_video_sink_ticking(Media::VideoSinkHandle, bool);
-    void set_video_resize_handler(Media::VideoSinkHandle, Function<void(Gfx::Size<u32>)>);
+    Compositing::VideoSinkHandle reserve_video_sink_handle(Track const&);
+    void disable_video_sink_by_handle(Compositing::VideoSinkHandle);
+    void set_video_sink_ticking(Compositing::VideoSinkHandle, bool);
+    void set_video_resize_handler(Compositing::VideoSinkHandle, Function<void(Gfx::Size<u32>)>);
 
     void enable_an_audio_track(Track const&);
     void disable_an_audio_track(Track const&);

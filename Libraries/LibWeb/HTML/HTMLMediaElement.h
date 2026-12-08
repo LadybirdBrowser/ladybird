@@ -16,12 +16,11 @@
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
 #include <LibCompositing/Video/VideoFrameHold.h>
+#include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibCore/Forward.h>
 #include <LibGC/Function.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
-#include <LibMedia/Forward.h>
-#include <LibMedia/VideoSinkHandle.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/FileAPI/Blob.h>
@@ -237,7 +236,7 @@ public:
 
     CORSSettingAttribute crossorigin() const { return m_crossorigin; }
 
-    Optional<Media::VideoSinkHandle> video_sink_handle() const;
+    Optional<Compositing::VideoSinkHandle> video_sink_handle() const;
     Optional<Compositing::CapturedVideoFrame> capture_current_video_frame() const;
     bool media_data_is_cors_cross_origin() const;
 
@@ -310,7 +309,7 @@ private:
     void stop_suspending_the_download_after_a_track_change();
     void run_remote_mode_resource_fetch_steps(u64 first_byte, u32 fetch_generation);
 
-    void add_current_video_sink(Media::VideoSinkHandle);
+    void add_current_video_sink(Compositing::VideoSinkHandle);
     void release_active_video_sink();
 
     Optional<Utf16String> verify_response_or_get_failure_reason(GC::Ref<Fetch::Infrastructure::ResponseView>, u64 first_byte);
