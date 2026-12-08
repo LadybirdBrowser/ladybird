@@ -117,19 +117,28 @@ impl AsyncGenerator {
         Gc::from_ref(self)
     }
 
-    /// [[AsyncGeneratorContext]]. It lives out of line until the generator is finalized, so the pointer stays valid for
-    /// as long as the generator does.
+    /// [[AsyncGeneratorContext]]. It lives out of line until the generator body can no longer be resumed, so the pointer
+    /// stays valid for as long as the body is suspended or executing.
     fn async_generator_context(&self) -> NonNull<ExecutionContext> {
         self.async_generator_context
             .borrow()
             .as_ref()
-            .expect("a live async generator has its execution context")
+            .expect("a resumable async generator has its execution context")
             .as_non_null()
     }
 
     fn async_generator_context_ref(&self) -> &ExecutionContext {
-        // SAFETY: Only finalizing the generator frees its context, and the generator outlives the reference.
+        // SAFETY: Only discarding the context frees it, which happens once the body can no longer be resumed, and the
+        //         reference is only taken while the body is executing.
         unsafe { self.async_generator_context().as_ref() }
+    }
+
+    /// Once the generator body has returned or thrown, or the generator completed before its body started, its context
+    /// is never resumed again. Any execution state associated with the generator can be discarded at this point.
+    /// NB: Draining the queue does not need the context, and releasing it right away stops a completed generator from
+    ///     keeping its frame (and everything the frame references) alive until the generator itself is collected.
+    pub fn discard_execution_context(&self) {
+        drop(self.async_generator_context.replace(None));
     }
 
     pub fn async_generator_state(&self) -> AsyncGeneratorState {
@@ -315,6 +324,7 @@ impl AsyncGenerator {
                     // 4.f. Remove acGenContext from the execution context stack and restore the execution context
                     //      that is at the top of the execution context stack as the running execution context.
                     vm.pop_execution_context();
+                    self.discard_execution_context();
                     self.async_generator_state.set(AsyncGeneratorState::DrainingQueue);
                     self.complete_step(vm, Completion::new(CompletionType::Throw, exception), true, None);
                     self.drain_queue(vm);
@@ -399,6 +409,7 @@ impl AsyncGenerator {
             // 4.e. Assert: If we return here, the async generator either threw an exception or performed either an implicit or explicit return.
             // 4.f. Remove acGenContext from the execution context stack and restore the execution context that is at the top of the execution context stack as the running execution context.
             vm.pop_execution_context();
+            self.discard_execution_context();
 
             // 4.g. Set acGen.[[AsyncGeneratorState]] to draining-queue.
             self.async_generator_state.set(AsyncGeneratorState::DrainingQueue);
