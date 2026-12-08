@@ -23,7 +23,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
-use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
+use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, promise_converted_from};
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
@@ -629,7 +629,8 @@ impl PromiseCallbackFunction {
         match completion {
             //     3. If completion is an IDL value, return completion.
             // NB: The value is converted to the promise that the caller receives.
-            Ok(value) => create_resolved_promise(vm, relevant_realm, value),
+            Ok(value) => promise_converted_from(vm, relevant_realm, value)
+                .unwrap_or_else(|error| create_rejected_promise(vm, relevant_realm, error.value())),
 
             //     4. Assert: completion is an abrupt completion.
             // NB: The steps for the exception behavior do not apply to a callback function whose return type is a

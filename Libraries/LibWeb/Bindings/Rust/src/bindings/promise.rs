@@ -14,8 +14,8 @@ use libjs_rust::api::ref_cell_for_trace;
 
 use libjs_rust::api::{
     Array, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
-    PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, Trace, Value, Visitor, Vm, call,
-    new_promise_capability, safe_promise_resolve,
+    PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, ThrowCompletionOr, Trace, Value, Visitor,
+    Vm, call, new_promise_capability, safe_promise_resolve, same_value,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -143,6 +143,31 @@ pub(crate) fn create_resolved_promise(vm: &Vm, realm: Gc<Realm>, value: Value) -
 
     // 5. Return promiseCapability.
     promise
+}
+
+/// A JS value converted to a promise type in the realm, https://webidl.spec.whatwg.org/#js-promise
+pub(crate) fn promise_converted_from(vm: &Vm, realm: Gc<Realm>, value: Value) -> ThrowCompletionOr<WebIdlPromise> {
+    // INTEROP: The conversion resolves a new promise with the value, so a promise of the realm's %Promise% only settles
+    //          the converted one two microtasks after it settles itself. Other engines convert with PromiseResolve,
+    //          which returns such a promise itself, and the order of the events of the Navigation API, for one,
+    //          depends on that.
+    if value.is_object()
+        && let Some(promise) = value.as_object().downcast::<Promise>()
+    {
+        let constructor = value.as_object().get(vm, &PropertyKey::from_utf8("constructor"))?;
+        let promise_constructor = realm.intrinsics().promise_constructor(vm).upcast::<Object>();
+        if same_value(constructor, Value::from_object(promise_constructor)) {
+            // NB: Only script settles the promise, so the steps that get it only react to it.
+            return Ok(PromiseCapability::create_for_promise_without_resolving_functions(
+                vm, realm, promise,
+            ));
+        }
+    }
+
+    // 1. Let promiseCapability be ? NewPromiseCapability(%Promise%).
+    // 2. Perform ? Call(promiseCapability.[[Resolve]], undefined, « V »).
+    // 3. Return promiseCapability.
+    Ok(create_resolved_promise(vm, realm, value))
 }
 
 /// A promise rejected with the reason in the realm, https://webidl.spec.whatwg.org/#a-promise-rejected-with
