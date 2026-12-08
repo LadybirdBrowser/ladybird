@@ -24,6 +24,9 @@ use libgc_api::Visitor;
 use libgc_api::capi::GCVisitor;
 
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
 
 /// A C++ HTML::HTMLParser, or null for none.
@@ -133,8 +136,8 @@ unsafe extern "C" {
     ) -> Option<NonNull<NodeCell>>;
     /// Executes the script element `script`. NB: Runs script.
     fn web_html_the_end_execute_script(script: NonNull<NodeCell>);
-    /// Fires load at the svg elements of the Document, see HTMLParser.cpp. NB: Runs script.
-    fn web_html_the_end_fire_load_event_at_svg_elements(document: &NodeCell, parser_generation: u64);
+    /// Fires an event named load at the svg element `svg`. NB: Runs script.
+    fn web_html_the_end_fire_load_event_at_svg_element(svg: &NodeCell);
     /// Runs rust_html_the_end_finish_loading() with `state` while something delays the load event of the Document.
     fn web_html_the_end_finish_loading_while_delaying_the_load_event(document: &NodeCell, state: *const c_void);
     /// Queues a global task on the DOM manipulation task source given the Document's relevant global object, which runs
@@ -203,6 +206,63 @@ pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
 /// Lets the service worker jobs of the Document run, which wait for it to dispatch DOMContentLoaded.
 pub(crate) fn release_service_worker_jobs(document: &NodeCell) {
     run(document, Operation::ReleaseServiceWorkerJobs);
+}
+
+/// Fires load at each svg element in the shadow-including tree of `document`, each one after the svg elements inside
+/// it, until a listener replaces the document's parser, which changes its generation from `generation`.
+fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
+    // NB: A shadow root comes first among its host's children, and is followed by the host's own children.
+    let first_child = |node: NodeRef| node.shadow_root().or_else(|| node.first_child());
+    let shadow_root_host = |node: NodeRef| match node.is_shadow_root() {
+        true => node.host(),
+        false => None,
+    };
+    let next_sibling = |node: NodeRef| match shadow_root_host(node) {
+        Some(host) => host.first_child(),
+        None => node.next_sibling(),
+    };
+    let parent = |node: NodeRef| shadow_root_host(node).or_else(|| node.parent());
+
+    // SAFETY: The document is live, and its caller keeps it alive.
+    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
+    // SAFETY: "The end" runs on the main thread.
+    unsafe {
+        with_rooted_node_list(|svg_elements| {
+            let mut node = document;
+            while let Some(child) = first_child(node) {
+                node = child;
+            }
+            while node != document {
+                if node.class_id() == NodeClassId::SVGSVGElement {
+                    svg_elements.push(node);
+                }
+                match next_sibling(node) {
+                    Some(sibling) => {
+                        node = sibling;
+                        while let Some(child) = first_child(node) {
+                            node = child;
+                        }
+                    }
+                    None => node = parent(node).expect("a node below the document has a parent"),
+                }
+            }
+            for index in 0..svg_elements.len() {
+                if parser_generation(document.cell()) != generation {
+                    return;
+                }
+                // NB: A load listener can take an svg element out of the document, or the document out of its browsing
+                //     context.
+                let svg = svg_elements.get(index);
+                if svg.document() != document
+                    || !svg.is_connected()
+                    || !query(document.cell(), Query::HasABrowsingContext)
+                {
+                    continue;
+                }
+                web_html_the_end_fire_load_event_at_svg_element(svg.cell());
+            }
+        });
+    }
 }
 
 fn parser_generation(document: &NodeCell) -> u64 {
@@ -547,8 +607,7 @@ impl EndState {
         //         when all resources in the document have been completely loaded."
         //         The HTML spec has no step for it, so fire it here, at each svg element the document has, the
         //         innermost first, right before the window's, whose timing starts after them.
-        // SAFETY: The document is live.
-        unsafe { web_html_the_end_fire_load_event_at_svg_elements(document, generation) };
+        fire_load_event_at_svg_elements(document, generation);
         if parser_generation(document) != generation {
             return;
         }

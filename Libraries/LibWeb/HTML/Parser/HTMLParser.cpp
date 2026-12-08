@@ -400,7 +400,7 @@ void web_html_the_end_run(DOM::Document&, TheEndOperation);
 DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
 DOM::Element* web_html_the_end_first_script_to_execute_when_parsing_has_finished(DOM::Document&, bool& is_ready);
 void web_html_the_end_execute_script(DOM::Element&);
-void web_html_the_end_fire_load_event_at_svg_elements(DOM::Document&, u64 parser_generation);
+void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
 void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document&, Parser::EndState const&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
@@ -633,51 +633,9 @@ void web_html_the_end_execute_script(DOM::Element& script)
     as<HTMLOrSVGScriptElement>(script).execute_script();
 }
 
-// Fires load at each svg element in the document's shadow-including tree, each one after the svg elements inside it,
-// until a listener replaces the document's parser.
-void web_html_the_end_fire_load_event_at_svg_elements(DOM::Document& document, u64 parser_generation)
+void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
 {
-    // A shadow root comes first among its host's children, and is followed by the host's own children.
-    auto first_child = [](DOM::Node& node) -> DOM::Node* {
-        if (auto* element = as_if<DOM::Element>(node); element && element->shadow_root())
-            return element->shadow_root().ptr();
-        return node.first_child();
-    };
-    auto next_sibling = [](DOM::Node& node) -> DOM::Node* {
-        if (auto* shadow_root = as_if<DOM::ShadowRoot>(node))
-            return shadow_root->host()->first_child();
-        return node.next_sibling();
-    };
-    auto parent = [](DOM::Node& node) -> DOM::Node* {
-        if (auto* shadow_root = as_if<DOM::ShadowRoot>(node))
-            return shadow_root->host();
-        return node.parent();
-    };
-
-    GC::RootVector<GC::Ref<SVG::SVGSVGElement>> svg_elements;
-    DOM::Node* node = &document;
-    while (auto* child = first_child(*node))
-        node = child;
-    while (node != &document) {
-        if (auto* svg_element = as_if<SVG::SVGSVGElement>(*node))
-            svg_elements.append(*svg_element);
-        if (auto* sibling = next_sibling(*node)) {
-            node = sibling;
-            while (auto* child = first_child(*node))
-                node = child;
-        } else {
-            node = parent(*node);
-        }
-    }
-    for (auto& svg_element : svg_elements) {
-        if (document.parser_generation() != parser_generation)
-            return;
-        // A load listener can take an svg element out of the document, or the document out of its browsing context.
-        if (&svg_element->document() != &document || !svg_element->is_connected() || !document.browsing_context())
-            continue;
-        svg_element->dispatch_event(DOM::Event::create(EventNames::load,
-            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(svg_element))));
-    }
+    svg_element.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(svg_element))));
 }
 
 void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document& document, Parser::EndState const& state)
