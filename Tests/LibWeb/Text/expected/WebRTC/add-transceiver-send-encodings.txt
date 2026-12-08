@@ -1,0 +1,1 @@
+codec without a MIME type: no exception

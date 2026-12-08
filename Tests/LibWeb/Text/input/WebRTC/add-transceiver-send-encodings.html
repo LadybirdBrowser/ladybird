@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The sendEncodings of an RTCRtpTransceiverInit are RTCRtpEncodingParameters dictionaries.
+    test(() => {
+        const connection = new RTCPeerConnection();
+        connection.addTransceiver("audio", {
+            sendEncodings: [
+                {
+                    get active() {
+                        println("active read");
+                        return true;
+                    },
+                    get maxBitrate() {
+                        println("maxBitrate read");
+                        return 1000;
+                    },
+                },
+            ],
+        });
+        try {
+            connection.addTransceiver("audio", { sendEncodings: [{ codec: {} }] });
+            println("codec without a MIME type: no exception");
+        } catch (error) {
+            println("codec without a MIME type: " + error.name);
+        }
+        connection.close();
+    });
+</script>
