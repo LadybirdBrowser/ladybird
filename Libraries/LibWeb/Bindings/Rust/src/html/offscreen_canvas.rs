@@ -62,46 +62,84 @@ unsafe extern "C" {
         height: i32,
         origin_clean: bool,
     );
-    /// A serialization of the bitmap of the Gfx::DecodedImageFrame as a file, with the type and the quality if it has
-    /// one, https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file. Appends the
-    /// bytes of the file to the bytes, and returns whether it is a JPEG file rather than a PNG file, or false with no
-    /// bytes if the serialization failed.
-    fn web_canvas_serialize_bitmap(
+    /// The bitmap of the Gfx::DecodedImageFrame encoded as a JPEG file, with the quality if it has one, or as a PNG
+    /// file, which includes the color profile of the frame. Lends the bytes of the file to the receiver for one call
+    /// of receive, or returns false if the encoding failed.
+    fn web_canvas_encode_bitmap(
         frame: *const c_void,
-        r#type: usize,
-        has_quality: bool,
-        quality: f64,
-        bytes: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-        out_is_jpeg: *mut bool,
+        as_jpeg: bool,
+        has_jpeg_quality: bool,
+        jpeg_quality: i32,
+        receiver: *mut c_void,
+        receive: unsafe extern "C" fn(*mut c_void, *const u8, usize),
     ) -> bool;
 }
 
-/// A serialization of the bitmap as a file, its bytes and its MIME type, or None if the serialization failed.
-fn serialize_bitmap(
+/// https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
+/// What read_file returns for the bytes of the file, which it borrows from the encoder, and the MIME type of the file,
+/// or None if the serialization failed.
+pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8]) -> R>(
     frame: &ImageFrameHandle,
     r#type: &Utf16String,
     quality: Option<f64>,
-) -> Option<(Vec<u8>, &'static str)> {
-    unsafe extern "C" fn append(bytes: *mut c_void, data: *const u8, length: usize) {
-        // SAFETY: The bytes are the vector below, and the data is lent for the call.
-        unsafe { (*bytes.cast::<Vec<u8>>()).extend_from_slice(ak::slice_from_raw_parts(data, length)) };
+    read_file: F,
+) -> Option<(R, &'static str)> {
+    struct Receiver<R, F> {
+        read_file: Option<F>,
+        result: Option<R>,
     }
-    let mut bytes = Vec::new();
-    let mut is_jpeg = false;
-    // SAFETY: The frame and the type are lent for the call, and the vector outlives it.
-    let serialized = unsafe {
-        web_canvas_serialize_bitmap(
+
+    unsafe extern "C" fn receive<R, F: FnOnce(&[u8]) -> R>(receiver: *mut c_void, data: *const u8, length: usize) {
+        // SAFETY: The receiver is the one below, and the data is lent for the call.
+        let (receiver, file) = unsafe {
+            (
+                &mut *receiver.cast::<Receiver<R, F>>(),
+                ak::slice_from_raw_parts(data, length),
+            )
+        };
+        if let Some(read_file) = receiver.read_file.take() {
+            receiver.result = Some(read_file(file));
+        }
+    }
+
+    // If type is an image format that supports variable quality (such as "image/jpeg"), quality is given, and type is
+    // not "image/png", then, if quality is a Number in the range 0.0 to 1.0 inclusive, the user agent must treat
+    // quality as the desired quality level. Otherwise, the user agent must use its default quality value, as if the
+    // quality argument had not been given.
+    let jpeg_quality = quality
+        .filter(|quality| (0.0..=1.0).contains(quality))
+        .map(|quality| (quality * 100.0) as i32);
+
+    // For image types that support color profiles, the serialized image must include a color profile indicating the
+    // color space of the underlying bitmap. For image types that do not support color profiles, the serialized image
+    // must be converted to the 'srgb' color space using 'relative-colorimetric' rendering intent.
+    // NB: The bitmap is already in sRGB for a type that cannot describe its color space.
+
+    // User agents must support PNG ("image/png"). User agents may support other types. If the user agent does not
+    // support the requested type, then it must create the file using the PNG format. [PNG]
+    let as_jpeg = type_is_jpeg(r#type);
+
+    let mut receiver = Receiver {
+        read_file: Some(read_file),
+        result: None,
+    };
+    // SAFETY: The frame is lent for the call, and the receiver outlives it.
+    let encoded = unsafe {
+        web_canvas_encode_bitmap(
             frame.as_raw(),
-            r#type.raw_identity(),
-            quality.is_some(),
-            quality.unwrap_or(0.0),
-            (&raw mut bytes).cast(),
-            append,
-            &raw mut is_jpeg,
+            as_jpeg,
+            jpeg_quality.is_some(),
+            jpeg_quality.unwrap_or(0),
+            (&raw mut receiver).cast(),
+            receive::<R, F>,
         )
     };
-    serialized.then_some((bytes, if is_jpeg { "image/jpeg" } else { "image/png" }))
+    if !encoded {
+        return None;
+    }
+    receiver
+        .result
+        .map(|result| (result, if as_jpeg { "image/jpeg" } else { "image/png" }))
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#offscreenrenderingcontextid
@@ -499,10 +537,9 @@ impl OffscreenCanvas {
         };
         deferred_invoke(vm, request, |vm, request| {
             // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
-            let file = request
-                .bitmap
-                .as_ref()
-                .and_then(|bitmap| serialize_bitmap(bitmap, &request.options.r#type, request.options.quality));
+            let file = request.bitmap.as_ref().and_then(|bitmap| {
+                serialize_bitmap(bitmap, &request.options.r#type, request.options.quality, <[u8]>::to_vec)
+            });
 
             // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
             queue_a_global_task(

@@ -26,10 +26,6 @@ extern "C" {
 // Invokes the callback function, whose return type is a promise type, without arguments and without a callback this
 // value. Returns the promise that it returns, or one rejected with what it throws.
 Promise* web_webidl_invoke_promise_callback_without_arguments(CallbackType&);
-// Invokes the callback function with the wrapper, in the wrapper world of the associated realm of the callback, of the
-// object of an interface implemented in Rust whose cell starts at the pointer, or with null if the pointer is null, and
-// "report".
-void web_webidl_invoke_callback_with_rust_interface_object_and_report(CallbackType&, u16 interface_name, void* cell);
 }
 
 }

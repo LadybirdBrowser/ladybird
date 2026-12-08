@@ -480,77 +480,6 @@ Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
     return bitmap_size_for_dimensions(width(), height());
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-todataurl
-WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, Optional<double> quality)
-{
-    // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
-    if (!is_origin_clean())
-        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
-
-    // 2. If this canvas element's bitmap has no pixels (i.e. either its horizontal dimension or its vertical dimension is zero),
-    //    then return the string "data:,". (This is the shortest data: URL; it represents the empty string in a text/plain resource.)
-    auto bitmap = get_frame_for_serialization(type);
-    if (!is_origin_clean())
-        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
-    if (!bitmap.has_value())
-        return "data:,"_utf16;
-
-    // 3. Let file be a serialization of this canvas element's bitmap as a file, passing type and quality if given.
-    auto file = serialize_bitmap(*bitmap, type, quality);
-
-    // 4. If file is null, then return "data:,".
-    if (file.is_error()) {
-        dbgln("HTMLCanvasElement: Failed to encode canvas bitmap to {}: {}", type, file.error());
-        return "data:,"_utf16;
-    }
-
-    // 5. Return a data: URL representing file. [RFC2397]
-    auto base64_encoded_or_error = encode_base64(file.value().buffer);
-    if (base64_encoded_or_error.is_error()) {
-        return "data:,"_utf16;
-    }
-    auto mime_type = serialized_bitmap_mime_type_to_byte_string(file.value().mime_type);
-    return utf16_string_from_url_ascii(URL::create_with_data(mime_type, base64_encoded_or_error.release_value(), true).to_string());
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-toblob
-WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackType> callback, Utf16View type, Optional<double> quality)
-{
-    // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
-    if (!is_origin_clean())
-        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
-
-    // 2. Let result be null.
-    // 3. If this canvas element's bitmap has pixels (i.e., neither its horizontal dimension nor its vertical dimension is zero),
-    //    then set result to a copy of this canvas element's bitmap.
-    auto bitmap_result = get_frame_for_serialization(type);
-    if (!is_origin_clean())
-        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
-
-    // 4. Run these steps in parallel:
-    auto type_string = Utf16String::from_utf16(type);
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(heap(), GC::captures(*this, callback, bitmap_result, move(type_string), quality), [](auto& self, auto& callback, auto& bitmap_result, auto& type, auto& quality) {
-        // 1. If result is non-null, then set result to a serialization of result as a file with type and quality if given.
-        Optional<SerializeBitmapResult> file_result;
-        if (bitmap_result.has_value()) {
-            if (auto result = serialize_bitmap(*bitmap_result, type, quality); !result.is_error())
-                file_result = result.release_value();
-        }
-
-        // 2. Queue an element task on the canvas blob serialization task source given the canvas element to run these steps:
-        self.queue_an_element_task(Task::Source::CanvasBlobSerializationTask, GC::create_function(self.heap(), GC::captures(callback, move(file_result)), [](auto& callback, auto& file_result) {
-            // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this canvas element, representing result. [FILEAPI]
-            GC::Ptr<FileAPI::Blob> blob_result;
-            if (file_result.has_value())
-                blob_result = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf16(serialized_bitmap_mime_type_to_utf16_view(file_result->mime_type)));
-
-            // 2. Invoke callback with « result » and "report".
-            WebIDL::web_webidl_invoke_callback_with_rust_interface_object_and_report(*callback, to_underlying(FileAPI::Blob::s_interface_name), blob_result.ptr());
-        }));
-    }));
-    return {};
-}
-
 Optional<Compositing::CanvasId> HTMLCanvasElement::canvas_id() const
 {
     if (m_is_placeholder)
@@ -706,26 +635,32 @@ bool HTMLCanvasElement::is_origin_clean() const
 
 }
 
-// The steps of the members of HTMLCanvasElement that the Rust bindings implement, in
+// What the members of HTMLCanvasElement that the Rust bindings implement ask of it, in
 // Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" {
-FlatPtr web_html_canvas_element_to_data_url(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, FlatPtr type, bool has_quality, double quality);
-bool web_html_canvas_element_to_blob(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, Web::WebIDL::CallbackType*, FlatPtr type, bool has_quality, double quality);
+bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node*, FlatPtr type, Gfx::DecodedImageFrame** out_frame);
+void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
 }
 
-FlatPtr web_html_canvas_element_to_data_url(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, FlatPtr type, bool has_quality, double quality)
+bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node* node, FlatPtr type, Gfx::DecodedImageFrame** out_frame)
 {
     auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
-    auto result = canvas.to_data_url(Utf16String::from_raw(type), has_quality ? quality : Optional<double> {});
-    if (!Web::DOM::completed_normally(*exception, result))
-        return 0;
-    return result.release_value().into_raw();
+    if (!canvas.is_origin_clean())
+        return false;
+    auto frame = canvas.get_frame_for_serialization(Utf16String::from_raw(type));
+    // NB: Reading the bitmap of a placeholder canvas element tells whether it is origin-clean.
+    if (!canvas.is_origin_clean())
+        return false;
+    *out_frame = frame.has_value() ? new Gfx::DecodedImageFrame { frame.release_value() } : nullptr;
+    return true;
 }
 
-bool web_html_canvas_element_to_blob(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, Web::WebIDL::CallbackType* callback, FlatPtr type, bool has_quality, double quality)
+void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node, GC::Cell* cell, void (*steps)(void*))
 {
     auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
-    return Web::DOM::completed_normally(*exception, canvas.to_blob(*callback, Utf16String::from_raw(type), has_quality ? quality : Optional<double> {}));
+    canvas.queue_an_element_task(Web::HTML::Task::Source::CanvasBlobSerializationTask, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
+    }));
 }
 
 // The steps of getContext() after the conversion of its options, which the Rust bindings run, in
