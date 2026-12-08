@@ -1022,7 +1022,7 @@ fn stamp_nested_list_marker_row(
     slot
 }
 
-/// The row an image of a pseudo-element's generated content is built in, an inline box that takes the style of
+/// The row an image of a pseudo-element's generated content is built in, an inline box that inherits the style of
 /// `style_box`, the pseudo-element's box or the marker it nests.
 fn create_generated_image(
     host: &mut TreeBuilderHost<'_>,
@@ -1046,13 +1046,10 @@ fn create_generated_image(
     // https://drafts.csswg.org/css-content-3/#content-property
     // For <image>, this is an inline anonymous replaced element.
     let style_box_record = host.arena().node_style_record(style_box);
-    let derived = host.arena_mut().derive_style_record_with_display(
+    let derived = host.arena_mut().derive_anonymous_style_record(
         style_box_record,
-        FfiDisplay::outside_and_inside(
-            crate::css::css_enums::display_outside::INLINE,
-            crate::css::css_enums::display_inside::FLOW,
-            false,
-        ),
+        AnonymousStyleKind::GeneratedImage,
+        AnonymousStyleOverrides::default(),
     );
     let slot = host.arena.allocate_unbound();
     host.arena_mut().stamp_anonymous_box(slot, NodeKind::ImageBox, derived);

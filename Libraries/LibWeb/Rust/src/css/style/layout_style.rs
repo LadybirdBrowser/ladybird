@@ -30,6 +30,7 @@ pub(crate) enum AnonymousStyleKind {
     InlineStyleWrapper,
     /// The inline box a writing suggestion's text renders in after the caret.
     WritingSuggestion,
+    GeneratedImage,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -605,9 +606,13 @@ impl LayoutStyle {
                 }
                 style.set_overflow(overrides.overflow_x, overrides.overflow_y);
             }
-            AnonymousStyleKind::InlineStyleWrapper | AnonymousStyleKind::WritingSuggestion => style.set_display(
-                FfiDisplay::outside_and_inside(display_outside::INLINE, display_inside::FLOW, false),
-            ),
+            AnonymousStyleKind::InlineStyleWrapper
+            | AnonymousStyleKind::WritingSuggestion
+            | AnonymousStyleKind::GeneratedImage => style.set_display(FfiDisplay::outside_and_inside(
+                display_outside::INLINE,
+                display_inside::FLOW,
+                false,
+            )),
         }
         if kind == AnonymousStyleKind::WritingSuggestion {
             style.fade_text_color();

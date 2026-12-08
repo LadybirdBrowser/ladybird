@@ -4211,22 +4211,6 @@ impl LayoutNodeArena {
         }
     }
 
-    /// `record` with its display replaced by `display`, pinned for a row of the arena.
-    pub(crate) fn derive_style_record_with_display(
-        &mut self,
-        record: u64,
-        display: crate::layout::FfiDisplay,
-    ) -> DerivedStyleRecord {
-        self.with_style_engine(|engine| {
-            let mut style = LayoutStyle::from_record(engine, record);
-            style.set_display(display);
-            if style.is_unchanged() {
-                return DerivedStyleRecord::pin(engine, record);
-            }
-            style.intern(engine)
-        })
-    }
-
     pub(crate) fn reinherit_anonymous_style_record(
         &mut self,
         record: u64,
