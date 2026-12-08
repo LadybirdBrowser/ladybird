@@ -61,7 +61,6 @@ pub enum WhyMediaHasNoLayer {
     MoreMediaThanLayersFor,
     SortedByDepthInA3DSortingContext,
     InsideAnEffectTheCompositorCannotComposite(WhyCompositorCannotCompositeEffect),
-    InsideAnEffectThatPushesALayerAtReplay,
     MovesWithinItsSpace,
     CanvasIsStill,
 }
@@ -77,9 +76,6 @@ impl std::fmt::Display for WhyMediaHasNoLayer {
             WhyMediaHasNoLayer::SortedByDepthInA3DSortingContext => "sorted by depth in a 3D sorting context",
             WhyMediaHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why) => {
                 return write!(formatter, "inside a {why}");
-            }
-            WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay => {
-                "inside an effect that pushes a layer at replay"
             }
             WhyMediaHasNoLayer::MovesWithinItsSpace => "moves within its space",
             WhyMediaHasNoLayer::CanvasIsStill => "a canvas that has shown the same content for a while",

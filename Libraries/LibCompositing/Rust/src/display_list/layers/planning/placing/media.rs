@@ -93,8 +93,7 @@ impl ListBeingPlaced<'_> {
     }
 
     // Under a transform animation that leaves the plane, a sample can draw the media through a matrix that is not 2D
-    // affine, whatever the tree holds. A caret or a scroll bar does not get the effects around it composited, as other
-    // live content does: it has no layer inside an effect that a replay draws into a layer of its own.
+    // affine, whatever the tree holds.
     fn why_media_has_no_layer(
         &self,
         runs: &[PlacedRun],
@@ -114,19 +113,12 @@ impl ListBeingPlaced<'_> {
         {
             return Some(WhyMediaHasNoLayer::UnderTransformThatIsNot2DAffine);
         }
-        if content.is_drawn_by_its_record() {
-            if !self
-                .tree
-                .content_under_effect_composites_into_root_group(run.context.effect)
-            {
-                return Some(WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay);
-            }
-            // Its reach is then wherever its fixed clips let it show.
-            if runs[run_index].moves_within_space {
-                return Some(WhyMediaHasNoLayer::MovesWithinItsSpace);
-            }
-        } else if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(run.context.effect) {
+        if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(run.context.effect) {
             return Some(WhyMediaHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
+        }
+        // The reach of a caret or a scroll bar is wherever its fixed clips let it show.
+        if content.is_drawn_by_its_record() && runs[run_index].moves_within_space {
+            return Some(WhyMediaHasNoLayer::MovesWithinItsSpace);
         }
         if runs[run_index].reach.is_empty() {
             return Some(WhyMediaHasNoLayer::DrawsNothingVisible);

@@ -869,24 +869,20 @@ fn carets_are_numbered_by_the_carets_painted_before_them() {
     );
 }
 
-// Unlike a canvas, a caret does not get the effects around it composited.
 #[test]
-fn a_caret_inside_an_opacity_group_stays_in_the_tiles_around_it() {
+fn a_caret_inside_an_opacity_group_gets_the_group_composited_as_a_canvas_does() {
     let (mut tree, _, document) = tree_with_document_scroll();
     let faded = tree.append_effect_node_under(document, effects(0.5, CompositingAndBlendingOperator::Normal));
     let planned = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(caret(IntRect::new(20, 20, 2, 16)), faded)
         .planned(&tree, &[]);
-    assert!(planned.placement.placed_media.is_empty());
+    assert!(planned.placement.media_without_layers.is_empty());
+    assert_eq!(layer_kinds(&planned.stack), ["base document", "caret #0 document"]);
     assert_eq!(
-        planned.placement.media_without_layers,
-        [(
-            LiveContent::Caret,
-            WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay
-        )]
+        planned.placement.composited_effects_by_group_index[1].map(|(why, _)| why),
+        Some(WhyEffectIsComposited::ItHoldsMedia(LiveContent::Caret))
     );
-    assert!(planned.stack.groups().len() == 0);
 }
 
 #[test]
