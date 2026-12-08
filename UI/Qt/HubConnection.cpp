@@ -937,6 +937,11 @@ void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_
     Application::settings().replace_with_json(settings.value(), WebView::Settings::PersistChange::No);
 }
 
+void HubConnection::private_host_settings_forgotten()
+{
+    Application::settings().forget_private_host_settings();
+}
+
 void HubConnection::view_request_context_menu(u64 view_id, WebView::ContextMenuRequest request)
 {
     if (auto* view = RemoteView::find(view_id))

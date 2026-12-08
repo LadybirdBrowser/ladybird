@@ -1460,8 +1460,7 @@ void ViewImplementation::zoom_in()
     m_zoom_level = round_to<int>((m_zoom_level + ZOOM_STEP) * 100) / 100.0;
     update_zoom();
 
-    if (m_is_private == IsPrivate::No)
-        Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level);
+    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
 }
 
 void ViewImplementation::zoom_out()
@@ -1471,8 +1470,7 @@ void ViewImplementation::zoom_out()
     m_zoom_level = round_to<int>((m_zoom_level - ZOOM_STEP) * 100) / 100.0;
     update_zoom();
 
-    if (m_is_private == IsPrivate::No)
-        Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level);
+    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
 }
 
 void ViewImplementation::set_zoom(double zoom_level)
@@ -1486,8 +1484,7 @@ void ViewImplementation::reset_zoom()
     set_zoom(1.0);
     page().async_reset_zoom();
 
-    if (m_is_private == IsPrivate::No)
-        Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level);
+    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
 }
 
 void ViewImplementation::set_display_metadata(Optional<u64> display_id, double maximum_frames_per_second, Optional<float> high_dynamic_range_headroom)
@@ -2294,8 +2291,8 @@ static void send_offers_to_trust_certificates(WebContentPage const& page)
 // embedding an out-of-process iframe doesn't have.
 static void send_force_dark(WebContentPage const& page)
 {
-    auto const& settings = Application::settings().content_settings();
-    page.async_set_force_dark_settings(settings.enable_force_dark, settings.force_dark_per_host);
+    auto const& settings = Application::settings();
+    page.async_set_force_dark_settings(settings.content_settings().enable_force_dark, settings.force_dark_per_host(page.client().is_private()));
 }
 
 void ViewImplementation::send_preferences_to_page(WebContentPage& page)
@@ -4157,7 +4154,7 @@ void ViewImplementation::update_zoom()
 
 void ViewImplementation::apply_zoom_for_current_host()
 {
-    auto zoom_level = Application::settings().zoom_for_host(current_host_for_settings());
+    auto zoom_level = Application::settings().zoom_for_host(current_host_for_settings(), m_is_private);
     if (zoom_level == m_zoom_level)
         return;
 
@@ -5674,18 +5671,18 @@ Optional<String> ViewImplementation::crash_report_website() const
 
 bool ViewImplementation::force_dark_enabled() const
 {
-    return Application::settings().force_dark_for_host(current_host_for_settings());
+    return Application::settings().force_dark_for_host(current_host_for_settings(), m_is_private);
 }
 
 bool ViewImplementation::can_set_force_dark() const
 {
-    return m_is_private == IsPrivate::No && !current_host_for_settings().is_empty();
+    return !current_host_for_settings().is_empty();
 }
 
 void ViewImplementation::set_force_dark_enabled(bool enabled)
 {
     if (can_set_force_dark())
-        Application::settings().set_force_dark_for_host(current_host_for_settings(), enabled);
+        Application::settings().set_force_dark_for_host(current_host_for_settings(), enabled, m_is_private);
 }
 
 String ViewImplementation::current_host_for_settings() const
@@ -5716,7 +5713,7 @@ void ViewImplementation::content_settings_changed()
 // tab's own: what applies to the host of the tab's top-level document.
 void ViewImplementation::send_force_dark_to_embedded_page(WebContentPage& page) const
 {
-    page.async_set_force_dark_for_local_roots(Application::settings().force_dark_for_host(current_host_for_settings()));
+    page.async_set_force_dark_for_local_roots(Application::settings().force_dark_for_host(current_host_for_settings(), m_is_private));
 }
 
 void ViewImplementation::send_force_dark_to_embedded_pages() const

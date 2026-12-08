@@ -299,6 +299,7 @@ public:
     Web::HTML::CrossProcessId allocate_ui_process_cross_process_id();
 
     void reset_private_browsing_session();
+    bool another_private_session_is_current(BrowsingSession const&) const;
 
     virtual void notify_webdriver_window_created(String const& handle);
     void notify_webdriver_window_closed(String const& handle);

@@ -5,6 +5,7 @@
  */
 
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
@@ -32,6 +33,9 @@ BrowsingSession::BrowsingSession(IsPrivate is_private)
 
 BrowsingSession::~BrowsingSession()
 {
+    // A session that a reset replaced outlives it until its views are gone, and the overrides by then are the new one's.
+    if (m_is_private == IsPrivate::Yes && Application::is_initialized() && !Application::the().another_private_session_is_current(*this))
+        Application::settings().forget_private_host_settings();
     if (fetch_executor)
         fetch_executor->shutdown();
     IndexedDBRegistry::the().remove_session(m_id);

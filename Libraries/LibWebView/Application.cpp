@@ -1580,7 +1580,14 @@ void Application::reset_private_browsing_session()
     // NB: Those views own the session until they are deleted, so let go of it here. The private window opened next
     //     starts a new one rather than picking up what this was asked to clear.
     m_private_session.clear();
+    settings().forget_private_host_settings();
     WorkerAgentManager::the().remove_private_workers_without_owners();
+}
+
+bool Application::another_private_session_is_current(BrowsingSession const& session) const
+{
+    auto const* current = m_private_session.ptr();
+    return current && current != &session;
 }
 
 Web::CompositorContextId Application::allocate_compositor_context_id()

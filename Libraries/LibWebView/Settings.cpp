@@ -20,6 +20,7 @@
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/Utilities.h>
 
@@ -1259,6 +1260,80 @@ void Settings::set_force_dark_for_host(String const& host, bool enabled)
     persist_settings();
     for (auto& observer : m_observers)
         observer.content_settings_changed();
+}
+
+bool Settings::force_dark_for_host(StringView host, IsPrivate is_private) const
+{
+    if (is_private == IsPrivate::Yes) {
+        if (auto enabled = m_private_force_dark_per_host.get(host); enabled.has_value())
+            return *enabled;
+    }
+    return force_dark_for_host(host);
+}
+
+void Settings::set_force_dark_for_host(String const& host, bool enabled, IsPrivate is_private)
+{
+    if (is_private == IsPrivate::No) {
+        set_force_dark_for_host(host, enabled);
+        return;
+    }
+    if (host.is_empty() || m_private_force_dark_per_host.get(host) == enabled)
+        return;
+    m_private_force_dark_per_host.set(host, enabled);
+    if (on_private_force_dark_change)
+        on_private_force_dark_change(host, enabled);
+    for (auto& observer : m_observers)
+        observer.content_settings_changed();
+}
+
+HashMap<String, bool> Settings::force_dark_per_host(IsPrivate is_private) const
+{
+    auto per_host = m_content_settings.force_dark_per_host;
+    if (is_private == IsPrivate::Yes) {
+        for (auto const& [host, enabled] : m_private_force_dark_per_host)
+            per_host.set(host, enabled);
+    }
+    return per_host;
+}
+
+void Settings::reset_private_force_dark_for_host(StringView host)
+{
+    if (!m_private_force_dark_per_host.remove(host))
+        return;
+    if (on_private_force_dark_change)
+        on_private_force_dark_change(MUST(String::from_utf8(host)), {});
+    for (auto& observer : m_observers)
+        observer.content_settings_changed();
+}
+
+double Settings::zoom_for_host(StringView host, IsPrivate is_private) const
+{
+    if (is_private == IsPrivate::Yes) {
+        if (auto zoom_level = m_private_zoom_per_host.get(host); zoom_level.has_value())
+            return *zoom_level;
+    }
+    return zoom_for_host(host);
+}
+
+void Settings::set_zoom_for_host(String const& host, double zoom_level, IsPrivate is_private)
+{
+    if (is_private == IsPrivate::No) {
+        set_zoom_for_host(host, zoom_level);
+        return;
+    }
+    if (host.is_empty() || m_private_zoom_per_host.get(host) == zoom_level)
+        return;
+    m_private_zoom_per_host.set(host, zoom_level);
+    for (auto& observer : m_observers)
+        observer.content_settings_changed();
+}
+
+void Settings::forget_private_host_settings()
+{
+    m_private_force_dark_per_host.clear();
+    m_private_zoom_per_host.clear();
+    if (on_private_host_settings_forgotten)
+        on_private_host_settings_forgotten();
 }
 
 void Settings::reset_host_setting(HostSetting setting, Optional<StringView> host)
