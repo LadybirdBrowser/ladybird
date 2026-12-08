@@ -1,0 +1,5 @@
+Qt’s QWheelEvent::angleDelta() counts a wheel turned away from the
+user, or a horizontal wheel turned to the left, as positive. A
+WheelEvent’s deltaX and deltaY count scrolling right and down as
+positive, as Blink, WebKit, and Gecko all report them, so Ladybird
+negates both components of the angle delta once, and only once.
