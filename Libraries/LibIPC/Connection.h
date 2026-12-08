@@ -157,6 +157,8 @@ protected:
 
     virtual void shutdown_with_error(Error const&);
     virtual OwnPtr<Message> try_parse_message(ReceivedMessageBytes const&, Queue<Attachment>&) = 0;
+    // Called as a message that arrives raw is parsed, before the connection gets to handle it.
+    virtual void did_parse_raw_message(RawMessage&) { }
 
     // Has the connection ask, before it handles each message, whether that message can be handled yet. When the check
     // says no, the connection handles nothing more, that message or what arrived after it, until
@@ -223,7 +225,9 @@ protected:
                 Vector<Attachment> attachments_of_message;
                 while (!attachments.is_empty())
                     attachments_of_message.append(attachments.dequeue());
-                return make<RawMessage>(*header, *message_name, received_bytes, move(attachments_of_message));
+                auto message = make<RawMessage>(*header, *message_name, received_bytes, move(attachments_of_message));
+                did_parse_raw_message(*message);
+                return message;
             }
         }
 
