@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 5 tests
+
+4 Pass
+1 Fail
+Pass	document.adoptedStyleSheets should allow mutation in-place
+Pass	shadowRoot.adoptedStyleSheets should allow mutation in-place
+Pass	adoptedStyleSheets should return true for isArray()
+Pass	adoptedStyleSheets should not expose its backing object via prototype
+Fail	adoptedStyleSheets defineProperty should reject accessors that become non-callable during descriptor conversion
