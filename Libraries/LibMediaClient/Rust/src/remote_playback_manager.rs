@@ -52,7 +52,7 @@ pub type VideoResizeHandler = Rc<dyn Fn(Size<u32>)>;
 pub type DebugInfoReporter = Rc<dyn Fn(PlaybackDebugInfo)>;
 
 struct VideoSink {
-    track: Track,
+    track_identifier: u64,
     on_resize: Option<VideoResizeHandler>,
 }
 
@@ -112,7 +112,7 @@ pub struct RemotePlaybackManager {
     server_playback_state_is_settled: Cell<bool>,
     seek_timestamp: Cell<Duration>,
 
-    enabled_audio_tracks: RefCell<HashSet<Track>>,
+    enabled_audio_tracks: RefCell<HashSet<u64>>,
     video_sinks: RefCell<HashMap<VideoSinkHandle, VideoSink>>,
     media_stream_sources: RefCell<HashMap<u64, MediaStreamSource>>,
     source_buffers: RefCell<HashMap<u64, SourceBufferSource>>,
@@ -341,12 +341,12 @@ impl RemotePlaybackManager {
         std::cmp::min(time, timeline.duration)
     }
 
-    pub fn reserve_video_sink_handle(&self, track: &Track) -> VideoSinkHandle {
+    pub fn reserve_video_sink_handle(&self, track_identifier: u64) -> VideoSinkHandle {
         let handle = allocate_video_sink_handle();
         self.video_sinks.borrow_mut().insert(
             handle,
             VideoSink {
-                track: track.clone(),
+                track_identifier,
                 on_resize: None,
             },
         );
@@ -356,7 +356,7 @@ impl RemotePlaybackManager {
             self.send(media_server::messages::ReserveVideoSink {
                 session_id: self.session_id,
                 seek_request_id: self.latest_seek_request_id.get(),
-                track: track.clone(),
+                track_identifier,
                 handle,
                 resume_ended_playback,
             });
@@ -397,16 +397,16 @@ impl RemotePlaybackManager {
         drop(previous_handler);
     }
 
-    pub fn enable_an_audio_track(&self, track: &Track) {
+    pub fn enable_an_audio_track(&self, track_identifier: u64) {
         // Once the end has been observed here, the element is paused at the duration, so the server must not resume.
         let resume_ended_playback = self.state() != PlaybackState::Ended;
-        self.enabled_audio_tracks.borrow_mut().insert(track.clone());
+        self.enabled_audio_tracks.borrow_mut().insert(track_identifier);
         self.advance_seek_request_id();
         if self.can_send() {
             self.send(media_server::messages::SetAudioTrackEnabled {
                 session_id: self.session_id,
                 seek_request_id: self.latest_seek_request_id.get(),
-                track: track.clone(),
+                track_identifier,
                 enabled: true,
                 resume_ended_playback,
             });
@@ -414,14 +414,14 @@ impl RemotePlaybackManager {
         self.dispatch_buffered_ranges_change();
     }
 
-    pub fn disable_an_audio_track(&self, track: &Track) {
-        self.enabled_audio_tracks.borrow_mut().remove(track);
+    pub fn disable_an_audio_track(&self, track_identifier: u64) {
+        self.enabled_audio_tracks.borrow_mut().remove(&track_identifier);
         self.advance_seek_request_id();
         if self.can_send() {
             self.send(media_server::messages::SetAudioTrackEnabled {
                 session_id: self.session_id,
                 seek_request_id: self.latest_seek_request_id.get(),
-                track: track.clone(),
+                track_identifier,
                 enabled: false,
                 resume_ended_playback: false,
             });
@@ -678,12 +678,15 @@ impl RemotePlaybackManager {
     fn source_has_enabled_track(&self, audio_tracks: &[Track], video_tracks: &[Track]) -> bool {
         let enabled_audio_tracks = self.enabled_audio_tracks.borrow();
         for track in audio_tracks {
-            if enabled_audio_tracks.contains(track) {
+            if enabled_audio_tracks.contains(&(track.identifier() as u64)) {
                 return true;
             }
         }
         for sink in self.video_sinks.borrow().values() {
-            if video_tracks.contains(&sink.track) {
+            if video_tracks
+                .iter()
+                .any(|track| track.identifier() as u64 == sink.track_identifier)
+            {
                 return true;
             }
         }
@@ -752,12 +755,12 @@ impl RemotePlaybackManager {
         state.combined_scan_state(&|identifier| {
             for track in audio_tracks {
                 if track.identifier() as u64 == identifier {
-                    return enabled_audio_tracks.contains(track);
+                    return enabled_audio_tracks.contains(&identifier);
                 }
             }
             for track in video_tracks {
                 if track.identifier() as u64 == identifier {
-                    return video_sinks.values().any(|sink| sink.track == *track);
+                    return video_sinks.values().any(|sink| sink.track_identifier == identifier);
                 }
             }
             false
@@ -964,7 +967,9 @@ impl RemotePlaybackManager {
             };
         for track in audio_tracks {
             remove_track(&self.audio_tracks, &self.preferred_audio_track, track);
-            self.enabled_audio_tracks.borrow_mut().remove(track);
+            self.enabled_audio_tracks
+                .borrow_mut()
+                .remove(&(track.identifier() as u64));
         }
         for track in video_tracks {
             remove_track(&self.video_tracks, &self.preferred_video_track, track);
@@ -972,7 +977,7 @@ impl RemotePlaybackManager {
                 let mut video_sinks = self.video_sinks.borrow_mut();
                 let handles: Vec<VideoSinkHandle> = video_sinks
                     .iter()
-                    .filter(|(_, sink)| sink.track == *track)
+                    .filter(|(_, sink)| sink.track_identifier == track.identifier() as u64)
                     .map(|(handle, _)| *handle)
                     .collect();
                 handles.iter().filter_map(|handle| video_sinks.remove(handle)).collect()

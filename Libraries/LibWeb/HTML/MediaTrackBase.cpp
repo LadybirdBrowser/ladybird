@@ -22,14 +22,14 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Bindings/Rust/src/html/media_track.rs.
 GC::Cell* web_rust_media_track_media_element(void* track);
-MediaClient::RustFFI::Track const* web_rust_media_track_track_in_playback_manager(void* track);
+TrackInPlaybackManager web_rust_media_track_track_in_playback_manager(void* track);
 void web_rust_media_track_set_id(void* track, FlatPtr id);
 
 // Defined in Bindings/Rust/src/html/audio_track.rs and video_track.rs.
-void* web_rust_audio_track_create(GC::Cell* media_element, MediaClient::RustFFI::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
+void* web_rust_audio_track_create(GC::Cell* media_element, TrackInPlaybackManager track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_audio_track_enabled(void* track);
 void web_rust_audio_track_set_enabled(void* track, bool);
-void* web_rust_video_track_create(GC::Cell* media_element, MediaClient::RustFFI::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
+void* web_rust_video_track_create(GC::Cell* media_element, TrackInPlaybackManager track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_video_track_selected(void* track);
 void web_rust_video_track_set_selected(void* track, bool);
 void web_rust_video_track_unselect_the_other_tracks_in_the_media_element(void* track, void* media_element_video_tracks);
@@ -57,7 +57,7 @@ void web_html_media_element_video_track_selected_changed(HTMLMediaElement&, Vide
 
 // Declared in Bindings/Rust/src/media_source_extensions/source_buffer.rs, with the kinds of track lists that
 // media_source.rs numbers.
-void* web_html_media_element_create_media_track(HTMLMediaElement&, u8 kind, MediaClient::RustFFI::Track const*);
+void* web_html_media_element_create_media_track(HTMLMediaElement&, u8 kind, MediaClient::RustFFI::FfiTrack const*);
 }
 
 static void* to_abi(Bindings::RustInterfaceCell const* cell)
@@ -66,7 +66,7 @@ static void* to_abi(Bindings::RustInterfaceCell const* cell)
 }
 
 template<typename Track>
-static GC::Ref<Track> create_track(void* (*create)(GC::Cell*, MediaClient::RustFFI::Track*, FlatPtr, u8, FlatPtr, FlatPtr), GC::Ref<HTMLMediaElement> media_element, MediaClient::Track const& track)
+static GC::Ref<Track> create_track(void* (*create)(GC::Cell*, TrackInPlaybackManager, FlatPtr, u8, FlatPtr, FlatPtr), GC::Ref<HTMLMediaElement> media_element, MediaClient::Track const& track)
 {
     auto id = Utf16String::number(track.identifier());
 
@@ -99,8 +99,12 @@ static GC::Ref<Track> create_track(void* (*create)(GC::Cell*, MediaClient::RustF
         return language;
     }();
 
-    // NB: The track owns its copy of the track of the playback manager.
-    return *static_cast<Track*>(create(media_element.ptr(), MediaClient::Track { track }.leak_rust_track(), id.raw_identity(), track.kind(), track.label().raw_identity(), language.raw_identity()));
+    TrackInPlaybackManager track_in_playback_manager {
+        .identifier = track.identifier(),
+        .video_pixel_width = track.video_data().pixel_width,
+        .video_pixel_height = track.video_data().pixel_height,
+    };
+    return *static_cast<Track*>(create(media_element.ptr(), track_in_playback_manager, id.raw_identity(), track.kind(), track.label().raw_identity(), language.raw_identity()));
 }
 
 HTMLMediaElement& MediaTrackBase::media_element() const
@@ -108,9 +112,9 @@ HTMLMediaElement& MediaTrackBase::media_element() const
     return static_cast<HTMLMediaElement&>(*web_rust_media_track_media_element(to_abi(this)));
 }
 
-MediaClient::Track MediaTrackBase::track_in_playback_manager() const
+TrackInPlaybackManager MediaTrackBase::track_in_playback_manager() const
 {
-    return MediaClient::Track::copy_of(*web_rust_media_track_track_in_playback_manager(to_abi(this)));
+    return web_rust_media_track_track_in_playback_manager(to_abi(this));
 }
 
 void MediaTrackBase::set_id(Utf16View id)
@@ -219,12 +223,12 @@ void web_html_media_element_video_track_selected_changed(HTMLMediaElement& eleme
     element.set_selected_video_track(selected ? &video_track : nullptr);
 }
 
-void* web_html_media_element_create_media_track(HTMLMediaElement& media_element, u8 kind, MediaClient::RustFFI::Track const* track)
+void* web_html_media_element_create_media_track(HTMLMediaElement& media_element, u8 kind, MediaClient::RustFFI::FfiTrack const* track)
 {
     // NB: The MediaTrackBase constructor assigns the language and the label.
     if (kind == 0)
-        return AudioTrack::create(media_element, MediaClient::Track::copy_of(*track)).ptr();
-    return VideoTrack::create(media_element, MediaClient::Track::copy_of(*track)).ptr();
+        return AudioTrack::create(media_element, MediaClient::Track::from_ffi(*track)).ptr();
+    return VideoTrack::create(media_element, MediaClient::Track::from_ffi(*track)).ptr();
 }
 
 }

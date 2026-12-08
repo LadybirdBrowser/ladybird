@@ -16,7 +16,6 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
-use libmedia_rust::track::Track;
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{InterfaceCell, Ref};
@@ -30,11 +29,21 @@ unsafe extern "C" {
     pub(crate) fn web_html_media_element_update_representation(element: *mut c_void);
 }
 
+/// The track of the playback manager that an AudioTrack or a VideoTrack stands for, and the size of its pictures if it
+/// is a video track. HTML/MediaTrackBase.h defines the same structure.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TrackInPlaybackManager {
+    pub identifier: u64,
+    pub video_pixel_width: u64,
+    pub video_pixel_height: u64,
+}
+
 #[derive(Trace)]
 pub(crate) struct MediaTrackBase {
     media_element: CppCell,
     #[gc(untraced = "a track of the playback manager holds no cells")]
-    track_in_playback_manager: Track,
+    track_in_playback_manager: TrackInPlaybackManager,
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-id
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-id
@@ -75,7 +84,7 @@ const KIND_STRINGS: [&[u8]; 11] = [
 impl MediaTrackBase {
     pub(crate) fn new(
         media_element: CppCell,
-        track_in_playback_manager: Track,
+        track_in_playback_manager: TrackInPlaybackManager,
         id: Utf16String,
         kind: u8,
         label: Utf16String,
@@ -166,11 +175,10 @@ pub extern "C" fn web_rust_media_track_media_element(track: &InterfaceCell) -> *
     base_of(track).media_element_ptr()
 }
 
-/// The track of the playback manager of the track, an AudioTrack or a VideoTrack, lent for as long as the track
-/// lives.
+/// The track of the playback manager of the track, an AudioTrack or a VideoTrack.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_track_in_playback_manager(track: &InterfaceCell) -> *const Track {
-    &raw const base_of(track).track_in_playback_manager
+pub extern "C" fn web_rust_media_track_track_in_playback_manager(track: &InterfaceCell) -> TrackInPlaybackManager {
+    base_of(track).track_in_playback_manager
 }
 
 #[unsafe(no_mangle)]

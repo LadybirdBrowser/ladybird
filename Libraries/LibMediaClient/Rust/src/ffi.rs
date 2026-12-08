@@ -33,7 +33,7 @@ use libmedia_rust::media_support::{MediaSupport, codec_implied_by_file_container
 use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
-use libmedia_rust::track::Track;
+use libmedia_rust::track::{Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use std::rc::Rc;
@@ -54,8 +54,40 @@ impl<'a> FfiDecoderError<'a> {
     }
 }
 
-// The tracks of a playback, which C++ reads through the functions below.
-pub struct TrackList(Vec<Track>);
+// A track of a playback, described for C++, with its strings lent for a call.
+#[repr(C)]
+pub struct FfiTrack<'a> {
+    pub identifier: u64,
+    pub r#type: TrackType,
+    pub kind: Kind,
+    pub label: ak::Span<'a, u16>,
+    pub language: ak::Span<'a, u16>,
+    // Zero unless the track is a video track.
+    pub video_pixel_width: u64,
+    pub video_pixel_height: u64,
+}
+
+impl<'a> FfiTrack<'a> {
+    pub fn lend(track: &'a Track) -> Self {
+        let mut video_data = VideoData::default();
+        if track.r#type() == TrackType::Video {
+            video_data = *track.video_data();
+        }
+        Self {
+            identifier: track.identifier() as u64,
+            r#type: track.r#type(),
+            kind: track.kind(),
+            label: ak::Span::new(&track.label().0),
+            language: ak::Span::new(&track.language().0),
+            video_pixel_width: video_data.pixel_width,
+            video_pixel_height: video_data.pixel_height,
+        }
+    }
+}
+
+fn lend_tracks(tracks: &[Track]) -> Vec<FfiTrack<'_>> {
+    tracks.iter().map(FfiTrack::lend).collect()
+}
 
 // What C++ hands a callback that it keeps state for: the state, how to call it, and how to destroy it once Rust lets go
 // of the callback.
@@ -249,88 +281,6 @@ pub extern "C" fn media_client_forget_client_of_this_thread() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_clone(track: &Track) -> *mut Track {
-    Box::into_raw(Box::new(track.clone()))
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_track_destroy(track: *mut Track) {
-    // SAFETY: The caller gives up the track that media_client_track_clone() or a list made.
-    drop(unsafe { Box::from_raw(track) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_equals(track: &Track, other: &Track) -> bool {
-    track == other
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_identifier(track: &Track) -> u64 {
-    track.identifier() as u64
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_type(track: &Track) -> TrackType {
-    track.r#type()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_kind(track: &Track) -> u8 {
-    track.kind() as u8
-}
-
-// Lends the code units for as long as the track lives.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_track_label<'a>(track: &'a Track, code_units: *mut ak::Span<'a, u16>) {
-    // SAFETY: The caller passes where to write the span.
-    unsafe { *code_units = ak::Span::new(&track.label().0) };
-}
-
-// Lends the code units for as long as the track lives.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_track_language<'a>(track: &'a Track, code_units: *mut ak::Span<'a, u16>) {
-    // SAFETY: The caller passes where to write the span.
-    unsafe { *code_units = ak::Span::new(&track.language().0) };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_video_pixel_width(track: &Track) -> u64 {
-    track.video_data().pixel_width
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_video_pixel_height(track: &Track) -> u64 {
-    track.video_data().pixel_height
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_list_length(list: &TrackList) -> usize {
-    list.0.len()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_track_list_at(list: &TrackList, index: usize) -> &Track {
-    &list.0[index]
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_track_list_destroy(list: *mut TrackList) {
-    // SAFETY: The caller gives up the list that a playback manager made.
-    drop(unsafe { Box::from_raw(list) });
-}
-
-fn track_list(tracks: Vec<Track>) -> *mut TrackList {
-    Box::into_raw(Box::new(TrackList(tracks)))
-}
-
-fn optional_track(track: Option<Track>) -> *mut Track {
-    match track {
-        Some(track) => Box::into_raw(Box::new(track)),
-        None => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_create(
     audio_group: u64,
     mode: PlaybackMode,
@@ -373,40 +323,48 @@ pub extern "C" fn media_client_playback_manager_current_time(
     *current_time = playback_manager.current_time().to_shared_memory_representation();
 }
 
+// Describes the playback's audio or video tracks to the receiver, which must not keep the descriptions.
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_video_tracks(
+pub unsafe extern "C" fn media_client_playback_manager_describe_tracks(
     playback_manager: &RemotePlaybackManager,
-) -> *mut TrackList {
-    track_list(playback_manager.video_tracks())
+    r#type: TrackType,
+    context: *mut c_void,
+    receive: unsafe extern "C" fn(*mut c_void, ak::Span<'_, FfiTrack<'_>>),
+) {
+    let tracks = match r#type {
+        TrackType::Video => playback_manager.video_tracks(),
+        TrackType::Audio => playback_manager.audio_tracks(),
+        TrackType::Subtitles | TrackType::Unknown => Vec::new(),
+    };
+    // SAFETY: The caller passes a receiver for its context, and the tracks outlive the call.
+    unsafe { receive(context, ak::Span::new(&lend_tracks(&tracks))) };
 }
 
+// Describes the playback's preferred audio or video track to the receiver, if it has one.
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_audio_tracks(
+pub unsafe extern "C" fn media_client_playback_manager_describe_preferred_track(
     playback_manager: &RemotePlaybackManager,
-) -> *mut TrackList {
-    track_list(playback_manager.audio_tracks())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_preferred_video_track(
-    playback_manager: &RemotePlaybackManager,
-) -> *mut Track {
-    optional_track(playback_manager.preferred_video_track())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_preferred_audio_track(
-    playback_manager: &RemotePlaybackManager,
-) -> *mut Track {
-    optional_track(playback_manager.preferred_audio_track())
+    r#type: TrackType,
+    context: *mut c_void,
+    receive: unsafe extern "C" fn(*mut c_void, &FfiTrack<'_>),
+) {
+    let track = match r#type {
+        TrackType::Video => playback_manager.preferred_video_track(),
+        TrackType::Audio => playback_manager.preferred_audio_track(),
+        TrackType::Subtitles | TrackType::Unknown => None,
+    };
+    if let Some(track) = track {
+        // SAFETY: The caller passes a receiver for its context, and the track outlives the call.
+        unsafe { receive(context, &FfiTrack::lend(&track)) };
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_reserve_video_sink_handle(
     playback_manager: &RemotePlaybackManager,
-    track: &Track,
+    track_identifier: u64,
 ) -> u64 {
-    playback_manager.reserve_video_sink_handle(track).value()
+    playback_manager.reserve_video_sink_handle(track_identifier).value()
 }
 
 #[unsafe(no_mangle)]
@@ -448,17 +406,17 @@ pub unsafe extern "C" fn media_client_playback_manager_set_video_resize_handler(
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_enable_an_audio_track(
     playback_manager: &RemotePlaybackManager,
-    track: &Track,
+    track_identifier: u64,
 ) {
-    playback_manager.enable_an_audio_track(track);
+    playback_manager.enable_an_audio_track(track_identifier);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_disable_an_audio_track(
     playback_manager: &RemotePlaybackManager,
-    track: &Track,
+    track_identifier: u64,
 ) {
-    playback_manager.disable_an_audio_track(track);
+    playback_manager.disable_an_audio_track(track_identifier);
 }
 
 // The context lives until destroy is called, after one of resolved or rejected was, or after neither will be.
@@ -467,7 +425,7 @@ pub unsafe extern "C" fn media_client_playback_manager_add_media_source(
     playback_manager: &RemotePlaybackManager,
     stream: &RemoteMediaStream,
     context: *mut c_void,
-    resolved: unsafe extern "C" fn(*mut c_void, &TrackList, &TrackList),
+    resolved: unsafe extern "C" fn(*mut c_void, ak::Span<'_, FfiTrack<'_>>, ak::Span<'_, FfiTrack<'_>>),
     rejected: unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>),
     destroy: unsafe extern "C" fn(*mut c_void),
 ) {
@@ -475,10 +433,16 @@ pub unsafe extern "C" fn media_client_playback_manager_add_media_source(
     let promise = playback_manager.add_media_source(stream);
     let resolved_context = Rc::clone(&context);
     promise.when_resolved(move |added_tracks| {
-        let audio_tracks = TrackList(std::mem::take(&mut added_tracks.audio_tracks));
-        let video_tracks = TrackList(std::mem::take(&mut added_tracks.video_tracks));
-        // SAFETY: The context lives until it is dropped, and the lists outlive the call.
-        unsafe { resolved(resolved_context.get(), &audio_tracks, &video_tracks) };
+        let audio_tracks = std::mem::take(&mut added_tracks.audio_tracks);
+        let video_tracks = std::mem::take(&mut added_tracks.video_tracks);
+        // SAFETY: The context lives until it is dropped, and the tracks outlive the call.
+        unsafe {
+            resolved(
+                resolved_context.get(),
+                ak::Span::new(&lend_tracks(&audio_tracks)),
+                ak::Span::new(&lend_tracks(&video_tracks)),
+            );
+        }
     });
     promise.when_rejected(move |error| {
         // SAFETY: The context lives until it is dropped, and the error outlives the call.
@@ -724,7 +688,7 @@ pub unsafe extern "C" fn media_client_live_source_set_callbacks(
     source: &RemoteLiveSource,
     context: *mut c_void,
     keyframe_needed: unsafe extern "C" fn(*mut c_void),
-    added: unsafe extern "C" fn(*mut c_void, &Track),
+    added: unsafe extern "C" fn(*mut c_void, &FfiTrack<'_>),
     failed: unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>),
     destroy: unsafe extern "C" fn(*mut c_void),
 ) {
@@ -737,7 +701,7 @@ pub unsafe extern "C" fn media_client_live_source_set_callbacks(
     let added_context = Rc::clone(&context);
     source.added().when_resolved(move |track| {
         // SAFETY: The context lives until it is dropped, and the track outlives the call.
-        unsafe { added(added_context.get(), track) };
+        unsafe { added(added_context.get(), &FfiTrack::lend(track)) };
     });
     source.added().when_rejected(move |error| {
         // SAFETY: The context lives until it is dropped, and the error outlives the call.

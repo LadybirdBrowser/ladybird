@@ -15,28 +15,31 @@ AK::Duration duration_from_ffi(AK::SharedMemoryCodec<AK::Duration>::Representati
     return AK::SharedMemoryCodec<AK::Duration>::decode(duration).value_or(AK::Duration::zero());
 }
 
-static Vector<Track> tracks_from_list(RustFFI::TrackList const& list)
+static Vector<Track> tracks_from_ffi(ReadonlySpan<RustFFI::FfiTrack> ffi_tracks)
 {
     Vector<Track> tracks;
-    auto length = RustFFI::media_client_track_list_length(&list);
-    tracks.ensure_capacity(length);
-    for (size_t i = 0; i < length; ++i)
-        tracks.unchecked_append(Track::copy_of(*RustFFI::media_client_track_list_at(&list, i)));
+    tracks.ensure_capacity(ffi_tracks.size());
+    for (auto const& track : ffi_tracks)
+        tracks.unchecked_append(Track::from_ffi(track));
     return tracks;
 }
 
-static Vector<Track> adopt_track_list(RustFFI::TrackList* list)
+static Vector<Track> tracks_of_type(RustFFI::RemotePlaybackManager const* playback_manager, TrackType type)
 {
-    auto tracks = tracks_from_list(*list);
-    RustFFI::media_client_track_list_destroy(list);
+    Vector<Track> tracks;
+    RustFFI::media_client_playback_manager_describe_tracks(playback_manager, type, &tracks, [](void* tracks, ReadonlySpan<RustFFI::FfiTrack> ffi_tracks) {
+        *static_cast<Vector<Track>*>(tracks) = tracks_from_ffi(ffi_tracks);
+    });
     return tracks;
 }
 
-static Optional<Track> adopt_optional_track(RustFFI::Track* track)
+static Optional<Track> preferred_track_of_type(RustFFI::RemotePlaybackManager const* playback_manager, TrackType type)
 {
-    if (!track)
-        return {};
-    return Track::adopt(track);
+    Optional<Track> track;
+    RustFFI::media_client_playback_manager_describe_preferred_track(playback_manager, type, &track, [](void* track, RustFFI::FfiTrack const* ffi_track) {
+        *static_cast<Optional<Track>*>(track) = Track::from_ffi(*ffi_track);
+    });
+    return track;
 }
 
 OwnedRemotePlaybackManager OwnedRemotePlaybackManager::create(Audio::PlaybackGroupId audio_group, PlaybackMode mode)
@@ -59,27 +62,27 @@ AK::Duration RemotePlaybackManager::current_time() const
 
 Vector<Track> RemotePlaybackManager::video_tracks() const
 {
-    return adopt_track_list(RustFFI::media_client_playback_manager_video_tracks(m_playback_manager));
+    return tracks_of_type(m_playback_manager, TrackType::Video);
 }
 
 Vector<Track> RemotePlaybackManager::audio_tracks() const
 {
-    return adopt_track_list(RustFFI::media_client_playback_manager_audio_tracks(m_playback_manager));
+    return tracks_of_type(m_playback_manager, TrackType::Audio);
 }
 
 Optional<Track> RemotePlaybackManager::preferred_video_track() const
 {
-    return adopt_optional_track(RustFFI::media_client_playback_manager_preferred_video_track(m_playback_manager));
+    return preferred_track_of_type(m_playback_manager, TrackType::Video);
 }
 
 Optional<Track> RemotePlaybackManager::preferred_audio_track() const
 {
-    return adopt_optional_track(RustFFI::media_client_playback_manager_preferred_audio_track(m_playback_manager));
+    return preferred_track_of_type(m_playback_manager, TrackType::Audio);
 }
 
-Compositing::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Track const& track) const
+Compositing::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(u64 video_track_identifier) const
 {
-    return Compositing::VideoSinkHandle { RustFFI::media_client_playback_manager_reserve_video_sink_handle(m_playback_manager, &track.rust_track()) };
+    return Compositing::VideoSinkHandle { RustFFI::media_client_playback_manager_reserve_video_sink_handle(m_playback_manager, video_track_identifier) };
 }
 
 void RemotePlaybackManager::disable_video_sink_by_handle(Compositing::VideoSinkHandle handle) const
@@ -102,14 +105,14 @@ void RemotePlaybackManager::set_video_resize_handler(Compositing::VideoSinkHandl
         [](void* context) { delete static_cast<Handler*>(context); });
 }
 
-void RemotePlaybackManager::enable_an_audio_track(Track const& track) const
+void RemotePlaybackManager::enable_an_audio_track(u64 track_identifier) const
 {
-    RustFFI::media_client_playback_manager_enable_an_audio_track(m_playback_manager, &track.rust_track());
+    RustFFI::media_client_playback_manager_enable_an_audio_track(m_playback_manager, track_identifier);
 }
 
-void RemotePlaybackManager::disable_an_audio_track(Track const& track) const
+void RemotePlaybackManager::disable_an_audio_track(u64 track_identifier) const
 {
-    RustFFI::media_client_playback_manager_disable_an_audio_track(m_playback_manager, &track.rust_track());
+    RustFFI::media_client_playback_manager_disable_an_audio_track(m_playback_manager, track_identifier);
 }
 
 NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManager::add_media_source(RemoteMediaStream& stream) const
@@ -122,8 +125,8 @@ NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManage
     };
     RustFFI::media_client_playback_manager_add_media_source(
         m_playback_manager, &stream.rust_media_stream(), new Context { promise },
-        [](void* context, RustFFI::TrackList const* audio_tracks, RustFFI::TrackList const* video_tracks) {
-            static_cast<Context*>(context)->promise->resolve(AddedTracks { tracks_from_list(*audio_tracks), tracks_from_list(*video_tracks) });
+        [](void* context, ReadonlySpan<RustFFI::FfiTrack> audio_tracks, ReadonlySpan<RustFFI::FfiTrack> video_tracks) {
+            static_cast<Context*>(context)->promise->resolve(AddedTracks { tracks_from_ffi(audio_tracks), tracks_from_ffi(video_tracks) });
         },
         [](void* context, RustFFI::FfiDecoderError error) {
             static_cast<Context*>(context)->promise->reject(DecoderError::from_ffi(error));

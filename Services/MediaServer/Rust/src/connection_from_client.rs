@@ -756,7 +756,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         };
         session.set_audio_track_enabled(
             message.seek_request_id,
-            &message.track,
+            message.track_identifier,
             message.enabled,
             message.resume_ended_playback,
         );
@@ -769,7 +769,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         };
         session.reserve_video_sink(
             message.seek_request_id,
-            &message.track,
+            message.track_identifier,
             message.handle,
             message.resume_ended_playback,
         );

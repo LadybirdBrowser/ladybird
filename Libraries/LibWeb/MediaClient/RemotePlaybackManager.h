@@ -109,13 +109,13 @@ public:
     Optional<Track> preferred_video_track() const;
     Optional<Track> preferred_audio_track() const;
 
-    Compositing::VideoSinkHandle reserve_video_sink_handle(Track const&) const;
+    Compositing::VideoSinkHandle reserve_video_sink_handle(u64 video_track_identifier) const;
     void disable_video_sink_by_handle(Compositing::VideoSinkHandle) const;
     void set_video_sink_ticking(Compositing::VideoSinkHandle, bool) const;
     void set_video_resize_handler(Compositing::VideoSinkHandle, Function<void(Gfx::Size<u32>)>) const;
 
-    void enable_an_audio_track(Track const&) const;
-    void disable_an_audio_track(Track const&) const;
+    void enable_an_audio_track(u64 track_identifier) const;
+    void disable_an_audio_track(u64 track_identifier) const;
 
     struct AddedTracks {
         Vector<Track> audio_tracks;

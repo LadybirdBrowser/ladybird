@@ -47,9 +47,9 @@ RemoteLiveSource::RemoteLiveSource(RustFFI::RemoteLiveSource const* source)
             if (source && source->on_keyframe_needed)
                 source->on_keyframe_needed();
         },
-        [](void* context, RustFFI::Track const* track) {
+        [](void* context, RustFFI::FfiTrack const* track) {
             if (auto* source = static_cast<WeakSource*>(context)->source.ptr())
-                source->m_added->resolve(Track::copy_of(*track));
+                source->m_added->resolve(Track::from_ffi(*track));
         },
         [](void* context, RustFFI::FfiDecoderError error) {
             if (auto* source = static_cast<WeakSource*>(context)->source.ptr())
