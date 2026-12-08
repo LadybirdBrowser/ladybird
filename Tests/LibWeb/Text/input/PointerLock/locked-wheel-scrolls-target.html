@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .scroller {
+        position: absolute;
+        top: 0;
+        width: 200px;
+        height: 200px;
+        overflow: auto;
+    }
+    .scroller > div {
+        height: 2000px;
+    }
+    #target {
+        left: 0;
+    }
+    #other {
+        left: 300px;
+    }
+</style>
+<div class="scroller" id="target"><div></div></div>
+<div class="scroller" id="other"><div></div></div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        const other = document.getElementById("other");
+        let wheelTarget = null;
+        document.addEventListener("wheel", event => (wheelTarget = event.target.id));
+
+        internals.mouseMove(400, 100);
+        internals.grantTransientActivation();
+        await target.requestPointerLock();
+
+        const scrolled = new Promise(resolve => {
+            target.addEventListener("scroll", resolve, { once: true });
+            other.addEventListener("scroll", resolve, { once: true });
+        });
+        await internals.wheelThroughUIProcess(400, 100, 0, 120);
+        await scrolled;
+        println(`wheel event target: ${wheelTarget}`);
+        println(`target scrolled: ${target.scrollTop > 0}`);
+        println(`other scrolled: ${other.scrollTop > 0}`);
+        done();
+    });
+</script>
