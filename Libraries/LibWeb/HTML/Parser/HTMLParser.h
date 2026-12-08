@@ -22,7 +22,7 @@
 #include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
-struct RustFfiHtmlParserAttribute;
+enum class RustFfiHtmlNamespace;
 
 namespace Web::HTML {
 
@@ -59,6 +59,11 @@ void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
 void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
 bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
+void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool increment);
+DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node* intended_parent, CustomElementRegistry* registry, size_t local_name, RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction, bool parsing_fragment, bool has_disabled_attribute);
+void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool parsing_fragment, bool had_duplicate_attribute);
+void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number);
+void ladybird_html_parser_mark_script_already_started(void*, size_t element);
 }
 
 class WEB_API HTMLParser final : public GC::Cell {
@@ -132,10 +137,6 @@ public:
     SanitizerConfiguration const* sanitizer_configuration() const { return m_sanitizer_configuration.has_value() ? &*m_sanitizer_configuration : nullptr; }
     void set_sanitizer_configuration(SanitizerConfiguration const&);
 
-    // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-    GC::Ref<DOM::Element> create_element_for(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, Optional<Utf16View> is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute);
-    void set_script_source_line_from_rust_parser(DOM::Element&, size_t source_line_number);
-    void mark_script_already_started_from_rust_parser(HTMLScriptElement&);
     static void prepare_script_element(HTMLOrSVGScriptElement&);
 
     enum class UpdateReadiness {
@@ -167,6 +168,14 @@ private:
     friend void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
     friend bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
+    friend void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool);
+    friend DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node*, CustomElementRegistry*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, bool, SanitizerAction, bool, bool);
+    friend void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool, bool);
+    friend void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
+    friend void ladybird_html_parser_mark_script_already_started(void*, size_t);
+
+    // The badge that the functions above that set up the C++ state of nodes for the parser show.
+    static Badge<HTMLParser> badge() { return {}; }
 
     static GC::Ptr<DOM::DocumentFragment> try_parse_html_fragment_fast(DOM::Element&, Utf16View);
 
@@ -197,8 +206,6 @@ private:
     Utf16String m_source;
     // The state of the parser, its tokenizer and its tree construction stage, see Rust/src/html/parser.rs.
     Parser::HtmlParser* m_rust_parser { nullptr };
-
-    bool m_parsing_fragment { false };
 
     // https://html.spec.whatwg.org/multipage/parsing.html#scripting-mode
     ParserScriptingMode m_scripting_mode {};
