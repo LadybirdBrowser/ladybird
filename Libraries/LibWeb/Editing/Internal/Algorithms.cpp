@@ -472,7 +472,7 @@ bool element_changes_formatting(DOM::Element& element)
         CommandNames::strikethrough, CommandNames::underline };
     return any_of(commands, [&](auto const& command) {
         return !values_are_equivalent(command, optional_utf16_view(effective_command_value(element, command)),
-            optional_utf16_view(effective_command_value(element.parent(), command)));
+            optional_utf16_view(effective_command_value(element.parent(), command)), element);
     });
 }
 
@@ -1163,6 +1163,12 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
     restore_the_values_of_nodes(values);
 }
 
+static bool color_depends_on_context(Utf16View value)
+{
+    auto color = parse_css_value(CSS::Parser::ParsingParams {}, value, CSS::PropertyID::Color);
+    return color && color->color_depends_on_context();
+}
+
 // https://w3c.github.io/editing/docs/execCommand/#force-the-value
 void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Optional<Utf16View> new_value)
 {
@@ -1193,7 +1199,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
             { node },
             [&](GC::Ref<DOM::Node> sibling) {
                 return DOM::RustFFI::rust_editing_is_simple_modifiable_element(&*sibling)
-                    && values_are_equivalent(command, optional_utf16_view(specified_command_value(as<DOM::Element>(*sibling), command)), new_value)
+                    && values_are_equivalent(command, optional_utf16_view(specified_command_value(as<DOM::Element>(*sibling), command)), new_value, sibling)
                     && values_are_loosely_equivalent(command, optional_utf16_view(effective_command_value(sibling, command)), new_value, *sibling);
             },
             [] -> GC::Ptr<DOM::Node> { return {}; });
@@ -1215,7 +1221,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         node->for_each_child([&](GC::Ref<DOM::Node> child) {
             if (is<DOM::Element>(*child)) {
                 auto const child_specified_value = specified_command_value(static_cast<DOM::Element&>(*child), command);
-                if (child_specified_value.has_value() && !values_are_equivalent(command, child_specified_value->utf16_view(), new_value))
+                if (child_specified_value.has_value() && !values_are_equivalent(command, child_specified_value->utf16_view(), new_value, child))
                     return IterationDecision::Continue;
             }
 
@@ -1265,8 +1271,10 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         // 5.  If command is "foreColor", and new value is fully opaque with red, green, and blue components in the
         //     range 0 to 255:
         if (command == CommandNames::foreColor) {
-            auto new_value_color = Color::from_utf16_string(new_value.value());
-            if (new_value_color->alpha() == NumericLimits<u8>::max()) {
+            // AD-HOC: A color that depends on context, such as a system color or light-dark(), isn't a simple color,
+            //         so it stays in a style, rather than becoming the color it has here.
+            auto new_value_color = parse_a_css_color(new_value.value(), node);
+            if (new_value_color.has_value() && new_value_color->alpha() == NumericLimits<u8>::max() && !color_depends_on_context(new_value.value())) {
                 // 1. Let new parent be the result of calling createElement("font") on the ownerDocument of node.
                 new_parent = MUST(DOM::create_element(document, HTML::TagNames::font, Namespace::HTML));
 
@@ -1391,7 +1399,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         node->for_each_child([&](GC::Ref<DOM::Node> child) {
             if (is<DOM::Element>(*child)) {
                 auto child_value = specified_command_value(static_cast<DOM::Element&>(*child), command);
-                if (child_value.has_value() && !values_are_equivalent(command, child_value->utf16_view(), new_value))
+                if (child_value.has_value() && !values_are_equivalent(command, child_value->utf16_view(), new_value, child))
                     return IterationDecision::Continue;
             }
 
@@ -1918,6 +1926,22 @@ void outdent(GC::Ref<DOM::Node> node)
     outdent(*original_ancestor);
 }
 
+// https://drafts.csswg.org/css-color/#parse-a-css-color-value
+// NB: A system color or currentColor resolves to its value at context, if given.
+Optional<Color> parse_a_css_color(Utf16View value, GC::Ptr<DOM::Node const> context)
+{
+    auto color = parse_css_value(CSS::Parser::ParsingParams {}, value, CSS::PropertyID::Color);
+    if (!color || !color->has_color())
+        return {};
+    CSS::ColorResolutionStyle resolution_style;
+    if (context) {
+        GC::Ptr<DOM::Element const> element = is<DOM::Element>(*context) ? static_cast<DOM::Element const*>(context.ptr()) : context->parent_element();
+        if (element)
+            resolution_style = CSS::ColorResolutionStyle::for_element(DOM::AbstractElement { *element });
+    }
+    return color->to_color(resolution_style);
+}
+
 // https://w3c.github.io/editing/docs/execCommand/#push-down-values
 void push_down_values(Utf16FlyString const& command, GC::Ref<DOM::Node> node, Optional<Utf16View> new_value)
 {
@@ -2003,7 +2027,7 @@ void push_down_values(Utf16FlyString const& command, GC::Ref<DOM::Node> node, Op
             //    propagated value, continue with the next child.
             if (is<DOM::Element>(*child)) {
                 auto child_command_value = specified_command_value(static_cast<DOM::Element&>(*child), command);
-                if (child_command_value.has_value() && !values_are_equivalent(command, child_command_value->utf16_view(), optional_utf16_view(propagated_value)))
+                if (child_command_value.has_value() && !values_are_equivalent(command, child_command_value->utf16_view(), optional_utf16_view(propagated_value), child))
                     continue;
             }
 
@@ -2157,7 +2181,7 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
     while (DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate) && candidate->child_count() == 1
         && DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate->first_child())
         && (!DOM::RustFFI::rust_editing_is_simple_modifiable_element(candidate.ptr())
-            || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value))) {
+            || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value, candidate))) {
         candidate = candidate->first_child();
     }
 
@@ -2165,8 +2189,15 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
     //    to new value, or its effective command value is not loosely equivalent to new value, abort these steps.
     if (candidate == node
         || !DOM::RustFFI::rust_editing_is_simple_modifiable_element(candidate.ptr())
-        || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value)
+        || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value, candidate)
         || !values_are_loosely_equivalent(command, optional_utf16_view(effective_command_value(candidate, command)), new_value, *candidate))
+        return;
+
+    // AD-HOC: A color such as currentColor, a system color, or light-dark() resolves where the candidate sits, so
+    //         moving the candidate out of its ancestors could change its color. Leave such a candidate where it is.
+    if (auto specified_value = specified_command_value(static_cast<DOM::Element&>(*candidate), command);
+        specified_value.has_value() && command.is_one_of(CommandNames::backColor, CommandNames::foreColor, CommandNames::hiliteColor)
+        && color_depends_on_context(specified_value->utf16_view()))
         return;
 
     // 4. While candidate has children, insert the first child of candidate into candidate's parent immediately before
@@ -2303,7 +2334,7 @@ void restore_the_values_of_nodes(Vector<RecordedNodeValue> const& values)
         // 5. Otherwise, if ancestor is an Element and its specified command value for command is not equivalent to
         //    value, or if ancestor is not an Element and value is not null, force the value of command to value on
         //    node.
-        else if ((is<DOM::Element>(ancestor.ptr()) && !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*ancestor), command)), optional_utf16_view(value)))
+        else if ((is<DOM::Element>(ancestor.ptr()) && !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*ancestor), command)), optional_utf16_view(value), node))
             || (!is<DOM::Element>(ancestor.ptr()) && value.has_value())) {
             force_the_value(node, command, optional_utf16_view(value));
         }
@@ -2965,7 +2996,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#equivalent-values
-bool values_are_equivalent(Utf16FlyString const& command, Optional<Utf16View> a, Optional<Utf16View> b)
+bool values_are_equivalent(Utf16FlyString const& command, Optional<Utf16View> a, Optional<Utf16View> b, GC::Ptr<DOM::Node const> context)
 {
     // Two quantities are equivalent values for a command if either both are null,
     if (!a.has_value() && !b.has_value())
@@ -2979,8 +3010,8 @@ bool values_are_equivalent(Utf16FlyString const& command, Optional<Utf16View> a,
     if (command.is_one_of(CommandNames::backColor, CommandNames::foreColor, CommandNames::hiliteColor)) {
         // Either both strings are valid CSS colors and have the same red, green, blue, and alpha components, or neither
         // string is a valid CSS color.
-        auto a_color = Color::from_utf16_string(a.value());
-        auto b_color = Color::from_utf16_string(b.value());
+        auto a_color = parse_a_css_color(a.value(), context);
+        auto b_color = parse_a_css_color(b.value(), context);
         if (a_color.has_value())
             return a_color == b_color;
         return !a_color.has_value() && !b_color.has_value();
@@ -3007,7 +3038,7 @@ bool values_are_equivalent(Utf16FlyString const& command, Optional<Utf16View> a,
 bool values_are_loosely_equivalent(Utf16FlyString const& command, Optional<Utf16View> a, Optional<Utf16View> b, GC::Ref<DOM::Node> context)
 {
     // Two quantities are loosely equivalent values for a command if either they are equivalent values for the command,
-    if (values_are_equivalent(command, a, b))
+    if (values_are_equivalent(command, a, b, context))
         return true;
 
     // or if the command is the fontSize command; one of the quantities is one of "x-small", "small", "medium", "large",

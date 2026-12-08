@@ -9,6 +9,7 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibGC/RootVector.h>
+#include <LibGfx/Color.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Selection/Selection.h>
@@ -87,6 +88,7 @@ void move_node_preserving_ranges(GC::Ref<DOM::Node>, GC::Ref<DOM::Node> new_pare
 void unwrap_node_preserving_ranges(GC::Ref<DOM::Node>);
 void normalize_sublists_in_node(GC::Ref<DOM::Node>);
 void outdent(GC::Ref<DOM::Node>);
+Optional<Color> parse_a_css_color(Utf16View, GC::Ptr<DOM::Node const> context = {});
 void push_down_values(Utf16FlyString const&, GC::Ref<DOM::Node>, Optional<Utf16View>);
 Vector<RecordedOverride> record_current_overrides(DOM::Document const&);
 void restore_overrides_that_add_formatting(DOM::Document&, Vector<RecordedOverride> const&);
@@ -102,7 +104,7 @@ GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element>, Utf16FlyString con
 Optional<Utf16String> specified_command_value(GC::Ref<DOM::Element>, Utf16FlyString const& command);
 void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
 void toggle_lists(DOM::Document&, Utf16FlyString const&);
-bool values_are_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>);
+bool values_are_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>, GC::Ptr<DOM::Node const> context = {});
 bool values_are_loosely_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>, GC::Ref<DOM::Node> context);
 enum class PreservePrecedingLineBreak {
     No,

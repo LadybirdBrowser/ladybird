@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div contenteditable="true" style="color: black"><span style="color: red"><span style="background-color: currentColor">x</span></span>y</div>
+<script>
+    test(() => {
+        const div = document.querySelector("div");
+        const x = div.querySelector("span span");
+        const y = div.lastChild;
+        const range = document.createRange();
+        range.setStart(y, 0);
+        range.setEnd(y, 1);
+        getSelection().addRange(range);
+        document.execCommand("backColor", false, "red");
+        println(div.innerHTML);
+        println(`x background: ${getComputedStyle(x.closest("[style*=background]")).backgroundColor}`);
+    });
+</script>
