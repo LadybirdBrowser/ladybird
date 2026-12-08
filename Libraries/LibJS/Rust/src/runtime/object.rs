@@ -450,7 +450,8 @@ fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey)
 /// The attributes a property holding `value` gets: accessor properties have no [[Writable]] attribute, so that a shape
 /// tells that its writable properties hold data (which JIT code relies on).
 fn attributes_for(value: Value, mut attributes: PropertyAttributes) -> PropertyAttributes {
-    if value.is_accessor() {
+    // NB: A function placeholder stands for the function of a data property.
+    if value.is_accessor() && !value.as_accessor().is_function_placeholder() {
         attributes.set_writable(false);
     }
     attributes
@@ -2960,15 +2961,25 @@ impl Object {
 
         let metadata = self.shape().lookup(property_key)?;
 
-        if self.has_intrinsic_accessors()
-            && let Some(accessor) = find_intrinsic_accessor(vm, self, property_key)
-        {
-            let value = accessor.compute_value(vm, self.shape().realm());
-            self.initialize_direct(metadata.offset, value);
+        let mut value = self.get_direct(metadata.offset);
+        if self.has_intrinsic_accessors() {
+            // NB: The slot of a property that waits for its value holds undefined or a function placeholder.
+            if value.is_undefined() {
+                if let Some(accessor) = find_intrinsic_accessor(vm, self, property_key) {
+                    value = accessor.compute_value(vm, self.shape().realm());
+                    self.initialize_direct(metadata.offset, value);
+                }
+            } else if value.is_accessor() && value.as_accessor().is_function_placeholder() {
+                let function = value
+                    .as_accessor()
+                    .make_function_of_placeholder(vm, self.shape().realm());
+                value = Value::from_object(function);
+                self.initialize_direct(metadata.offset, value);
+            }
         }
 
         Some(ValueAndAttributes {
-            value: self.get_direct(metadata.offset),
+            value,
             attributes: metadata.attributes,
             property_offset: Some(metadata.offset),
         })
@@ -3240,6 +3251,23 @@ impl Object {
         attribute: PropertyAttributes,
         builtin: Option<Builtin>,
     ) {
+        let shape = self.shape();
+        // OPTIMIZATION: Where the object has a shape of its own (a dictionary shape or the shape of a prototype), the
+        //               function is made by the first lookup of the property, which holds a placeholder that the
+        //               properties of every realm share until then (see storage_get()).
+        // NB: The property lookup caches and JIT code only find the slot of a property after a lookup of it in an
+        //     object of the same shape. Only for a shape that no other object has is that a lookup in this object,
+        //     which made the function.
+        if builtin.is_none()
+            && property_key.is_string()
+            && realm == shape.realm()
+            && (shape.is_dictionary() || shape.is_prototype_shape())
+        {
+            let placeholder = NativeAccessor::function_placeholder(vm, property_key, native_function, length);
+            self.set_has_intrinsic_accessors();
+            self.define_direct_property(vm, property_key, Value::from_accessor(placeholder.upcast()), attribute);
+            return;
+        }
         let function = RawNativeFunction::create(vm, native_function, length, property_key, Some(realm), None, builtin);
         self.define_direct_property(vm, property_key, Value::from_object(function), attribute);
     }

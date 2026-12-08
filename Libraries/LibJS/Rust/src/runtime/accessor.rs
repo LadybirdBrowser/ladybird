@@ -98,6 +98,19 @@ impl Accessor {
         self.flags.get() & accessor_flag::SHARED != 0
     }
 
+    /// Whether the accessor stands in a property for a native method that no lookup has made yet.
+    pub fn is_function_placeholder(&self) -> bool {
+        self.flags.get() & accessor_flag::FUNCTION_PLACEHOLDER != 0
+    }
+
+    /// Makes the native method that this placeholder stands for, in `realm`.
+    pub fn make_function_of_placeholder(&self, vm: &Vm, realm: Gc<Realm>) -> Gc<FunctionObject> {
+        assert!(self.is_function_placeholder());
+        let native_accessor: &NativeAccessor = cast_ref(self);
+        vm.native_accessor_records()
+            .make_function(vm, native_accessor.record.get(), realm, AccessorPart::Getter)
+    }
+
     /// Whether the getter of the accessor is the raw native function `function`, which makes nothing.
     pub fn getter_is_raw_native_function(&self, vm: &Vm, function: RawNativeFunctionPointer) -> bool {
         if self.flags.get() & accessor_flag::LAZY_GETTER != 0 {
@@ -226,6 +239,30 @@ impl NativeAccessor {
         accessor
     }
 
+    /// The placeholder of the native method `key` that runs `function`, which the properties of every realm share.
+    pub fn function_placeholder(
+        vm: &Vm,
+        key: &PropertyKey,
+        function: RawNativeFunctionPointer,
+        length: i32,
+    ) -> Gc<NativeAccessor> {
+        let record = vm
+            .native_accessor_records()
+            .index_of_source(key, RecordSource::Method { function, length });
+        if let Some(placeholder) = vm.native_accessor_records().shared_accessor(record, false) {
+            return placeholder;
+        }
+        let placeholder = Self::new(
+            vm,
+            None,
+            record,
+            accessor_flag::SHARED | accessor_flag::FUNCTION_PLACEHOLDER,
+        );
+        vm.native_accessor_records()
+            .set_shared_accessor(record, false, placeholder);
+        placeholder
+    }
+
     /// An accessor of `record` whose functions are made in `realm`, for one property.
     pub fn create(vm: &Vm, realm: Gc<Realm>, record: u32, of_global_object: bool) -> Gc<NativeAccessor> {
         let global_object_flag = if of_global_object {
@@ -266,10 +303,21 @@ pub enum NativeAccessorFunctions {
     },
 }
 
+/// What the cells of a record are made from.
+#[derive(Clone, Copy)]
+enum RecordSource {
+    Accessor(NativeAccessorFunctions),
+    /// The native method that a function placeholder stands for.
+    Method {
+        function: RawNativeFunctionPointer,
+        length: i32,
+    },
+}
+
 /// What a NativeAccessor makes its functions from: the name of its property and how to make them.
 struct NativeAccessorRecord {
     key: PropertyKey,
-    functions: NativeAccessorFunctions,
+    source: RecordSource,
     /// The accessor that the properties of the record share, once one was defined: that of the properties of objects
     /// that are no global object, then that of the properties of global objects.
     shared_accessors: [NullableMember<NativeAccessor>; 2],
@@ -306,18 +354,29 @@ impl NativeAccessorRecords {
     /// The index of the record of the property `key` with `functions`. The key must be a string, which the record
     /// keeps alive by itself.
     pub fn index_of(&self, key: &PropertyKey, functions: NativeAccessorFunctions) -> u32 {
+        self.index_of_source(key, RecordSource::Accessor(functions))
+    }
+
+    fn index_of_source(&self, key: &PropertyKey, source: RecordSource) -> u32 {
         assert!(key.is_string());
         let address = |function: RawNativeFunctionPointer| function.map_or(0, |function| function as usize);
-        let identity = match functions {
-            NativeAccessorFunctions::Raw { getter, setter } => (key.clone(), address(getter), address(setter), 0),
-            NativeAccessorFunctions::Made { maker, payload } => (key.clone(), maker as usize, usize::MAX, payload),
+        let identity = match source {
+            RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => {
+                (key.clone(), address(getter), address(setter), 0)
+            }
+            RecordSource::Accessor(NativeAccessorFunctions::Made { maker, payload }) => {
+                (key.clone(), maker as usize, usize::MAX, payload)
+            }
+            RecordSource::Method { function, length } => {
+                (key.clone(), address(function), usize::MAX - 1, length as u32)
+            }
         };
         *self.indices.borrow_mut().entry(identity).or_insert_with(|| {
             let mut records = self.records.borrow_mut();
             let index = u32::try_from(records.len()).expect("the native accessor record count fits in u32");
             records.push(NativeAccessorRecord {
                 key: key.clone(),
-                functions,
+                source,
                 shared_accessors: [NullableMember::new(None), NullableMember::new(None)],
             });
             index
@@ -326,8 +385,8 @@ impl NativeAccessorRecords {
 
     /// The flags of the parts that an accessor of the record has, none of which is made yet.
     fn lazy_flags(&self, index: u32) -> u8 {
-        match self.records.borrow()[index as usize].functions {
-            NativeAccessorFunctions::Raw { getter, setter } => {
+        match self.records.borrow()[index as usize].source {
+            RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => {
                 (if getter.is_some() {
                     accessor_flag::LAZY_GETTER
                 } else {
@@ -338,7 +397,12 @@ impl NativeAccessorRecords {
                     0
                 })
             }
-            NativeAccessorFunctions::Made { .. } => accessor_flag::LAZY_GETTER | accessor_flag::LAZY_SETTER,
+            RecordSource::Accessor(NativeAccessorFunctions::Made { .. }) => {
+                accessor_flag::LAZY_GETTER | accessor_flag::LAZY_SETTER
+            }
+            // NB: The flag sends the code that finds a placeholder where a cache led it to the lookup without the
+            //     cache, which makes the method.
+            RecordSource::Method { .. } => accessor_flag::LAZY_GETTER,
         }
     }
 
@@ -351,24 +415,24 @@ impl NativeAccessorRecords {
     }
 
     fn getter_is_raw_native_function(&self, index: u32, function: RawNativeFunctionPointer) -> bool {
-        match self.records.borrow()[index as usize].functions {
-            NativeAccessorFunctions::Raw { getter, .. } => match (getter, function) {
+        match self.records.borrow()[index as usize].source {
+            RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, .. }) => match (getter, function) {
                 (Some(getter), Some(function)) => core::ptr::fn_addr_eq(getter, function),
                 _ => false,
             },
-            NativeAccessorFunctions::Made { .. } => false,
+            _ => false,
         }
     }
 
     fn make_function(&self, vm: &Vm, index: u32, realm: Gc<Realm>, part: AccessorPart) -> Gc<FunctionObject> {
         // NB: Making a function may define the accessors of other objects, so no borrow is held while it runs.
-        let (key, functions) = {
+        let (key, source) = {
             let records = self.records.borrow();
             let record = &records[index as usize];
-            (record.key.clone(), record.functions)
+            (record.key.clone(), record.source)
         };
-        match functions {
-            NativeAccessorFunctions::Raw { getter, setter } => match part {
+        match source {
+            RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => match part {
                 AccessorPart::Getter => {
                     RawNativeFunction::create(vm, getter, 0, &key, Some(realm), Some("get"), None).upcast()
                 }
@@ -376,7 +440,12 @@ impl NativeAccessorRecords {
                     RawNativeFunction::create(vm, setter, 1, &key, Some(realm), Some("set"), None).upcast()
                 }
             },
-            NativeAccessorFunctions::Made { maker, payload } => maker(vm, realm, &key, payload, part),
+            RecordSource::Accessor(NativeAccessorFunctions::Made { maker, payload }) => {
+                maker(vm, realm, &key, payload, part)
+            }
+            RecordSource::Method { function, length } => {
+                RawNativeFunction::create(vm, function, length, &key, Some(realm), None, None).upcast()
+            }
         }
     }
 }

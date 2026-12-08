@@ -1,0 +1,22 @@
+typeof: function
+same function each time: true
+name: createElement, length: 1
+callable: p
+descriptor: function true true true
+descriptor has no accessor parts: true
+descriptor value is the property: true
+data properties hold functions: true
+for-in then descriptors see functions: true
+getOwnPropertyDescriptors: true
+assigned: true replaced
+deleted: true false
+redefined attributes keep the function: function false true
+made an accessor: 42
+inherited read: true
+called in a loop: 11
+other realm has other functions: true
+other realm function is of that realm: true
+this realm function is of this realm: true
+other realm importNode first: function function true
+frozen: function false false
+frozen call: body
