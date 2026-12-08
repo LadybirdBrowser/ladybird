@@ -15,9 +15,10 @@ const ENDPOINTS: [(&str, &str); 2] = [
 ];
 
 // The files that declare the C ABI and its types: the client's, and the shared vocabulary that crosses as it is.
-const FFI_SOURCES: [&str; 12] = [
+const FFI_SOURCES: [&str; 13] = [
     "src/ffi.rs",
     "src/client.rs",
+    "src/connection.rs",
     "src/remote_live_source.rs",
     "src/remote_media_stream.rs",
     "src/remote_playback_manager.rs",
@@ -46,7 +47,7 @@ fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
         includes: vec![
             "AK/SharedMemoryValue.h".to_string(),
             "AK/Span.h".to_string(),
-            "LibIPC/RawMessage.h".to_string(),
+            "LibIPC/TransportHandleFFI.h".to_string(),
         ],
         usize_is_size_t: true,
         namespaces: Some(vec!["MediaClient".to_string(), "RustFFI".to_string()]),
@@ -54,7 +55,7 @@ fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
     };
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
-        ("RawMessage", "IPC::FfiRawMessage"),
+        ("FfiTransportHandle", "LadybirdIPCTransportHandle"),
         (
             "DurationRepresentation",
             "AK::SharedMemoryCodec<AK::Duration>::Representation",
@@ -76,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     generate_ffi_header(&manifest_dir, &out_dir);
 
-    ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|(directory, endpoint)| {
+    ladybird_build_support::generate_whole_ipc_rust_modules(ENDPOINTS.map(|(directory, endpoint)| {
         (
             source_root.join(directory).join(format!("{endpoint}.ipc")),
             out_dir.join(format!("{endpoint}Endpoint.rs")),

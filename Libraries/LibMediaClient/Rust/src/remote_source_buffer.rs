@@ -108,7 +108,7 @@ impl RemoteSourceBuffer {
         self.client.as_ref().is_some_and(|client| client.is_open())
     }
 
-    fn send<M: libipc_rust::wire::EndpointMessage>(&self, message: M) {
+    fn send<M: libipc_rust::wire::EndpointMessage<Endpoint = media_server::Endpoint>>(&self, message: M) {
         if let Some(client) = &self.client {
             client.post(message);
         }

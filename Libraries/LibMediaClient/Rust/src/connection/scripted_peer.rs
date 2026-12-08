@@ -4,42 +4,139 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The connection of the unit tests, which have no C++ side: a media server scripted by the test, on the test's thread.
+// The media server of the unit tests, which have no C++ side: the other end of each connection that the client of the
+// test's thread makes, which the test speaks through.
 
-use ak::time::Duration;
+use super::CancellableWaitStart;
+use crate::client::Client;
+use crate::ipc_types::{media_client, media_server};
 use core::ffi::c_void;
 use libipc_rust::Attachment;
+use libipc_rust::transport::Transport;
 use libipc_rust::wire::{Decode, Decoder, EndpointMessage, SyncMessage, decode_message_header};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 #[derive(Default)]
-pub(crate) struct ScriptedPeer {
+struct ScriptedPeer {
     // The error that the transport factory fails with, if it does.
-    pub(crate) factory_error: Option<String>,
-    pub(crate) is_open: bool,
-    pub(crate) connections_made: usize,
-    // What the client sent, in order, with each message's ID.
-    pub(crate) posted: Vec<(i32, Vec<u8>, Vec<Attachment>)>,
-    // What the server sent that the client has not handled yet, in order.
-    pub(crate) unprocessed_messages: VecDeque<Vec<u8>>,
-    pub(crate) sync_responses: VecDeque<Vec<u8>>,
+    factory_error: Option<String>,
+    connections_made: usize,
+    // The server's end of the latest connection.
+    server: Option<Arc<Transport>>,
 }
 
 thread_local! {
     static PEER: RefCell<ScriptedPeer> = RefCell::new(ScriptedPeer::default());
+    static CANCELLER: RefCell<Option<Arc<ScriptedCanceller>>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn with_peer<R>(function: impl FnOnce(&mut ScriptedPeer) -> R) -> R {
-    PEER.with(|peer| function(&mut peer.borrow_mut()))
+struct RegisteredWait {
+    context: *mut c_void,
+    cancel: unsafe extern "C" fn(context: *mut c_void),
 }
 
-pub(crate) fn encode<M: EndpointMessage>(message: M) -> Vec<u8> {
-    message.encode_message().unwrap().0
+// SAFETY: The context is only handed to cancel(), which any thread may call while the wait is registered.
+unsafe impl Send for RegisteredWait {}
+
+// Cancels the synchronous requests of the thread it is installed on, by the protocol of IPC::SyncRequestCanceller.
+#[derive(Default)]
+pub(crate) struct ScriptedCanceller {
+    is_cancelled: AtomicBool,
+    wait: Mutex<Option<RegisteredWait>>,
 }
 
-pub(crate) fn decode<M: EndpointMessage + Decode>(bytes: &[u8]) -> M {
-    decode_with_attachments(bytes, Vec::new())
+impl ScriptedCanceller {
+    pub(crate) fn install_on_this_thread() -> Arc<Self> {
+        let canceller = Arc::new(Self::default());
+        CANCELLER.with_borrow_mut(|current| *current = Some(Arc::clone(&canceller)));
+        canceller
+    }
+
+    pub(crate) fn has_registered_wait(&self) -> bool {
+        self.wait.lock().unwrap().is_some()
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.is_cancelled.store(true, Ordering::Release);
+        if let Some(wait) = &*self.wait.lock().unwrap() {
+            // SAFETY: The wait is registered until its thread takes this lock to end it.
+            unsafe { (wait.cancel)(wait.context) };
+        }
+    }
+}
+
+pub(super) fn begin_cancellable_wait(
+    context: *mut c_void,
+    cancel: unsafe extern "C" fn(context: *mut c_void),
+) -> CancellableWaitStart {
+    let Some(canceller) = CANCELLER.with_borrow(Clone::clone) else {
+        return CancellableWaitStart::NoCancellerInstalled;
+    };
+    let replaced_wait = canceller
+        .wait
+        .lock()
+        .unwrap()
+        .replace(RegisteredWait { context, cancel });
+    assert!(replaced_wait.is_none());
+    if canceller.is_cancelled.load(Ordering::Acquire) {
+        end_cancellable_wait();
+        return CancellableWaitStart::AlreadyCancelled;
+    }
+    CancellableWaitStart::MayWait
+}
+
+pub(super) fn end_cancellable_wait() {
+    let canceller = CANCELLER.with_borrow(Clone::clone).unwrap();
+    let ended_wait = canceller.wait.lock().unwrap().take();
+    assert!(ended_wait.is_some());
+}
+
+pub(crate) fn request_transport() -> Result<Transport, String> {
+    PEER.with_borrow_mut(|peer| {
+        if let Some(error) = &peer.factory_error {
+            return Err(error.clone());
+        }
+        let (server, handle) = Transport::create_paired().unwrap();
+        peer.server = Some(Arc::new(server));
+        peer.connections_made += 1;
+        Ok(Transport::from_handle(handle).unwrap())
+    })
+}
+
+pub(crate) fn fail_to_connect_with(error: &str) {
+    PEER.with_borrow_mut(|peer| peer.factory_error = Some(error.to_string()));
+}
+
+pub(crate) fn connections_made() -> usize {
+    PEER.with_borrow(|peer| peer.connections_made)
+}
+
+fn server() -> Arc<Transport> {
+    PEER.with_borrow(|peer| peer.server.clone()).unwrap()
+}
+
+pub(crate) fn send_from_server<M: EndpointMessage<Endpoint = media_client::Endpoint>>(message: M) {
+    let (bytes, attachments) = message.encode_message().unwrap();
+    server().post_message(bytes, attachments).unwrap();
+}
+
+// What the server answers a synchronous request with, whenever it gets to it.
+pub(crate) fn send_response_from_server<M: EndpointMessage>(response: M) {
+    let (bytes, attachments) = response.encode_message().unwrap();
+    server().post_message(bytes, attachments).unwrap();
+}
+
+pub(crate) fn send_bytes_from_server(bytes: Vec<u8>) {
+    server().post_message(bytes, Vec::new()).unwrap();
+}
+
+// The server goes away, which the client hears of from its event loop.
+pub(crate) fn disconnect_server() {
+    let server = PEER.with_borrow_mut(|peer| peer.server.take()).unwrap();
+    server.close();
 }
 
 fn decode_with_attachments<M: EndpointMessage + Decode>(bytes: &[u8], attachments: Vec<Attachment>) -> M {
@@ -50,10 +147,29 @@ fn decode_with_attachments<M: EndpointMessage + Decode>(bytes: &[u8], attachment
     decoder.decode().unwrap()
 }
 
+// What the client of this thread sent so far that the test has not taken yet, in order, with each message's ID.
+fn take_all_posted() -> Vec<(i32, Vec<u8>, Vec<Attachment>)> {
+    if let Some(client) = Client::current_client_of_this_thread() {
+        client.flush_for_testing();
+    }
+    let server = server();
+    server.wait_until_incoming_is_current();
+    server
+        .take_incoming()
+        .0
+        .into_iter()
+        .map(|message| {
+            let (bytes, attachments) = message.into_parts();
+            let payload: &[u8] = bytes.as_ref();
+            let id = decode_message_header(&mut Decoder::new(payload, [])).unwrap().1;
+            (id, payload.to_vec(), attachments)
+        })
+        .collect()
+}
+
 // Takes what the client sent so far, keeping the messages of the given type.
-pub(crate) fn take_posted<M: EndpointMessage + Decode>() -> Vec<M> {
-    let posted = with_peer(|peer| std::mem::take(&mut peer.posted));
-    posted
+pub(crate) fn take_posted<M: EndpointMessage<Endpoint = media_server::Endpoint> + Decode>() -> Vec<M> {
+    take_all_posted()
         .into_iter()
         .filter(|(id, _, _)| *id == M::MESSAGE_ID)
         .map(|(_, bytes, attachments)| decode_with_attachments(&bytes, attachments))
@@ -61,58 +177,47 @@ pub(crate) fn take_posted<M: EndpointMessage + Decode>() -> Vec<M> {
 }
 
 pub(crate) fn take_posted_message_ids() -> Vec<i32> {
-    with_peer(|peer| std::mem::take(&mut peer.posted))
-        .into_iter()
-        .map(|(id, _, _)| id)
-        .collect()
+    take_all_posted().into_iter().map(|(id, _, _)| id).collect()
 }
 
-pub(crate) struct ClientConnection;
+struct CloseWhenPanicking(Arc<Transport>);
 
-impl ClientConnection {
-    pub(crate) fn create() -> Result<Self, String> {
-        with_peer(|peer| {
-            if let Some(error) = &peer.factory_error {
-                return Err(error.clone());
-            }
-            peer.is_open = true;
-            peer.connections_made += 1;
-            Ok(Self)
-        })
+impl Drop for CloseWhenPanicking {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.close();
+        }
     }
+}
 
-    pub(crate) fn attach(&self, _client: *const c_void) {}
+// Answers the next request of the type that the client sends, from a separate thread, while the client waits for the
+// answer on this one.
+pub(crate) fn answer_next_request<M: SyncMessage<Endpoint = media_server::Endpoint> + Decode + Send + 'static>(
+    response: M::Response,
+) -> JoinHandle<M> {
+    let server = server();
+    let (bytes, attachments) = response.encode_message().unwrap();
+    std::thread::spawn(move || {
+        // The client waits for an answer for as long as it takes, so a failure here hangs up on it.
+        let _hang_up_on_failure = CloseWhenPanicking(Arc::clone(&server));
+        let (bytes_of_request, attachments_of_request) = server.receive().unwrap().into_parts();
+        let request = decode_with_attachments::<M>(bytes_of_request.as_ref(), attachments_of_request);
+        server.post_message(bytes, attachments).unwrap();
+        request
+    })
+}
 
-    pub(crate) fn is_open(&self) -> bool {
-        with_peer(|peer| peer.is_open)
-    }
+pub(crate) fn close_connection_unnoticed() {
+    Client::current_client_of_this_thread()
+        .unwrap()
+        .close_connection_unnoticed_for_testing();
+}
 
-    pub(crate) fn shutdown(&self) {
-        with_peer(|peer| peer.is_open = false);
-    }
-
-    pub(crate) fn post<M: EndpointMessage>(&self, message: M) {
-        let (bytes, attachments) = message.encode_message().unwrap();
-        with_peer(|peer| peer.posted.push((M::MESSAGE_ID, bytes, attachments)));
-    }
-
-    pub(crate) fn send_sync_but_allow_failure<M: SyncMessage>(&self, request: M) -> Option<M::Response> {
-        self.post(request);
-        let response = with_peer(|peer| peer.sync_responses.pop_front())?;
-        Some(decode(&response))
-    }
-
-    pub(crate) fn wait_for_specific_endpoint_message<M: EndpointMessage + Decode>(
-        &self,
-        _timeout: Option<Duration>,
-    ) -> Option<M> {
-        let message = with_peer(|peer| {
-            let index = peer.unprocessed_messages.iter().position(|bytes| {
-                let mut decoder = Decoder::new(bytes, []);
-                decode_message_header(&mut decoder).is_ok_and(|(_, id)| id == M::MESSAGE_ID)
-            })?;
-            peer.unprocessed_messages.remove(index)
-        })?;
-        Some(decode(&message))
-    }
+// The server goes away once the next message from the client arrives, as the client waits for an answer to it.
+pub(crate) fn disconnect_server_after_next_message() -> JoinHandle<()> {
+    let server = PEER.with_borrow_mut(|peer| peer.server.take()).unwrap();
+    std::thread::spawn(move || {
+        server.receive().unwrap();
+        server.close();
+    })
 }

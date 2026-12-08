@@ -4,14 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The C ABI of the client, for the C++ facade in LibWeb/MediaClient and for the C++ connection that hands the client
-// what the server sends.
+// The C ABI of the client, for the C++ facade in LibWeb/MediaClient.
 
 #![allow(unsafe_code)]
 #![allow(clippy::missing_safety_doc)]
 
-use crate::client::{Client, MessagesFromServer};
-use crate::ipc_types::media_client;
+use crate::client::Client;
 use crate::media_statistics::{
     MediaElementError, MediaElementState, NetworkState, ReadyState, VideoFrameCounts, describe_media_statistics,
 };
@@ -22,7 +20,6 @@ use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::MonotonicTime;
 use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
-use libipc_rust::cpp_connection::RawMessage;
 use libipc_rust::wire::{Decoder, Utf16String};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
@@ -98,24 +95,6 @@ unsafe fn borrow_rc<T>(pointer: *const T) -> Rc<T> {
     }
 }
 
-// The client of the connection, which C++ hands each message of the server's that Rust receives.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_handle_message(client: *const Client, message: RawMessage<'_>) {
-    // SAFETY: The connection holds its client until the client releases it, and the client stays alive while it
-    //         handles the message.
-    let client = unsafe { borrow_rc(client) };
-    let mut stub = MessagesFromServer { client: &client };
-    // SAFETY: The caller hands over a message of the client's connection.
-    unsafe { message.hand_to(|bytes, attachments| media_client::dispatch(&mut stub, bytes, attachments)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_connection_died(client: *const Client) {
-    // SAFETY: The connection holds its client until the client releases it.
-    let client = unsafe { borrow_rc(client) };
-    client.die();
-}
-
 // One reference to the client of this thread, or null with the reason given to write_error.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_acquire(
@@ -144,7 +123,9 @@ pub extern "C" fn media_client_generation(client: &Client) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_shutdown(client: &Client) {
+pub unsafe extern "C" fn media_client_shutdown(client: *const Client) {
+    // SAFETY: The caller holds a reference to the client.
+    let client = unsafe { borrow_rc(client) };
     client.shutdown();
 }
 
