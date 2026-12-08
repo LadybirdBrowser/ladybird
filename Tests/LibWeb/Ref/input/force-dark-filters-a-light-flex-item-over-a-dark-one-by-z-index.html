@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="mismatch" href="../expected/force-dark-filters-a-light-flex-item-over-a-dark-one-by-z-index-notref.html">
+<style>
+    body { margin: 0; }
+    .row { display: flex; }
+    .row > div { flex: none; width: 100vw; height: 100vh; margin-right: -100vw; }
+    .light { background: #fcf5eb; }
+    .dark { background: #111; }
+    #card { margin: 40px; width: 200px; height: 100px; background: white; color: #111b21; }
+</style>
+<div class="row"><div class="light" style="z-index: 2"><div id="card">Sign in</div></div><div class="dark" style="z-index: 1"></div></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

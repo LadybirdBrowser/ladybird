@@ -465,6 +465,19 @@ pub(crate) fn any_ancestor_establishes_a_fixed_position_containing_block(
     false
 }
 
+/// Whether a filter, a blend mode, a clip, a clip path, or a mask can change or hide some of what a box paints.
+pub(crate) fn alters_what_it_paints(style: ComputedValuesView<'_>) -> bool {
+    use crate::css::style::style_value_is_none;
+    let effects = style.effects();
+    let mask = style.mask();
+    filter_has_filters(&effects.filter)
+        || effects.mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
+        || (effects.clip_is_rect && style.is_absolutely_positioned())
+        || !style_value_is_none(mask.clip_path.data())
+        || !style_value_is_none(mask.mask_image.data())
+        || !style_value_is_none(mask.mask_border_source.data())
+}
+
 pub(crate) fn has_css_transform(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
     let transform = style.transform();
     let has_transform = !transform.transformations.pointer.is_null()

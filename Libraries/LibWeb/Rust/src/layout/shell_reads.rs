@@ -347,6 +347,40 @@ pub extern "C" fn layout_row_paintable_is_chrome_mirrored(host: &DocumentHost, s
     })
 }
 
+/// The z-index a box paints at, where it has one that applies; the boxes of the top layer have the highest.
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_row_effective_z_index(host: &DocumentHost, id: NodeSlotId, z_index: &mut i32) -> bool {
+    read_rows(host, |rows| {
+        match crate::painting::style_queries::effective_z_index(rows, id) {
+            Some(value) => {
+                *z_index = value;
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_row_order_for_painting(host: &DocumentHost, id: NodeSlotId) -> i32 {
+    read_rows(host, |rows| crate::painting::paint_order::order_for_painting(rows, id))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_row_alters_what_it_paints(host: &DocumentHost, id: NodeSlotId) -> bool {
+    read_rows(host, |rows| {
+        rows.node_style_if_live(id)
+            .is_some_and(crate::painting::style_queries::alters_what_it_paints)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_row_establishes_stacking_context(host: &DocumentHost, id: NodeSlotId) -> bool {
+    read_rows(host, |rows| {
+        crate::painting::style_queries::establishes_stacking_context(rows, id)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_has_css_transform(host: &DocumentHost, id: NodeSlotId) -> bool {
     read_rows(host, |rows| {

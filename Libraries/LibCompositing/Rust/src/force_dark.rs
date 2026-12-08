@@ -57,6 +57,13 @@ pub fn brightness(color: Color) -> i32 {
     weighted / 1000
 }
 
+/// A page whose background (its canvas, or a box covering the page) is darker than mid-gray has a dark theme of its
+/// own, and force-dark leaves it alone. The cutoff is fixed rather than taken from the thresholds, which tune what the
+/// filter inverts, not whether it runs.
+pub fn canvas_is_already_dark(canvas: Color) -> bool {
+    brightness(canvas) < 128
+}
+
 /// The two thresholds read in opposite directions, and so do their degenerate ends: a foreground threshold of 255
 /// inverts everything, while a background threshold of 255 inverts nothing.
 pub fn should_invert(color: Color, role: ForceDarkRole, settings: &ForceDarkSettings) -> bool {
@@ -582,6 +589,14 @@ mod tests {
             ForceDarkRole::Foreground,
             &settings
         ));
+    }
+
+    #[test]
+    fn only_a_canvas_darker_than_mid_gray_is_already_dark() {
+        assert!(canvas_is_already_dark(Color::from_rgb(0x0f, 0x0f, 0x0f)));
+        assert!(canvas_is_already_dark(Color::from_rgb(127, 127, 127)));
+        assert!(!canvas_is_already_dark(Color::from_rgb(128, 128, 128)));
+        assert!(!canvas_is_already_dark(Color::from_rgb(255, 255, 255)));
     }
 
     #[test]

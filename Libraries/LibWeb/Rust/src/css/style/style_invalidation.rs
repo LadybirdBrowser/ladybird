@@ -235,7 +235,7 @@ pub(super) fn unreadable_record_damage() -> u32 {
     damage.pack()
 }
 
-fn style_value_is_none(value: Option<&StyleValueData>) -> bool {
+pub(crate) fn style_value_is_none(value: Option<&StyleValueData>) -> bool {
     match value {
         Some(StyleValueData::Keyword { keyword }) => *keyword == crate::css::css_enums::keyword::NONE,
         Some(StyleValueData::ValueList { values, .. }) => values

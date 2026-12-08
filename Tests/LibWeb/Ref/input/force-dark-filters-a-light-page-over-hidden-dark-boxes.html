@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="mismatch" href="../expected/force-dark-filters-a-light-page-over-hidden-dark-boxes-notref.html">
+<style>
+    body { margin: 0; }
+    .cover { position: fixed; inset: 0; }
+    .dark { background: #111; }
+    #page { background: linear-gradient(#fcf5eb, #fcf5eb) #111; z-index: 2; }
+    #card { margin: 40px; width: 200px; height: 100px; background: white; color: #111b21; }
+</style>
+<div><div class="cover dark"></div></div>
+<div id="page" class="cover"><div id="card">Sign in</div></div>
+<div style="opacity: 0"><div class="cover dark"></div></div>
+<div class="cover dark" style="visibility: hidden"></div>
+<div class="cover dark" style="transform: translateX(200vw)"></div>
+<div class="cover dark" style="z-index: 1"></div>
+<div class="cover dark" style="z-index: 3; clip-path: inset(50%)"></div>
+<div class="cover dark" style="z-index: 4; mask-image: linear-gradient(transparent, transparent)"></div>
+<div class="cover dark" style="z-index: 5; filter: opacity(0)"></div>
+<div class="cover dark" style="z-index: 6; mix-blend-mode: lighten"></div>
+<div style="position: relative; z-index: 1"><div class="cover dark" style="z-index: 7"></div></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
