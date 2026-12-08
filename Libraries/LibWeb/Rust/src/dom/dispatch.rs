@@ -43,13 +43,16 @@ use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
+use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::get_the_attr_associated_element;
+use crate::html::button::is_button;
 use crate::html::button::popover_target_element;
 use crate::html::form_controls::is_disabled_form_control as is_disabled_form_control_element;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::label;
+use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -310,18 +313,22 @@ fn run_legacy_pre_activation_behavior(
     false
 }
 
-/// Whether `button`, a button element, has a form owner that it submits or resets as it is activated.
+/// Whether `button` has a form owner that it submits or resets as it is activated.
 fn button_submits_or_resets_its_form(main_thread: &MainThread<'_>, button: NodeRef) -> bool {
-    form_owner(button).is_some()
-        && (is_submit_button(main_thread, button)
-            || button
-                .element_core()
-                .expect("a button element is an element")
-                .class_state()
-                == BUTTON_TYPE_STATE_RESET)
+    form_owner(button).is_some() && (is_submit_button(main_thread, button) || is_reset_button(button))
 }
 
-/// The link above `button`, a button element, in the path of `event`, as the activation target that the button leaves
+/// Whether `button` is a button element in the Reset state or an input element in the Reset Button state.
+fn is_reset_button(button: NodeRef) -> bool {
+    let state = button.element_core().expect("a button is an element").class_state();
+    match button.class_id() {
+        NodeClassId::HTMLButtonElement => state == BUTTON_TYPE_STATE_RESET,
+        NodeClassId::HTMLInputElement => state == INPUT_TYPE_STATE_RESET_BUTTON,
+        _ => false,
+    }
+}
+
+/// The link above `button` in the path of `event`, as the activation target that the button leaves
 /// the activation to, if any: the link, or an enabled button between them that submits or resets its form.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -383,11 +390,7 @@ fn activation_target_after_listeners(
     event: EventRef,
     activation_target: ActivationTarget,
 ) -> ActivationTarget {
-    let Some(button) = activation_target
-        .target
-        .as_node()
-        .filter(|node| node.class_id() == NodeClassId::HTMLButtonElement)
-    else {
+    let Some(button) = activation_target.target.as_node().filter(|node| is_button(*node)) else {
         return activation_target;
     };
     if !event.core().bubbles() {
@@ -398,7 +401,8 @@ fn activation_target_after_listeners(
     };
     if is_disabled_form_control_element(main_thread, button)
         || button_submits_or_resets_its_form(main_thread, button)
-        || get_the_attr_associated_element(main_thread, button, ReflectedElementAttribute::CommandFor).is_some()
+        || (button.class_id() == NodeClassId::HTMLButtonElement
+            && get_the_attr_associated_element(main_thread, button, ReflectedElementAttribute::CommandFor).is_some())
         || popover_target_element(main_thread, button).is_some()
     {
         return activation_target;
@@ -944,11 +948,18 @@ pub(crate) fn dispatch(
     //          event listeners have run, since a click listener can give the button a submit, reset, command, or
     //          popover action.
     if let Some(current_activation_target) = activation_target {
-        activation_target = Some(activation_target_after_listeners(
-            main_thread,
-            event,
-            current_activation_target,
-        ));
+        let new_activation_target = activation_target_after_listeners(main_thread, event, current_activation_target);
+        // NB: An input that leaves its activation to the link runs neither its activation behavior nor its
+        //     legacy-canceled-activation behavior, so what its legacy-pre-activation behavior saved is forgotten here.
+        if new_activation_target.target != current_activation_target.target
+            && let Some(input) = current_activation_target
+                .target
+                .as_node()
+                .filter(|node| node.class_id() == NodeClassId::HTMLInputElement)
+        {
+            forget_legacy_pre_activation_state(input);
+        }
+        activation_target = Some(new_activation_target);
     }
 
     // NB: The last target of the event, which finalizing event timing uses, is cleared by the next steps.
