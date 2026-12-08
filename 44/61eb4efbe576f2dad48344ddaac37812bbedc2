@@ -1,0 +1,16 @@
+When the system fallback for a code point asked for in text presentation
+gives a color font on macOS, Ladybird asks CoreText again with U+FE0E
+appended, and takes the answer if it has the code point.
+
+WebKit does the same: For ResolvedEmojiPolicy::RequireText, its
+SystemFallbackFontCache::systemFallbackFontForCharacterCluster() appends
+textVariationSelector to the cluster before calling platform fallback.
+Blink’s GetSubstituteFont() in font_cache_mac.mm instead replaces an
+Apple Color Emoji answer with a font made from Apple Symbols and the
+emoji font’s cascade list. Gecko’s SystemFindFontForChar() checks
+HasColorGlyphFor() against the requested presentation, and goes on to
+its global fallback when the common-font candidate doesn’t match.
+
+Checked on macOS with U+267F, U+1F600, U+263A, U+231A, U+2708, and
+U+1F44D, each with and without U+FE0E: For every one, Ladybird now picks
+a color or a monochrome glyph just as Chrome 158 and WebKit 26.5 do.
