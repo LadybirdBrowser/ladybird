@@ -41,7 +41,6 @@ public:
     void discard_backing_storage();
 
     // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
-    void notify_backing_storage_lost();
 
     Optional<Compositing::CanvasId> canvas_id() const;
 

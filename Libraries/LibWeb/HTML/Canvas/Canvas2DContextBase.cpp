@@ -39,14 +39,11 @@
 #include <LibWeb/CSS/ValueType.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/Canvas/Canvas2DContextBase.h>
 #include <LibWeb/HTML/Canvas/CanvasDrawImage.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
@@ -133,10 +130,6 @@ void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
 void web_canvas_2d_context_reset_to_default_state(void* context);
 void web_canvas_2d_context_ensure_backing_storage(void* context);
 void web_canvas_2d_context_discard_backing_storage(void* context);
-bool web_canvas_2d_context_has_backing_storage(void const* context);
-void web_canvas_2d_context_drop_cached_readback(void* context);
-bool web_canvas_2d_context_is_lost(void const* context);
-void web_canvas_2d_context_set_lost(void* context, bool lost);
 void web_canvas_2d_context_prepare_for_compositing(void* context);
 bool web_canvas_2d_context_canvas_id(void const* context, u64* out_canvas_id);
 u8 web_canvas_2d_context_color_space(void const* context);
@@ -239,57 +232,6 @@ Optional<Gfx::DecodedImageFrame> Canvas2DContextBase::read_pixels(Gfx::IntRect c
 bool Canvas2DContextBase::draw_image(ImageBitmap& image_bitmap, float x, float y)
 {
     return web_canvas_2d_context_draw_image_bitmap(this, &image_bitmap, x, y);
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
-void Canvas2DContextBase::notify_backing_storage_lost()
-{
-    if (!web_canvas_2d_context_has_backing_storage(this))
-        return;
-    web_canvas_2d_context_drop_cached_readback(this);
-
-    // When the user agent detects that the backing storage associated with a canvas context has been lost, then it
-    // must queue a global task on the DOM manipulation task source given canvas's relevant global object to run
-    // these steps:
-    queue_global_task(HTML::Task::Source::DOMManipulation, canvas_host().canvas_relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& context) {
-        // 1. Let canvas be context's canvas element.
-        auto& canvas = context->canvas_host();
-
-        // 2. If context's context lost is true, then abort these steps.
-        if (web_canvas_2d_context_is_lost(context.ptr()))
-            return;
-
-        // 3. Set context's context lost to true.
-        web_canvas_2d_context_set_lost(context.ptr(), true);
-
-        // AD-HOC: Release the remote context backing the lost storage.
-        context->discard_backing_storage();
-
-        // 4. Reset the rendering context to its default state given context.
-        context->reset_to_default_state();
-
-        // 5. Let shouldRestore be the result of firing an event named contextlost at canvas, with the cancelable
-        //    attribute initialized to true.
-        DOM::EventInit context_lost_event_init;
-        context_lost_event_init.cancelable = true;
-        bool should_restore = canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_settings_object(), HTML::EventNames::contextlost, context_lost_event_init));
-
-        // 6. If shouldRestore is false, then abort these steps.
-        if (!should_restore)
-            return;
-
-        // 7. Attempt to restore context by creating a backing storage using context's attributes and associating
-        //    them with context. If this fails, then abort these steps.
-        context->ensure_backing_storage();
-        if (!web_canvas_2d_context_has_backing_storage(context.ptr()))
-            return;
-
-        // 8. Set context's context lost to false.
-        web_canvas_2d_context_set_lost(context.ptr(), false);
-
-        // 9. Fire an event named contextrestored at canvas.
-        canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_settings_object(), HTML::EventNames::contextrestored));
-    }));
 }
 
 static CanvasHost& host_from(void* canvas_host)

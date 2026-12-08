@@ -411,10 +411,13 @@ void HTMLCanvasElement::prepare_for_compositing()
     Painting::push_canvas_paint_facts(*this);
 }
 
+// Defined in Bindings/Rust/src/canvas_2d/exports.rs.
+extern "C" void web_canvas_2d_context_notify_backing_storage_lost(Bindings::RustInterfaceCell*);
+
 void HTMLCanvasElement::notify_compositor_backing_storage_lost()
 {
     if (auto context_2d = canvas_rendering_context_2d())
-        context_2d->notify_backing_storage_lost();
+        web_canvas_2d_context_notify_backing_storage_lost(context_2d.ptr());
 }
 
 Optional<Gfx::IntSize> HTMLCanvasElement::canvas_surface_content_size() const

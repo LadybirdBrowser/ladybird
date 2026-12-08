@@ -26,6 +26,7 @@ use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_text_drawing_styles::{
@@ -39,6 +40,7 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
+    fn web_webgl_canvas_event_target(canvas_host: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_font_environment_generation(
         canvas_host: *mut c_void,
         offscreen_settings_object: *mut c_void,
@@ -322,6 +324,17 @@ impl Canvas {
     pub(crate) fn did_create_backing_storage(self) {
         if let Self::Element { host, .. } = self {
             unsafe { web_canvas_2d_canvas_did_create_backing_storage(host.as_ptr()) };
+        }
+    }
+
+    /// The canvas, as the target of the events that are fired at it.
+    pub(crate) fn event_target(self) -> CppEventTarget {
+        match self {
+            // SAFETY: The event target of a canvas element is the canvas element.
+            Self::Element { host, .. } => unsafe {
+                CppEventTarget::from_raw(web_webgl_canvas_event_target(host.as_ptr()))
+            },
+            Self::Offscreen(canvas) => canvas.event_target(),
         }
     }
 

@@ -15,7 +15,9 @@ use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, RenderingContext2D};
+use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap::ImageBitmap;
@@ -96,24 +98,78 @@ pub extern "C" fn web_canvas_2d_context_discard_backing_storage(context: &Interf
     with_context(context, ContextState::discard_backing_storage);
 }
 
+/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
 #[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_has_backing_storage(context: &InterfaceCell) -> bool {
-    with_context(context, ContextState::has_backing_storage)
-}
+pub extern "C" fn web_canvas_2d_context_notify_backing_storage_lost(context: &InterfaceCell) {
+    let context = context.object::<RenderingContext2D<OnScreen>>();
+    if !context.has_backing_storage() {
+        return;
+    }
+    context.drop_cached_readback();
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_drop_cached_readback(context: &InterfaceCell) {
-    with_context(context, ContextState::drop_cached_readback);
-}
+    // When the user agent detects that the backing storage associated with a canvas context has been lost, then it
+    // must queue a global task on the DOM manipulation task source given canvas's relevant global object to run these
+    // steps:
+    let canvas = context.canvas_handle();
+    let Some(realm) = canvas.relevant_realm() else {
+        return;
+    };
+    let vm = Vm::of_this_thread();
+    queue_a_global_task(
+        vm,
+        realm.global_object(),
+        TaskSource::DOMManipulation,
+        context,
+        |_, context| {
+            // 1. Let canvas be context's canvas element.
+            let canvas = context.canvas_handle();
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_is_lost(context: &InterfaceCell) -> bool {
-    with_context(context, ContextState::context_is_lost)
-}
+            // 2. If context's context lost is true, then abort these steps.
+            if context.context_is_lost() {
+                return;
+            }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_set_lost(context: &InterfaceCell, lost: bool) {
-    with_context(context, |context| context.set_context_lost(lost));
+            // 3. Set context's context lost to true.
+            context.set_context_lost(true);
+
+            // AD-HOC: Release the remote context backing the lost storage.
+            context.discard_backing_storage();
+
+            // 4. Reset the rendering context to its default state given context.
+            context.reset_to_default_state();
+
+            // 5. Let shouldRestore be the result of firing an event named contextlost at canvas, with the cancelable
+            //    attribute initialized to true.
+            let Some(realm) = canvas.relevant_realm() else {
+                return;
+            };
+            let event = CppEvent::create(realm, "contextlost", false, true, false);
+            let should_restore = canvas.event_target().dispatch_event(&event);
+
+            // 6. If shouldRestore is false, then abort these steps.
+            if !should_restore {
+                return;
+            }
+
+            // 7. Attempt to restore context by creating a backing storage using context's attributes and associating them
+            //    with context. If this fails, then abort these steps.
+            context.ensure_backing_storage();
+            if !context.has_backing_storage() {
+                return;
+            }
+
+            // 8. Set context's context lost to false.
+            context.set_context_lost(false);
+
+            // 9. Fire an event named contextrestored at canvas.
+            // NB: A contextlost listener can move the canvas to another document, so look its realm up again.
+            let Some(realm) = canvas.relevant_realm() else {
+                return;
+            };
+            let event = CppEvent::create(realm, "contextrestored", false, false, false);
+            canvas.event_target().dispatch_event(&event);
+        },
+    );
 }
 
 #[unsafe(no_mangle)]
