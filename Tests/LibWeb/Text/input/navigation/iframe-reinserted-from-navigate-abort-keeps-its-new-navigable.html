@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        iframe.src = "../wpt-import/common/blank.html";
+        document.body.append(iframe);
+        await new Promise(resolve => iframe.onload = resolve);
+
+        iframe.contentWindow.navigation.onnavigate = event => {
+            event.signal.onabort = () => {
+                println("abort signaled");
+                document.body.append(iframe);
+            };
+            iframe.remove();
+        };
+        iframe.contentWindow.navigation.navigate("#1").committed.catch(() => {});
+
+        println(`connected=${iframe.isConnected} hasContentWindow=${iframe.contentWindow !== null}`);
+        await new Promise(resolve => iframe.onload = resolve);
+        println(`loaded ${new URL(iframe.contentDocument.URL).pathname.split("/").pop()}`);
+        done();
+    });
+</script>
