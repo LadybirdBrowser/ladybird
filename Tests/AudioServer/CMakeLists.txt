@@ -10,7 +10,7 @@ set(TEST_SOURCES
 )
 
 target_sources(TestAudioServer PRIVATE ${TEST_SOURCES})
-target_link_libraries(TestAudioServer PRIVATE audioserverservice LibAudio LibCore LibIPC LibMedia LibThreading)
+target_link_libraries(TestAudioServer PRIVATE audioserverservice LibAudio LibCore LibIPC LibThreading)
 
 if (NOT WIN32)
     # The AudioServer that the unit tests of the Rust client of LibAudio play through. Cargo links it into their binary,
