@@ -276,6 +276,16 @@ pub(crate) fn is_showing(element: NodeRef) -> bool {
         .is_some_and(|prefix| prefix.popover_is_showing())
 }
 
+/// The popover trigger of `element` while it is in the popover showing state, or none.
+/// https://html.spec.whatwg.org/multipage/popover.html#popover-trigger
+pub(crate) fn trigger_of_showing_popover(element: NodeRef) -> Option<NodeRef> {
+    if !is_showing(element) {
+        return None;
+    }
+    // SAFETY: The element keeps its popover trigger alive.
+    unsafe { NodeRef::from_member(&popover_extras(element)?.trigger) }
+}
+
 /// Sets the popover visibility state of `element` to showing, where `showing` says so, and to hidden otherwise.
 fn set_popover_visibility_state(main_thread: &mut MainThread<'_>, element: NodeRef, showing: bool) {
     let prefix = element.html_element_prefix().expect("a popover is an HTML element");
