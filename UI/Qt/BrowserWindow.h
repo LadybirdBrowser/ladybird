@@ -368,6 +368,7 @@ private:
     void reveal_menu_bar_temporarily();
     void hide_temporary_menu_bar();
     void update_menu_bar_visibility();
+    bool page_is_fullscreen() const;
     void update_menu_bar_window_control_icons();
 
     void update_window_decoration_state();
