@@ -2,11 +2,10 @@ Harness status: OK
 
 Found 265 tests
 
-264 Pass
-1 Fail
+265 Pass
 Pass	CSSPositionTryRule attribute values
 Pass	CSSPositionTryRule escaped ident name
-Fail	CSSPositionTryRule.style.setProperty setting allowed and disallowed properties
+Pass	CSSPositionTryRule.style.setProperty setting allowed and disallowed properties
 Pass	CSSPositionTryDescriptors.item
 Pass	CSSPositionTryDescriptors.cssText
 Pass	CSSPositionTryDescriptors.getPropertyValue(margin)
