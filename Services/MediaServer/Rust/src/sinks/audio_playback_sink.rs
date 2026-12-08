@@ -6,6 +6,7 @@
  */
 
 use crate::sinks::audio_output_factory::AudioOutputFactory;
+use crate::sinks::swap_ring::SwapRing;
 use ak::error::{Error, ErrorOr};
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::playback_stream::{OutputState, PlaybackStream};
@@ -52,10 +53,7 @@ struct LockedOutputThreadData {
     sample_specification: SampleSpecification,
     input: Option<Arc<dyn AudioProducer>>,
 
-    blocks: [Box<AudioBlock>; OUTPUT_BLOCK_QUEUE_CAPACITY],
-    block_head: usize,
-    block_tail: usize,
-    block_count: usize,
+    blocks: SwapRing<Box<AudioBlock>, OUTPUT_BLOCK_QUEUE_CAPACITY>,
     next_frame_to_play: i64,
     time_writer: MediaTimeWriter,
     playback_rate: f32,
@@ -107,10 +105,7 @@ impl OutputThreadData {
                 playback_stream: None,
                 sample_specification: SampleSpecification::default(),
                 input: None,
-                blocks: std::array::from_fn(|_| Box::default()),
-                block_head: 0,
-                block_tail: 0,
-                block_count: 0,
+                blocks: SwapRing::new(),
                 next_frame_to_play: 0,
                 time_writer,
                 playback_rate: 1.0,
@@ -214,7 +209,7 @@ impl OutputThreadData {
                     drop(output_thread_data.output_condition.wait(locker).unwrap());
                     continue;
                 }
-                if locker.block_count == OUTPUT_BLOCK_QUEUE_CAPACITY {
+                if locker.blocks.is_full() {
                     drop(output_thread_data.output_condition.wait(locker).unwrap());
                     continue;
                 }
@@ -297,9 +292,7 @@ impl OutputThreadData {
                 if !output_block.is_empty() {
                     assert!(audio_processor_will_enqueue(status));
                     let enqueued_block_timing = *output_block.timing();
-                    std::mem::swap(&mut data.blocks[data.block_tail], &mut output_block);
-                    data.block_tail = data.block_tail.wrapping_add(1) % OUTPUT_BLOCK_QUEUE_CAPACITY;
-                    data.block_count = data.block_count.wrapping_add(1);
+                    data.blocks.swap_in_back(&mut output_block);
                     data.block_timings().enqueue(enqueued_block_timing);
 
                     if let Some(playback_stream) = &data.playback_stream {
@@ -333,15 +326,16 @@ impl OutputThreadData {
 
         let first_frame_to_play = data.next_frame_to_play;
         let mut samples_written: usize = 0;
-        while samples_written < buffer.len() && data.block_count > 0 {
-            let head_block = &data.blocks[data.block_head];
+        while samples_written < buffer.len() {
+            let Some(head_block) = data.blocks.front() else {
+                break;
+            };
             let channel_count = usize::from(head_block.channel_count());
             let block_start_frame = head_block.first_frame_index();
             let block_end_frame = block_start_frame.saturating_add(head_block.frame_count() as i64);
 
             if data.next_frame_to_play >= block_end_frame {
-                data.block_head = data.block_head.wrapping_add(1) % OUTPUT_BLOCK_QUEUE_CAPACITY;
-                data.block_count = data.block_count.wrapping_sub(1);
+                data.blocks.advance_front();
                 continue;
             }
 
@@ -372,8 +366,7 @@ impl OutputThreadData {
                 .wrapping_add(samples_to_copy)
                 == head_block.sample_count()
             {
-                data.block_head = data.block_head.wrapping_add(1) % OUTPUT_BLOCK_QUEUE_CAPACITY;
-                data.block_count = data.block_count.wrapping_sub(1);
+                data.blocks.advance_front();
             }
         }
 
@@ -412,9 +405,7 @@ impl OutputThreadData {
     }
 
     fn handle_input_suspension_while_locked(self: &Arc<Self>, data: &mut LockedOutputThreadData, seek_id: u32) {
-        data.block_head = 0;
-        data.block_tail = 0;
-        data.block_count = 0;
+        data.blocks.clear();
         data.last_real_data_end_in_frames = data.next_frame_to_play;
         data.waiting_for_upstream_data = true;
 
@@ -984,9 +975,7 @@ impl AudioPlaybackSink {
             }
 
             self.output_thread_data.seek_id.fetch_add(1, Ordering::SeqCst);
-            data.block_head = 0;
-            data.block_tail = 0;
-            data.block_count = 0;
+            data.blocks.clear();
             data.last_real_data_end_in_frames = output_frame;
             data.eos_media_frame_remainder = 0.0;
             data.last_pull_status = PipelineStatus::Pending;
@@ -1126,9 +1115,7 @@ impl AudioPlaybackSink {
             data.eos_media_frame_remainder = 0.0;
 
             // Discard the stale output ring; upstream no longer signals the move in-band.
-            data.block_head = 0;
-            data.block_tail = 0;
-            data.block_count = 0;
+            data.blocks.clear();
             data.block_timings().clear();
 
             data.waiting_for_upstream_data = true;
