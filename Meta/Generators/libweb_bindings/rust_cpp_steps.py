@@ -39,7 +39,9 @@ from Generators.libweb_bindings.constructors import cpp_construction_steps
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import TypeOptionality
 from Generators.libweb_bindings.cpp_types import add_header_includes_for_idl_type
+from Generators.libweb_bindings.cpp_types import cpp_name
 from Generators.libweb_bindings.cpp_types import cpp_type
+from Generators.libweb_bindings.cpp_types import cpp_type_details
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type_details
 from Generators.libweb_bindings.cpp_types import cpp_value_type
@@ -1156,28 +1158,54 @@ u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM
 # to a JS value in the realm of the call: nothing for undefined, a boolean, an integer (sign-extended for a signed type),
 # the bits of a double for a floating point type, the index of an enumeration value, a string (its AK::Utf16String,
 # whose reference the Rust bindings take over, or 0 for null), an object of an interface (the start of its cell, or 0
-# for null), the WebIDL::Promise of a promise type, or, for a sequence of elements that are each one such word but a
-# promise, a sequence of the words of its elements (which the Rust bindings create for the steps to fill and take back,
-# see Bindings::cpp_steps_sequence_word(), or 0 for null), or, for a union whose member types are each one such word or
-# an object, a sequence of the index of the member type of its value and the word of that value (see
-# Bindings::cpp_steps_union_word(), or 0 for null), or, for a nullable boolean, number or enumeration value, which leaves
-# no word over for null, a sequence of the word of its value (see Bindings::cpp_steps_nullable_word(), or 0 for null). The steps convert a result of any other type to a JS value themselves, and return
-# that.
+# for null), the WebIDL::Promise of a promise type, or, for a sequence of elements that are each such words but point to
+# no cell, a sequence of the words of its elements (which the Rust bindings create for the steps to fill and take back,
+# see Bindings::cpp_steps_sequence_word(), or 0 for null), or, for a union whose member types are each such words or an
+# object, a sequence of the index of the member type of its value and the word of that value (see
+# Bindings::cpp_steps_union_word(), or 0 for null), or, for a nullable boolean, number, enumeration value or dictionary,
+# which leaves no word over for null, a sequence of the word of its value (see Bindings::cpp_steps_nullable_word(), or 0
+# for null), or, for a dictionary whose members are each such words but point to no cell, a sequence of two words for
+# each of its members in the order of their conversion, whether the member is present and the word of its value. The
+# steps convert a result of any other type to a JS value themselves, and return that.
 
 
-# The kinds of the results that the C++ steps hand up as one word of their own, see cpp_steps_result_kind(), which the
-# words of the elements of a sequence can be. An object is not among them: the words of a sequence live on the heap,
-# where the garbage collector would not see the cells that they point to.
-WORD_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration", "string"}
+# The kinds of the results that the C++ steps hand up as words that point to no cell, see cpp_steps_result_kind(), which
+# the elements of a sequence and the members of a dictionary can be, as can the member types of a union among them. An
+# object is not among them: those words live on the heap, where the garbage collector would not see the cells that
+# they point to.
+CELL_FREE_RESULT_KINDS = {
+    "boolean",
+    "integer",
+    "floating point",
+    "enumeration",
+    "string",
+    "dictionary",
+    "sequence",
+    "nullable",
+}
+
+
+def is_cell_free_result(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the C++ steps hand up a result of the type as words that point to no cell, see above."""
+    kind = cpp_steps_result_kind(idl_type, {}, context)
+    if kind == "union":
+        union_type = idl_type.without_nullable()
+        assert isinstance(union_type, IDLUnionType)
+        return all(
+            is_cell_free_result(member_type.clone_with_nullable(False), context)
+            for member_type in union_type.flattened_member_types()
+        )
+    return kind in CELL_FREE_RESULT_KINDS
+
 
 # The kinds of the member types of a union that the C++ steps hand up as the index of its member type and the word of
 # its value, which the Rust bindings read out of their buffer before they allocate anything, so that an object among
 # them stays where the garbage collector sees it.
-UNION_MEMBER_RESULT_KINDS = WORD_RESULT_KINDS | {"cpp object", "rust object"}
+UNION_MEMBER_RESULT_KINDS = CELL_FREE_RESULT_KINDS | {"cpp object", "rust object"}
 
 # The kinds of the inner types of nullable types that the C++ steps hand up as a sequence of the word of their value, or
 # no sequence for null, as no word is left over for null.
-NULLABLE_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration"}
+NULLABLE_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration", "dictionary"}
 
 
 def is_nullable_union(idl_type: IDLType) -> bool:
@@ -1185,6 +1213,39 @@ def is_nullable_union(idl_type: IDLType) -> bool:
     union_type = idl_type.without_nullable()
     assert isinstance(union_type, IDLUnionType)
     return idl_type.nullable or union_type.includes_nullable_type()
+
+
+def dictionary_result_members(
+    dictionary: Dictionary, value: str, context: GenerationContext
+) -> List[Tuple[DictionaryMember, str, str, IDLType]]:
+    """The members of a dictionary that the C++ steps return, in the order of their conversion to a JS value: each with
+    the C++ expression of whether it is present (empty if it always is), of its value, and the type of that value, see
+    to_js_value.dictionary_member_to_javascript_conversion(). https://webidl.spec.whatwg.org/#js-dictionary"""
+    members = []
+    # 2. Let dictionaries be a list consisting of D and all of D's inherited dictionaries, in order from least to most
+    #    derived.
+    # 3. For each dictionary dictionary in dictionaries, in order:
+    for dictionary_in_stack in reversed(context.dictionary_inheritance_stack(dictionary)):
+        # 1. For each dictionary member member declared on dictionary, in lexicographical order:
+        for member in dictionary_in_stack.members:
+            member_value = f"{value}.{cpp_name(member)}"
+            member_type = member.type
+            member_exists = ""
+            if is_optional_without_default(member):
+                details = cpp_type_details(member, context)
+                if details.gc_ref_target_type and not member.type.nullable:
+                    member_exists = member_value
+                else:
+                    member_exists = f"{member_value}.has_value()"
+                    member_value = f"{member_value}.value()"
+                    if (
+                        member.type.nullable
+                        and not isinstance(member.type, IDLUnionType)
+                        and not details.is_optional_presence
+                    ):
+                        member_type = member.type.without_nullable()
+            members.append((member, member_exists, member_value, member_type))
+    return members
 
 
 def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str], context: GenerationContext) -> str:
@@ -1205,7 +1266,7 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
     if isinstance(core_type, IDLParameterizedType):
         if name == "Promise":
             return "value" if idl_type.nullable else "promise"
-        if name == "sequence" and cpp_steps_result_kind(core_type.parameters[0], {}, context) in WORD_RESULT_KINDS:
+        if name == "sequence" and is_cell_free_result(core_type.parameters[0], context):
             return "sequence"
         return "value"
     if idl_type.nullable and cpp_steps_result_kind(core_type, {}, context) in NULLABLE_RESULT_KINDS:
@@ -1230,6 +1291,16 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
         return "cpp object"
     if rust_interface(core_type, context) is not None:
         return "rust object"
+    dictionary = context.dictionary(core_type)
+    if (
+        not idl_type.nullable
+        and dictionary is not None
+        and all(
+            is_cell_free_result(member_type, context)
+            for _, _, _, member_type in dictionary_result_members(dictionary, "value", context)
+        )
+    ):
+        return "dictionary"
     return "value"
 
 
@@ -1296,6 +1367,26 @@ def cpp_steps_result_word(
         element_word = cpp_steps_result_word(element_type, {}, "element", includes, context, realm)
         includes.add("LibWeb/Bindings/RustInterface.h")
         return f"Bindings::cpp_steps_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
+    if kind == "dictionary":
+        dictionary = context.dictionary(idl_type)
+        assert dictionary is not None
+        add_header_includes_for_idl_type(idl_type, includes, context)
+        includes.add("LibWeb/Bindings/RustInterface.h")
+        members = dictionary_result_members(dictionary, "dictionary", context)
+        lines = [
+            f"u64* words = nullptr; auto* words_of_dictionary = web_bindings_create_cpp_steps_sequence({2 * len(members)}, &words);"
+        ]
+        for index, (_, member_exists, member_value, member_type) in enumerate(members):
+            member_word = cpp_steps_result_word(member_type, {}, member_value, includes, context, realm)
+            if member_exists:
+                lines.append(
+                    f"if ({member_exists}) {{ words[{2 * index}] = 1; words[{2 * index + 1}] = {member_word}; }}"
+                )
+            else:
+                lines.append(f"words[{2 * index}] = 1; words[{2 * index + 1}] = {member_word};")
+        lines.append("return static_cast<u64>(reinterpret_cast<FlatPtr>(words_of_dictionary));")
+        body = " ".join(lines)
+        return f"[&](auto& dictionary) -> u64 {{ {body} }}({value})"
     return f"JS::HostABI::value_to_abi({to_javascript_value(idl_type, value, includes, context, realm)})"
 
 
@@ -1306,10 +1397,12 @@ def rust_cpp_steps_result(
     context: GenerationContext,
     caller_realm: bool = False,
     is_attribute: bool = False,
+    in_dictionary: bool = False,
 ) -> str:
     """The Rust expression of type ThrowCompletionOr<Value> that converts the word of the result of the C++ steps, see
     above, in the realm of the call: the realm of the object that the member runs on, or the current realm if
-    `caller_realm` says that the steps run in that."""
+    `caller_realm` says that the steps run in that. `in_dictionary` says that the value is in a dictionary, whose
+    arrays are created in the realm of the dictionary, as the C++ steps would have converted them."""
     kind = cpp_steps_result_kind(idl_type, extended_attributes, context)
     realm = 'vm.current_realm().expect("a native function runs in a realm")' if caller_realm else "cx.realm()"
     if kind == "undefined":
@@ -1370,7 +1463,9 @@ def rust_cpp_steps_result(
             }})),
         }}"""
     if kind == "nullable":
-        inner_value = rust_cpp_steps_result(idl_type.without_nullable(), {}, "word", context, caller_realm)
+        inner_value = rust_cpp_steps_result(
+            idl_type.without_nullable(), {}, "word", context, caller_realm, in_dictionary=in_dictionary
+        )
         return f"""{{
         let words_of_value = {result} as *mut c_void;
         if words_of_value.is_null() {{
@@ -1385,7 +1480,7 @@ def rust_cpp_steps_result(
         union_type = idl_type.without_nullable()
         assert isinstance(union_type, IDLUnionType)
         arms = "".join(
-            f"            {index} => {rust_cpp_steps_result(member_type.clone_with_nullable(False), {}, 'word', context, caller_realm)},\n"
+            f"            {index} => {rust_cpp_steps_result(member_type.clone_with_nullable(False), {}, 'word', context, caller_realm, in_dictionary=in_dictionary)},\n"
             for index, member_type in enumerate(union_type.flattened_member_types())
         )
         nullable = is_nullable_union(idl_type)
@@ -1409,10 +1504,18 @@ def rust_cpp_steps_result(
     if kind == "sequence":
         sequence_type = idl_type.without_nullable()
         assert isinstance(sequence_type, IDLParameterizedType)
-        element_value = rust_cpp_steps_result(sequence_type.parameters[0], {}, "word", context, caller_realm)
+        element_value = rust_cpp_steps_result(
+            sequence_type.parameters[0], {}, "word", context, caller_realm, in_dictionary=in_dictionary
+        )
+        array_realm = (
+            "// NB: The array is created in the realm of the dictionary, as the C++ steps would have converted the sequence.\n"
+            "            let array_realm = dictionary_realm;"
+            if in_dictionary
+            else "// NB: The array is created in the realm of the call, as the C++ steps would have converted the sequence.\n"
+            f"            let array_realm = {realm};"
+        )
         array = f"""{{
-            // NB: The array is created in the realm of the call, as the C++ steps would have converted the sequence.
-            let array_realm = {realm};
+            {array_realm}
             // SAFETY: The C++ steps hand over a sequence that they created to return.
             let words = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take(sequence) }};
             let values = libjs_rust::api::MarkedVec::new(cx.vm());
@@ -1428,6 +1531,31 @@ def rust_cpp_steps_result(
         return f"""{{
         let sequence = {result} as *mut c_void;
         {array}
+    }}"""
+    if kind == "dictionary":
+        dictionary = context.dictionary(idl_type)
+        assert dictionary is not None
+        member_conversions = ""
+        for index, (member, _, _, member_type) in enumerate(dictionary_result_members(dictionary, "value", context)):
+            member_value = rust_cpp_steps_result(member_type, {}, "word", context, caller_realm, in_dictionary=True)
+            member_conversions += f"""
+            if words[{2 * index}] != 0 {{
+                let word = words[{2 * index + 1}];
+                let value = {member_value}?;
+                dictionary_object.create_data_property(cx.vm(), &libjs_rust::api::PropertyKey::from_utf8("{member.name}"), value, None, None)?;
+            }}"""
+        return f"""{{
+        // SAFETY: The C++ steps hand over a sequence of whether each member of the dictionary is present and the word
+        //         of its value, none of which is a cell.
+        let words = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take({result} as *mut c_void) }};
+        // 1. Let O be OrdinaryObjectCreate(%Object.prototype%).
+        let dictionary_realm = {realm};
+        let dictionary_object = libjs_rust::api::Object::create(
+            cx.vm(),
+            dictionary_realm,
+            Some(dictionary_realm.intrinsics().object_prototype(cx.vm())),
+        );{member_conversions}
+        Ok(Value::from_object(dictionary_object))
     }}"""
     # SAFETY: The C++ steps return a live value.
     return f"Ok(unsafe {{ Value::from_raw({result}) }})"
