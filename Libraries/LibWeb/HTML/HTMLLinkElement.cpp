@@ -266,6 +266,8 @@ void HTMLLinkElement::attribute_changed(Utf16FlyString const& name, Optional<Utf
         else if (!namespace_.has_value() && name == AttributeNames::type && old_value != value
             && !(is_supported_style_sheet_type_attribute(old_value) && is_supported_style_sheet_type_attribute(value)))
             attribute = TypeOfOtherStyleSheet;
+        else if (!namespace_.has_value() && name == AttributeNames::media && old_value != value && m_preload_not_obtained_due_to_media)
+            attribute = MediaOfResourceNotObtained;
         if (DOM::RustFFI::rust_html_link_attribute_change_fetches(attribute, m_relationship, old_relationship))
             fetch_and_process_linked_resource();
     }
@@ -431,6 +433,7 @@ RefPtr<Fetch::Infrastructure::Request> HTMLLinkElement::create_link_request(HTML
 void HTMLLinkElement::fetch_and_process_linked_resource()
 {
     auto fetch_generation = ++m_current_fetch_generation;
+    m_preload_not_obtained_due_to_media = false;
 
     // NB: Replacing a pending stylesheet must preserve its render-blocking entry even after the body was inserted.
     cancel_pending_stylesheet_processing(UnblockRendering::No);
@@ -583,9 +586,24 @@ void HTMLLinkElement::fetch_and_process_linked_preconnect_resource()
     preconnect(create_link_options());
 }
 
+static bool media_attribute_matches_environment(DOM::Document const& document, Utf16View media)
+{
+    return CSS::RustMediaList::parse(media).evaluate(document);
+}
+
 // https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
 void HTMLLinkElement::fetch_and_process_linked_preload_resource()
 {
+    // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-media-attribute
+    // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
+    // apply the external resource when the media attribute's value matches the environment and the other relevant
+    // conditions apply, and must not apply it otherwise.
+    // NB: A change to the media attribute then fetches the resource that was not obtained.
+    if (!media_attribute_matches_environment(document(), attribute(AttributeNames::media).value_or({}))) {
+        m_preload_not_obtained_due_to_media = true;
+        return;
+    }
+
     // 1. Update the source set for el.
     // 2. Let options be the result of creating link options from el.
     auto options = create_link_options();
@@ -620,11 +638,6 @@ void HTMLLinkElement::fetch_and_process_linked_preload_resource()
                 link_element->dispatch_event(create_event_for_element(*link_element, HTML::EventNames::load));
         }
     }));
-}
-
-static bool media_attribute_matches_environment(DOM::Document const& document, Utf16View media)
-{
-    return CSS::RustMediaList::parse(media).evaluate(document);
 }
 
 static Optional<Fetch::Infrastructure::Request::Destination> module_preload_destination_from_as_attribute(Optional<Utf16String> const& as_attribute)
