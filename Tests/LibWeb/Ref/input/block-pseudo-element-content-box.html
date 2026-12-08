@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/block-pseudo-element-content-box-ref.html">
+<style>
+    div {
+        width: 100px;
+    }
+    div::before {
+        content: "XXX XXX";
+        display: block;
+        padding-right: 40px;
+        text-align: right;
+    }
+</style>
+<div></div>
