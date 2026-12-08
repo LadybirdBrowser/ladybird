@@ -174,6 +174,7 @@ record_field_enum!(
     DisplayListGradientSpreadMethod,
     Canvas2DPaintKind,
     Canvas2DPatternRepetition,
+    Canvas2DColorSpace,
 );
 
 // The optional values hold their value or nothing, which is neutral.

@@ -14,7 +14,7 @@ use super::commands::*;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{
     CapStyle, Color, CompositingAndBlendingOperator, GlyphRunOrientation, GradientInterpolationMethod,
-    GradientInterpolationType, HueInterpolationMethod, IntRect, InterpolationColorSpace, JoinStyle, LineStyle,
+    GradientInterpolationType, HueInterpolationMethod, IntRect, IntSize, InterpolationColorSpace, JoinStyle, LineStyle,
     MaskKind, Orientation, PolarColorSpace, RectangularColorSpace, ScalingMode, ShouldAntiAlias, WindingRule,
 };
 use std::mem::{align_of, offset_of, size_of};
@@ -62,6 +62,7 @@ tape_enum!(Canvas2DPatternRepetition as u8 { Repeat, RepeatX, RepeatY, NoRepeat 
 tape_enum!(WindingRule as i32 { Nonzero, EvenOdd });
 tape_enum!(LineStyle as u8 { Solid, Dotted, Dashed });
 tape_enum!(ScalingMode as i32 { None, Bilinear, BilinearMipmap, NearestNeighbor });
+tape_enum!(Canvas2DColorSpace as u8 { Srgb, SrgbLinear, DisplayP3, DisplayP3Linear });
 tape_enum!(MaskKind as i32 { Alpha, Luminance });
 tape_enum!(ShouldAntiAlias as u8 { Yes, No });
 tape_enum!(InterpolationColorSpace as i32 { LinearRGB, SRGB });
@@ -567,6 +568,20 @@ fn validate_command_fields(
         T::Canvas2DClipPath => {
             p.span_at(offset_of!(Canvas2DClipPath, path_data))?;
             p.enum_at::<WindingRule>(offset_of!(Canvas2DClipPath, winding_rule))?;
+        }
+        T::Canvas2DPutPixels => {
+            let (_, size) = p.span_at(offset_of!(Canvas2DPutPixels, pixels))?;
+            let size_offset = offset_of!(Canvas2DPutPixels, size);
+            let width = p.i32_at(size_offset + offset_of!(IntSize, width));
+            let height = p.i32_at(size_offset + offset_of!(IntSize, height));
+            let pixels_size = i64::from(width)
+                .checked_mul(i64::from(height))
+                .and_then(|area| area.checked_mul(4))
+                .and_then(|pixels_size| usize::try_from(pixels_size).ok());
+            if width <= 0 || height <= 0 || pixels_size != Some(size) {
+                return Err("Canvas 2D pixels do not fill their size");
+            }
+            p.enum_at::<Canvas2DColorSpace>(offset_of!(Canvas2DPutPixels, color_space))?;
         }
         T::PaintOuterBoxShadow
         | T::PaintInnerBoxShadow

@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::AlphaType;
-use libgfx_rust::{IntPoint, IntRect};
+use libgfx_rust::{IntPoint, IntRect, IntSize};
 use libjs_rust::api::{ErrorKind, ErrorType};
 
 use super::image_data::{ImageData, ImageDataSettings};
@@ -154,40 +154,55 @@ impl ContextState {
         };
 
         // NOTE: The ImageData buffer is mutable from script and the recorded draw is only serialized at flush time, so
-        //       the dirty pixels are copied now. The copy is shareable, so that flushing to the Compositor passes the
-        //       pixels by file descriptor instead of copying them again.
+        //       the dirty pixels are copied now: into the record for a small write, and otherwise into a shareable copy,
+        //       so that flushing to the Compositor passes them by file descriptor instead of copying them again.
         let source_pitch = to_usize(width) * BYTES_PER_PIXEL;
         let first_row_offset = to_usize(source_top) * source_pitch + to_usize(source_left) * BYTES_PER_PIXEL;
         // SAFETY: The source rectangle is inside the width × height pixels of the ImageData, which pixels() vouched
         //         for, so its first pixel is too.
         let first_row = unsafe { NonNull::new_unchecked(pixels.as_ptr().add(first_row_offset)) };
-        // SAFETY: The rows of the source rectangle are inside the pixels of the ImageData, and nothing runs script
-        //         while they are copied.
-        let Some(frame) = (unsafe {
-            image_frame_from_pixels(
-                first_row,
-                source_pitch,
-                destination_rect.width,
-                destination_rect.height,
+
+        let row_size = to_usize(source_right - source_left) * BYTES_PER_PIXEL;
+        let rows = to_usize(source_bottom - source_top);
+        let put = self.record(|recorder| {
+            recorder.put_pixels(
+                IntPoint {
+                    x: destination_rect.x,
+                    y: destination_rect.y,
+                },
+                IntSize {
+                    width: destination_rect.width,
+                    height: destination_rect.height,
+                },
                 image_data.predefined_color_space().into(),
+                |pixels| {
+                    for row in 0..rows {
+                        // SAFETY: The rows of the source rectangle are inside the pixels of the ImageData, and nothing
+                        //         runs script while they are copied.
+                        pixels.extend_from_slice(unsafe {
+                            ak::slice_from_raw_parts(first_row.as_ptr().add(row * source_pitch), row_size)
+                        });
+                    }
+                },
+                // SAFETY: As above.
+                || unsafe {
+                    image_frame_from_pixels(
+                        first_row,
+                        source_pitch,
+                        destination_rect.width,
+                        destination_rect.height,
+                        image_data.predefined_color_space().into(),
+                    )
+                },
             )
-        }) else {
+        });
+        if !put {
             return Err(cx
                 .vm()
                 .throw_completion::<()>(ErrorKind::InternalError, ErrorType::OutOfMemory, &[])
                 .expect_err("throwing a completion throws")
                 .into());
-        };
-
-        self.record(|recorder| {
-            recorder.put_image_frame(
-                &frame,
-                IntPoint {
-                    x: destination_rect.x,
-                    y: destination_rect.y,
-                },
-            );
-        });
+        }
 
         self.did_draw();
 
