@@ -23,7 +23,7 @@ pub const LOW_DELAY_AUDIO_OBJECT_TYPE: u32 = 23;
 pub const PARAMETRIC_STEREO_AUDIO_OBJECT_TYPE: u32 = 29;
 pub const ENHANCED_LOW_DELAY_AUDIO_OBJECT_TYPE: u32 = 39;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub object_type_indication: u8,
     pub audio_object_type: Option<u32>,

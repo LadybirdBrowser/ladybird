@@ -416,7 +416,7 @@ fn unrecognized_profiles_share_one_support_key() {
 }
 
 #[test]
-fn codecs_that_differ_in_any_parameter_hash_differently() {
+fn codecs_that_differ_in_any_parameter_are_not_equal() {
     // Each pair differs in only one parameter.
     let codec_string_pairs = [
         ["hev1.31.00000000.L120.00.00.00.00", "hev1.31.00000000.L120.01.00.00.00"],
@@ -431,7 +431,8 @@ fn codecs_that_differ_in_any_parameter_hash_differently() {
         let first = parse(codec_strings[0]).unwrap();
         let second = parse(codec_strings[1]).unwrap();
         assert!(first != second);
-        assert_ne!(first.hash(), second.hash());
+        assert!(first == parse(codec_strings[0]).unwrap());
+        assert_eq!(hash_of(&first), hash_of(&parse(codec_strings[0]).unwrap()));
     }
 }
 
@@ -650,12 +651,31 @@ fn malformed_codec_headers_are_refused() {
     assert_eq!(decode(&[CodecID::H264 as u8, 1, 0x4d]), Err(DecodeError::UnexpectedEnd));
 }
 
+fn hash_of(codec: &ParsedCodec) -> u64 {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(codec)
+}
+
 #[test]
-fn hashes_match_the_cpp_hash_functions() {
-    assert_eq!(u32_hash(0), 0);
-    assert_eq!(u32_hash(1), 0x514e28b7);
-    assert_eq!(pair_int_hash(0, 0), 0);
-    assert_eq!(ParsedCodec::new(CodecID::Opus).hash(), u32_hash(CodecID::Opus as u32));
+fn equal_codecs_hash_equal() {
+    assert_eq!(
+        hash_of(&ParsedCodec::new(CodecID::Opus)),
+        hash_of(&ParsedCodec::new(CodecID::Opus))
+    );
+    assert!(ParsedCodec::new(CodecID::Opus) != ParsedCodec::new(CodecID::Vorbis));
+    for codec_string in [
+        "hvc1.1.6.L93.B0",
+        "avc1.4d401e",
+        "av01.0.05M.08",
+        "vp09.00.41.08",
+        "mp4a.40.2",
+    ] {
+        let first = parse(codec_string).unwrap();
+        let second = parse(codec_string).unwrap();
+        assert!(first == second);
+        assert_eq!(hash_of(&first), hash_of(&second));
+        assert!(first != ParsedCodec::new(first.codec_id()));
+    }
 }
 
 #[test]
