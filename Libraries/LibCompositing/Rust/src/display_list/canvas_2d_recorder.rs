@@ -28,19 +28,14 @@ pub enum AlphaType {
     Unpremultiplied,
 }
 
-/// The color space that the pixels of a context, and the colors of its commands, are in: the values of
-/// Web::Bindings::PredefinedColorSpace, https://html.spec.whatwg.org/multipage/canvas.html#predefinedcolorspace
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ColorSpace {
-    #[default]
-    Srgb,
-    SrgbLinear,
-    DisplayP3,
-    DisplayP3Linear,
-}
+pub use super::commands::Canvas2DColorSpace as ColorSpace;
 
 pub const MAX_CANVAS_AREA: i64 = 16384 * 16384;
+
+/// The most bytes of pixels that a putImageData() write carries in its record, rather than in a frame of its own. A
+/// frame is shared memory, which the Compositor holds a file descriptor for until it plays the write, so a script that
+/// writes many small images in a loop would otherwise run it out of descriptors.
+pub const LARGEST_INLINE_PUT_PIXELS_SIZE: usize = 16 * 1024;
 
 pub fn is_valid_canvas_2d_size(size: IntSize) -> bool {
     size.width > 0 && size.height > 0 && i64::from(size.width) * i64::from(size.height) <= MAX_CANVAS_AREA
@@ -204,10 +199,31 @@ impl<T: Transport> Recorder<T> {
         self.record(|tape| tape.draw_image_frame(frame_id, dst_rect, src_rect, scaling_mode, compositing));
     }
 
-    /// Sets the pixels of the canvas at the position to those of the frame, as putImageData() does.
-    pub fn put_image_frame(&mut self, frame: &T::ImageFrame, position: IntPoint) {
-        let frame_id = self.transport.add_image_frame(frame);
-        self.record(|tape| tape.put_image_frame(frame_id, position));
+    /// Sets the pixels of the canvas at the position to unpremultiplied RGBA8888 pixels of the size, as putImageData()
+    /// does. A small write carries its pixels in its record, which `copy_rows` appends them to one row after another,
+    /// and a larger one carries the frame that `frame_of_pixels` makes of them. False if that makes none.
+    pub fn put_pixels(
+        &mut self,
+        position: IntPoint,
+        size: IntSize,
+        color_space: ColorSpace,
+        copy_rows: impl FnOnce(&mut Vec<u8>),
+        frame_of_pixels: impl FnOnce() -> Option<T::ImageFrame>,
+    ) -> bool {
+        let pixels_size = usize::try_from(i64::from(size.width) * i64::from(size.height) * 4).unwrap_or(usize::MAX);
+        if pixels_size > LARGEST_INLINE_PUT_PIXELS_SIZE {
+            let Some(frame) = frame_of_pixels() else {
+                return false;
+            };
+            let frame_id = self.transport.add_image_frame(&frame);
+            self.record(|tape| tape.put_image_frame(frame_id, position));
+            return true;
+        }
+        let mut pixels = Vec::with_capacity(pixels_size);
+        copy_rows(&mut pixels);
+        debug_assert_eq!(pixels.len(), pixels_size);
+        self.record(|tape| tape.put_pixels(&pixels, position, size, color_space));
+        true
     }
 
     pub fn draw_canvas(
@@ -470,5 +486,54 @@ mod tests {
             *recorder.transport.events.borrow(),
             [Event::Present, Event::Flush, Event::ReadBackPixels(rect)]
         );
+    }
+
+    #[test]
+    fn a_small_put_carries_its_pixels_and_a_larger_one_a_frame() {
+        let mut recorder = Recorder::new(FakeTransport::default());
+        let position = IntPoint { x: 3, y: 4 };
+        // Two rows of two pixels, from a source whose rows are three pixels apart.
+        let source: Vec<u8> = (0..24).collect();
+        assert!(recorder.put_pixels(
+            position,
+            IntSize { width: 2, height: 2 },
+            ColorSpace::DisplayP3,
+            |pixels| {
+                for row in source.chunks(12) {
+                    pixels.extend_from_slice(&row[..8]);
+                }
+            },
+            || panic!("a small write makes no frame"),
+        ));
+        let large = IntSize { width: 65, height: 65 };
+        assert!(recorder.put_pixels(
+            position,
+            large,
+            ColorSpace::Srgb,
+            |_| panic!("a larger write copies no rows"),
+            || Some(12),
+        ));
+        assert!(!recorder.put_pixels(
+            position,
+            large,
+            ColorSpace::Srgb,
+            |_| panic!("a larger write copies no rows"),
+            || None,
+        ));
+        assert_eq!(
+            *recorder.transport.events.borrow(),
+            [
+                Event::Record(DisplayListCommandType::Canvas2DPutPixels),
+                Event::AddImageFrame(12),
+                Event::Record(DisplayListCommandType::Canvas2DPutImageFrame),
+            ]
+        );
+        let payload = payload_of(&recorder.transport.records.borrow()[0]);
+        let command = read_command::<Canvas2DPutPixels>(&payload);
+        assert_eq!(command.position, position);
+        assert_eq!(command.size, IntSize { width: 2, height: 2 });
+        assert_eq!(command.color_space, ColorSpace::DisplayP3);
+        let pixels = &payload[command.pixels.offset as usize..][..command.pixels.size as usize];
+        assert_eq!(pixels, [(0..8).collect::<Vec<u8>>(), (12..20).collect()].concat());
     }
 }

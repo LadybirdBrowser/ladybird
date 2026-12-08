@@ -67,10 +67,11 @@ pub enum DisplayListCommandType {
     Canvas2DReset,
     Canvas2DClearCanvas,
     Canvas2DPutImageFrame,
+    Canvas2DPutPixels,
 }
 ffi_enum_bytes!(DisplayListCommandType as u8);
 
-pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DPutImageFrame as usize + 1;
+pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DPutPixels as usize + 1;
 
 impl DisplayListCommandType {
     pub fn from_u8(value: u8) -> Option<Self> {
@@ -551,6 +552,7 @@ pub fn visit_command_struct<V: CommandStructVisitor>(command_type: DisplayListCo
         T::Canvas2DReset => visitor.visit::<Canvas2DReset>(),
         T::Canvas2DClearCanvas => visitor.visit::<Canvas2DClearCanvas>(),
         T::Canvas2DPutImageFrame => visitor.visit::<Canvas2DPutImageFrame>(),
+        T::Canvas2DPutPixels => visitor.visit::<Canvas2DPutPixels>(),
     }
 }
 
@@ -1857,6 +1859,36 @@ pub struct Canvas2DPutImageFrame {
 }
 display_list_record_fields!(Canvas2DPutImageFrame { frame_id, position });
 display_list_command_drawing_no_known_rect!(Canvas2DPutImageFrame);
+
+/// The color space that the pixels of a context, and the colors of its commands, are in: the values of
+/// Web::Bindings::PredefinedColorSpace, https://html.spec.whatwg.org/multipage/canvas.html#predefinedcolorspace
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Canvas2DColorSpace {
+    #[default]
+    Srgb,
+    SrgbLinear,
+    DisplayP3,
+    DisplayP3Linear,
+}
+ffi_enum_bytes!(Canvas2DColorSpace as u8);
+
+// Canvas2DPutImageFrame, for the unpremultiplied RGBA8888 pixels the record carries rather than those of a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct Canvas2DPutPixels {
+    pub pixels: DisplayListDataSpan,
+    pub position: IntPoint,
+    pub size: IntSize,
+    pub color_space: Canvas2DColorSpace,
+}
+display_list_record_fields!(Canvas2DPutPixels {
+    pixels,
+    position,
+    size,
+    color_space
+});
+display_list_command_drawing_no_known_rect!(Canvas2DPutPixels);
 
 /// How far from the origin the bounds of a record reach at most, so that the bounds of any two records unite into a rect
 /// whose edges fit.

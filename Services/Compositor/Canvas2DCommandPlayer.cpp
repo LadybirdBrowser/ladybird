@@ -16,6 +16,7 @@
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
+#include <LibCompositing/CanvasColorSpace.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
@@ -761,6 +762,17 @@ void Canvas2DCommandPlayer::play_command(Canvas2DPutImageFrame const& command)
     if (!frame)
         return;
     m_surface->write_from_bitmap(*frame->bitmap_sharing_pixels(), command.position, frame->color_space());
+}
+
+void Canvas2DCommandPlayer::play_command(Canvas2DPutPixels const& command)
+{
+    auto pixels = inline_objects<Gfx::RawPixel>(inline_data(command.pixels));
+    auto bitmap = Gfx::Bitmap::create_wrapper(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, command.size,
+        static_cast<size_t>(command.size.width()) * sizeof(Gfx::RawPixel), pixels.data());
+    if (bitmap.is_error())
+        return;
+    auto color_space = Compositing::gfx_color_space_for(static_cast<Web::Bindings::PredefinedColorSpace>(to_underlying(command.color_space)));
+    m_surface->write_from_bitmap(*bitmap.release_value(), command.position, color_space);
 }
 
 }
