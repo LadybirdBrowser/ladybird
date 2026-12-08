@@ -125,6 +125,17 @@ describe("correct behavior", () => {
         expect(class { static *foo() {} }.foo.toString()).toBe("*foo() {}");
         expect(class { static async foo() {} }.foo.toString()).toBe("async foo() {}");
         expect(class { static async *foo() {} }.foo.toString()).toBe("async *foo() {}");
+        expect(class { static static() {} }.static.toString()).toBe("static() {}");
+    });
+
+    // prettier-ignore
+    test("class method named static", () => {
+        expect(new (class { static() {} })().static.toString()).toBe("static() {}");
+        expect(new (class { static
+            () {} })().static.toString()).toBe("static\n            () {}");
+        expect(Object.getOwnPropertyDescriptor(class { static get static() { return 1; } }, "static").get.toString()).toBe("get static() { return 1; }");
+        expect(new (class { async static() {} })().static.toString()).toBe("async static() {}");
+        expect(new (class { *static() {} })().static.toString()).toBe("*static() {}");
     });
 
     test("native function", () => {

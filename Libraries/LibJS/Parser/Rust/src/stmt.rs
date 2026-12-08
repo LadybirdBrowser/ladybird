@@ -1602,12 +1602,14 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
 
         if self.is_contextual(N_STATIC) {
             self.next();
-            method_start = self.tok_start;
             if self.tok == T::LBrace {
                 return self.parse_class_static_block(self.tok_start, start);
             }
             if self.is_class_element_name_start() || self.tok == T::Star {
                 is_static = true;
+                // NB: The method's source text starts after the `static` modifier, but includes `static` when it is
+                //     the method's name.
+                method_start = self.tok_start;
             } else {
                 key_name = N_STATIC;
             }
