@@ -12,7 +12,7 @@
 
 use crate::font::{CaseLanguage, CaseMapping, FfiShapeFeature, FfiShapingFont, FontHandle};
 use crate::harfbuzz::{self, HbBuffer, HbFeature, HbFont, HbGlyphInfo, HbGlyphPosition};
-use crate::text_layout::{JoiningContext, ShapedGlyph, TextType};
+use crate::text_layout::{JoiningContext, ShapedGlyph, ShapingLanguage, TextType};
 use ak::unicode_utils::code_point_at;
 use std::ffi::{c_int, c_uint, c_void};
 
@@ -243,6 +243,7 @@ fn shape_into_buffer(
     letter_spacing: f32,
     joining_context: JoiningContext,
     vertical_forms: bool,
+    language: ShapingLanguage,
 ) -> (ShapingBuffer, Vec<u32>) {
     // SAFETY: hb_buffer_create() gives a buffer that only this call refers to, or HarfBuzz's inert empty one, which
     //         every call below takes too.
@@ -279,6 +280,9 @@ fn shape_into_buffer(
             ShapingText::Utf16(text) => {
                 harfbuzz::hb_buffer_add_utf16(buffer.0, text.as_ptr(), text.len() as c_int, 0, -1);
             }
+        }
+        if language != ShapingLanguage::default() {
+            harfbuzz::hb_buffer_set_language(buffer.0, language.as_raw());
         }
         if let ShapingText::Ascii(_) = text {
             // Fast path for ASCII: we know it's Latin script, LTR direction.
@@ -446,6 +450,7 @@ pub(crate) struct Shape {
     pub(crate) requires_context_for_breaks: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn shape_text(
     font: &FontHandle,
     text: &[u16],
@@ -454,6 +459,7 @@ pub(crate) fn shape_text(
     word_spacing: f32,
     joining_context: JoiningContext,
     vertical_forms: bool,
+    language: ShapingLanguage,
 ) -> Shape {
     let ascent = font.facts().ascent;
     let (buffer, case_mapped_text_offsets) = shape_into_buffer(
@@ -463,6 +469,7 @@ pub(crate) fn shape_text(
         letter_spacing,
         joining_context,
         vertical_forms,
+        language,
     );
     // The clusters HarfBuzz shaped, which tell the typographic character units apart, and the glyphs with the offsets
     // of the code units they stand for as their clusters, which everything else goes by.
@@ -632,7 +639,15 @@ pub(crate) fn shape_text(
 
 /// The advance of the text shaped as a whole, without any spacing.
 fn measure_text_width(font: ShapingFont, text: ShapingText) -> f32 {
-    let (buffer, _) = shape_into_buffer(font, text, TextType::Common, 0.0, JoiningContext::default(), false);
+    let (buffer, _) = shape_into_buffer(
+        font,
+        text,
+        TextType::Common,
+        0.0,
+        JoiningContext::default(),
+        false,
+        ShapingLanguage::default(),
+    );
     // NB: The advances are added up in a double, which holds their sum exactly.
     let point_x: f64 = buffer
         .glyph_positions()

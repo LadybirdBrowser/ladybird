@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" class="reftest-wait">
+<link rel="match" href="../../expected/css/lang-change-reshapes-text-ref.html">
+<style>
+@font-face {
+    font-family: Libertine;
+    src: url(../wpt-import/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff);
+}
+div {
+    font: 32px Libertine;
+}
+</style>
+<div id="gains-lang">fi</div>
+<div id="loses-lang" lang="tr">fi</div>
+<div id="gains-override">fi</div>
+<section id="parent" lang="en"><div>fi</div></section>
+<div id="breaks-anywhere" lang="tr" style="word-break: break-all">fi</div>
+<script>
+window.onload = async () => {
+    const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await document.fonts.ready;
+    await nextFrames();
+    document.getElementById("gains-lang").setAttribute("lang", "tr");
+    document.getElementById("loses-lang").removeAttribute("lang");
+    document.getElementById("gains-override").style.fontLanguageOverride = '"TRK"';
+    document.getElementById("parent").setAttribute("lang", "tr");
+    document.getElementById("breaks-anywhere").setAttribute("lang", "en");
+    await nextFrames();
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>

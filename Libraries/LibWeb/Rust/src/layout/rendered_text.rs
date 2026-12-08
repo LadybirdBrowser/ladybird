@@ -112,7 +112,8 @@ pub(super) fn transform_uses_locale(transform: u8) -> bool {
 }
 
 /// Enrolls the text under `root` whose casing, small capitals or loose line breaking depends on its language, and answers
-/// whether there was any. This only enrolls text; source views are requested after DOM language invalidation completes.
+/// whether there is any text under `root` at all, as the language of every text selects the OpenType language system it
+/// is shaped in. This only enrolls text; source views are requested after DOM language invalidation completes.
 pub(crate) fn enroll_text_after_language_change(arena: &mut LayoutNodeArena, root: NodeSlotId) -> bool {
     let depends_on_language = |arena: &LayoutNodeArena, node: NodeSlotId| {
         if !super::node_facts::kind_is_text(arena.data(node).kind.get()) {
@@ -131,9 +132,11 @@ pub(crate) fn enroll_text_after_language_change(arena: &mut LayoutNodeArena, roo
             })
     };
     let mut enrolled = Vec::new();
+    let has_text;
     {
         let arena: &LayoutNodeArena = arena;
         if super::node_facts::kind_is_text(arena.data(root).kind.get()) {
+            has_text = true;
             enrolled.extend(
                 arena
                     .text_fragments(root)
@@ -143,17 +146,22 @@ pub(crate) fn enroll_text_after_language_change(arena: &mut LayoutNodeArena, roo
                     .filter(|&node| depends_on_language(arena, node)),
             );
         } else {
+            let mut found_text = false;
             arena.for_each_node_in_layout_subtree_in_pre_order(root, |node| {
+                if super::node_facts::kind_is_text(arena.data(node).kind.get()) {
+                    found_text = true;
+                }
                 if depends_on_language(arena, node) {
                     enrolled.push(node);
                 }
             });
+            has_text = found_text;
         }
     }
     for &node in &enrolled {
         arena.enroll_text_node_for_content_sync(node);
     }
-    !enrolled.is_empty()
+    has_text
 }
 
 #[derive(Clone, PartialEq)]
@@ -173,6 +181,8 @@ pub(crate) struct TextChunkCacheKey {
     /// font of a chunk.
     pub(crate) frozen_font_list_fill_generation: u32,
     pub(crate) splits_at_orientation_changes: bool,
+    /// Whether shaping keeps chunks independent of each other depends on the language they're shaped in.
+    pub(crate) shaping_language: libgfx_rust::text_layout::ShapingLanguage,
 }
 
 pub(crate) struct CachedTextChunks {
@@ -714,6 +724,7 @@ mod tests {
             frozen_font_list: crate::css::style::pointer_key::PointerLookup::new(&frozen_font_list, ()),
             frozen_font_list_fill_generation: 0,
             splits_at_orientation_changes: false,
+            shaping_language: Default::default(),
         };
         let mut memos = TextMemos::default();
         memos.cover_text_states(1);
@@ -733,6 +744,38 @@ mod tests {
             assert!(std::sync::Arc::ptr_eq(&chunks, &hit));
             previous = chunks;
         }
+    }
+
+    #[test]
+    fn text_chunk_cache_keeps_independent_chunks_apart_by_shaping_language() {
+        use crate::layout::text_chunker::{ChunkedText, LineBreakLanguage};
+        use libgfx_rust::text_layout::ShapingLanguage;
+        let content = content("fi", 0, 2, Vec::new());
+        let frozen_font_list =
+            libgfx_rust::font::FrozenFontListRef::new(std::sync::Arc::new(libgfx_rust::font::FrozenFontList::empty()));
+        let mut key = TextChunkCacheKey {
+            should_wrap_lines: true,
+            should_respect_linebreaks: false,
+            white_space_collapse: 0,
+            word_break: 0,
+            line_break: crate::css::css_enums::line_break::AUTO,
+            line_break_language: LineBreakLanguage::Other,
+            case_language: libgfx_rust::font::CaseLanguage::Default,
+            breaks_after_soft_hyphen: true,
+            font_variant_emoji: 0,
+            frozen_font_list: crate::css::style::pointer_key::PointerLookup::new(&frozen_font_list, ()),
+            frozen_font_list_fill_generation: 0,
+            splits_at_orientation_changes: false,
+            shaping_language: ShapingLanguage::from_tag(&"tr".encode_utf16().collect::<Vec<_>>()),
+        };
+        let mut memos = TextMemos::default();
+        memos.cover_text_states(1);
+        let turkish = memos.text_chunks(0, content.rendered(), &key, None, ChunkedText::default);
+        turkish.note_independent_chunks_for_spacing(0.0, 0.0);
+        key.shaping_language = ShapingLanguage::from_tag(&"en".encode_utf16().collect::<Vec<_>>());
+        let english = memos.text_chunks(0, content.rendered(), &key, None, ChunkedText::default);
+        assert!(!std::sync::Arc::ptr_eq(&turkish, &english));
+        assert!(!english.has_independent_chunks_for_spacing(0.0, 0.0));
     }
 
     #[test]
@@ -774,6 +817,7 @@ mod tests {
             frozen_font_list: crate::css::style::pointer_key::PointerLookup::new(&frozen_font_list, ()),
             frozen_font_list_fill_generation: 0,
             splits_at_orientation_changes: false,
+            shaping_language: Default::default(),
         };
         let chunk = TextChunk {
             start: 0,

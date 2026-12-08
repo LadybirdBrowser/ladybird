@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<style>
+@font-face {
+    font-family: Libertine;
+    src: url(../wpt-import/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff);
+}
+div {
+    font: 32px Libertine;
+    width: 100px;
+    word-break: break-all;
+}
+.unligated {
+    font-feature-settings: "liga" 0;
+}
+</style>
+<div>x<span class="unligated">fififififififififi</span></div>
+<div>x<span>fififififififififi</span></div>

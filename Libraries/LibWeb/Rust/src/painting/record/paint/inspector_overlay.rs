@@ -520,6 +520,7 @@ fn shape_overlay_label<O: Observer>(
         0.0,
         0.0,
         0.0,
+        libgfx_rust::text_layout::ShapingLanguage::default(),
     );
     let blob_bounds = libgfx_rust::text_layout::glyph_run_bounding_box(device_font, shaped.glyphs(), 1.0);
     let device_ascent = device_font.facts().ascent;

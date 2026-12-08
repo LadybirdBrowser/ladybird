@@ -13,7 +13,7 @@ use libgfx_rust::font::{
     code_point_extends_emoji_sequence, emoji_presentation_for_code_point,
 };
 use libgfx_rust::path::{GlyphRun, Path};
-use libgfx_rust::text_layout::{GlyphBuffer, TextType, shape_text as shape_text_in_font};
+use libgfx_rust::text_layout::{GlyphBuffer, ShapingLanguage, TextType, shape_text as shape_text_in_font};
 use libgfx_rust::{AffineTransform, FloatPoint};
 
 use super::context::multiply_transforms;
@@ -65,7 +65,15 @@ pub(crate) fn shape_text(
 
     let mut last_position = baseline_start;
     let mut add_run = |text: &[u16], font: &FontHandle| {
-        let shaped = shape_text_in_font(font, text, TextType::Common, 0.0, letter_spacing, word_spacing);
+        let shaped = shape_text_in_font(
+            font,
+            text,
+            TextType::Common,
+            0.0,
+            letter_spacing,
+            word_spacing,
+            ShapingLanguage::default(),
+        );
         let width = shaped.width();
         let mut glyphs = shaped.into_glyphs();
         if last_position.x != 0.0 || last_position.y != 0.0 {

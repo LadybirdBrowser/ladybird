@@ -405,6 +405,7 @@ impl FontHandle {
             0.0,
             crate::text_layout::JoiningContext::default(),
             false,
+            crate::text_layout::ShapingLanguage::default(),
         )
     }
 

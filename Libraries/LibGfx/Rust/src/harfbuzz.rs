@@ -262,6 +262,9 @@ mod ffi {
         );
         pub fn hb_buffer_set_script(buffer: *mut HbBuffer, script: u32);
         pub fn hb_buffer_set_direction(buffer: *mut HbBuffer, direction: u32);
+        pub fn hb_buffer_set_language(buffer: *mut HbBuffer, language: *const c_void);
+        pub fn hb_language_from_string(text: *const u8, length: c_int) -> *const c_void;
+        pub fn hb_ot_tag_to_language(tag: u32) -> *const c_void;
         pub fn hb_buffer_get_direction(buffer: *const HbBuffer) -> u32;
         pub fn hb_buffer_guess_segment_properties(buffer: *mut HbBuffer);
         pub fn hb_buffer_get_glyph_infos(buffer: *mut HbBuffer, length: *mut c_uint) -> *mut HbGlyphInfo;
