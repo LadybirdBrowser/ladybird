@@ -877,14 +877,15 @@ impl Demuxer for LiveDemuxer {
             return Ok(tracks);
         }
 
-        let mut state = self.lock();
-        while self.track_type == TrackType::Video
-            && !state.video_track_is_known
-            && !state.ended
-            && !self.aborted.load(Ordering::SeqCst)
-        {
-            state = self.data_changed.wait(state).unwrap();
-        }
+        let state = self
+            .data_changed
+            .wait_while(self.lock(), |state| {
+                self.track_type == TrackType::Video
+                    && !state.video_track_is_known
+                    && !state.ended
+                    && !self.aborted.load(Ordering::SeqCst)
+            })
+            .unwrap();
         tracks.push(state.track.clone());
         Ok(tracks)
     }
