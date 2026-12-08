@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Fail
+Fail	window.stop() stops a cross-document navigation started in navigateerror
+Fail	document.open() stops a cross-document navigation started in navigateerror
