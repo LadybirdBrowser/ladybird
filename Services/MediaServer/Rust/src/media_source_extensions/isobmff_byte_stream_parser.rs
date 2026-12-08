@@ -18,8 +18,7 @@ use libmedia_rust::containers::isobmff::boxes::{
 use libmedia_rust::containers::isobmff::fragment_sample_iterator::FragmentSampleIterator;
 use libmedia_rust::containers::isobmff::reader::{IterationDecision, Reader};
 use libmedia_rust::containers::isobmff::streamer::Streamer;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::decoder_try_alloc;
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_stream::MediaStreamCursor;
 use libmedia_rust::track::Track;
@@ -170,10 +169,7 @@ fn read_sample(
         index: sample.sample_description_index,
     };
     if *active_description != current_sample_description {
-        let mut copy = Vec::new();
-        decoder_try_alloc!(copy.try_reserve_exact(sample_entry.codec_initialization_data.len()));
-        copy.extend_from_slice(&sample_entry.codec_initialization_data);
-        new_codec_configuration = Some(copy.into_boxed_slice());
+        new_codec_configuration = Some(try_copy_bytes(&sample_entry.codec_initialization_data)?);
     }
     *active_description = current_sample_description;
 

@@ -140,6 +140,22 @@ macro_rules! decoder_try_alloc {
     };
 }
 
+#[track_caller]
+pub fn try_copy_bytes(bytes: &[u8]) -> DecoderErrorOr<Box<[u8]>> {
+    let mut copy = Vec::new();
+    decoder_try_alloc!(copy.try_reserve_exact(bytes.len()));
+    copy.extend_from_slice(bytes);
+    Ok(copy.into_boxed_slice())
+}
+
+#[track_caller]
+pub fn try_zeroed_bytes(size: usize) -> DecoderErrorOr<Box<[u8]>> {
+    let mut bytes = Vec::new();
+    decoder_try_alloc!(bytes.try_reserve_exact(size));
+    bytes.resize(size, 0);
+    Ok(bytes.into_boxed_slice())
+}
+
 impl fmt::Display for DecoderErrorCategory {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(decoder_error_category_to_string(*self))

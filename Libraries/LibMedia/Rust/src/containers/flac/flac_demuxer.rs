@@ -11,8 +11,7 @@ use crate::codecs::flac;
 use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
 use crate::containers::cached_byte_ranges::{self, CachedByteRange, CachedByteRanges, CachedRange, CachedRangeChange};
-use crate::decoder_error::{DecoderErrorCategory, DecoderErrorOr};
-use crate::decoder_try_alloc;
+use crate::decoder_error::{DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::demuxer::{
     self, CursorTrackControl, Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackControl, DemuxerTrackReader,
     ScanStateChangeHandler,
@@ -520,11 +519,7 @@ impl DemuxerTrackReader for FLACTrackReader {
         let mut codec_configuration: Option<Box<[u8]>> = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let codec_initialization_data = self.reader.codec_initialization_data();
-            let mut configuration = Vec::new();
-            decoder_try_alloc!(configuration.try_reserve_exact(codec_initialization_data.len()));
-            configuration.extend_from_slice(codec_initialization_data);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(self.reader.codec_initialization_data())?);
         }
 
         let timestamp =
