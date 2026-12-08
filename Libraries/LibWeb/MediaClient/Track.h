@@ -9,47 +9,54 @@
 #include <AK/ByteString.h>
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
-#include <LibWeb/Export.h>
+#include <AK/Utf16View.h>
 #include <LibWeb/MediaClient/Forward.h>
+#include <LibWeb/MediaClient/RustFFI.h>
 
 namespace MediaClient {
 
-// A track of a playback, which the client in Rust describes.
-class WEB_API Track {
+// A track of a playback, as the client in Rust describes it.
+class Track {
 public:
-    // Takes the track over.
-    static Track adopt(RustFFI::Track*);
-    static Track copy_of(RustFFI::Track const&);
+    static Track from_ffi(RustFFI::FfiTrack const& track)
+    {
+        auto string_from_code_units = [](ReadonlySpan<u16> code_units) {
+            return Utf16String::from_utf16(Utf16View { reinterpret_cast<char16_t const*>(code_units.data()), code_units.size() });
+        };
+        Track result;
+        result.m_identifier = track.identifier;
+        result.m_type = track.type;
+        result.m_kind = track.kind;
+        result.m_label = string_from_code_units(track.label);
+        result.m_language = string_from_code_units(track.language);
+        result.m_video_data = { .pixel_width = track.video_pixel_width, .pixel_height = track.video_pixel_height };
+        return result;
+    }
 
-    Track(Track const&);
-    Track(Track&&);
-    Track& operator=(Track const&);
-    Track& operator=(Track&&);
-    ~Track();
+    bool operator==(Track const& other) const { return m_type == other.m_type && m_identifier == other.m_identifier; }
 
-    bool operator==(Track const&) const;
-
-    u64 identifier() const;
-    TrackType type() const;
+    u64 identifier() const { return m_identifier; }
+    TrackType type() const { return m_type; }
     // A libmedia_rust::track::Kind.
-    u8 kind() const;
-    Utf16String label() const;
-    Utf16String language() const;
+    u8 kind() const { return to_underlying(m_kind); }
+    Utf16String const& label() const { return m_label; }
+    Utf16String const& language() const { return m_language; }
 
     struct VideoData {
         u64 pixel_width { 0 };
         u64 pixel_height { 0 };
     };
-    VideoData video_data() const;
-
-    RustFFI::Track const& rust_track() const { return *m_track; }
-    // Hands the track over to Rust.
-    RustFFI::Track* leak_rust_track() &&;
+    VideoData video_data() const { return m_video_data; }
 
 private:
-    explicit Track(RustFFI::Track*);
+    Track() = default;
 
-    RustFFI::Track* m_track { nullptr };
+    u64 m_identifier { 0 };
+    TrackType m_type { TrackType::Unknown };
+    RustFFI::Kind m_kind { RustFFI::Kind::None };
+    Utf16String m_label;
+    Utf16String m_language;
+    VideoData m_video_data;
 };
 
 // A Media::DecoderError, as the client reports it.

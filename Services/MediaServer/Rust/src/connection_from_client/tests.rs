@@ -23,6 +23,7 @@ use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekMode;
+use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use std::sync::MutexGuard;
 
 // The Browser's or a renderer's end of a connection, which sends what a test scripts and takes what the server
@@ -321,7 +322,7 @@ fn a_media_stream_plays_to_its_end_with_reports_carrying_seek_request_ids() {
     renderer.post(messages::SetAudioTrackEnabled {
         session_id: 1,
         seek_request_id: 1,
-        track: audio_track,
+        track_identifier: audio_track.identifier() as u64,
         enabled: true,
         resume_ended_playback: false,
     });
@@ -368,6 +369,94 @@ fn a_media_stream_plays_to_its_end_with_reports_carrying_seek_request_ids() {
     });
     assert!(reports_after_the_seek.len() >= 2);
     assert!(reports_after_the_seek.contains(&PlaybackState::Playing));
+}
+
+#[test]
+fn requests_for_a_track_that_a_session_does_not_have_change_nothing_but_the_applied_seek_request() {
+    let _installed_decoders = install_decoders();
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (client_id, mut renderer) = server.connect_renderer(&controller_peer);
+
+    create_playback_session(&renderer, 1);
+    renderer.post(messages::CreateMediaStream { stream_id: 2 });
+    renderer.post(messages::AddMediaStreamSource {
+        session_id: 1,
+        stream_id: 2,
+    });
+    let data = read_test_file("Ogg/sine_opus_1005ms.ogg");
+    renderer.post(messages::SetMediaStreamExpectedSize {
+        stream_id: 2,
+        size: data.len() as u64,
+    });
+    renderer.post(messages::AddMediaStreamChunk {
+        stream_id: 2,
+        offset: 0,
+        data,
+    });
+    renderer.post(messages::CloseMediaStream { stream_id: 2 });
+    let audio_track = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionMediaSourceAdded(added) => Some(added.audio_tracks[0].clone()),
+        ClientMessage::PlaybackSessionMediaStreamSourceFailed(failed) => {
+            panic!("The source failed: {}", failed.error.description())
+        }
+        _ => None,
+    });
+    let audio_track_identifier = audio_track.identifier() as u64;
+    let unknown_track_identifier = audio_track_identifier + 1000;
+
+    let wait_for_report_of = |renderer: &mut RendererPeer, seek_request_id: u64| {
+        renderer.wait_for(&server.event_loop, |message| match message {
+            ClientMessage::PlaybackSessionStateChanged(changed)
+                if changed.applied_seek_request_id == seek_request_id =>
+            {
+                Some(changed.state)
+            }
+            _ => None,
+        })
+    };
+
+    renderer.post(messages::SetAudioTrackEnabled {
+        session_id: 1,
+        seek_request_id: 1,
+        track_identifier: unknown_track_identifier,
+        enabled: true,
+        resume_ended_playback: false,
+    });
+    wait_for_report_of(&mut renderer, 1);
+    renderer.post(messages::SetAudioTrackEnabled {
+        session_id: 1,
+        seek_request_id: 2,
+        track_identifier: unknown_track_identifier,
+        enabled: false,
+        resume_ended_playback: false,
+    });
+    wait_for_report_of(&mut renderer, 2);
+    // The session has no video track at all, so neither the audio track's identifier nor an unknown one finds one.
+    for (seek_request_id, track_identifier) in [(3, unknown_track_identifier), (4, audio_track_identifier)] {
+        renderer.post(messages::ReserveVideoSink {
+            session_id: 1,
+            seek_request_id,
+            track_identifier,
+            handle: VideoSinkHandle::new(u64::MAX - seek_request_id),
+            resume_ended_playback: false,
+        });
+        wait_for_report_of(&mut renderer, seek_request_id);
+    }
+    let connection = CONNECTIONS.with_borrow(|connections| connections.get(&client_id).cloned());
+    let session = connection.unwrap().find_playback_session(1).unwrap();
+    assert!(!session.manager().track_is_enabled(&session.manager().audio_tracks()[0]));
+
+    // The session still takes requests for the track that it has.
+    renderer.post(messages::SetAudioTrackEnabled {
+        session_id: 1,
+        seek_request_id: 5,
+        track_identifier: audio_track_identifier,
+        enabled: true,
+        resume_ended_playback: false,
+    });
+    wait_for_report_of(&mut renderer, 5);
+    assert!(session.manager().track_is_enabled(&session.manager().audio_tracks()[0]));
 }
 
 #[test]

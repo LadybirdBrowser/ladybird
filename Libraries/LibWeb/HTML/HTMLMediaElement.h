@@ -353,7 +353,7 @@ private:
     void update_ended_attribute();
 
     void update_volume();
-    void attach_selected_video_track_sink(MediaClient::Track const&);
+    void attach_selected_video_track_sink(u64 track_identifier);
     void update_playback_of_audio_track(AudioTrack const&, bool enabled);
     void select_video_track(GC::Ptr<VideoTrack>);
 
