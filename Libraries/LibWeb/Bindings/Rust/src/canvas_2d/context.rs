@@ -170,11 +170,12 @@ fn empty_path() -> Path {
 }
 
 /// The paint of a draw with the style in a context of the color space, with the image of a pattern added to the stream
-/// of the recorder.
+/// of the recorder. A pattern samples its image smoothly where the context has image smoothing enabled.
 pub(crate) fn paint_of<'a>(
     recorder: &CanvasRecorder,
     style: &'a FillOrStrokeStyle,
     color_space: PredefinedColorSpace,
+    image_smoothing_enabled: bool,
 ) -> Paint<'a> {
     match style {
         FillOrStrokeStyle::Color(color) => Paint::Color(color.in_color_space),
@@ -184,6 +185,7 @@ pub(crate) fn paint_of<'a>(
             image: pattern.image().map(|frame| recorder.add_image_frame(frame)),
             repetition: pattern.repetition(),
             transform: pattern.transform(),
+            smoothing_enabled: image_smoothing_enabled,
         },
     }
 }
@@ -799,7 +801,12 @@ impl ContextState {
         {
             let state = self.drawing_state();
             self.record_draw(&state, |recorder, compositing| {
-                let paint = paint_of(recorder, &state.fill_style, self.context_attributes.color_space);
+                let paint = paint_of(
+                    recorder,
+                    &state.fill_style,
+                    self.context_attributes.color_space,
+                    state.image_smoothing_enabled,
+                );
                 recorder.fill_path(path, &paint, winding_rule, compositing);
             });
         }
@@ -830,7 +837,12 @@ impl ContextState {
                 dash_offset: state.line_dash_offset,
             };
             self.record_draw(&state, |recorder, compositing| {
-                let paint = paint_of(recorder, &state.stroke_style, self.context_attributes.color_space);
+                let paint = paint_of(
+                    recorder,
+                    &state.stroke_style,
+                    self.context_attributes.color_space,
+                    state.image_smoothing_enabled,
+                );
                 recorder.stroke_path(path, &paint, &stroke, compositing);
             });
         }
