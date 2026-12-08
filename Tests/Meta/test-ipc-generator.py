@@ -789,6 +789,19 @@ class TestIPCRustGenerator(unittest.TestCase):
         for absent in ["Handler", "::libipc_rust::Endpoint", "SyncMessage"]:
             self.assertNotIn(absent, generated)
 
+    def test_whole_endpoints_are_generated_whatever_their_messages_name_rust_for(self) -> None:
+        contents = (
+            "endpoint Test { [RustReceiver] update(u32 value) =| [RustSender] query() => (u32 value) other() =| }"
+        )
+        output = io.StringIO()
+        build_rust(output, parse(contents), whole_endpoints=True)
+        generated = output.getvalue()
+        unmarked = self.generate(contents.replace("[RustReceiver] ", "").replace("[RustSender] ", ""))
+        self.assertEqual(generated, unmarked)
+        self.assertIn("pub trait Handler {", generated)
+        self.assertIn("Message::Other(message) => {", generated)
+        self.assertNotIn("Stub", generated)
+
     def test_utf8_is_validated_on_requests_and_responses(self) -> None:
         for cpp_type, expression in [
             ("ByteString", "&self.text.0"),

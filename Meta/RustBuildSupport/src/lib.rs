@@ -163,6 +163,21 @@ fn place(source: &Path, destination: &Path) {
 pub fn generate_ipc_rust_modules(
     definitions: impl IntoIterator<Item = (PathBuf, PathBuf)>,
 ) -> Result<(), Box<dyn Error>> {
+    generate_ipc_rust_modules_with_arguments(definitions, &[])
+}
+
+// Like generate_ipc_rust_modules(), but with every message and the handler of each endpoint, whatever the messages'
+// Rust attributes say, for a crate that owns its connections in Rust.
+pub fn generate_whole_ipc_rust_modules(
+    definitions: impl IntoIterator<Item = (PathBuf, PathBuf)>,
+) -> Result<(), Box<dyn Error>> {
+    generate_ipc_rust_modules_with_arguments(definitions, &["--rust-whole-endpoints"])
+}
+
+fn generate_ipc_rust_modules_with_arguments(
+    definitions: impl IntoIterator<Item = (PathBuf, PathBuf)>,
+    arguments: &[&str],
+) -> Result<(), Box<dyn Error>> {
     let generator = source_root().join("Meta/Generators/generate_ipc_definitions.py");
     println!("cargo:rerun-if-changed={}", generator.display());
     // NB: The generator imports these from Meta/Utils.
@@ -183,6 +198,7 @@ pub fn generate_ipc_rust_modules(
             .arg(&definition)
             .arg("--rust-output")
             .arg(&module)
+            .args(arguments)
             .status()?;
         if !status.success() {
             return Err(format!("IPC generator failed for {}", definition.display()).into());
