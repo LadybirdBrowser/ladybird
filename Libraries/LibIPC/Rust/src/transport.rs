@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use ak::error::ErrorOr;
 use ak::time::MonotonicTime;
 
 pub use crate::receive_queue::ReceivedMessage;
@@ -33,6 +34,8 @@ pub type Transport = TransportMachPort;
 pub type Transport = TransportSocket;
 #[cfg(windows)]
 pub type Transport = TransportWindows;
+
+pub type TransportCallback = Box<dyn FnOnce(ErrorOr<Transport>) + Send>;
 
 /// What the IO thread shows every message that arrives, before the transport's owner gets to see it, and empty bytes
 /// once the peer is gone.

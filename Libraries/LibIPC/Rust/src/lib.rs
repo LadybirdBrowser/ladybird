@@ -46,6 +46,7 @@ mod shared_memory;
 mod socket;
 pub mod transport;
 mod transport_handle;
+pub mod transport_handle_ffi;
 #[cfg(target_vendor = "apple")]
 mod transport_mach_port;
 #[cfg(all(unix, not(target_vendor = "apple")))]
