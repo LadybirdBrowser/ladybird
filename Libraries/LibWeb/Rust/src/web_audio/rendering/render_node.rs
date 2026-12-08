@@ -19,6 +19,8 @@ pub struct RenderContext {
     pub sample_rate: f64,
     pub quantum_size: usize,
     pub quantum_start_frame: u64,
+    // False for a real-time render, which holds a lock that the control thread takes to open an output.
+    pub may_wait_for_control_thread: bool,
 }
 
 impl RenderContext {

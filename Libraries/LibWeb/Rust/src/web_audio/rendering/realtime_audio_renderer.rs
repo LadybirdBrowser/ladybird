@@ -6,7 +6,6 @@
  */
 
 #![allow(clippy::needless_range_loop, clippy::manual_memcpy)]
-use std::cell::UnsafeCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, Mutex};
@@ -74,9 +73,10 @@ impl OutputAnchor {
     }
 }
 
-// State below is only used on the audio thread, except that the device configuration is recorded on the control
-// thread after stream creation, before the first data request callback can run.
+// The control thread reconfigures it for each stream it opens, possibly while an older stream's callback still runs.
 struct RenderState {
+    // Counts the streams opened. A callback renders only while its stream is the latest.
+    output_generation: u64,
     graph: RenderGraph,
     device_bus: Option<Box<AudioBus>>,
     device_channel_count: usize,
@@ -104,12 +104,9 @@ pub struct RealtimeAudioRenderer {
     shutting_down: AtomicBool,
     output_anchor: OutputAnchor,
     device_sample_rate: AtomicU32,
-    state: UnsafeCell<RenderState>,
+    state: Mutex<RenderState>,
 }
 
-// SAFETY: Only the audio thread mutates render state after the suspended stream's device configuration is recorded.
-unsafe impl Send for RealtimeAudioRenderer {}
-unsafe impl Sync for RealtimeAudioRenderer {}
 impl RealtimeAudioRenderer {
     pub fn new(
         queue: Arc<ControlMessageQueue>,
@@ -132,7 +129,8 @@ impl RealtimeAudioRenderer {
             shutting_down: AtomicBool::new(false),
             output_anchor: OutputAnchor::default(),
             device_sample_rate: AtomicU32::new(0),
-            state: UnsafeCell::new(RenderState {
+            state: Mutex::new(RenderState {
+                output_generation: 0,
                 graph: RenderGraph::default(),
                 device_bus: None,
                 device_channel_count: 0,
@@ -152,9 +150,12 @@ impl RealtimeAudioRenderer {
 
     pub fn start_rendering(self: &Arc<Self>) {
         assert!(self.playback_stream.lock().unwrap().is_none());
-        unsafe { &mut *self.state.get() }
-            .graph
-            .set_destination(self.destination_node_id);
+        let output_generation = {
+            let mut state = self.state.lock().unwrap();
+            state.graph.set_destination(self.destination_node_id);
+            state.output_generation += 1;
+            state.output_generation
+        };
 
         // The stream is created in a suspended state so the device configuration can be recorded before the first data
         // request callback runs on the audio thread.
@@ -165,8 +166,7 @@ impl RealtimeAudioRenderer {
             TARGET_LATENCY_MS,
             Arc::clone(&self.output_session),
             Box::new(move |buffer, buffer_starts_playing_at| {
-                // SAFETY: The stream calls this on one thread at a time, the only one that uses the render state.
-                unsafe { filling_renderer.fill_output_buffer(buffer, buffer_starts_playing_at.nanoseconds()) }
+                filling_renderer.fill_output_buffer(output_generation, buffer, buffer_starts_playing_at.nanoseconds())
             }),
             Box::new(move |stream| {
                 let Ok(stream) = stream else {
@@ -189,18 +189,22 @@ impl RealtimeAudioRenderer {
             stream.discard_buffer_and_suspend(ignore_completion());
             return;
         }
-        let state = unsafe { &mut *self.state.get() };
-        if state.device_channel_count != channel_count {
-            state.pending_samples.clear();
-            state.playhead = 0.;
-        }
-        state.device_channel_count = channel_count;
-        self.device_sample_rate.store(sample_rate, Ordering::Relaxed);
-        state.device_bus = Some(Box::new(AudioBus::new(channel_count, self.quantum_size)));
+        let device_bus = Some(Box::new(AudioBus::new(channel_count, self.quantum_size)));
+        let replaced_device_bus = {
+            let mut state = self.state.lock().unwrap();
+            if state.device_channel_count != channel_count {
+                state.pending_samples.clear();
+                state.playhead = 0.;
+            }
+            state.device_channel_count = channel_count;
+            self.device_sample_rate.store(sample_rate, Ordering::Relaxed);
 
-        // When the device sample rate differs from the context's, the rendered audio is resampled by advancing
-        // through the rendered frames at this rate.
-        state.playhead_step = f64::from(self.sample_rate) / f64::from(sample_rate);
+            // When the device sample rate differs from the context's, the rendered audio is resampled by advancing
+            // through the rendered frames at this rate.
+            state.playhead_step = f64::from(self.sample_rate) / f64::from(sample_rate);
+            std::mem::replace(&mut state.device_bus, device_bus)
+        };
+        drop(replaced_device_bus);
         *self.playback_stream.lock().unwrap() = Some(Arc::clone(&stream));
         if !self.suspended.load(Ordering::SeqCst) {
             stream.resume(ignore_completion());
@@ -265,9 +269,18 @@ impl RealtimeAudioRenderer {
         }
     }
 
-    unsafe fn fill_output_buffer(self: &Arc<Self>, buffer: &mut [f32], buffer_starts_playing_at: i64) -> usize {
-        let state = unsafe { &mut *self.state.get() };
-        if self.shutting_down.load(Ordering::SeqCst) || state.device_channel_count == 0 {
+    fn fill_output_buffer(
+        self: &Arc<Self>,
+        output_generation: u64,
+        buffer: &mut [f32],
+        buffer_starts_playing_at: i64,
+    ) -> usize {
+        let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
+        if state.output_generation != output_generation
+            || self.shutting_down.load(Ordering::SeqCst)
+            || state.device_channel_count == 0
+        {
             return 0;
         }
         let channel_count = state.device_channel_count;
@@ -314,6 +327,7 @@ impl RealtimeAudioRenderer {
             sample_rate: f64::from(self.sample_rate),
             quantum_size: self.quantum_size,
             quantum_start_frame: self.frames_rendered.load(Ordering::SeqCst),
+            may_wait_for_control_thread: false,
         };
         state.graph.render_quantum(&context);
 

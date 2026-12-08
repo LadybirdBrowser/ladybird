@@ -73,6 +73,7 @@ impl NodeProcessor for ScriptProcessorRenderNode {
                 return;
             }
             if self.block_is_owned {
+                assert!(context.may_wait_for_control_thread || !config.waits_for_processing);
                 self.pipe
                     .hand_block_to_control_thread(self.block, self.block_start_frame);
             }
