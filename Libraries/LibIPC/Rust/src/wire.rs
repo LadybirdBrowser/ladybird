@@ -682,6 +682,8 @@ impl Decode for File {
 pub trait EndpointMessage: Encode {
     const ENDPOINT_MAGIC: u32;
     const MESSAGE_ID: i32;
+    /// The type of the endpoint that the message belongs to.
+    type Endpoint;
 
     fn encode_message(self) -> Result<(Vec<u8>, Vec<Attachment>), EncodeError>
     where
@@ -698,6 +700,21 @@ pub trait EndpointMessage: Encode {
 /// A synchronous message, and the message that answers it.
 pub trait SyncMessage: EndpointMessage {
     type Response: EndpointMessage + Decode;
+}
+
+/// An endpoint that Rust alone speaks: the messages it receives, and what handles them.
+pub trait Endpoint: 'static {
+    const MAGIC: u32;
+    type Message;
+    type Handler: ?Sized;
+
+    /// Decodes a message of this endpoint, allowing unused bytes and attachments as C++ does.
+    fn decode(bytes: &[u8], attachments: Vec<Attachment>) -> Result<Self::Message, DecodeError>;
+
+    /// Answers with the encoded response of a synchronous message.
+    fn handle(handler: &mut Self::Handler, message: Self::Message) -> Result<Option<EncodedMessage>, DispatchError>;
+
+    fn peer_disconnected(handler: &mut Self::Handler);
 }
 
 /// Reads the endpoint magic number and message ID that a message starts with.
