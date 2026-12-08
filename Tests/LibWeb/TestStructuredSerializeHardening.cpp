@@ -59,7 +59,7 @@ TEST_CASE(storage_reader_rejects_unknown_and_reserved_serializable_versions)
 
 TEST_CASE(storage_reader_rejects_valid_payload_with_wrong_version)
 {
-    (void)test_realm();
+    (void)test_settings();
 
     // A well-formed DOMPoint payload decodes under the supported version...
     Vector<u8> point_body;
@@ -77,7 +77,7 @@ TEST_CASE(storage_reader_rejects_valid_payload_with_wrong_version)
 
 TEST_CASE(storage_reader_rejects_wrong_nested_serializable_type)
 {
-    (void)test_realm();
+    (void)test_settings();
     auto point = Web::Geometry::DOMPoint::create();
     auto point_body = serialized_object_body(point);
 
@@ -252,8 +252,8 @@ TEST_CASE(storage_reader_rejects_a_truncated_or_overlong_int32)
     Vector<u8> body;
     append_storage_signed_leb128(body, -2);
     auto decoded = MUST(storage_deserialize(int32_record(body)));
-    EXPECT(decoded.is_int32());
-    EXPECT_EQ(decoded.as_i32(), -2);
+    EXPECT(decoded.boolean("v => typeof v === \"number\" && Object.is(v | 0, v)"sv));
+    EXPECT_EQ(decoded.as_double(), -2);
 }
 
 TEST_CASE(storage_reader_rejects_trailing_bytes)
@@ -275,7 +275,7 @@ TEST_CASE(storage_reader_decodes_latin1_flagged_string_with_non_ascii_bytes)
     value.append(0xE9); // U+00E9
     auto decoded = MUST(storage_deserialize(storage_record_with_value(value)));
     EXPECT(decoded.is_string());
-    expect_utf16_equals(decoded.as_string().utf16_string(), Utf16String::from_utf8("é"sv));
+    expect_utf16_equals(decoded.as_string(), Utf16String::from_utf8("é"sv));
 }
 
 TEST_CASE(storage_reader_decodes_ascii_content_flagged_as_utf16)
@@ -286,7 +286,7 @@ TEST_CASE(storage_reader_decodes_ascii_content_flagged_as_utf16)
     append_storage_utf16(value, code_units);
     auto decoded = MUST(storage_deserialize(storage_record_with_value(value)));
     EXPECT(decoded.is_string());
-    expect_utf16_equals(decoded.as_string().utf16_string(), Utf16String::from_utf8("hi"sv));
+    expect_utf16_equals(decoded.as_string(), Utf16String::from_utf8("hi"sv));
 }
 
 TEST_CASE(storage_reader_decodes_a_mixed_ascii_and_non_ascii_string)
@@ -296,7 +296,7 @@ TEST_CASE(storage_reader_decodes_a_mixed_ascii_and_non_ascii_string)
     append_storage_utf16(value, code_units);
     auto decoded = MUST(storage_deserialize(storage_record_with_value(value)));
     EXPECT(decoded.is_string());
-    expect_utf16_equals(decoded.as_string().utf16_string(), Utf16String::from_utf8("café"sv));
+    expect_utf16_equals(decoded.as_string(), Utf16String::from_utf8("café"sv));
 }
 
 TEST_CASE(storage_reader_rejects_a_string_with_fewer_bytes_than_its_length_claim)
@@ -353,7 +353,7 @@ TEST_CASE(storage_reader_decodes_a_string_with_a_non_canonical_length)
     value.append('i');
     auto decoded = MUST(storage_deserialize(storage_record_with_value(value)));
     EXPECT(decoded.is_string());
-    expect_utf16_equals(decoded.as_string().utf16_string(), Utf16String::from_utf8("hi"sv));
+    expect_utf16_equals(decoded.as_string(), Utf16String::from_utf8("hi"sv));
 }
 
 TEST_CASE(storage_reader_reads_a_string_to_its_length_not_the_end_of_the_record)

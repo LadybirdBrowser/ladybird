@@ -8,8 +8,7 @@
 
 #include <LibCore/DirIterator.h>
 #include <LibCore/File.h>
-#include <LibJS/Runtime/Error.h>
-#include <LibJS/Runtime/TypedArray.h>
+#include <LibJS/Forward.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 
 static constexpr auto corpus_directory = "test-inputs/structured-serialize-corpus"sv;
@@ -178,11 +177,11 @@ static Vector<CorpusEntry> build_corpus_entries()
     add("value-array-buffer-view"_string, array_buffer_view_record("Float64Array"sv, BackingBuffer::Fixed, 16, 16, 0, 2));
     add("view-DataView"_string, array_buffer_view_record("DataView"sv, BackingBuffer::Fixed, 8, 8, 0));
 
-#define __JS_ENUMERATE(ClassName, snake_name, PrototypeName, ConstructorName, Type)                                    \
-    {                                                                                                                  \
-        auto element_size = static_cast<u32>(MUST(JS::ClassName::create(test_realm(), 0))->element_size());            \
-        add(MUST(String::formatted("view-{}", #ClassName##sv)),                                                        \
-            array_buffer_view_record(#ClassName##sv, BackingBuffer::Fixed, element_size * 2, element_size * 2, 0, 2)); \
+#define __JS_ENUMERATE(ClassName, snake_name, PrototypeName, ConstructorName, Type)                                            \
+    {                                                                                                                          \
+        auto element_size = static_cast<u32>(evaluate_for_testing(test_settings(), #ClassName ".BYTES_PER_ELEMENT"sv).number); \
+        add(MUST(String::formatted("view-{}", #ClassName##sv)),                                                                \
+            array_buffer_view_record(#ClassName##sv, BackingBuffer::Fixed, element_size * 2, element_size * 2, 0, 2));         \
     }
     JS_ENUMERATE_TYPED_ARRAYS
 #undef __JS_ENUMERATE

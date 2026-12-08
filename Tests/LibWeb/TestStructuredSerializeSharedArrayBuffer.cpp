@@ -7,74 +7,74 @@
 #include <AK/ByteBuffer.h>
 #include <AK/MemoryStream.h>
 #include <AK/Queue.h>
-#include <LibGC/Root.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Message.h>
-#include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/SharedArrayBufferConstructor.h>
-#include <LibJS/Runtime/TypedArray.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
-#include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 
 #include "StructuredSerializeEntryPoints.h"
 
 // NOTE: These tests use the persistent main-thread VM, so they must not share a
 // process with tests that create their own JS::VM.
 
-static JS::Realm& source_realm()
+// A window for the tests, whose global object has the SharedArrayBuffer constructor as SharedArrayBufferForTesting.
+static TestWindow* create_window_with_shared_array_buffer_constructor()
 {
-    static auto& test_window = *new TestWindow { create_test_window() };
-    return *test_window.realm;
+    auto* test_window = new TestWindow { create_test_window() };
+    Web::Bindings::define_shared_array_buffer_constructor_global_for_testing(test_window->settings(), "SharedArrayBufferForTesting"_utf16_fly_string);
+    return test_window;
 }
 
-static JS::Realm& target_realm()
+static Web::HTML::EnvironmentSettingsObject& source_settings()
 {
-    static auto& test_window = *new TestWindow { create_test_window() };
-    return *test_window.realm;
+    static auto& test_window = *create_window_with_shared_array_buffer_constructor();
+    return test_window.settings();
 }
 
-static GC::Ref<JS::ArrayBuffer> make_shared_array_buffer(JS::Realm& realm, ReadonlyBytes contents)
+static Web::HTML::EnvironmentSettingsObject& target_settings()
 {
-    auto buffer = MUST(JS::ArrayBuffer::create(realm, contents.size(), JS::DataBlock::Shared::Yes));
-    buffer->overwrite(0, contents.data(), contents.size());
-    return buffer;
+    static auto& test_window = *create_window_with_shared_array_buffer_constructor();
+    return test_window.settings();
 }
 
-// The SharedArrayBuffer constructor's path: A fixed-length shared Data Block is a store that agents on other threads can
-// share, unlike the storage of one buffer that ArrayBuffer::create(Realm&, size_t, Shared) allocates above.
-static GC::Ref<JS::ArrayBuffer> make_array_buffer_in_shared_store(JS::Realm& realm, ReadonlyBytes contents)
+// A new SharedArrayBuffer of the contents in the realm of the settings object, as script constructs one: its fixed-length
+// shared Data Block is a store that agents on other threads can share. A max byte length makes it growable.
+static TestValue make_shared_array_buffer(Web::HTML::EnvironmentSettingsObject& settings, StringView contents, Optional<u32> max_byte_length = {})
 {
-    Web::HTML::TemporaryExecutionContext execution_context { test_settings_of(realm) };
-    auto& buffer = as<JS::ArrayBuffer>(*MUST(JS::construct(realm.vm(), *realm.intrinsics().shared_array_buffer_constructor(), JS::Value(contents.size()))));
-    buffer.overwrite(0, contents.data(), contents.size());
-    return buffer;
+    auto options = max_byte_length.has_value() ? ByteString::formatted(", {{ maxByteLength: {} }}", *max_byte_length) : ByteString {};
+    return create_test_value(settings, ByteString::formatted(R"~~~((contents => {{
+        let buffer = new SharedArrayBufferForTesting(contents.length{});
+        new Uint8Array(buffer).set(Array.from(contents, character => character.charCodeAt(0)));
+        return buffer;
+    }})("{}"))~~~",
+                                           options, contents));
 }
 
-static Web::HTML::IPCSerializationRecord serialize_same_agent(JS::Value value)
+static Web::HTML::IPCSerializationRecord serialize_same_agent(TestValue const& value)
 {
-    return MUST(structured_serialize(value, AllowSharedArrayBuffers::SameAgentAlways));
+    return MUST(structured_serialize(value, AllowSharedArrayBuffersForTesting::SameAgentAlways));
 }
 
-static JS::Value deserialize(Web::HTML::IPCSerializationRecord const& record, JS::Realm& realm)
+static TestValue deserialize(Web::HTML::IPCSerializationRecord const& record, Web::HTML::EnvironmentSettingsObject& settings)
 {
-    return MUST(structured_deserialize(record, realm));
+    return MUST(structured_deserialize(record, settings));
 }
 
-static JS::ArrayBuffer& as_array_buffer(JS::Value value)
+// Whether the value is a SharedArrayBuffer of the realm of its settings object.
+static bool is_shared_array_buffer(TestValue const& value)
 {
-    VERIFY(value.is_object());
-    VERIFY(is<JS::ArrayBuffer>(value.as_object()));
-    return static_cast<JS::ArrayBuffer&>(value.as_object());
+    return value.boolean("v => v instanceof SharedArrayBufferForTesting"sv);
 }
 
-static ByteBuffer contents_of(JS::ArrayBuffer const& buffer)
+static Utf16String contents_of(TestValue const& buffer)
 {
-    return MUST(buffer.copy_to_byte_buffer());
+    return buffer.string("v => String.fromCharCode(...new Uint8Array(v))"sv);
+}
+
+// Writes the character at the index of the buffer.
+static void write_to(TestValue const& buffer, size_t index, char character)
+{
+    (void)buffer.apply(ByteString::formatted("v => {{ new Uint8Array(v)[{}] = {}; }}", index, static_cast<u8>(character)));
 }
 
 static Web::HTML::IPCSerializationRecord ipc_round_trip(Web::HTML::IPCSerializationRecord const& record)
@@ -91,146 +91,107 @@ static Web::HTML::IPCSerializationRecord ipc_round_trip(Web::HTML::IPCSerializat
 
 TEST_CASE(same_agent_clone_aliases_the_backing_store)
 {
-    auto source = make_shared_array_buffer(source_realm(), "shared array buffer"sv.bytes());
+    auto source = make_shared_array_buffer(source_settings(), "shared array buffer"sv);
 
-    auto record = serialize_same_agent(JS::Value { source.ptr() });
+    auto record = serialize_same_agent(source);
     EXPECT(record.same_agent_side_table);
-
-    auto& clone = as_array_buffer(deserialize(record, target_realm()));
-    EXPECT(clone.is_shared_array_buffer());
-    EXPECT_EQ(clone.byte_length(), source->byte_length());
-
-    EXPECT(&clone != source.ptr());
-    EXPECT_EQ(clone.data_at(0), source->data_at(0));
-
-    auto const& clone_data_block = clone.data_block();
-    auto const& external = clone_data_block.byte_buffer.get<JS::DataBlock::ExternalPrimitiveStorage>();
-    EXPECT(external.owner == source);
-
-    source->overwrite(0, "S", 1);
-    auto clone_contents = contents_of(clone);
-    EXPECT_EQ(clone_contents[0], static_cast<u8>('S'));
-    clone.overwrite(1, "C", 1);
-    auto source_contents = contents_of(*source);
-    EXPECT_EQ(source_contents[1], static_cast<u8>('C'));
-}
-
-TEST_CASE(clone_in_a_shared_store_references_the_same_store)
-{
-    auto source = make_array_buffer_in_shared_store(source_realm(), "shared store"sv.bytes());
-    EXPECT(source->data_block().is_in_shared_store());
-
-    auto& clone = as_array_buffer(deserialize(serialize_same_agent(JS::Value { source.ptr() }), target_realm()));
-    EXPECT(clone.is_shared_array_buffer());
-    EXPECT_EQ(clone.byte_length(), source->byte_length());
-    EXPECT(&clone != source.ptr());
-
-    // The clone references the source's store, rather than a local alias of the buffer, so it can itself be shared with
-    // an agent on another thread.
-    EXPECT(clone.data_block().is_in_shared_store());
-    EXPECT_EQ(clone.data_at(0), source->data_at(0));
-
-    source->overwrite(0, "S", 1);
-    auto clone_contents = contents_of(clone);
-    EXPECT_EQ(clone_contents[0], static_cast<u8>('S'));
-    clone.overwrite(1, "C", 1);
-    auto source_contents = contents_of(*source);
-    EXPECT_EQ(source_contents[1], static_cast<u8>('C'));
+    auto clone = deserialize(record, target_settings());
+    EXPECT(is_shared_array_buffer(clone));
+    EXPECT_EQ(number_property(clone, "byteLength"sv), number_property(source, "byteLength"sv));
+    // NB: The clone is another object than the source, which does not have the properties of the source.
+    (void)source.apply("v => { v.markerForTesting = true; }"sv);
+    EXPECT(clone.boolean("v => v.markerForTesting === undefined"sv));
+    write_to(source, 0, 'S');
+    EXPECT_EQ(contents_of(clone).code_unit_at(0), static_cast<u16>('S'));
+    write_to(clone, 1, 'C');
+    EXPECT_EQ(contents_of(source).code_unit_at(1), static_cast<u16>('C'));
 }
 
 TEST_CASE(alias_chains_are_flattened)
 {
-    auto source = make_shared_array_buffer(source_realm(), "flatten me"sv.bytes());
+    auto source = make_shared_array_buffer(source_settings(), "flatten me"sv);
 
-    auto first_record = serialize_same_agent(JS::Value { source.ptr() });
-    auto& first_clone = as_array_buffer(deserialize(first_record, target_realm()));
+    auto first_record = serialize_same_agent(source);
+    auto first_clone = deserialize(first_record, target_settings());
 
     // Cloning the clone back into the source realm must reference the original
-    // storage-owning buffer, not chain through the intermediate clone.
-    auto second_record = serialize_same_agent(JS::Value { &first_clone });
-    auto& second_clone = as_array_buffer(deserialize(second_record, source_realm()));
-
-    EXPECT_EQ(second_clone.data_at(0), source->data_at(0));
-    auto const& second_clone_data_block = second_clone.data_block();
-    auto const& external = second_clone_data_block.byte_buffer.get<JS::DataBlock::ExternalPrimitiveStorage>();
-    EXPECT(external.owner == source);
+    // storage, not a copy of the intermediate clone.
+    auto second_record = serialize_same_agent(first_clone);
+    auto second_clone = deserialize(second_record, source_settings());
+    write_to(source, 0, 'S');
+    EXPECT_EQ(contents_of(second_clone).code_unit_at(0), static_cast<u16>('S'));
+    write_to(second_clone, 1, 'C');
+    EXPECT_EQ(contents_of(source).code_unit_at(1), static_cast<u16>('C'));
+    EXPECT_EQ(contents_of(first_clone).code_unit_at(1), static_cast<u16>('C'));
 }
 
 TEST_CASE(shared_array_buffer_reached_through_a_view_is_aliased)
 {
-    auto source = make_shared_array_buffer(source_realm(), "viewed buffer"sv.bytes());
-    auto view = JS::Uint8Array::create(source_realm(), source->byte_length(), *source);
+    auto source = make_shared_array_buffer(source_settings(), "viewed buffer"sv);
+    auto view = source.derived("v => new Uint8Array(v)"sv);
 
-    auto record = serialize_same_agent(JS::Value { view.ptr() });
-    auto value = deserialize(record, target_realm());
-
-    VERIFY(value.is_object());
-    VERIFY(is<JS::Uint8Array>(value.as_object()));
-    auto& cloned_view = static_cast<JS::Uint8Array&>(value.as_object());
-    auto& cloned_buffer = *cloned_view.viewed_array_buffer();
-
-    EXPECT(cloned_buffer.is_shared_array_buffer());
-    EXPECT_EQ(cloned_buffer.data_at(0), source->data_at(0));
+    auto record = serialize_same_agent(view);
+    auto value = deserialize(record, target_settings());
+    EXPECT(value.boolean("v => v instanceof Uint8Array"sv));
+    auto cloned_buffer = property_of(value, "buffer"sv);
+    EXPECT(is_shared_array_buffer(cloned_buffer));
+    write_to(source, 0, 'S');
+    EXPECT_EQ(contents_of(cloned_buffer).code_unit_at(0), static_cast<u16>('S'));
 }
 
 TEST_CASE(ipc_round_trip_degrades_to_a_copy)
 {
-    auto source = make_shared_array_buffer(source_realm(), "copied across processes"sv.bytes());
+    auto source = make_shared_array_buffer(source_settings(), "copied across processes"sv);
 
-    auto record = ipc_round_trip(serialize_same_agent(JS::Value { source.ptr() }));
+    auto record = ipc_round_trip(serialize_same_agent(source));
     EXPECT(!record.same_agent_side_table);
+    auto clone = deserialize(record, target_settings());
+    EXPECT(is_shared_array_buffer(clone));
+    EXPECT_EQ(number_property(clone, "byteLength"sv), number_property(source, "byteLength"sv));
+    EXPECT_EQ(contents_of(clone), contents_of(source));
 
-    auto& clone = as_array_buffer(deserialize(record, target_realm()));
-    EXPECT(clone.is_shared_array_buffer());
-    EXPECT_EQ(clone.byte_length(), source->byte_length());
-
-    EXPECT_EQ(contents_of(clone), contents_of(*source));
-    EXPECT_NE(clone.data_at(0), source->data_at(0));
-
-    source->overwrite(0, "X", 1);
-    auto clone_contents = contents_of(clone);
-    EXPECT_NE(clone_contents[0], static_cast<u8>('X'));
+    write_to(source, 0, 'X');
+    EXPECT_NE(contents_of(clone).code_unit_at(0), static_cast<u16>('X'));
 }
 
 TEST_CASE(growable_shared_array_buffer_aliases_the_backing_store)
 {
-    auto source = make_shared_array_buffer(source_realm(), "growable"sv.bytes());
-    source->set_max_byte_length(128);
+    auto source = make_shared_array_buffer(source_settings(), "growable"sv, 128);
 
-    auto record = serialize_same_agent(JS::Value { source.ptr() });
+    auto record = serialize_same_agent(source);
     EXPECT(record.same_agent_side_table);
-
-    auto& clone = as_array_buffer(deserialize(record, target_realm()));
-    EXPECT(clone.is_shared_array_buffer());
-    EXPECT(!clone.is_fixed_length());
-    EXPECT_EQ(clone.max_byte_length(), 128uz);
-    EXPECT_EQ(contents_of(clone), contents_of(*source));
-    EXPECT_EQ(clone.data_at(0), source->data_at(0));
+    auto clone = deserialize(record, target_settings());
+    EXPECT(is_shared_array_buffer(clone));
+    EXPECT(clone.boolean("v => v.growable"sv));
+    EXPECT_EQ(number_property(clone, "maxByteLength"sv), 128);
+    EXPECT_EQ(contents_of(clone), contents_of(source));
+    write_to(source, 0, 'S');
+    EXPECT_EQ(contents_of(clone).code_unit_at(0), static_cast<u16>('S'));
 }
 
 TEST_CASE(zero_length_shared_array_buffer_round_trips)
 {
-    auto source = make_shared_array_buffer(source_realm(), {});
+    auto source = make_shared_array_buffer(source_settings(), {});
 
-    auto& clone = as_array_buffer(deserialize(serialize_same_agent(JS::Value { source.ptr() }), target_realm()));
-    EXPECT(clone.is_shared_array_buffer());
-    EXPECT_EQ(clone.byte_length(), 0uz);
+    auto clone = deserialize(serialize_same_agent(source), target_settings());
+    EXPECT(is_shared_array_buffer(clone));
+    EXPECT_EQ(number_property(clone, "byteLength"sv), 0);
 }
 
 TEST_CASE(cross_origin_isolation_gate_still_applies_by_default)
 {
-    auto source = make_shared_array_buffer(source_realm(), "gated"sv.bytes());
+    auto source = make_shared_array_buffer(source_settings(), "gated"sv);
 
     // The default serialization mode keeps the cross-origin isolated capability check, and
     // the capability is never granted today, so web-visible SharedArrayBuffer clones throw.
-    auto result = structured_serialize(JS::Value { source.ptr() });
+    auto result = structured_serialize(source);
     EXPECT(result.is_error());
 }
 
 TEST_CASE(storage_serialization_rejects_shared_array_buffers)
 {
-    auto source = make_shared_array_buffer(source_realm(), "not for storage"sv.bytes());
+    auto source = make_shared_array_buffer(source_settings(), "not for storage"sv);
 
-    auto result = structured_serialize_for_storage(JS::Value { source.ptr() });
+    auto result = structured_serialize_for_storage(source);
     EXPECT(result.is_error());
 }

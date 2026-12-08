@@ -9,19 +9,6 @@
 #include <AK/NumericLimits.h>
 #include <AK/Utf16FlyString.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/BigIntObject.h>
-#include <LibJS/Runtime/BooleanObject.h>
-#include <LibJS/Runtime/DataView.h>
-#include <LibJS/Runtime/Date.h>
-#include <LibJS/Runtime/Error.h>
-#include <LibJS/Runtime/Map.h>
-#include <LibJS/Runtime/NumberObject.h>
-#include <LibJS/Runtime/RegExpObject.h>
-#include <LibJS/Runtime/Set.h>
-#include <LibJS/Runtime/StringObject.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/FileAPI/FileList.h>
@@ -40,7 +27,7 @@ using Web::Crypto::KeyAlgorithmTag;
 
 TEST_CASE(serializable_objects_round_trip_through_storage)
 {
-    (void)test_realm();
+    (void)test_settings();
     {
         auto point = Web::Geometry::DOMPoint::create(1.5, -2.5, 3.25, 4.75);
 
@@ -64,7 +51,7 @@ TEST_CASE(serializable_objects_round_trip_through_storage)
 
 TEST_CASE(storage_round_trips_serializable_with_nested_sub_value_before_more_fields)
 {
-    (void)test_realm();
+    (void)test_settings();
     // Nested sub-values must not trigger the outer full-consumption check.
     auto point = Web::Geometry::DOMPoint::create(7.0);
     auto point_body = serialized_object_body(point);
@@ -91,8 +78,8 @@ TEST_CASE(crypto_key_storage_record_round_trips)
     expect_utf16_equals(string_property(property_of(value, "algorithm"sv), "name"sv), "HKDF"_utf16);
     auto usages = property_of(value, "usages"sv);
     EXPECT_EQ(number_property(usages, "length"sv), 1.0);
-    expect_utf16_equals(MUST(usages.as_object().get(0u)).as_string().utf16_string(), "deriveKey"_utf16);
-    EXPECT_EQ(storage_serialize(GC::Ref { value.as_object() }).data.span(), crypto_key_secret_record(handle, handle.size()).data.span());
+    expect_utf16_equals(string_property(usages, "0"sv), "deriveKey"_utf16);
+    EXPECT_EQ(storage_serialize(value).data.span(), crypto_key_secret_record(handle, handle.size()).data.span());
 }
 
 TEST_CASE(value_tag_primitives_round_trip)
@@ -104,14 +91,12 @@ TEST_CASE(value_tag_primitives_round_trip)
 
     {
         auto value = decode({ to_underlying(ValueTag::BooleanPrimitive), 1 });
-        EXPECT(value.is_boolean());
         EXPECT_EQ(value.as_bool(), true);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::NumberPrimitive) };
         append_little_endian_double(value, 13.5);
         auto decoded = decode(value);
-        EXPECT(decoded.is_number());
         EXPECT_EQ(decoded.as_double(), 13.5);
     }
     {
@@ -119,9 +104,8 @@ TEST_CASE(value_tag_primitives_round_trip)
             Vector<u8> value { to_underlying(ValueTag::Int32Primitive) };
             append_storage_signed_leb128(value, number);
             auto decoded = decode(value);
-            EXPECT(decoded.is_number());
-            EXPECT(decoded.is_int32());
-            EXPECT_EQ(decoded.as_i32(), number);
+            EXPECT(decoded.boolean("v => typeof v === \"number\" && Object.is(v | 0, v)"sv));
+            EXPECT_EQ(decoded.as_double(), number);
         }
     }
     {
@@ -129,7 +113,7 @@ TEST_CASE(value_tag_primitives_round_trip)
         append_storage_ascii_utf16(value, "hi"sv);
         auto decoded = decode(value);
         EXPECT(decoded.is_string());
-        auto const& string = decoded.as_string().utf16_string();
+        auto const& string = decoded.as_string();
         expect_utf16_equals(string, "hi"_utf16);
         EXPECT(string.utf16_view().has_ascii_storage());
     }
@@ -140,7 +124,7 @@ TEST_CASE(value_tag_primitives_round_trip)
         auto decoded = decode(value);
         EXPECT(decoded.is_string());
         Array<char16_t, 3> expected_units { 0x00E9, 0xD83E, 0xDDAC };
-        auto const& string = decoded.as_string().utf16_string();
+        auto const& string = decoded.as_string();
         expect_utf16_equals(string, Utf16String::from_utf16({ expected_units.data(), expected_units.size() }));
         EXPECT(!string.utf16_view().has_ascii_storage());
     }
@@ -150,8 +134,8 @@ TEST_CASE(value_tag_primitives_round_trip)
         append_storage_utf16(value, code_units);
         auto decoded = decode(value);
         EXPECT(decoded.is_string());
-        EXPECT_EQ(decoded.as_string().utf16_string().length_in_code_units(), 1u);
-        EXPECT_EQ(decoded.as_string().utf16_string().code_unit_at(0), 0xD800u);
+        EXPECT_EQ(decoded.as_string().length_in_code_units(), 1u);
+        EXPECT_EQ(decoded.as_string().code_unit_at(0), 0xD800u);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::BigIntPrimitive) };
@@ -159,8 +143,8 @@ TEST_CASE(value_tag_primitives_round_trip)
         append_storage_leb128(value, big_integer.size());
         value.append(big_integer.data(), big_integer.size());
         auto decoded = decode(value);
-        EXPECT(decoded.is_bigint());
-        EXPECT_EQ(decoded.as_bigint().to_string(), "123456789012345678901234567890"_string);
+        EXPECT(decoded.boolean("v => typeof v === \"bigint\""sv));
+        EXPECT_EQ(decoded.string("v => v.toString()"sv), "123456789012345678901234567890"_utf16);
     }
 }
 
@@ -170,24 +154,28 @@ TEST_CASE(value_tag_wrapper_objects_round_trip)
 
     {
         auto decoded = decode({ to_underlying(ValueTag::BooleanObject), 1 });
-        EXPECT_EQ(as<JS::BooleanObject>(decoded.as_object()).boolean(), true);
+        EXPECT(decoded.boolean("v => v instanceof Boolean && v.valueOf() === true"sv));
     }
     {
         Vector<u8> value { to_underlying(ValueTag::NumberObject) };
         append_little_endian_double(value, 2.5);
-        EXPECT_EQ(as<JS::NumberObject>(decode(value).as_object()).number(), 2.5);
+        EXPECT(decode(value).boolean("v => v instanceof Number && v.valueOf() === 2.5"sv));
     }
     {
         Vector<u8> value { to_underlying(ValueTag::StringObject) };
         append_storage_ascii_utf16(value, "wrap"sv);
-        expect_utf16_equals(as<JS::StringObject>(decode(value).as_object()).primitive_string().utf16_string(), "wrap"_utf16);
+        auto decoded = decode(value);
+        EXPECT(decoded.boolean("v => v instanceof String"sv));
+        expect_utf16_equals(decoded.string("v => v.valueOf()"sv), "wrap"_utf16);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::BigIntObject) };
         Array<u8, 3> big_integer { 0x00, 0x03, 0xE7 }; // +999
         append_storage_leb128(value, big_integer.size());
         value.append(big_integer.data(), big_integer.size());
-        EXPECT_EQ(as<JS::BigIntObject>(decode(value).as_object()).bigint().to_string(), "999"_string);
+        auto decoded = decode(value);
+        EXPECT(decoded.boolean("v => typeof v === \"object\" && typeof v.valueOf() === \"bigint\""sv));
+        EXPECT_EQ(decoded.string("v => v.valueOf().toString()"sv), "999"_utf16);
     }
 }
 
@@ -198,15 +186,18 @@ TEST_CASE(value_tag_date_and_regexp_round_trip)
     {
         Vector<u8> value { to_underlying(ValueTag::DateObject) };
         append_little_endian_double(value, 1704067200000.0);
-        EXPECT_EQ(as<JS::Date>(decode(value).as_object()).date_value(), 1704067200000.0);
+        auto decoded = decode(value);
+        EXPECT(decoded.boolean("v => v instanceof Date"sv));
+        EXPECT_EQ(decoded.number("v => v.getTime()"sv), 1704067200000.0);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::RegExpObject) };
         append_storage_ascii_utf16(value, "ab"sv);
         append_storage_ascii_utf16(value, "gi"sv);
-        auto& regexp = as<JS::RegExpObject>(decode(value).as_object());
-        expect_utf16_equals(regexp.pattern(), "ab"_utf16);
-        expect_utf16_equals(regexp.flags(), "gi"_utf16);
+        auto regexp = decode(value);
+        EXPECT(regexp.boolean("v => v instanceof RegExp"sv));
+        expect_utf16_equals(regexp.string("v => v.source"sv), "ab"_utf16);
+        expect_utf16_equals(regexp.string("v => v.flags"sv), "gi"_utf16);
     }
 }
 
@@ -219,15 +210,10 @@ TEST_CASE(value_tag_map_and_set_round_trip)
         append_little_endian_double(value, 1.0);
         value.append(to_underlying(ValueTag::NumberPrimitive));
         append_little_endian_double(value, 2.0);
-        auto& map = as<JS::Map>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT_EQ(map.map_size(), 1u);
-        Vector<double> entries;
-        MUST(map.for_each_entry([&](JS::Value key, JS::Value entry_value) -> JS::ThrowCompletionOr<void> {
-            entries.append(key.as_double());
-            entries.append(entry_value.as_double());
-            return {};
-        }));
-        EXPECT_EQ(entries, (Vector<double> { 1.0, 2.0 }));
+        auto map = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(map.boolean("v => v instanceof Map"sv));
+        EXPECT_EQ(map.number("v => v.size"sv), 1);
+        EXPECT(map.boolean("v => { let [[key, value]] = v; return key === 1 && value === 2; }"sv));
     }
     {
         Vector<u8> value { to_underlying(ValueTag::SetObject) };
@@ -236,14 +222,10 @@ TEST_CASE(value_tag_map_and_set_round_trip)
         append_little_endian_double(value, 7.0);
         value.append(to_underlying(ValueTag::NumberPrimitive));
         append_little_endian_double(value, 8.0);
-        auto& set = as<JS::Set>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT_EQ(set.set_size(), 2u);
-        Vector<double> values;
-        MUST(set.for_each_value([&](JS::Value element) -> JS::ThrowCompletionOr<void> {
-            values.append(element.as_double());
-            return {};
-        }));
-        EXPECT_EQ(values, (Vector<double> { 7.0, 8.0 }));
+        auto set = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(set.boolean("v => v instanceof Set"sv));
+        EXPECT_EQ(set.number("v => v.size"sv), 2);
+        EXPECT(set.boolean("v => { let [first, second] = v; return first === 7 && second === 8; }"sv));
     }
 }
 
@@ -260,10 +242,10 @@ TEST_CASE(value_tag_array_and_object_round_trip)
         append_storage_ascii_utf16(value, "x"sv);
         append_storage_ascii_utf16(value, "1"sv);
         value.append(to_underlying(ValueTag::EndObject));
-        auto& object = MUST(storage_deserialize(storage_record_with_value(value))).as_object();
-        EXPECT(is<JS::Array>(object));
-        EXPECT_EQ(MUST(object.get(0u)).as_double(), 10.0);
-        expect_utf16_equals(MUST(object.get(1u)).as_string().utf16_string(), "x"_utf16);
+        auto object = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(object.boolean("v => Array.isArray(v)"sv));
+        EXPECT_EQ(object.number("v => v[0]"sv), 10.0);
+        expect_utf16_equals(object.string("v => v[1]"sv), "x"_utf16);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::Object) };
@@ -271,8 +253,8 @@ TEST_CASE(value_tag_array_and_object_round_trip)
         append_little_endian_double(value, 42.0);
         append_storage_ascii_utf16(value, "answer"sv);
         value.append(to_underlying(ValueTag::EndObject));
-        auto& object = MUST(storage_deserialize(storage_record_with_value(value))).as_object();
-        EXPECT_EQ(MUST(object.get(JS::PropertyKey { "answer"_utf16 })).as_double(), 42.0);
+        auto object = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT_EQ(number_property(object, "answer"sv), 42.0);
     }
 }
 
@@ -289,18 +271,15 @@ TEST_CASE(value_tag_object_reference_aliases_prior_object)
     append_storage_ascii_utf16(value, "1"sv);
     value.append(to_underlying(ValueTag::EndObject));
 
-    auto& object = MUST(storage_deserialize(storage_record_with_value(value))).as_object();
-    EXPECT(is<JS::Array>(object));
-    auto first = MUST(object.get(0u));
-    auto second = MUST(object.get(1u));
-    EXPECT(first.is_object());
-    EXPECT(second.is_object());
-    EXPECT(&first.as_object() == &second.as_object());
+    auto object = MUST(storage_deserialize(storage_record_with_value(value)));
+    EXPECT(object.boolean("v => Array.isArray(v)"sv));
+    EXPECT(object.boolean("v => typeof v[0] === \"object\" && v[0] !== null"sv));
+    EXPECT(object.boolean("v => typeof v[1] === \"object\" && v[1] !== null"sv));
+    EXPECT(object.boolean("v => v[0] === v[1]"sv));
 }
 
 TEST_CASE(value_tag_error_objects_round_trip)
 {
-    auto& vm = test_realm().vm();
     auto decode_error = [](StringView type_name, StringView message) {
         Vector<u8> value { to_underlying(ValueTag::ErrorObject) };
         append_storage_string(value, type_name);
@@ -310,18 +289,18 @@ TEST_CASE(value_tag_error_objects_round_trip)
         return MUST(storage_deserialize(storage_record_with_value(value)));
     };
 
-    EXPECT(is<JS::EvalError>(decode_error("EvalError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::InternalError>(decode_error("InternalError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::RangeError>(decode_error("RangeError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::ReferenceError>(decode_error("ReferenceError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::SyntaxError>(decode_error("SyntaxError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::TypeError>(decode_error("TypeError"sv, "m"sv).as_object()));
-    EXPECT(is<JS::URIError>(decode_error("URIError"sv, "m"sv).as_object()));
+    EXPECT(decode_error("EvalError"sv, "m"sv).boolean("v => v instanceof EvalError"sv));
+    EXPECT(decode_error("InternalError"sv, "m"sv).boolean("v => v instanceof InternalError"sv));
+    EXPECT(decode_error("RangeError"sv, "m"sv).boolean("v => v instanceof RangeError"sv));
+    EXPECT(decode_error("ReferenceError"sv, "m"sv).boolean("v => v instanceof ReferenceError"sv));
+    EXPECT(decode_error("SyntaxError"sv, "m"sv).boolean("v => v instanceof SyntaxError"sv));
+    EXPECT(decode_error("TypeError"sv, "m"sv).boolean("v => v instanceof TypeError"sv));
+    EXPECT(decode_error("URIError"sv, "m"sv).boolean("v => v instanceof URIError"sv));
 
     auto base = decode_error("Error"sv, "boom"sv);
-    EXPECT(is<JS::Error>(base.as_object()));
-    expect_utf16_equals(MUST(base.as_object().get(vm.names.name)).as_string().utf16_string(), "Error"_utf16);
-    expect_utf16_equals(MUST(base.as_object().get(vm.names.message)).as_string().utf16_string(), "boom"_utf16);
+    EXPECT(base.boolean("v => v instanceof Error"sv));
+    expect_utf16_equals(string_property(base, "name"sv), "Error"_utf16);
+    expect_utf16_equals(string_property(base, "message"sv), "boom"_utf16);
 }
 
 TEST_CASE(value_tag_array_buffers_round_trip)
@@ -331,21 +310,21 @@ TEST_CASE(value_tag_array_buffers_round_trip)
         Vector<u8> value { to_underlying(ValueTag::ArrayBuffer) };
         append_storage_leb128(value, contents.size());
         value.append(contents.data(), contents.size());
-        auto& buffer = as<JS::ArrayBuffer>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT(buffer.is_fixed_length());
-        EXPECT_EQ(buffer.byte_length(), 4u);
-        EXPECT_EQ(MUST(buffer.copy_to_byte_buffer()).span(), contents.span());
+        auto buffer = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(buffer.boolean("v => v instanceof ArrayBuffer && !v.resizable"sv));
+        EXPECT_EQ(number_property(buffer, "byteLength"sv), 4u);
+        expect_utf16_equals(buffer.string("v => Array.from(new Uint8Array(v)).join()"sv), "222,173,190,239"_utf16);
     }
     {
         Vector<u8> value { to_underlying(ValueTag::ResizeableArrayBuffer) };
         append_storage_leb128(value, contents.size());
         value.append(contents.data(), contents.size());
         append_storage_leb128(value, 8); // max byte length
-        auto& buffer = as<JS::ArrayBuffer>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT(!buffer.is_fixed_length());
-        EXPECT_EQ(buffer.byte_length(), 4u);
-        EXPECT_EQ(buffer.max_byte_length(), 8u);
-        EXPECT_EQ(MUST(buffer.copy_to_byte_buffer()).span(), contents.span());
+        auto buffer = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(buffer.boolean("v => v instanceof ArrayBuffer && v.resizable"sv));
+        EXPECT_EQ(number_property(buffer, "byteLength"sv), 4u);
+        EXPECT_EQ(number_property(buffer, "maxByteLength"sv), 8u);
+        expect_utf16_equals(buffer.string("v => Array.from(new Uint8Array(v)).join()"sv), "222,173,190,239"_utf16);
     }
 }
 
@@ -358,22 +337,22 @@ TEST_CASE(value_tag_array_buffer_views_round_trip)
         Vector<u8> value;
         append_array_buffer_view_value(value, "Float64Array"sv, BackingBuffer::Fixed, backing, 16u, 0u, 2u);
         auto decoded = MUST(storage_deserialize(storage_record_with_value(value)));
-        auto& view = as<JS::TypedArrayBase>(decoded.as_object());
-        EXPECT_EQ(view.byte_offset(), 0u);
-        EXPECT(!view.array_length().is_auto());
-        EXPECT_EQ(view.array_length().length(), 2u);
-        EXPECT_EQ(view.byte_length().length(), 16u);
-        EXPECT_EQ(MUST(decoded.as_object().get(0u)).as_double(), 1.5);
-        EXPECT_EQ(MUST(decoded.as_object().get(1u)).as_double(), 2.5);
+        EXPECT(decoded.boolean("v => v instanceof Float64Array"sv));
+        EXPECT_EQ(number_property(decoded, "byteOffset"sv), 0u);
+        EXPECT_EQ(number_property(decoded, "length"sv), 2u);
+        EXPECT_EQ(number_property(decoded, "byteLength"sv), 16u);
+        EXPECT_EQ(decoded.number("v => v[0]"sv), 1.5);
+        EXPECT_EQ(decoded.number("v => v[1]"sv), 2.5);
     }
     {
         Vector<u8> backing;
         backing.resize(8);
         Vector<u8> value;
         append_array_buffer_view_value(value, "DataView"sv, BackingBuffer::Fixed, backing, 8u, 0u);
-        auto& view = as<JS::DataView>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT_EQ(view.byte_offset(), 0u);
-        EXPECT_EQ(view.byte_length().length(), 8u);
+        auto data_view = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(data_view.boolean("v => v instanceof DataView"sv));
+        EXPECT_EQ(number_property(data_view, "byteOffset"sv), 0u);
+        EXPECT_EQ(number_property(data_view, "byteLength"sv), 8u);
     }
 }
 
@@ -557,9 +536,6 @@ TEST_CASE(image_serializables_round_trip)
 
 TEST_CASE(image_data_over_a_shrunk_resizable_buffer_has_no_pixels)
 {
-    auto& realm = test_realm();
-    auto& vm = realm.vm();
-
     // An ImageData whose data views all of a resizable buffer, which script can shrink after it arrives.
     Array<u8, 8> pixels { 1, 2, 3, 4, 5, 6, 7, 8 };
     Vector<u8> body;
@@ -572,10 +548,8 @@ TEST_CASE(image_data_over_a_shrunk_resizable_buffer_has_no_pixels)
     EXPECT(image.pixels() != nullptr);
     EXPECT(!image.bitmap().is_error());
 
-    auto data = MUST(value.as_object().get("data"_utf16_fly_string));
-    auto& buffer = *as<JS::TypedArrayBase>(data.as_object()).viewed_array_buffer();
-    EXPECT(!buffer.is_fixed_length());
-    MUST(JS::call(vm, MUST(buffer.get(vm.names.resize)), JS::Value { &buffer }, JS::Value(4)));
+    EXPECT(value.boolean("v => v.data.buffer.resizable"sv));
+    (void)value.apply("v => v.data.buffer.resize(4)"sv);
 
     // The data no longer has room for the pixels, so they are not read: putImageData() and createImageBitmap() see
     // no pixels, and WebGL uploads none.
@@ -601,11 +575,10 @@ TEST_CASE(crypto_key_with_an_invalid_ec_point_is_a_data_clone_error)
 {
     Array<u8, 32> zero {};
     auto record = crypto_key_full_record("public"sv, "verify"sv, alg_ec_key_algorithm("ECDSA"sv, "P-256"sv), handle_ec_public_key(zero, zero));
-    (void)principal_test_realm();
     auto result = principal_storage_deserialize(record);
     EXPECT(result.is_error());
     if (result.is_error())
-        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error_value()).name(), "DataCloneError"_utf16);
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
 }
 
 TEST_CASE(crypto_key_with_an_ml_dsa_seed_that_does_not_match_its_public_key_is_a_data_clone_error)
@@ -613,11 +586,10 @@ TEST_CASE(crypto_key_with_an_ml_dsa_seed_that_does_not_match_its_public_key_is_a
     auto key = mldsa_44_key();
     auto other_key = mldsa_44_key(0xff);
     auto record = crypto_key_full_record("private"sv, "sign"sv, alg_key_algorithm("ML-DSA-44"sv), handle_triple_buffer(6, key.seed, other_key.public_key, key.expanded_key));
-    (void)principal_test_realm();
     auto result = principal_storage_deserialize(record);
     EXPECT(result.is_error());
     if (result.is_error())
-        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error_value()).name(), "DataCloneError"_utf16);
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
 }
 
 TEST_CASE(crypto_key_with_an_ml_kem_public_key_that_fails_the_encapsulation_key_check_decodes)
@@ -626,7 +598,7 @@ TEST_CASE(crypto_key_with_an_ml_kem_public_key_that_fails_the_encapsulation_key_
     public_key.fill(0xff);
     auto record = crypto_key_full_record("public"sv, "encapsulateBits"sv, alg_key_algorithm("ML-KEM-512"sv), handle_single_buffer(7, public_key));
     auto value = MUST(principal_storage_deserialize(record));
-    EXPECT_EQ(storage_serialize(GC::Ref { value.as_object() }).data.span(), record.data.span());
+    EXPECT_EQ(storage_serialize(value).data.span(), record.data.span());
 }
 
 TEST_CASE(crypto_key_handle_variants_decode_from_frozen_bytes)
@@ -634,7 +606,7 @@ TEST_CASE(crypto_key_handle_variants_decode_from_frozen_bytes)
     for (auto const& golden : crypto_handle_goldens()) {
         auto record = crypto_key_full_record(golden.type, golden.usage, golden.algorithm, golden.handle);
         auto value = MUST(principal_storage_deserialize(record));
-        EXPECT_EQ(storage_serialize(GC::Ref { value.as_object() }).data.span(), record.data.span());
+        EXPECT_EQ(storage_serialize(value).data.span(), record.data.span());
     }
 }
 
@@ -652,7 +624,7 @@ TEST_CASE(crypto_key_ec_private_key_stored_without_its_public_key_or_with_its_pa
     for (auto const& handle : { handle_ec_private_key(d, {}, {}), handle_ec_private_key(d, p256, {}), handle_ec_private_key(d, p256, Array<ReadonlyBytes, 2> { x, y }) }) {
         auto record = crypto_key_full_record("private"sv, "sign"sv, algorithm, handle);
         auto value = MUST(principal_storage_deserialize(record));
-        EXPECT_EQ(storage_serialize(GC::Ref { value.as_object() }).data.span(), expected.data.span());
+        EXPECT_EQ(storage_serialize(value).data.span(), expected.data.span());
     }
 }
 
@@ -697,22 +669,18 @@ TEST_CASE(every_typed_array_constructor_decodes_from_frozen_bytes)
     };
 
     // Enumerate the same typed-array list deserialization accepts.
-#define __JS_ENUMERATE(ClassName, snake_name, PrototypeName, ConstructorName, Type)      \
-    {                                                                                    \
-        auto view = MUST(JS::ClassName::create(test_realm(), 0));                        \
-        auto element_size = static_cast<u32>(view->element_size());                      \
-        auto decoded = decode_view(#ClassName##sv, element_size, 2);                     \
-        auto& base = as<JS::TypedArrayBase>(decoded.as_object());                        \
-        EXPECT(is<JS::ClassName>(decoded.as_object()));                                  \
-        EXPECT_EQ(base.byte_offset(), 0u);                                               \
-        EXPECT_EQ(base.byte_length().length(), element_size * 2u);                       \
-        EXPECT(!base.array_length().is_auto());                                          \
-        EXPECT_EQ(base.array_length().length(), 2u);                                     \
-        auto sample = MUST(decoded.as_object().get(0u));                                 \
-        if (#ClassName##sv == "BigInt64Array"sv || #ClassName##sv == "BigUint64Array"sv) \
-            EXPECT(sample.is_bigint());                                                  \
-        else                                                                             \
-            EXPECT(sample.is_number());                                                  \
+#define __JS_ENUMERATE(ClassName, snake_name, PrototypeName, ConstructorName, Type)                                            \
+    {                                                                                                                          \
+        auto element_size = static_cast<u32>(evaluate_for_testing(test_settings(), #ClassName ".BYTES_PER_ELEMENT"sv).number); \
+        auto decoded = decode_view(#ClassName##sv, element_size, 2);                                                           \
+        EXPECT(decoded.boolean("v => v instanceof " #ClassName ""sv));                                                         \
+        EXPECT_EQ(number_property(decoded, "byteOffset"sv), 0u);                                                               \
+        EXPECT_EQ(number_property(decoded, "byteLength"sv), element_size * 2u);                                                \
+        EXPECT_EQ(number_property(decoded, "length"sv), 2u);                                                                   \
+        if (#ClassName##sv == "BigInt64Array"sv || #ClassName##sv == "BigUint64Array"sv)                                       \
+            EXPECT(decoded.boolean("v => typeof v[0] === \"bigint\""sv));                                                      \
+        else                                                                                                                   \
+            EXPECT(decoded.boolean("v => typeof v[0] === \"number\""sv));                                                      \
     }
     JS_ENUMERATE_TYPED_ARRAYS
 #undef __JS_ENUMERATE
@@ -722,9 +690,10 @@ TEST_CASE(every_typed_array_constructor_decodes_from_frozen_bytes)
         backing.resize(8);
         Vector<u8> value;
         append_array_buffer_view_value(value, "DataView"sv, BackingBuffer::Fixed, backing, 8u, 0u);
-        auto& view = as<JS::DataView>(MUST(storage_deserialize(storage_record_with_value(value))).as_object());
-        EXPECT_EQ(view.byte_offset(), 0u);
-        EXPECT_EQ(view.byte_length().length(), 8u);
+        auto data_view = MUST(storage_deserialize(storage_record_with_value(value)));
+        EXPECT(data_view.boolean("v => v instanceof DataView"sv));
+        EXPECT_EQ(number_property(data_view, "byteOffset"sv), 0u);
+        EXPECT_EQ(number_property(data_view, "byteLength"sv), 8u);
     }
 }
 
@@ -738,10 +707,10 @@ TEST_CASE(every_native_error_name_decodes_from_frozen_bytes)
         return MUST(storage_deserialize(storage_record_with_value(value)));
     };
 
-    EXPECT(is<JS::Error>(decode_error("Error"sv).as_object()));
+    EXPECT(decode_error("Error"sv).boolean("v => v instanceof Error"sv));
     // Enumerate the same native-error list error_type_to_name() accepts.
 #define __JS_ENUMERATE(ClassName, snake_name, PrototypeName, ConstructorName, ArrayType) \
-    EXPECT(is<JS::ClassName>(decode_error(#ClassName##sv).as_object()));
+    EXPECT(decode_error(#ClassName##sv).boolean("v => v instanceof " #ClassName ""sv));
     JS_ENUMERATE_NATIVE_ERRORS
 #undef __JS_ENUMERATE
 }

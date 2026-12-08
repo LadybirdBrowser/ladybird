@@ -18,6 +18,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::CallContext;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::wrap;
@@ -30,10 +31,21 @@ use crate::bindings::wrapper::{
 use crate::html::environments::{
     clean_up_after_running_script, prepare_to_run_script, realm_execution_context_of_cell,
 };
-use crate::html::structured_serialize::cpp::SerializedTransferRecord;
+use crate::html::structured_serialize::cpp::{
+    IPCSerializationRecord, SerializedTransferRecord, StorageSerializationRecord,
+};
+use crate::html::structured_serialize::exports::{
+    structured_deserialize_ipc_record, structured_deserialize_storage_bytes,
+};
+use crate::html::structured_serialize::memory::SerializationMemory;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
-use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+use crate::html::structured_serialize::writer::StructuredSerializeWriter;
+use crate::html::structured_serialize::{
+    AllowSharedArrayBuffers, structured_deserialize_with_transfer, structured_serialize_internal,
+    structured_serialize_with_transfer,
+};
 use crate::web_rtc::rtc_encoded_audio_frame::{RTCEncodedAudioFramePacket, create_frame};
+use libwebcommon_rust::html::serialization_records::SerializationType;
 
 /// Bindings::ScriptResultForTesting::Type.
 #[repr(u8)]
@@ -78,6 +90,35 @@ pub extern "C" fn web_bindings_evaluate_script_for_testing(
         clean_up_after_running_script(vm, &settings_object);
         completion
     });
+    write_result(completion, result);
+}
+
+/// The same, which, if the script completes normally, also defines a property of the name on the global object of the
+/// realm of the settings object, whose value is what the script completes with.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_evaluate_script_into_global_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    source: LentUtf16String<'_>,
+    name: LentUtf16FlyString<'_>,
+    result: &mut ScriptResultForTestingAbi,
+) {
+    let vm = settings_object.vm();
+    let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
+    let realm = settings_object.realm();
+    let completion = evaluate(vm, realm, &source.to_utf16_string(), |script| {
+        prepare_to_run_script(vm, &settings_object);
+        let completion = vm.run_script(script, None);
+        clean_up_after_running_script(vm, &settings_object);
+        completion
+    });
+    if let Ok(value) = completion {
+        realm.global_object().define_direct_property(
+            vm,
+            &PropertyKey::from(name.to_utf16_fly_string()),
+            value,
+            DEFAULT_ATTRIBUTES,
+        );
+    }
     write_result(completion, result);
 }
 
@@ -158,6 +199,126 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_with_transfer_for_t
             define_global(vm, realm, &name, array.upcast::<Object>());
         }),
     )
+}
+
+/// StructuredSerialize, or StructuredSerializeForStorage if `record_is_for_storage`, in the realm of the settings
+/// object, of what the source text completes with, evaluated as by evaluate_without_throwing(). Sets the
+/// HTML::IPCSerializationRecord or HTML::StorageSerializationRecord that C++ lends, or writes what serializing threw to
+/// `thrown` and returns false.
+///
+/// # Safety
+///
+/// `record` must be a record of the kind that C++ lends.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_structured_serialize_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    value_source: LentUtf16String<'_>,
+    record_is_for_storage: bool,
+    allow_shared_array_buffers: u8,
+    record: *mut c_void,
+    thrown: &mut ScriptResultForTestingAbi,
+) -> bool {
+    let vm = settings_object.vm();
+    let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
+    let realm = settings_object.realm();
+    let value = evaluate_without_throwing(vm, &settings_object, &value_source.to_utf16_string());
+    let serialization_type = if record_is_for_storage {
+        SerializationType::Storage
+    } else {
+        SerializationType::Ipc
+    };
+    let serialized = StructuredSerializeWriter::new(vm, serialization_type);
+    let memory = SerializationMemory::new(vm);
+    let result = structured_serialize_internal(
+        vm,
+        Some(realm),
+        &serialized,
+        value,
+        record_is_for_storage,
+        &memory,
+        AllowSharedArrayBuffers::from_abi(allow_shared_array_buffers),
+    );
+    if let Err(exception) = result {
+        write_thrown(&CallContext::new(vm, realm), exception, thrown);
+        return false;
+    }
+    if record_is_for_storage {
+        // SAFETY: Guaranteed by the caller.
+        serialized.finish_storage_record(unsafe { StorageSerializationRecord::from_raw(record) });
+    } else {
+        // SAFETY: Guaranteed by the caller.
+        serialized.finish_ipc_record(unsafe { IPCSerializationRecord::from_raw(record) });
+    }
+    true
+}
+
+/// StructuredDeserialize of the HTML::IPCSerializationRecord that C++ lends, or of the bytes of a storage record if
+/// `storage_bytes` is not null, in the realm of the settings object, run with the settings object prepared to run
+/// script. Defines a property of the name on the global object of that realm whose value is what it creates, and writes
+/// that value, or what deserializing threw, to `result`.
+///
+/// # Safety
+///
+/// `record` must be an HTML::IPCSerializationRecord that C++ lends, unless `storage_bytes` is not null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_structured_deserialize_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    record: *const c_void,
+    storage_bytes: *const ak::Span<'_, u8>,
+    name: LentUtf16FlyString<'_>,
+    result: &mut ScriptResultForTestingAbi,
+) {
+    let vm = settings_object.vm();
+    let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
+    let realm = settings_object.realm();
+    let cx = CallContext::new(vm, realm);
+    prepare_to_run_script(vm, &settings_object);
+    // SAFETY: Guaranteed by the caller.
+    let deserialized: WebIdlResult<Value> = unsafe {
+        match storage_bytes.as_ref() {
+            Some(bytes) => structured_deserialize_storage_bytes(&cx, bytes.as_slice()),
+            None => structured_deserialize_ipc_record(&cx, record),
+        }
+    };
+    clean_up_after_running_script(vm, &settings_object);
+    match deserialized {
+        Ok(value) => {
+            realm.global_object().define_direct_property(
+                vm,
+                &PropertyKey::from(name.to_utf16_fly_string()),
+                value,
+                DEFAULT_ATTRIBUTES,
+            );
+            write_result(Ok(value), result);
+        }
+        Err(exception) => write_thrown(&cx, exception, result),
+    }
+    vm.finish_execution_generation();
+}
+
+/// Defines a property of the name on the global object of the realm of the settings object, whose value is the
+/// SharedArrayBuffer constructor of that realm, which the global object of a realm of an agent cluster that is not
+/// cross-origin isolated does not have.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_define_shared_array_buffer_constructor_global_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    name: LentUtf16FlyString<'_>,
+) {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    let constructor = realm.intrinsics().shared_array_buffer_constructor(vm);
+    define_global(vm, realm, &name, constructor.upcast::<Object>());
+}
+
+/// Writes the exception, thrown in the realm of the call context, to `result`, with the wrappable that it wraps if it
+/// is a platform object.
+fn write_thrown(cx: &CallContext, exception: crate::bindings::Exception, result: &mut ScriptResultForTestingAbi) {
+    let thrown = exception.throw(cx).value();
+    write_result(Ok(thrown), result);
+    result.result_type = ScriptResultType::Throw as u8;
+    if result.string == 0 {
+        result.string = thrown.to_utf16_string_without_side_effects().into_raw();
+    }
 }
 
 /// Parses the source text as a classic script in the realm of the realm execution context, a cell from
