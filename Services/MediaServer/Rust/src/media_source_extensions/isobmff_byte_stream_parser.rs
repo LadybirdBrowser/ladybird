@@ -8,7 +8,6 @@ use crate::media_source_extensions::byte_stream_parser::{
     ByteStreamParser, DemuxedCodedFrame, ParseMediaSegmentResult, SegmentType,
 };
 use ak::time::Duration;
-use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::ContainerID;
 use libmedia_rust::containers::isobmff::box_types::*;
@@ -215,22 +214,6 @@ pub struct ISOBMFFByteStreamParser {
 impl ISOBMFFByteStreamParser {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn supports_codec(codec_string: &str, codec_id: CodecID) -> bool {
-        if !Reader::supports_codec(codec_id) {
-            return false;
-        }
-        if codec_id == CodecID::VP8 {
-            return false;
-        }
-        if codec_id == CodecID::VP9 {
-            return codec_string.starts_with("vp09");
-        }
-        if codec_id == CodecID::MP3 {
-            return codec_string.starts_with("mp4a.");
-        }
-        true
     }
 
     // https://w3c.github.io/mse-byte-stream-format-isobmff/#iso-media-segments
