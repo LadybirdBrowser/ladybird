@@ -12,9 +12,6 @@
 namespace Media {
 
 class AudioDecoder;
-class Track;
-
-struct PlaybackDebugInfo;
 
 }
 
