@@ -64,9 +64,16 @@ if (NOT WIN32)
     # The unit tests of the RequestServer crate run the service in-process, and so link the C++ libraries that it
     # calls into. A test binary has no sanitizer runtime for libraries that are built with one.
     set(rust_test_exclusions)
+    # The MediaServer crate's tests of the C++ it calls into link the libraries of this directory. They are left out
+    # when the directory is empty.
+    set(rust_test_cpp_library_directory "")
     if (ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER OR ENABLE_THREAD_SANITIZER OR ENABLE_UNDEFINED_SANITIZER)
         list(APPEND rust_test_exclusions --exclude requestserver_service)
+    elseif (TARGET LibMedia)
+        set(rust_test_cpp_library_directory "${CMAKE_BINARY_DIR}")
+        list(APPEND rust_test_env "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMedia>")
     endif()
+    list(APPEND rust_test_env "LADYBIRD_BUILD_DIRECTORY=${rust_test_cpp_library_directory}")
 
     # --all-targets leaves out doctests. The workspace has none that run, but scheduling them would still make Cargo
     # compile the plain library of every crate, on top of its unit test binary.
@@ -138,6 +145,9 @@ if (NOT WIN32)
     add_dependencies(rust-tests generate_RustEchoServerEndpoint.h)
     if (NOT rust_test_exclusions)
         add_dependencies(rust-tests AK LibUnicode LibURL)
+    endif()
+    if (rust_test_cpp_library_directory)
+        add_dependencies(rust-tests LibAudio LibAudioTestSupport LibCore)
     endif()
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})

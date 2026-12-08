@@ -25,6 +25,18 @@ struct AudioFrameRingHeader {
     AK_CACHE_ALIGNED Atomic<u64> head { 0 };
 };
 
+// libaudio_rust lays the header out with the cache alignment it expects of each architecture.
+#if ARCH(AARCH64)
+static_assert(AK_SYSTEM_CACHE_ALIGNMENT_SIZE == 256);
+#else
+static_assert(AK_SYSTEM_CACHE_ALIGNMENT_SIZE == 64);
+#endif
+static_assert(offsetof(AudioFrameRingHeader, channel_count) == 0);
+static_assert(offsetof(AudioFrameRingHeader, frame_capacity) == 8);
+static_assert(offsetof(AudioFrameRingHeader, tail) == AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
+static_assert(offsetof(AudioFrameRingHeader, head) == 2 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
+static_assert(sizeof(AudioFrameRingHeader) == 3 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
+
 // The lock-free single-producer/single-consumer discipline of a ring of interleaved float32 frames, over a header
 // and sample storage owned by the derived class.
 class AUDIO_API AudioFrameRingBase {
