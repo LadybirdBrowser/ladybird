@@ -112,10 +112,16 @@ void set_collect_garbage_on_every_allocation_in_new_agents(bool enabled)
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/exports.rs.
 extern "C" size_t web_rust_agent_thread_stack_size();
+extern "C" void web_rust_set_log_all_javascript_exceptions(bool);
 
 size_t agent_thread_stack_size()
 {
     return web_rust_agent_thread_stack_size();
+}
+
+void set_log_all_javascript_exceptions(bool enabled)
+{
+    web_rust_set_log_all_javascript_exceptions(enabled);
 }
 
 // NB: The Rust bindings install the host hooks of asynchronous atomic waits, in

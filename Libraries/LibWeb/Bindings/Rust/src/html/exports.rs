@@ -273,6 +273,15 @@ pub extern "C" fn web_rust_agent_thread_stack_size() -> usize {
     libjs_rust::api::MINIMUM_THREAD_STACK_SIZE
 }
 
+/// Turns logging every exception where it is thrown on or off for every agent of the process, with debug output.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_set_log_all_javascript_exceptions(enabled: bool) {
+    fn write_exception_log_line(line: &[u8]) {
+        ak::dbgln!("{}", String::from_utf8_lossy(line));
+    }
+    libjs_rust::api::set_log_all_exceptions(enabled, Some(write_exception_log_line));
+}
+
 /// Releases what the thread's agent keeps outside its heap, for an agent that goes away.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_shut_down_agent() {
