@@ -99,6 +99,7 @@ struct ResolvedFont {
     double font_size { 0 };
     // An AK::Utf16String that Rust takes over.
     FlatPtr serialized { 0 };
+    bool is_context_independent { false };
 };
 
 // `FontSelection` of Bindings/Rust/src/canvas_2d/canvas.rs: the text drawing styles of a context that select the fonts
@@ -166,8 +167,10 @@ void web_canvas_2d_canvas_did_create_backing_storage(void* canvas_host);
 bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host);
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host);
+void web_canvas_2d_canvas_update_style_for_font(void* canvas, bool canvas_is_offscreen);
 bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_offscreen);
-bool web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, FlatPtr font, CanvasFontSelection, ResolvedFont* out_font);
+CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen);
+void web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, CSS::StyleValue const* font, CanvasFontSelection, ResolvedFont* out_font);
 void web_canvas_2d_canvas_resolve_color(void* canvas_host, CSS::StyleValue const* color, FontMetricsSource, u8 color_space, Gfx::Color* out_color, Gfx::Color* out_color_in_color_space);
 float web_canvas_2d_canvas_resolve_length(void* canvas_host, CSS::StyleValue const* length, FontMetricsSource);
 bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMetricsSource, void* functions, void (*append_function)(void*, Compositing::RustFFI::FfiFilterFunction const*), void (*append_reference)(void*, CSS::StyleValue const*));
@@ -366,6 +369,21 @@ u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host)
     return host_from(canvas_host).canvas_font_computer().environment_generation();
 }
 
+// NB: A style sheet loads and unloads its fonts when it is added, removed, enabled or disabled, but a change of what
+//     its media queries match waits for the next style update. An @font-face rule inside an @media rule can come or go
+//     there, so the font environment generation of a canvas element is current only after that update.
+void web_canvas_2d_canvas_update_style_for_font(void* canvas, bool canvas_is_offscreen)
+{
+    if (canvas_is_offscreen)
+        return;
+    auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
+    auto& document = canvas_element.document();
+    if (!document.needs_media_rule_evaluation())
+        return;
+    Layout::ForcedReadScope read { document };
+    document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+}
+
 bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_offscreen)
 {
     // FIXME: Return the inherited direction of an OffscreenCanvas, which OffscreenCanvas does not keep yet. It is
@@ -377,28 +395,47 @@ bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_off
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-font
-template<typename CanvasType>
-static bool resolve_font(CanvasType& canvas_element, Utf16View font, CanvasFontSelection font_selection, ResolvedFont& out_font)
+CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen)
 {
     // The font IDL attribute, on setting, must be parsed as a CSS <'font'> value (but without supporting property-independent style sheet syntax like 'inherit'),
+    auto font_string = Utf16String::from_raw(font);
+    auto const parsing_context = canvas_is_offscreen
+        ? CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue }
+        : CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::OnScreenCanvasContextFontValue };
+    auto font_style_value = parse_css_value(parsing_context, font_string.utf16_view(), CSS::PropertyID::Font);
+
+    // If the new value is syntactically incorrect (including using property-independent style sheet syntax like 'inherit' or 'initial'), then it must be ignored, without assigning a new font value.
+    // NB: ShorthandStyleValue should be the only valid option here.
+    if (!font_style_value || !font_style_value->is_shorthand())
+        return nullptr;
+    return &font_style_value.release_nonnull().leak_ref();
+}
+
+// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-font
+template<typename CanvasType>
+static void resolve_font(CanvasType& canvas_element, CSS::ShorthandStyleValue const& font_style_value, CanvasFontSelection font_selection, ResolvedFont& out_font)
+{
     // and the resulting font must be assigned to the context, with the 'line-height' component forced to 'normal', with the 'font-size' component converted to CSS pixels,
     // and with system fonts being computed to explicit values.
 
-    auto const parsing_context = [&]() {
-        if constexpr (SameAs<CanvasType, HTML::HTMLCanvasElement>)
-            return CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::OnScreenCanvasContextFontValue };
-        return CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue };
+    // OPTIMIZATION: A font whose size, weight, style and width are all absolute resolves to the same font whatever the
+    //               style of the canvas and the size of the viewport are. The context keeps such a font, so that it
+    //               does not resolve the same value again.
+    auto const is_context_independent = [&] {
+        auto font_size = font_style_value.longhand(CSS::PropertyID::FontSize);
+        if (!font_size->is_length() || !font_size->as_length().length().is_absolute())
+            return false;
+        auto font_weight = font_style_value.longhand(CSS::PropertyID::FontWeight);
+        if (!font_weight->is_number() && !first_is_one_of(font_weight->to_keyword(), CSS::Keyword::Normal, CSS::Keyword::Bold))
+            return false;
+        auto font_style = font_style_value.longhand(CSS::PropertyID::FontStyle);
+        if (!font_style->is_font_style())
+            return false;
+        if (auto angle = font_style->as_font_style().angle(); angle && !angle->is_angle())
+            return false;
+        auto font_width = font_style_value.longhand(CSS::PropertyID::FontWidth);
+        return font_width->is_keyword() || font_width->is_percentage();
     }();
-
-    auto font_style_value_result = parse_css_value(parsing_context, font, CSS::PropertyID::Font);
-
-    // If the new value is syntactically incorrect (including using property-independent style sheet syntax like 'inherit' or 'initial'), then it must be ignored, without assigning a new font value.
-    // NOTE: ShorthandStyleValue should be the only valid option here. We implicitly VERIFY this below.
-    if (!font_style_value_result || !font_style_value_result->is_shorthand())
-        return false;
-
-    // Load font with font style value properties
-    auto const& font_style_value = font_style_value_result->as_shorthand();
 
     auto computed_math_depth = CSS::InitialValues::math_depth();
 
@@ -521,17 +558,18 @@ static bool resolve_font(CanvasType& canvas_element, Utf16View font, CanvasFontS
         .font_size = computed_font_size->as_length().length().absolute_length_to_px_without_rounding(),
         // On getting, the font attribute must return the serialized form of the current font of the context (with no 'line-height' component).
         .serialized = resolved_font_style_value->to_utf16_string(CSS::SerializationMode::ResolvedValue).into_raw(),
+        .is_context_independent = is_context_independent,
     };
-    return true;
 }
 
-bool web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, FlatPtr font, CanvasFontSelection font_selection, ResolvedFont* out_font)
+void web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, CSS::StyleValue const* font, CanvasFontSelection font_selection, ResolvedFont* out_font)
 {
-    auto font_string = Utf16String::from_raw(font);
+    auto const& font_style_value = font->as_shorthand();
     auto* cell = static_cast<GC::Cell*>(canvas);
     if (canvas_is_offscreen)
-        return resolve_font(*static_cast<OffscreenCanvas*>(cell), font_string.utf16_view(), font_selection, *out_font);
-    return resolve_font(*static_cast<HTMLCanvasElement*>(cell), font_string.utf16_view(), font_selection, *out_font);
+        resolve_font(*static_cast<OffscreenCanvas*>(cell), font_style_value, font_selection, *out_font);
+    else
+        resolve_font(*static_cast<HTMLCanvasElement*>(cell), font_style_value, font_selection, *out_font);
 }
 
 // What the CSS values of a context are resolved with: the viewport of the canvas, and the font of the context.
