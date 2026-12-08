@@ -4,8 +4,8 @@ input-below: x=unchanged, y=centered
 above: x=unchanged, y=centered
 right: x=centered, y=unchanged
 below-right: x=centered, y=centered
-partially-visible: x=unchanged, y=centered
-input-partially-visible: x=unchanged, y=centered
+partially-visible: x=unchanged, y=bottom edge
+input-partially-visible: x=unchanged, y=bottom edge
 preventScroll: x=unchanged, y=unchanged
 nested-visible-target: inner-x=unchanged, inner-y=unchanged, viewport-x=unchanged, viewport-y=centered
 nested-clipped-target: inner-x=centered, inner-y=centered, viewport-x=unchanged, viewport-y=unchanged

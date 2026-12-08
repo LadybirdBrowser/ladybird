@@ -1,0 +1,80 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+        width: 5000px;
+        height: 40000px;
+    }
+    .target {
+        position: absolute;
+        width: 100px;
+        height: 40px;
+    }
+    .scroller {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 400px;
+        height: 240px;
+        overflow: auto;
+        scrollbar-width: none;
+    }
+    .content {
+        position: relative;
+        width: 2000px;
+        height: 2000px;
+    }
+</style>
+<script>
+    function runCases() {
+        const lines = [];
+        const target = (parent, style) => {
+            const element = document.createElement("div");
+            element.className = "target";
+            element.tabIndex = -1;
+            element.style.cssText = style;
+            parent.append(element);
+            return element;
+        };
+        for (const [name, style, startY] of [
+            ["bottom-edge-cut", `left:100px;top:${innerHeight - 20}px`, 0],
+            ["top-edge-cut", "left:100px;top:1980px", 2000],
+            ["taller-than-viewport-from-60", "left:100px;top:60px;height:15000px", 0],
+            ["taller-than-viewport-from-300", "left:100px;top:300px;height:15000px", 0],
+            ["taller-than-viewport-above", "left:100px;top:1000px;height:1200px", 2000],
+            ["right-edge-cut", `left:${innerWidth - 30}px;top:100px`, 0],
+        ]) {
+            const element = target(document.body, style);
+            scrollTo(0, startY);
+            element.focus();
+            lines.push(`${name}: scroll ${startY} -> ${scrollX},${scrollY}`);
+            element.remove();
+            scrollTo(0, 0);
+        }
+        for (const [name, style, writingMode] of [
+            ["scroller-bottom-edge-cut", "left:20px;top:220px", "horizontal-tb"],
+            ["scroller-right-edge-cut", "left:360px;top:20px", "horizontal-tb"],
+            ["scroller-vertical-rl-left-edge-cut", "right:360px;top:20px", "vertical-rl"],
+        ]) {
+            const scroller = document.createElement("div");
+            scroller.className = "scroller";
+            scroller.style.writingMode = writingMode;
+            const content = document.createElement("div");
+            content.className = "content";
+            scroller.append(content);
+            document.body.append(scroller);
+            const element = target(content, style);
+            const start = [scroller.scrollLeft, scroller.scrollTop];
+            element.focus();
+            lines.push(`${name}: scroll ${start} -> ${scroller.scrollLeft},${scroller.scrollTop}`);
+            scroller.remove();
+        }
+        return lines;
+    }
+</script>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const line of runCases()) println(line);
+    });
+</script>

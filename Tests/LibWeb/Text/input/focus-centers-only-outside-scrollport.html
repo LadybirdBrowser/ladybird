@@ -58,7 +58,7 @@
             await frame();
             const [cx, cy] = center(element.getBoundingClientRect());
             println(
-                `${name}: x=${near(cx, x + 50) ? "unchanged" : near(cx, innerWidth / 2) ? "centered" : cx}, y=${near(cy, y + 20 - startY) ? "unchanged" : near(cy, innerHeight / 2) ? "centered" : cy}`
+                `${name}: x=${near(cx, x + 50) ? "unchanged" : near(cx, innerWidth / 2) ? "centered" : cx}, y=${near(cy, y + 20 - startY) ? "unchanged" : near(cy, innerHeight / 2) ? "centered" : near(cy, innerHeight - 20) ? "bottom edge" : cy}`
             );
             element.remove();
         }
