@@ -48,6 +48,7 @@ pub enum Paint<'a> {
         image: Option<ImageFrameResourceId>,
         repetition: Canvas2DPatternRepetition,
         transform: Option<AffineTransform>,
+        smoothing_enabled: bool,
     },
 }
 
@@ -183,9 +184,11 @@ impl InlineData<'_> {
                 image,
                 repetition,
                 transform,
+                smoothing_enabled,
             } => {
                 record.kind = Canvas2DPaintKind::Pattern;
                 record.pattern_has_image = image.is_some();
+                record.pattern_smoothing_disabled = !smoothing_enabled;
                 record.pattern_image_id = image.unwrap_or_default();
                 record.pattern_repetition = repetition;
                 record.pattern_transform = transform.into();
@@ -610,6 +613,7 @@ mod tests {
                 transform: Some(AffineTransform {
                     values: [1.0, 0.0, 0.0, 1.0, 3.0, 4.0],
                 }),
+                smoothing_enabled: true,
             },
             &Stroke {
                 thickness: 2.0,

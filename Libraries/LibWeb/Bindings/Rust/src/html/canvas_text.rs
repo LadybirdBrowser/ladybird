@@ -123,7 +123,12 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         let translation = transform.map_point(FloatPoint { x, y });
         let horizontal_scale = transform.a();
         self.record_draw(&state, |recorder, compositing| {
-            let paint = paint_of(recorder, &state.fill_style, self.context_attributes.color_space);
+            let paint = paint_of(
+                recorder,
+                &state.fill_style,
+                self.context_attributes.color_space,
+                state.image_smoothing_enabled,
+            );
             recorder.draw_glyph_runs(&glyph_runs, &glyphs, translation, horizontal_scale, &paint, compositing);
         });
         drop(state);

@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	When the context is created, imageSmoothingEnabled must be set to true.
+Pass	On getting imageSmoothingEnabled, the user agent must return the last value it was set to.
+Pass	Test that image smoothing is actually on by default.
+Pass	Test that image smoothing works when imageSmoothingEnabled is set to true
+Pass	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with drawImage().
+Pass	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with fillRect and createPattern().
+Pass	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with fill() and createPattern().
+Pass	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with stroke() and createPattern().
+Pass	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) still works after repaints.
