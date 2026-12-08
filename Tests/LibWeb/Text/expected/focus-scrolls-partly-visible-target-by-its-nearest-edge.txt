@@ -1,0 +1,9 @@
+bottom-edge-cut: scroll 0 -> 0,20
+top-edge-cut: scroll 2000 -> 0,1980
+taller-than-viewport-from-60: scroll 0 -> 0,60
+taller-than-viewport-from-300: scroll 0 -> 0,300
+taller-than-viewport-above: scroll 2000 -> 0,1600
+right-edge-cut: scroll 0 -> 0,0
+scroller-bottom-edge-cut: scroll 0,0 -> 0,20
+scroller-right-edge-cut: scroll 0,0 -> 0,0
+scroller-vertical-rl-left-edge-cut: scroll 0,0 -> 0,0

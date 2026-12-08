@@ -158,6 +158,11 @@ fn is_fully_visible_or_covering(start: i32, end: i32, visible_start: i32, visibl
     (start >= visible_start && end <= visible_end) || (start <= visible_start && end >= visible_end)
 }
 
+/// Whether the span from `start` to `end` of the target overlaps the span from `visible_start` to `visible_end`.
+fn is_partly_visible(start: i32, end: i32, visible_start: i32, visible_end: i32) -> bool {
+    start < visible_end && end > visible_start
+}
+
 /// Steps 2 to 11 of determining the scroll-into-view position of a target with the block flow direction position
 /// `block` and the inline base direction position `inline`, from what C++ knows of the scrolling box and the target.
 /// https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position
@@ -174,21 +179,31 @@ fn determine_the_scroll_into_view_position(
     let inline_axis_is_reversed = geometry.inline_axis_is_reversed;
 
     // AD-HOC: focus() requires centered alignment, but for interoperability, leave each axis unchanged if the target is
-    //         fully visible or covers the scrollport. Compare the border box without scroll-margin or scroll-padding.
+    //         fully visible or covers the scrollport. A partly visible target also keeps its horizontal scroll offset,
+    //         and comes in vertically by its nearest edge. Compare the border box without scroll-margin or
+    //         scroll-padding.
+    let (target_left, target_right) = (target_bounding_border_box.left(), target_bounding_border_box.right());
+    let (target_top, target_bottom) = (target_bounding_border_box.top(), target_bounding_border_box.bottom());
+    let (visible_left, visible_right) = (visible_scrollport_rect.left(), visible_scrollport_rect.right());
+    let (visible_top, visible_bottom) = (visible_scrollport_rect.top(), visible_scrollport_rect.bottom());
     let preserve_x = geometry.scroll_only_if_needed
-        && is_fully_visible_or_covering(
-            target_bounding_border_box.left(),
-            target_bounding_border_box.right(),
-            visible_scrollport_rect.left(),
-            visible_scrollport_rect.right(),
-        );
+        && (is_fully_visible_or_covering(target_left, target_right, visible_left, visible_right)
+            || is_partly_visible(target_left, target_right, visible_left, visible_right));
     let preserve_y = geometry.scroll_only_if_needed
-        && is_fully_visible_or_covering(
-            target_bounding_border_box.top(),
-            target_bounding_border_box.bottom(),
-            visible_scrollport_rect.top(),
-            visible_scrollport_rect.bottom(),
-        );
+        && is_fully_visible_or_covering(target_top, target_bottom, visible_top, visible_bottom);
+    let nearest_y = geometry.scroll_only_if_needed
+        && !preserve_y
+        && is_partly_visible(target_top, target_bottom, visible_top, visible_bottom);
+    let block = if nearest_y && !block_axis_is_horizontal {
+        ScrollIntoViewAlignment::Nearest
+    } else {
+        block
+    };
+    let inline = if nearest_y && block_axis_is_horizontal {
+        ScrollIntoViewAlignment::Nearest
+    } else {
+        inline
+    };
 
     // AD-HOC: The spec doesn't specify when to do this, but we need to apply scroll-margin and scroll-margin to target
     //         bounding border box (https://drafts.csswg.org/cssom-view-1/#example-51af1565).
