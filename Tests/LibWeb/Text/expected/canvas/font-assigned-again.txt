@@ -1,0 +1,25 @@
+20px serif
+700 20px serif
+20px serif
+700 20px serif
+20px serif
+700 20px serif
+700 20px serif
+700 20px serif
+20px serif
+20px serif
+15px serif
+12px serif
+60px serif
+45px serif
+36px serif
+700 20px serif
+100 20px serif
+900 20px serif
+20px serif
+Same width after fontStretch returns to normal: true
+40px serif
+20px serif
+Same width after restore: true
+40px serif
+1px serif
