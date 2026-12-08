@@ -12,7 +12,6 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/HostObjectABI.h>
-#include <LibJS/Runtime/HostObject.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -136,14 +135,21 @@ template<typename Value, typename InnerWord>
     return reinterpret_cast<FlatPtr>(words_of_value);
 }
 
+// The cell of the object of an interface implemented in Rust that the object wraps if it is a wrapper of the host class
+// or of one that derives from it, or null.
+WEB_API GC::Cell* rust_interface_cell_of_object(JS::Object const*, JSHostClass const*);
+
 // The object that a wrapper of the interface wraps. The cell of an object of an interface implemented in Rust that
 // others inherit from can be that of an object of any of them, which the C ABI of the interface accepts.
 template<RustInterfaceHandle Impl, typename Object>
 [[nodiscard]] CopyConst<Object, Impl>* impl_from(Object* object)
 {
-    if (!object || !JS::is_host_instance_of(*object, Impl::wrapper_host_class()))
+    if (!object)
         return nullptr;
-    return GC::static_cell_cast<Impl>(JS::host_data_of(*object).ptr());
+    auto* cell = rust_interface_cell_of_object(object, &Impl::wrapper_host_class());
+    if (!cell)
+        return nullptr;
+    return GC::static_cell_cast<Impl>(cell);
 }
 
 }
