@@ -312,6 +312,8 @@ pub struct FfiRasterHost {
     /// Arguments: whether the display is known, the display, and its refresh rate.
     pub request_vsync: unsafe extern "C" fn(*mut c_void, bool, u64, f64),
     pub most_recent_tick_time: unsafe extern "C" fn(*mut c_void, bool, u64, i64, f64, *mut i64) -> bool,
+    /// Arguments: whether the display is known, and the display.
+    pub did_receive_input_that_next_frame_shows: unsafe extern "C" fn(*mut c_void, bool, u64),
     /// Updates every video sink, and hands the receiver the contexts that draw a sink with a new frame.
     pub update_video_sinks:
         unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>)),
@@ -816,6 +818,17 @@ impl RasterHost {
             )
         };
         has_tick.then(|| MonotonicTime::from_nanoseconds(tick_time))
+    }
+
+    pub fn did_receive_input_that_next_frame_shows(&self, display_id: Option<u64>) {
+        // SAFETY: The host outlives this.
+        unsafe {
+            (self.0.did_receive_input_that_next_frame_shows)(
+                self.host(),
+                display_id.is_some(),
+                display_id.unwrap_or_default(),
+            );
+        }
     }
 
     /// Answers the contexts that draw a video sink with a new frame.
