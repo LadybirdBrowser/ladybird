@@ -333,11 +333,8 @@ pub(crate) fn spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_mo
     spatial_node_moves_on_its_own: Vec<bool>,
 ) -> Vec<bool> {
     let mut leaves_out_by_node = spatial_node_moves_on_its_own;
-    let nodes_the_compositor_scrolls = tree
-        .compositor_scroll_table()
-        .nodes
-        .iter()
-        .map(|record| record.scroll_node_index);
+    let nodes_the_compositor_scrolls =
+        records_of_nodes_the_compositor_scrolls(tree).map(|record| record.scroll_node_index);
     // The compositor also moves a sticky box at an anchor as it scrolls the scroller of the box.
     for node in nodes_the_compositor_scrolls.chain(anchors.iter().copied()) {
         if let Some(leaves_out) = leaves_out_by_node.get_mut(node.0 as usize) {
@@ -347,13 +344,21 @@ pub(crate) fn spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_mo
     leaves_out_by_node
 }
 
+// The scroll nodes whose scroll offset the compositor can change while it draws this tree.
+fn records_of_nodes_the_compositor_scrolls(
+    tree: &VisualContextTree,
+) -> impl Iterator<Item = &CompositorScrollNodeRecord> {
+    tree.compositor_scroll_table()
+        .nodes
+        .iter()
+        .filter(|record| record.counts_as_scroller())
+}
+
 fn compositor_scrolled_nodes_without_own_space<'a>(
     tree: &'a VisualContextTree,
     scrollers_with_spaces: &'a [SpatialNodeIndex],
 ) -> impl Iterator<Item = SpatialNodeIndex> + 'a {
-    tree.compositor_scroll_table()
-        .nodes
-        .iter()
+    records_of_nodes_the_compositor_scrolls(tree)
         .map(|record| record.scroll_node_index)
         .filter(move |node| *node != VISUAL_VIEWPORT_NODE_INDEX && !scrollers_with_spaces.contains(node))
 }
@@ -549,9 +554,7 @@ fn scrollers_that_can_have_spaces(
     anchors: &[SpatialNodeIndex],
 ) -> Vec<ScrollerThatCanHaveSpace> {
     let mut depths_below_viewport = DepthsBelowViewportOnWholeDevicePixels::new(spatial_node_moves_on_its_own);
-    tree.compositor_scroll_table()
-        .nodes
-        .iter()
+    records_of_nodes_the_compositor_scrolls(tree)
         .filter_map(|record| {
             let node = record.scroll_node_index;
             if node == VISUAL_VIEWPORT_NODE_INDEX

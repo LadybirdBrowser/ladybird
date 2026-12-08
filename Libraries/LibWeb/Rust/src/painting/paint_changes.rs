@@ -36,6 +36,9 @@ use std::sync::Arc;
 pub(crate) enum PaintChange {
     /// What the navigable has scrolled the viewport to.
     SetViewportScrollOffset(CssPixelPoint),
+    /// The page asked for a scroll of the box that the compositor is to run, so the compositor moves the box before
+    /// the box holds another scroll offset here.
+    NoteBoxHasBeenScrolled(super::visual_context::compositor_scroll_table::BoxOfScrollNode),
     /// The selection covers `entries`, between the offsets in its start and end text.
     ApplySelection {
         viewport: NodeSlotId,
@@ -133,9 +136,9 @@ impl PaintChange {
     /// the rows answer before the tree is updated.
     pub(crate) fn row_write(&self) -> crate::render_state::RowWrite {
         match self {
-            Self::NoteVisualContextBoxDirty { .. } | Self::RequestFullVisualContextRebuild(_) => {
-                crate::render_state::RowWrite::None
-            }
+            Self::NoteVisualContextBoxDirty { .. }
+            | Self::RequestFullVisualContextRebuild(_)
+            | Self::NoteBoxHasBeenScrolled(_) => crate::render_state::RowWrite::None,
             _ => crate::render_state::RowWrite::Rows,
         }
     }
@@ -144,6 +147,13 @@ impl PaintChange {
     pub(crate) fn apply(self, arena: &mut LayoutNodeArena) {
         match self {
             Self::SetViewportScrollOffset(offset) => arena.set_viewport_scroll_offset(offset),
+            Self::NoteBoxHasBeenScrolled(box_of_scroll_node) => {
+                arena
+                    .paint_state_mut()
+                    .visual_context
+                    .boxes_that_have_been_scrolled
+                    .insert(box_of_scroll_node);
+            }
             Self::ApplySelection {
                 viewport,
                 entries,
@@ -259,6 +269,18 @@ pub(crate) fn queue(host: &DocumentHost, change: PaintChange) {
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_set_viewport_scroll_offset(host: &DocumentHost, offset: FfiCssPixelPoint) {
     queue(host, PaintChange::SetViewportScrollOffset(offset.into()));
+}
+
+/// Notes that the page asked for a scroll, which the compositor is to run, of the box of the DOM node
+/// `node_identity`, or of its pseudo-element of the kind `generated_for` unless that is zero.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_note_box_has_been_scrolled(host: &DocumentHost, node_identity: i64, generated_for: u8) {
+    use super::visual_context::compositor_scroll_table::BoxOfScrollNode;
+    let box_of_scroll_node = BoxOfScrollNode {
+        node_identity,
+        generated_for,
+    };
+    queue(host, PaintChange::NoteBoxHasBeenScrolled(box_of_scroll_node));
 }
 
 #[unsafe(no_mangle)]

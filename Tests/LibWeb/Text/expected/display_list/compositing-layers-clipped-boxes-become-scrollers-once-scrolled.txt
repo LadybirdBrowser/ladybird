@@ -1,0 +1,41 @@
+Before anything is scrolled:
+ScrollNodes:
+ScrollNode scroll_node_index=s2 parent_scroll_node_index=s0 scrollport_rect=[0,0 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[0,60 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+ScrollNode scroll_node_index=s4 parent_scroll_node_index=s0 scrollport_rect=[0,120 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+
+After a script scrolled the second box:
+ScrollNodes:
+ScrollNode scroll_node_index=s2 parent_scroll_node_index=s0 scrollport_rect=[0,0 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[0,60 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false
+ScrollNode scroll_node_index=s4 parent_scroll_node_index=s0 scrollport_rect=[0,120 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=scroller@s3 in viewport composited within [0,60 300x60] of viewport
+  [L2] painted space=viewport
+
+After the script scrolled the second box back:
+ScrollNodes:
+ScrollNode scroll_node_index=s2 parent_scroll_node_index=s0 scrollport_rect=[0,0 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[0,60 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false
+ScrollNode scroll_node_index=s4 parent_scroll_node_index=s0 scrollport_rect=[0,120 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=scroller@s3 in viewport composited within [0,60 300x60] of viewport
+  [L2] painted space=viewport
+
+After a script asked for a smooth scroll of the third box, which is at scrollLeft 0:
+ScrollNodes:
+ScrollNode scroll_node_index=s2 parent_scroll_node_index=s0 scrollport_rect=[0,0 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false counts_as_scroller=false
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[0,60 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false
+ScrollNode scroll_node_index=s4 parent_scroll_node_index=s0 scrollport_rect=[0,120 300x60] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=scroller@s3 in viewport composited within [0,60 300x60] of viewport
+  [L2] painted space=scroller@s4 in viewport composited within [0,120 300x60] of viewport

@@ -21,6 +21,9 @@ pub struct VisualContextState {
     pub(crate) last_compositor_scroll_inputs: Option<super::compositor_scroll_table::CompositorScrollInputs>,
     // The owners of the tree's compositor scroll rows, in row order, so refresh can find boxes that left the table.
     pub(crate) compositor_scroll_owners: Vec<NodeSlotId>,
+    // The boxes whose scroll nodes the table says have been scrolled, or is to say so from its next refresh on. A
+    // tree that is built anew starts with an empty table.
+    pub(crate) boxes_that_have_been_scrolled: crate::cow_map::CowSet<super::compositor_scroll_table::BoxOfScrollNode>,
     // The paint generation the table's snap geometry was last brought up to.
     pub(crate) compositor_snap_records_as_of: Option<crate::painting::record::change_ticks::PaintGeneration>,
     pub last_tree_inputs: Option<crate::painting::host::FfiVisualContextTreeInputs>,
