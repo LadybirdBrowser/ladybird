@@ -2754,10 +2754,20 @@ fn interpolate_basic_shape(
                     )
                 })
                 .collect();
+            let radius = if from_v0.optional_data().is_none() && to_v0.optional_data().is_none() {
+                empty()
+            } else {
+                clamp_negative_length_to_zero(interpolate_basic_shape_component(
+                    property_id,
+                    &polygon_radius(from_v0),
+                    &polygon_radius(to_v0),
+                    delta,
+                ))
+            };
             Some(StyleValueData::BasicShape {
                 shape: OwnedBasicShapeData::new(BasicShapeData {
                     kind: *from_kind,
-                    v0: empty(),
+                    v0: radius,
                     v1: empty(),
                     v2: empty(),
                     v3: empty(),
@@ -3055,10 +3065,19 @@ fn composite_basic_shape(
                     ))
                 })
                 .collect::<Option<Vec<_>>>()?;
+            let radius = if underlying_v0.optional_data().is_none() && animated_v0.optional_data().is_none() {
+                empty()
+            } else {
+                clamp_negative_length_to_zero(composite_retained_value(
+                    &polygon_radius(underlying_v0),
+                    &polygon_radius(animated_v0),
+                    operation,
+                )?)
+            };
             Some(StyleValueData::BasicShape {
                 shape: OwnedBasicShapeData::new(BasicShapeData {
                     kind: *underlying_kind,
-                    v0: empty(),
+                    v0: radius,
                     v1: empty(),
                     v2: empty(),
                     v3: empty(),
@@ -5187,6 +5206,23 @@ fn interpolate_rotate_3d_with_phases(
 
 fn retained_number(value: f64) -> RetainedStyleValueData {
     RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value }))
+}
+
+/// A polygon's rounding radius, which is zero when omitted.
+fn polygon_radius(radius: &RetainedStyleValueData) -> RetainedStyleValueData {
+    if radius.optional_data().is_some() {
+        radius.clone_retained()
+    } else {
+        retained_zero_px()
+    }
+}
+
+/// Clamps a length that only accepts non-negative values, such as one extrapolated past an endpoint.
+fn clamp_negative_length_to_zero(value: RetainedStyleValueData) -> RetainedStyleValueData {
+    match value.optional_data() {
+        Some(StyleValueData::Length { value: length, .. }) if *length < 0.0 => retained_zero_px(),
+        _ => value,
+    }
 }
 
 fn retained_zero_px() -> RetainedStyleValueData {

@@ -1952,11 +1952,23 @@ pub(crate) fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData,
                 }
                 5 => {
                     sink.push_ascii("polygon(");
-                    let mut first = true;
+                    let mut prelude = TextSink::new();
                     if *fill_rule == 1 {
-                        sink.push_ascii("evenodd");
-                        first = false;
+                        prelude.push_ascii("evenodd");
                     }
+                    if v0.optional_data().is_some() {
+                        let mut radius = TextSink::new();
+                        serialize_style_value(&mut radius, v0.data(), mode);
+                        if !sink_is_ascii_str(&radius, "0px") {
+                            if *fill_rule == 1 {
+                                prelude.push_ascii(" ");
+                            }
+                            prelude.push_ascii("round ");
+                            prelude.push_sink(&radius);
+                        }
+                    }
+                    let mut first = prelude.len() == 0;
+                    sink.push_sink(&prelude);
                     for point in points.as_slice() {
                         if !first {
                             sink.push_ascii(", ");
