@@ -1,0 +1,9 @@
+Ladybird now shows a search field’s clear button only while the field
+is enabled, editable, and focused or hovered, and keeps its space
+otherwise, with no opacity and no pointer events. That’s the rule in
+Blink’s html.css, where input::-webkit-search-cancel-button has
+opacity: 0 and pointer-events: none, except under :enabled:read-write
+with :focus or :hover. Run headless through Playwright, Chrome 158
+shows the button only in the focused field, with or without
+appearance: none. Firefox 151 shows no clear button at all, and WebKit
+26.5 shows one in every non-empty field.
