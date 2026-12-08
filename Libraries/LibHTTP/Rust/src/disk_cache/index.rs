@@ -17,7 +17,7 @@ use crate::cache::{
 };
 use crate::header::Header;
 use crate::header_list::HeaderList;
-use crate::time::{Duration, UnixDateTime};
+use ak::time::{Duration, UnixDateTime};
 
 const INDEX_SCHEMA_BASELINE_VERSION: u32 = 5;
 
@@ -494,7 +494,7 @@ impl CacheIndex {
 
     pub fn remove_entries_accessed_since(&mut self, since: UnixDateTime, on_entry_removed: OnEntryRemoved<'_>) {
         // Removing every entry must not depend on what their rows contain.
-        if since == UnixDateTime::EARLIEST {
+        if since == UnixDateTime::earliest() {
             let result = self.statements.remove_all_entries.execute(&[], |row| {
                 let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
                     return;
@@ -749,7 +749,7 @@ impl CacheIndex {
         });
 
         let _ = statement.execute(
-            &[Value::Integer(UnixDateTime::EARLIEST.milliseconds_since_epoch())],
+            &[Value::Integer(UnixDateTime::earliest().milliseconds_since_epoch())],
             |row| sizes.total = row.integer(0) as u64,
         );
 
