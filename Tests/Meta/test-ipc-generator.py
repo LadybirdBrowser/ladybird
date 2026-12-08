@@ -746,6 +746,49 @@ class TestIPCRustGenerator(unittest.TestCase):
         )
         self.assertEqual(generated.count("SyncMessage"), 1)
 
+    def test_endpoints_spoken_by_rust_alone_get_a_handler(self) -> None:
+        generated = self.generate("endpoint Test { update(u32 value) =| query() => (u32 value) }")
+        self.assertIn(
+            """\
+    pub trait Handler {
+        fn update(&mut self, message: messages::Update) -> ::std::result::Result<(), ::libipc_rust::wire::Misbehavior>;
+        fn query(&mut self, message: messages::Query) -> ::std::result::Result<messages::QueryResponse, ::libipc_rust::wire::Misbehavior>;
+        /// Called once, after the last message of the connection.
+        fn peer_disconnected(&mut self) {}
+    }
+""",
+            generated,
+        )
+        self.assertIn(
+            """\
+            Message::Query(message) => {
+                let response = handler.query(message)?;
+                ::std::result::Result::Ok(::std::option::Option::Some(::libipc_rust::wire::EndpointMessage::encode_message(response)?))
+            }
+            Message::QueryResponse(_) => ::std::result::Result::Err(::libipc_rust::wire::Misbehavior("a response sent as a request").into()),
+""",
+            generated,
+        )
+        self.assertIn("impl ::libipc_rust::Endpoint for Endpoint {", generated)
+        self.assertIn("impl ::libipc_rust::wire::SyncMessage for Query {", generated)
+        self.assertEqual(generated.count("type Endpoint = super::Endpoint;"), 3)
+        self.assertNotIn("Stub", generated)
+
+        with self.assertRaisesRegex(RuntimeError, "would shadow"):
+            self.generate("endpoint Test { peer_disconnected() =| }")
+
+    def test_endpoints_without_messages_get_a_handler(self) -> None:
+        generated = self.generate("endpoint Test { }")
+        self.assertIn("pub enum Message {\n    }", generated)
+        self.assertIn("impl ::libipc_rust::Endpoint for Endpoint {", generated)
+
+    def test_endpoints_that_name_rust_for_some_message_only_name_their_endpoint(self) -> None:
+        generated = self.generate("endpoint Test { [RustReceiver] query() => (u32 value) other() =| }")
+        self.assertIn("pub struct Endpoint;", generated)
+        self.assertEqual(generated.count("type Endpoint = super::Endpoint;"), 2)
+        for absent in ["Handler", "::libipc_rust::Endpoint", "SyncMessage"]:
+            self.assertNotIn(absent, generated)
+
     def test_utf8_is_validated_on_requests_and_responses(self) -> None:
         for cpp_type, expression in [
             ("ByteString", "&self.text.0"),

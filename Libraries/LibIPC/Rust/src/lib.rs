@@ -79,8 +79,8 @@ pub use shared_memory::create_anonymous_file;
 #[cfg(windows)]
 pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
-    Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, EndpointMessage,
-    Misbehavior,
+    Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, Endpoint,
+    EndpointMessage, Misbehavior, SyncMessage,
 };
 
 #[cfg(all(test, unix))]
