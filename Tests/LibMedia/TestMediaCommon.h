@@ -8,23 +8,13 @@
 
 #include <AK/Array.h>
 #include <AK/Function.h>
-#include <AK/NeverDestroyed.h>
 #include <AK/Optional.h>
-#include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/VideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibTest/TestCase.h>
 #include <Tests/LibMedia/RustDemuxer.h>
-
-static inline Core::EventLoop& never_destroyed_event_loop()
-{
-    static NeverDestroyed<Core::EventLoop> s_event_loop;
-    return *s_event_loop;
-}
 
 template<typename T>
 static inline void decode_video(StringView path, size_t expected_frame_count, T create_decoder)
@@ -67,17 +57,6 @@ static inline void decode_video(StringView path, size_t expected_frame_count, T 
     }
 
     VERIFY_NOT_REACHED();
-}
-
-static inline NonnullRefPtr<Media::IncrementallyPopulatedStream> load_test_file(StringView path)
-{
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    return Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-}
-
-static inline NonnullRefPtr<Media::Demuxer> create_demuxer(NonnullRefPtr<Media::IncrementallyPopulatedStream> const& stream)
-{
-    return MUST(Media::create_demuxer(stream));
 }
 
 struct ExpectedScenePeak {

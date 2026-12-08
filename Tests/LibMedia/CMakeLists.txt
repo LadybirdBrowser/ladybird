@@ -2,43 +2,24 @@ ladybird_test_suite(LibMedia)
 
 set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
-    TestADTSDemuxer.cpp
-    TestADTSFrameHeader.cpp
-    TestADTSReader.cpp
     TestAV1Decode.cpp
     TestAudioDiscardIntervals.cpp
     TestBitReader.cpp
-    TestBufferedRanges.cpp
     TestCICP.cpp
     TestCodecConfigurations.cpp
     TestCodecParameters.cpp
     TestCodedFrame.cpp
-    TestContainerID.cpp
     TestDecoderRegistry.cpp
-    TestDemuxerRegistry.cpp
     TestFFmpegAudioConverter.cpp
     TestFFmpegAudioNormalization.cpp
-    TestFLACDemuxer.cpp
-    TestFrameScanTimeline.cpp
-    TestID3.cpp
-    TestIncrementallyPopulatedStream.cpp
-    TestISOBMFF.cpp
-    TestMatroskaDemuxer.cpp
-    TestMP3Demuxer.cpp
-    TestMP3FrameHeader.cpp
-    TestMP3Reader.cpp
-    TestMP3StreamInfo.cpp
     TestNonReferenceFrameDetector.cpp
-    TestOggDemuxer.cpp
     TestPairedVideoDecoders.cpp
-    TestParseMatroska.cpp
     TestRawYUV.cpp
     TestTimeRanges.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
     TestVorbisDecode.cpp
     TestVP9Decode.cpp
-    TestWAVDemuxer.cpp
 )
 
 if (APPLE)
