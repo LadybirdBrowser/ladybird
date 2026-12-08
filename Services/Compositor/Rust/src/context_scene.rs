@@ -7,7 +7,7 @@
 //! What WebContent last sent a context to draw, and the visual context tree it is drawn with: the one WebContent sent, with the visual viewport this context has pinch-zoomed or panned since, and with its visual animations sampled.
 
 use libcompositing_rust::display_list::commands::SpatialNodeIndex;
-use libcompositing_rust::display_list::layers::{LayerStack, UnvalidatedLayerPlan};
+use libcompositing_rust::display_list::layers::{LayerStack, UnvalidatedLayerPlan, ValidatedLayerPlan};
 use libcompositing_rust::display_list::placement::spatial_nodes_whose_scroll_offset_placement_leaves_out;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
@@ -19,6 +19,73 @@ use libgfx_rust::{
 use std::io::Write;
 use std::rc::Rc;
 use std::sync::Arc;
+
+pub struct PreparedVisualContextTree {
+    pub published: Arc<VisualContextTree>,
+    pub for_layer_plans: Arc<VisualContextTree>,
+}
+
+impl PreparedVisualContextTree {
+    pub fn new(published: Arc<VisualContextTree>) -> Self {
+        let for_layer_plans = VisualContextTree::with_visual_viewport_at_identity(&published);
+        Self {
+            published,
+            for_layer_plans,
+        }
+    }
+}
+
+pub struct PreparedLayerPlan {
+    plan: ValidatedLayerPlan,
+    // None where the plan is taken on the thread that checked it, which works these out only for a plan it keeps.
+    nodes_whose_scroll_offset_plan_reads: Option<Vec<u32>>,
+}
+
+impl PreparedLayerPlan {
+    /// The plan checked against the list and the tree, with all that taking it needs worked out ahead.
+    pub fn for_display_list(
+        plan: Option<UnvalidatedLayerPlan>,
+        display_list: &DisplayList,
+        tree: &VisualContextTree,
+    ) -> Result<Option<Self>, &'static str> {
+        let Some(mut prepared) = Self::checked(plan, display_list, tree)? else {
+            return Ok(None);
+        };
+        prepared.nodes_whose_scroll_offset_plan_reads =
+            Some(nodes_whose_scroll_offset_plan_reads(&prepared.plan, tree));
+        Ok(Some(prepared))
+    }
+
+    fn checked(
+        plan: Option<UnvalidatedLayerPlan>,
+        display_list: &DisplayList,
+        tree: &VisualContextTree,
+    ) -> Result<Option<Self>, &'static str> {
+        // A plan of another list is of one the compositor refused for a reason WebContent does not learn.
+        let Some(plan) = plan.filter(|plan| plan.display_list_id == display_list.id()) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            plan: plan.validated(display_list.storage(), tree)?,
+            nodes_whose_scroll_offset_plan_reads: None,
+        }))
+    }
+}
+
+// The spaces of a plan of more than one layer are at the anchors that plans take for the tree. A plan of one layer
+// replays the whole display list, and no frame reads which scroll offsets it leaves out.
+fn nodes_whose_scroll_offset_plan_reads(plan: &ValidatedLayerPlan, tree: &VisualContextTree) -> Vec<u32> {
+    if plan.stack.replays_whole_list() {
+        return Vec::new();
+    }
+    let anchors_of_spaces: Vec<SpatialNodeIndex> = plan.stack.spaces.iter().skip(1).map(|space| space.anchor).collect();
+    spatial_nodes_whose_scroll_offset_placement_leaves_out(tree, &anchors_of_spaces)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, leaves_out)| !leaves_out)
+        .map(|(node_index, _)| node_index as u32)
+        .collect()
+}
 
 /// A plan of the layers of the display list a scene holds under the tree WebContent published with its visual viewport
 /// at identity, as WebContent sent it, once it passed the checks against the two. It holds wherever the visual viewport
@@ -204,14 +271,14 @@ impl ContextScene {
     pub fn install(
         &mut self,
         display_list: Rc<DisplayList>,
-        visual_context_tree: Arc<VisualContextTree>,
+        visual_context_tree: PreparedVisualContextTree,
         now: MonotonicTime,
     ) {
         self.display_list = Some(display_list);
         self.take_visual_context_tree(visual_context_tree, now);
     }
 
-    fn take_visual_context_tree(&mut self, visual_context_tree: Arc<VisualContextTree>, now: MonotonicTime) {
+    fn take_visual_context_tree(&mut self, visual_context_tree: PreparedVisualContextTree, now: MonotonicTime) {
         self.set_aside_layer_plan();
         self.take_visual_context_tree_unless_content_is_unchanged(visual_context_tree);
         let visual_context_tree = self.visual_context_tree.as_ref().unwrap();
@@ -260,46 +327,46 @@ impl ContextScene {
 
     // Keeping the held tree keeps what frames cached under the number of its copy, and the main thread publishes most
     // lists with the content of the tree before.
-    fn take_visual_context_tree_unless_content_is_unchanged(&mut self, visual_context_tree: Arc<VisualContextTree>) {
+    fn take_visual_context_tree_unless_content_is_unchanged(&mut self, tree: PreparedVisualContextTree) {
         if self
             .visual_context_tree
             .as_ref()
-            .is_some_and(|held| held.has_same_content_as(&visual_context_tree))
+            .is_some_and(|held| held.has_same_content_as(&tree.published))
         {
             return;
         }
         self.invalidate_visual_context_tree_for_compositing();
         self.tree_of_layer_plans = Some(VisualContextTree::tree_of_layer_plans_for(
-            &visual_context_tree,
+            &tree.for_layer_plans,
             self.tree_of_layer_plans.as_ref(),
         ));
-        self.visual_context_tree = Some(visual_context_tree);
+        self.visual_context_tree = Some(tree.published);
     }
 
     /// Returns false, leaving everything as it was, for a tree that does not fit the installed display list.
     pub fn replace_visual_context_tree(
         &mut self,
-        visual_context_tree: Arc<VisualContextTree>,
+        visual_context_tree: PreparedVisualContextTree,
         now: MonotonicTime,
     ) -> bool {
         if self.display_list.as_ref().is_none_or(|list| {
-            list.compatible_visual_context_tree_structural_epoch() != visual_context_tree.structural_epoch
+            list.compatible_visual_context_tree_structural_epoch() != visual_context_tree.published.structural_epoch
         }) {
             let _ = writeln!(
                 std::io::stderr(),
                 "Compositor: Dropping stale visual context tree update (tree epoch {}, display list epoch {})",
-                visual_context_tree.structural_epoch,
+                visual_context_tree.published.structural_epoch,
                 self.display_list
                     .as_ref()
                     .map_or(0, |list| list.compatible_visual_context_tree_structural_epoch())
             );
             return false;
         }
-        if self
-            .display_list
-            .as_ref()
-            .is_some_and(|list| !visual_context_tree.display_list_contexts_are_valid(list.storage().runs()))
-        {
+        if self.display_list.as_ref().is_some_and(|list| {
+            !visual_context_tree
+                .published
+                .display_list_contexts_are_valid(list.storage().runs())
+        }) {
             let _ = writeln!(
                 std::io::stderr(),
                 "Compositor: Dropping visual context tree update incompatible with the display list's recorded contexts"
@@ -339,6 +406,14 @@ impl ContextScene {
         self.take_layer_plan(layer_plan, KeepsPlanSentAgain::Yes)
     }
 
+    pub fn take_prepared_layer_plan_of_installed_update(
+        &mut self,
+        layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
+    ) -> Result<(), &'static str> {
+        self.holds_list_and_tree_sent_last = true;
+        self.take_prepared_layer_plan(layer_plan, KeepsPlanSentAgain::Yes)
+    }
+
     /// Takes the plan of layers that came with a scroll state, if any. Fails for a plan that does not pass the checks
     /// against the display list and the tree it is of.
     pub fn take_layer_plan_of_scroll_state(
@@ -360,18 +435,29 @@ impl ContextScene {
         layer_plan: Option<UnvalidatedLayerPlan>,
         keeps_plan_sent_again: KeepsPlanSentAgain,
     ) -> Result<(), &'static str> {
+        let prepared = match (&self.display_list, &self.tree_of_layer_plans) {
+            (Some(display_list), Some(tree)) => PreparedLayerPlan::checked(layer_plan, display_list, tree),
+            _ => Ok(None),
+        };
+        self.take_prepared_layer_plan(prepared, keeps_plan_sent_again)
+    }
+
+    fn take_prepared_layer_plan(
+        &mut self,
+        layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
+        keeps_plan_sent_again: KeepsPlanSentAgain,
+    ) -> Result<(), &'static str> {
         self.set_aside_layer_plan();
         let layer_plan_sent_before = self.layer_plan_sent_before.take();
-        let (Some(layer_plan), Some(display_list), Some(tree)) =
-            (layer_plan, &self.display_list, &self.tree_of_layer_plans)
+        let (Some(prepared), Some(display_list), Some(tree)) =
+            (layer_plan?, &self.display_list, &self.tree_of_layer_plans)
         else {
             return Ok(());
         };
-        // A plan of another list is of one the compositor refused for a reason WebContent does not learn.
-        if layer_plan.display_list_id != display_list.id() {
-            return Ok(());
-        }
-        let layer_plan = layer_plan.validated(display_list.storage(), tree)?;
+        let PreparedLayerPlan {
+            plan: layer_plan,
+            nodes_whose_scroll_offset_plan_reads: nodes_read,
+        } = prepared;
         if keeps_plan_sent_again == KeepsPlanSentAgain::Yes
             && let Some(layer_plan_sent_before) = layer_plan_sent_before
             && Rc::ptr_eq(&layer_plan_sent_before.display_list, display_list)
@@ -382,30 +468,12 @@ impl ContextScene {
             self.layer_plan = Some(layer_plan_sent_before);
             return Ok(());
         }
-        // The spaces of a plan of more than one layer are at the anchors that plans take for the tree. A plan of one
-        // layer replays the whole display list, and no frame reads which scroll offsets it leaves out.
-        let nodes_whose_scroll_offset_plan_reads = if layer_plan.stack.replays_whole_list() {
-            Rc::default()
-        } else {
-            let anchors_of_spaces: Vec<SpatialNodeIndex> = layer_plan
-                .stack
-                .spaces
-                .iter()
-                .skip(1)
-                .map(|space| space.anchor)
-                .collect();
-            spatial_nodes_whose_scroll_offset_placement_leaves_out(tree, &anchors_of_spaces)
-                .into_iter()
-                .enumerate()
-                .filter(|&(_, leaves_out)| !leaves_out)
-                .map(|(node_index, _)| node_index as u32)
-                .collect()
-        };
+        let nodes_read = nodes_read.unwrap_or_else(|| nodes_whose_scroll_offset_plan_reads(&layer_plan, tree));
         self.layer_plan = Some(HeldLayerPlan {
             plan: ReceivedLayerPlan {
                 viewport_rect: layer_plan.viewport_rect,
                 stack: Rc::new(layer_plan.stack),
-                nodes_whose_scroll_offset_plan_reads,
+                nodes_whose_scroll_offset_plan_reads: nodes_read.into(),
                 note_lines: layer_plan.note_lines.into(),
             },
             display_list: display_list.clone(),
@@ -730,7 +798,11 @@ mod tests {
             Default::default(),
         );
         let mut scene = ContextScene::default();
-        scene.install(Rc::new(display_list), tree, MonotonicTime::default());
+        scene.install(
+            Rc::new(display_list),
+            PreparedVisualContextTree::new(tree),
+            MonotonicTime::default(),
+        );
         scene
     }
 

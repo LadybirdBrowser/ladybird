@@ -10,16 +10,19 @@
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
-use crate::context_state::ContextState;
-use crate::display_list_chunk_stores::chunks_of_list_sent_whole;
+use crate::context_scene::PreparedLayerPlan;
+use crate::context_state::{ContextState, PreparedDisplayListInstallation};
+use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{PresentationId, WebContentClientId};
+use crate::prepared_web_content::{
+    DisplayListReceptionFailure, ListConsistency, PreparedDisplayListUpdate, PreparedRasterization,
+    PreparedVisualContextUpdate, Rasterization, RasterizationFailure,
+};
 use crate::raster_host::SharedMemory;
 use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::replay::{ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list};
-use libcompositing_rust::display_list::storage::DisplayListStorage;
-use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
     CommitSynchronizedResize, CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer,
@@ -53,10 +56,8 @@ use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
     Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
     Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, LayerPlanOnWire,
-    SharedDisplayList, compositor_control_server, compositor_presentation_server, compositor_web_content_server,
-    render_clock_server,
+    compositor_control_server, compositor_presentation_server, compositor_web_content_server, render_clock_server,
 };
-use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
@@ -65,15 +66,6 @@ use libcompositing_rust::time::MonotonicTime;
 use libgfx_rust::{FloatPoint, IntRect, IntSize};
 use libipc_rust::Misbehavior;
 use std::io::Write;
-use std::rc::Rc;
-
-// The time a display list takes to be taken in, which WebContent's time to publish it is logged next to.
-fn display_list_timing_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var_os("LADYBIRD_DISPLAY_LIST_TIMING").is_some_and(|value| !value.is_empty() && value != "0")
-    })
-}
 
 const DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE: &str =
     "WebContent published a display list with scrolling state the compositor cannot use";
@@ -225,8 +217,15 @@ impl MessagesFromWebContent<'_> {
         }
     }
 
-    /// Rasterizes the display list `message` hands over into the bitmap staged for it, and answers whether it did.
-    fn rasterize_staged_display_list(&mut self, message: RasterizeDisplayList) -> Result<bool, Misbehavior> {
+    fn commit_canvas_2d_stream(&mut self, message: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
+        self.core
+            .canvas_2d_contexts()
+            .play_stream(self.client_id, self.core.raster(), &message.segments)
+            .map_err(Misbehavior)
+    }
+
+    /// Rasterizes a prepared list into the bitmap staged for it, and answers whether it did.
+    fn commit_staged_rasterization(&mut self, message: PreparedRasterization) -> Result<bool, Misbehavior> {
         let raster = self.core.raster();
         let (client, token) = (self.client_id.0, message.token);
         let not_rasterized = |reason: &str| {
@@ -237,68 +236,32 @@ impl MessagesFromWebContent<'_> {
             raster.discard_staged_rasterization(client, token);
             Ok(false)
         };
-        let SharedDisplayList {
-            chunks_in_paint_order,
-            packed_chunks,
-            packed_chunk_sizes,
-            properties,
-            ..
-        } = message.display_list;
-        let storage = match raster
-            .shared_memory_mapper()
-            .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
-            .and_then(|sent| chunks_of_list_sent_whole(sent, &chunks_in_paint_order))
-            .and_then(DisplayListStorage::of_chunks)
-        {
-            Ok(storage) => storage,
-            Err(error) => {
+        let Rasterization {
+            storage,
+            tree,
+            scroll_offsets,
+            inside_context,
+            image_frame_ids,
+            root_group_color,
+        } = match message.rasterization {
+            Ok(rasterization) => rasterization,
+            Err(RasterizationFailure::Receive(error)) => {
                 let _ = writeln!(
                     std::io::stderr(),
-                    "Compositor: Rejecting display list to rasterize from WebContent: {error}"
+                    "Compositor: Rejecting display list to rasterize from WebContent: {error}",
                 );
                 raster.discard_staged_rasterization(client, token);
                 return Err(Misbehavior(
                     "WebContent asked to rasterize a display list its shared buffer does not hold",
                 ));
             }
-        };
-        let tree = message.visual_context_tree;
-        let scroll_offsets = message.scroll_offsets;
-        if !scroll_offsets
-            .iter()
-            .all(|offset| offset.x.is_finite() && offset.y.is_finite())
-        {
-            raster.discard_staged_rasterization(client, token);
-            return Err(Misbehavior(
-                "WebContent asked to rasterize a display list with scroll offsets that are not finite",
-            ));
-        }
-        if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch
-            || !tree.display_list_contexts_are_valid(storage.runs())
-        {
-            return not_rasterized("Display list does not match its visual context tree");
-        }
-        if let Some(inside_context) = message.inside_context {
-            if !inside_context.is_valid_under(&tree) {
+            Err(RasterizationFailure::Misbehavior(reason)) => {
                 raster.discard_staged_rasterization(client, token);
-                return Err(Misbehavior(
-                    "WebContent asked to rasterize what a display list draws inside a context its tree does not hold",
-                ));
+                return Err(Misbehavior(reason));
             }
-            if inside_context
-                .composited_effect()
-                .is_some_and(|effect| !storage.effects_entered(&tree)[effect.0 as usize])
-            {
-                return not_rasterized("Display list draws nothing inside the context to rasterize");
-            }
-        }
-        let inside_context = message
-            .inside_context
-            .map(|inside_context| (inside_context, inside_context.clips_left_to_composite(&tree)));
-        let summary = storage.summary();
-        let mut image_frame_ids = summary.image_frame_ids.clone();
-        tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
-        if !raster.staged_rasterization_has_resources(client, token, &summary.font_ids, &image_frame_ids) {
+            Err(RasterizationFailure::Skip(reason)) => return not_rasterized(reason),
+        };
+        if !raster.staged_rasterization_has_resources(client, token, &storage.summary().font_ids, &image_frame_ids) {
             return not_rasterized("Display list draws resources that were not staged for it");
         }
         let time_ns = self.now.nanoseconds();
@@ -316,15 +279,7 @@ impl MessagesFromWebContent<'_> {
                 }
                 None => ReplaySelection::default(),
             };
-            replay_display_list(
-                &tree,
-                &storage,
-                properties.root_group_color,
-                &frame,
-                selection,
-                start,
-                painter,
-            );
+            replay_display_list(&tree, &storage, root_group_color, &frame, selection, start, painter);
         });
         Ok(success)
     }
@@ -339,6 +294,188 @@ impl MessagesFromWebContent<'_> {
         self.core.raster().map_shared_memory(buffer).ok_or(Misbehavior(
             "WebContent sent shared memory that does not hold as much as it claims",
         ))
+    }
+}
+
+trait DisplayListUpdateReceiver {
+    fn context_is_owned_by_sender(&self, context: CompositorContextId) -> Result<bool, Misbehavior>;
+    fn forget_layer_plan(&self, context: CompositorContextId);
+    fn context_holds_fonts(&self, context: CompositorContextId, fonts: &[u64]) -> bool;
+    fn take_registered_image_frames(&self, context: CompositorContextId, frames: &[u64]) -> bool;
+    fn install_display_list_update(
+        &self,
+        context: CompositorContextId,
+        update: PreparedDisplayListInstallation,
+    ) -> bool;
+    fn take_layer_plan(
+        &self,
+        context: CompositorContextId,
+        plan: Result<Option<PreparedLayerPlan>, &'static str>,
+    ) -> Result<(), &'static str>;
+    fn keep_only_drawn_resources(&self, context: CompositorContextId);
+}
+
+impl DisplayListUpdateReceiver for MessagesFromWebContent<'_> {
+    fn context_is_owned_by_sender(&self, context: CompositorContextId) -> Result<bool, Misbehavior> {
+        MessagesFromWebContent::context_is_owned_by_sender(self, context)
+    }
+
+    fn forget_layer_plan(&self, context: CompositorContextId) {
+        self.core.update_context(context, ContextState::forget_layer_plan);
+    }
+
+    fn context_holds_fonts(&self, context: CompositorContextId, fonts: &[u64]) -> bool {
+        self.core.raster().context_holds_fonts(context, fonts)
+    }
+
+    fn take_registered_image_frames(&self, context: CompositorContextId, frames: &[u64]) -> bool {
+        self.core.raster().take_registered_image_frames(context, frames)
+    }
+
+    fn install_display_list_update(
+        &self,
+        context: CompositorContextId,
+        update: PreparedDisplayListInstallation,
+    ) -> bool {
+        self.core.install_display_list_update(context, update, self.now)
+    }
+
+    fn take_layer_plan(
+        &self,
+        context: CompositorContextId,
+        plan: Result<Option<PreparedLayerPlan>, &'static str>,
+    ) -> Result<(), &'static str> {
+        self.core.update_context(context, |context| {
+            context.take_prepared_layer_plan_of_installed_update(plan)
+        })
+    }
+
+    fn keep_only_drawn_resources(&self, context: CompositorContextId) {
+        self.core.keep_only_drawn_resources(context);
+    }
+}
+
+fn commit_display_list_update(
+    receiver: &impl DisplayListUpdateReceiver,
+    stores: &DisplayListChunkStores,
+    prepared: PreparedDisplayListUpdate,
+) -> Result<(), Misbehavior> {
+    let context_id = prepared.context_id;
+    let list = match prepared.list {
+        Err(DisplayListReceptionFailure::Buffer(error)) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Rejecting display list from WebContent: {error}",
+            );
+            return Err(Misbehavior(
+                "WebContent published a display list its shared buffer does not hold",
+            ));
+        }
+        // A context may have been destroyed since a worker took in the chunks. Receipt of the shared buffer
+        // still precedes this check, as it would if the message were prepared and dispatched together.
+        _ if stores.context_was_destroyed(context_id) => return Ok(()),
+        Err(DisplayListReceptionFailure::Chunks(error)) => return Err(Misbehavior(error)),
+        Err(DisplayListReceptionFailure::Storage(error)) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Dropping display list update from WebContent: {error}"
+            );
+            return Ok(());
+        }
+        Ok(None) => return Ok(()),
+        Ok(Some(list)) => list,
+    };
+    if !receiver.context_is_owned_by_sender(context_id)? {
+        return Ok(());
+    }
+    receiver.forget_layer_plan(context_id);
+    let resources = match list.for_resources {
+        Ok(resources) => resources,
+        Err(ListConsistency::Epoch { list, tree }) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Dropping inconsistent display list update (display list epoch {list}, tree epoch {tree})"
+            );
+            return Ok(());
+        }
+        Err(ListConsistency::RecordedContexts) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Dropping display list update with a recorded context incompatible with its visual context tree"
+            );
+            return Ok(());
+        }
+    };
+    if !receiver.context_holds_fonts(context_id, &list.storage.summary().font_ids) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "Compositor: Dropping display list update that draws fonts its context does not hold"
+        );
+        return Ok(());
+    }
+    if !receiver.take_registered_image_frames(context_id, &resources.image_frame_ids) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "Compositor: Dropping display list update that draws image frames that are not registered"
+        );
+        return Ok(());
+    }
+    let Some(install) = resources.install else {
+        let _ = writeln!(
+            std::io::stderr(),
+            "Compositor: Dropping display list update whose window no recording could have placed"
+        );
+        return Ok(());
+    };
+    if !receiver.install_display_list_update(context_id, install.installation) {
+        return Err(Misbehavior(DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE));
+    }
+    receiver
+        .take_layer_plan(context_id, install.layer_plan)
+        .map_err(misbehavior_of_layer_plan)?;
+    receiver.keep_only_drawn_resources(context_id);
+    Ok(())
+}
+
+impl MessagesFromWebContent<'_> {
+    fn commit_visual_context_update(&mut self, message: PreparedVisualContextUpdate) -> Result<(), Misbehavior> {
+        let Some(update) = message.update else {
+            return Err(Misbehavior(
+                "WebContent published a visual context tree with a scroll state the compositor cannot use",
+            ));
+        };
+        let context_id = message.context_id;
+        if !self.context_is_owned_by_sender(context_id)? {
+            return Ok(());
+        }
+        self.core.update_context(context_id, ContextState::forget_layer_plan);
+        if !self
+            .core
+            .raster()
+            .take_registered_image_frames(context_id, &update.image_frame_ids)
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Dropping visual context tree update that draws image frames that are not registered"
+            );
+            return Ok(());
+        }
+        let tree_was_replaced = self.core.update_visual_context_tree(
+            context_id,
+            update.tree,
+            update.scroll_state,
+            update.keyboard_scroll_state,
+            self.now,
+        );
+        if tree_was_replaced {
+            self.core
+                .update_context(context_id, |context| {
+                    context.take_layer_plan_of_installed_update(update.layer_plan)
+                })
+                .map_err(misbehavior_of_layer_plan)?;
+            self.core.keep_only_drawn_resources(context_id);
+        }
+        Ok(())
     }
 }
 
@@ -370,10 +507,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn update_canvas_2d_stream(&mut self, message: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
-        self.core
-            .canvas_2d_contexts()
-            .play_stream(self.client_id, self.core.raster(), &message.segments)
-            .map_err(Misbehavior)
+        self.commit_canvas_2d_stream(message)
     }
 
     fn destroy_canvas_2d_context(&mut self, message: DestroyCanvas2dContext) -> Result<(), Misbehavior> {
@@ -584,194 +718,18 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn update_display_list(&mut self, message: UpdateDisplayList) -> Result<(), Misbehavior> {
-        let started_at = std::time::Instant::now();
-        let SharedDisplayList {
-            chunks_in_paint_order,
-            packed_chunks,
-            packed_chunk_sizes,
-            properties,
-            async_scrolling_metadata,
-        } = message.display_list;
-        let sent = match self
-            .core
-            .raster()
-            .shared_memory_mapper()
-            .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
-        {
-            Ok(sent) => sent,
-            Err(error) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Compositor: Rejecting display list from WebContent: {error}"
-                );
-                return Err(Misbehavior(
-                    "WebContent published a display list its shared buffer does not hold",
-                ));
-            }
-        };
-        let sent_chunk_count = sent.len();
-        // The chunks are taken in before anything else is checked: the list counts as one of the latest of the context
-        // on both ends whether it is installed or not.
-        let chunks = match self.core.take_in_display_list_chunks(
+        let mapper = self.core.raster().shared_memory_mapper();
+        let prepared = PreparedDisplayListUpdate::new(
+            message,
             self.client_id,
-            message.context_id,
-            sent,
-            &chunks_in_paint_order,
-        ) {
-            Ok(Some(chunks)) => chunks,
-            Ok(None) => return Ok(()),
-            Err(error) => return Err(Misbehavior(error)),
-        };
-        let chunk_count = chunks.len();
-        let storage = match DisplayListStorage::of_chunks(chunks) {
-            Ok(storage) => storage,
-            Err(error) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Compositor: Dropping display list update from WebContent: {error}"
-                );
-                return Ok(());
-            }
-        };
-        let adopt_time = started_at.elapsed();
-        let tree = message.visual_context_tree;
-        if !self.context_is_owned_by_sender(message.context_id)? {
-            return Ok(());
-        }
-        self.core
-            .update_context(message.context_id, ContextState::forget_layer_plan);
-        if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping inconsistent display list update (display list epoch {}, tree epoch {})",
-                properties.compatible_visual_context_tree_structural_epoch,
-                tree.structural_epoch
-            );
-            return Ok(());
-        }
-        if !tree.display_list_contexts_are_valid(storage.runs()) {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping display list update with a recorded context incompatible with its visual context tree"
-            );
-            return Ok(());
-        }
-        if !self
-            .core
-            .raster()
-            .context_holds_fonts(message.context_id, &storage.summary().font_ids)
-        {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping display list update that draws fonts its context does not hold"
-            );
-            return Ok(());
-        }
-        let mut image_frame_ids = storage.summary().image_frame_ids.clone();
-        tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
-        if !self
-            .core
-            .raster()
-            .take_registered_image_frames(message.context_id, &image_frame_ids)
-        {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping display list update that draws image frames that are not registered"
-            );
-            return Ok(());
-        }
-        let window = match properties.window.as_ref().map(RecordedWindow::from_ipc) {
-            Some(None) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Compositor: Dropping display list update whose window no recording could have placed"
-                );
-                return Ok(());
-            }
-            window => window.flatten(),
-        };
-        let scroll_state_snapshot = message.scroll_state;
-        let storage_size = storage.byte_size();
-        let display_list = DisplayList::new(
-            storage,
-            properties.id,
-            properties.compatible_visual_context_tree_structural_epoch,
-            async_scrolling_metadata,
-            properties.surface_clear_color,
-            properties.root_group_color,
-        )
-        .with_window(window);
-        if !self.core.install_display_list_update(
-            message.context_id,
-            Rc::new(display_list),
-            tree,
-            scroll_state_snapshot,
-            message.keyboard_scroll_state,
-            self.now,
-        ) {
-            return Err(Misbehavior(DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE));
-        }
-        self.core
-            .update_context(message.context_id, |context| {
-                context.take_layer_plan_of_installed_update(message.layer_plan.map(LayerPlanOnWire::into_received))
-            })
-            .map_err(misbehavior_of_layer_plan)?;
-        self.core.keep_only_drawn_resources(message.context_id);
-        if display_list_timing_enabled() {
-            let _ = writeln!(
-                std::io::stderr(),
-                "DISPLAY_LIST_RECEIVE bytes={} chunks={} sent={sent_chunk_count} adopt={} µs install={} µs",
-                storage_size,
-                chunk_count,
-                adopt_time.as_micros(),
-                (started_at.elapsed() - adopt_time).as_micros()
-            );
-        }
-        Ok(())
+            &self.core.display_list_chunk_stores,
+            |buffer, sizes| mapper.receive_display_list_chunks(buffer, sizes),
+        );
+        commit_display_list_update(self, &self.core.display_list_chunk_stores, prepared)
     }
 
     fn update_visual_context_tree(&mut self, message: UpdateVisualContextTree) -> Result<(), Misbehavior> {
-        let scroll_state_snapshot = message.scroll_state;
-        if !scroll_state_snapshot.has_only_finite_offsets() {
-            return Err(Misbehavior(
-                "WebContent published a visual context tree with a scroll state the compositor cannot use",
-            ));
-        }
-        let tree = message.visual_context_tree;
-        if !self.context_is_owned_by_sender(message.context_id)? {
-            return Ok(());
-        }
-        self.core
-            .update_context(message.context_id, ContextState::forget_layer_plan);
-        let mut image_frame_ids = Vec::new();
-        tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
-        if !self
-            .core
-            .raster()
-            .take_registered_image_frames(message.context_id, &image_frame_ids)
-        {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping visual context tree update that draws image frames that are not registered"
-            );
-            return Ok(());
-        }
-        let tree_was_replaced = self.core.update_visual_context_tree(
-            message.context_id,
-            tree,
-            scroll_state_snapshot,
-            message.keyboard_scroll_state,
-            self.now,
-        );
-        if tree_was_replaced {
-            self.core
-                .update_context(message.context_id, |context| {
-                    context.take_layer_plan_of_installed_update(message.layer_plan.map(LayerPlanOnWire::into_received))
-                })
-                .map_err(misbehavior_of_layer_plan)?;
-            self.core.keep_only_drawn_resources(message.context_id);
-        }
-        Ok(())
+        self.commit_visual_context_update(PreparedVisualContextUpdate::new(message))
     }
 
     fn rasterize_display_list(
@@ -779,7 +737,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: RasterizeDisplayList,
     ) -> Result<RasterizeDisplayListResponse, Misbehavior> {
         Ok(RasterizeDisplayListResponse {
-            success: self.rasterize_staged_display_list(message)?,
+            success: self.commit_staged_rasterization(PreparedRasterization::new(
+                message,
+                self.core.raster().shared_memory_mapper(),
+            ))?,
         })
     }
 

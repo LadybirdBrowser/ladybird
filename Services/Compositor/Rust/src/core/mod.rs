@@ -13,7 +13,9 @@ mod remote_layers;
 mod testing;
 mod wheel;
 
-use crate::context_state::{ContextState, ContextUpdateResult, FirstWheelStepRoute};
+use crate::context_scene::PreparedVisualContextTree;
+use crate::context_state::{ContextState, ContextUpdateResult, FirstWheelStepRoute, PreparedDisplayListInstallation};
+use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{
     ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest, PresentScheduling,
     PresentationId, Timer, WebContentClientId,
@@ -26,15 +28,13 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
 use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
-use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
+use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::time::MonotonicTime;
-use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{FloatPoint, IntPoint, IntSize};
 use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 pub struct CompositorCore {
     host: Rc<Host>,
@@ -49,7 +49,7 @@ pub struct CompositorCore {
     is_entered: Cell<bool>,
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
-    pub(crate) display_list_chunk_stores: crate::display_list_chunk_stores::DisplayListChunkStores,
+    pub(crate) display_list_chunk_stores: DisplayListChunkStores,
     remote_layers: RefCell<RemoteLayers>,
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
@@ -129,20 +129,6 @@ impl CompositorCore {
             canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),
         }
-    }
-
-    /// Takes in the chunks of the display list `client` sent for `context_id` (see [`DisplayListChunkStores::take_in`]).
-    ///
-    /// [`DisplayListChunkStores::take_in`]: crate::display_list_chunk_stores::DisplayListChunkStores::take_in
-    pub fn take_in_display_list_chunks(
-        &self,
-        client: WebContentClientId,
-        context_id: CompositorContextId,
-        sent: Vec<libcompositing_rust::display_list::storage::ListChunk>,
-        chunks_in_paint_order: &[libcompositing_rust::display_list::chunks::ChunkId],
-    ) -> Result<Option<Vec<std::sync::Arc<libcompositing_rust::display_list::storage::ListChunk>>>, &'static str> {
-        self.display_list_chunk_stores
-            .take_in(client, context_id, sent, chunks_in_paint_order)
     }
 
     pub fn raster(&self) -> &RasterHost {
@@ -704,22 +690,13 @@ impl CompositorCore {
     pub fn install_display_list_update(
         &self,
         context_id: CompositorContextId,
-        display_list: Rc<DisplayList>,
-        visual_context_tree: Arc<VisualContextTree>,
-        scroll_state_snapshot: ScrollStateSnapshot,
-        keyboard_scroll_state: KeyboardScrollState,
+        update: PreparedDisplayListInstallation,
         now: MonotonicTime,
     ) -> bool {
         let _entered = self.enter();
 
         let context = self.context_if_present(context_id).expect("context exists");
-        let installed = context.borrow_mut().install_display_list_update(
-            display_list,
-            visual_context_tree,
-            scroll_state_snapshot,
-            keyboard_scroll_state,
-            now,
-        );
+        let installed = context.borrow_mut().install_display_list_update(update, now);
         self.finish_entry(now);
         installed
     }
@@ -770,7 +747,7 @@ impl CompositorCore {
     pub fn update_visual_context_tree(
         &self,
         context_id: CompositorContextId,
-        visual_context_tree: Arc<VisualContextTree>,
+        visual_context_tree: PreparedVisualContextTree,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,

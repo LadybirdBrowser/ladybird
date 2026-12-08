@@ -1073,9 +1073,11 @@ mod tests {
                 None,
                 Default::default(),
             );
-            context
-                .scene
-                .install(Rc::new(display_list), tree, MonotonicTime::default());
+            context.scene.install(
+                Rc::new(display_list),
+                PreparedVisualContextTree::new(tree),
+                MonotonicTime::default(),
+            );
             context.async_scrolling_viewport_rect = IntRect::new(0, 0, 100, 100);
             context.async_scroll_tree.set_state(AsyncScrollingState {
                 document_id: Some(UniqueNodeId(1)),
@@ -1206,7 +1208,7 @@ mod tests {
         tree_of_another_structure.structural_epoch += 1;
 
         assert!(!test.context.update_visual_context_tree(
-            Arc::new(tree_of_another_structure),
+            PreparedVisualContextTree::new(Arc::new(tree_of_another_structure)),
             scroll_state_with_offset(test.node_index, FloatPoint { x: 0.0, y: 50.0 }),
             keyboard_scroll_state_targeting_element(),
             MonotonicTime::default(),

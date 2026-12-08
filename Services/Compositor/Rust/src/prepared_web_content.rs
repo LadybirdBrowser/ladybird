@@ -1,0 +1,283 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Work a WebContent message can do ahead of main-thread dispatch, with only its own data and the client's chunks.
+
+use crate::context_scene::{PreparedLayerPlan, PreparedVisualContextTree};
+use crate::context_state::PreparedDisplayListInstallation;
+use crate::display_list_chunk_stores::{DisplayListChunkStores, chunks_of_list_sent_whole};
+use crate::host::WebContentClientId;
+use crate::raster_host::FfiSharedMemoryMapper;
+use libcompositing_rust::display_list::layers::UnvalidatedLayerPlan;
+use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
+use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
+use libcompositing_rust::display_list::window::RecordedWindow;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::*;
+use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, LayerPlanOnWire, SharedDisplayList};
+use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
+use libcompositing_rust::visual_context::VisualContextTree;
+use libgfx_rust::{Color, FloatPoint};
+use std::sync::Arc;
+
+pub struct PreparedDisplayListUpdate {
+    pub context_id: CompositorContextId,
+    pub list: Result<Option<ListForContext>, DisplayListReceptionFailure>,
+}
+
+pub enum DisplayListReceptionFailure {
+    Buffer(&'static str),
+    Chunks(&'static str),
+    Storage(&'static str),
+}
+
+pub struct ListForContext {
+    pub storage: Arc<DisplayListStorage>,
+    pub sent_chunk_count: usize,
+    pub chunk_count: usize,
+    pub for_resources: Result<ListForResources, ListConsistency>,
+}
+
+pub enum ListConsistency {
+    Epoch { list: u64, tree: u64 },
+    RecordedContexts,
+}
+
+pub struct ListForResources {
+    pub image_frame_ids: Vec<u64>,
+    pub install: Option<PreparedListForInstall>,
+}
+
+pub struct PreparedListForInstall {
+    pub installation: PreparedDisplayListInstallation,
+    pub layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
+}
+
+impl PreparedDisplayListUpdate {
+    pub fn new(
+        message: UpdateDisplayList,
+        client: WebContentClientId,
+        stores: &DisplayListChunkStores,
+        receive: impl FnOnce(Core_AnonymousBuffer, &[PackedChunkSize]) -> Result<Vec<ListChunk>, &'static str>,
+    ) -> Self {
+        Self {
+            context_id: message.context_id,
+            list: Self::prepare_list(message, client, stores, receive),
+        }
+    }
+
+    fn prepare_list(
+        message: UpdateDisplayList,
+        client: WebContentClientId,
+        stores: &DisplayListChunkStores,
+        receive: impl FnOnce(Core_AnonymousBuffer, &[PackedChunkSize]) -> Result<Vec<ListChunk>, &'static str>,
+    ) -> Result<Option<ListForContext>, DisplayListReceptionFailure> {
+        let context_id = message.context_id;
+        let SharedDisplayList {
+            chunks_in_paint_order,
+            packed_chunks,
+            packed_chunk_sizes,
+            properties,
+            async_scrolling_metadata,
+        } = message.display_list;
+        let sent = receive(packed_chunks, &packed_chunk_sizes).map_err(DisplayListReceptionFailure::Buffer)?;
+        let sent_chunk_count = sent.len();
+        // The list counts as one of the latest of its context on both ends even if it is later refused.
+        let Some(chunks) = stores
+            .take_in(client, context_id, sent, &chunks_in_paint_order)
+            .map_err(DisplayListReceptionFailure::Chunks)?
+        else {
+            return Ok(None);
+        };
+        let chunk_count = chunks.len();
+        let storage = DisplayListStorage::of_chunks(chunks).map_err(DisplayListReceptionFailure::Storage)?;
+
+        let tree = message.visual_context_tree;
+        let list_epoch = properties.compatible_visual_context_tree_structural_epoch;
+        let for_resources = (|| {
+            if list_epoch != tree.structural_epoch {
+                return Err(ListConsistency::Epoch {
+                    list: list_epoch,
+                    tree: tree.structural_epoch,
+                });
+            }
+            if !tree.display_list_contexts_are_valid(storage.runs()) {
+                return Err(ListConsistency::RecordedContexts);
+            }
+            let image_frame_ids = image_frames_drawn(Some(&storage), &tree);
+            let install = match properties.window.as_ref().map(RecordedWindow::from_ipc) {
+                Some(None) => None,
+                window => {
+                    let display_list = DisplayList::new(
+                        storage.clone(),
+                        properties.id,
+                        list_epoch,
+                        async_scrolling_metadata,
+                        properties.surface_clear_color,
+                        properties.root_group_color,
+                    )
+                    .with_window(window.flatten());
+                    let scene_tree = PreparedVisualContextTree::new(tree);
+                    let installation = PreparedDisplayListInstallation::new(
+                        display_list,
+                        scene_tree,
+                        message.scroll_state,
+                        message.keyboard_scroll_state,
+                    );
+                    let layer_plan = if installation.has_usable_scrolling_state() {
+                        // The scene can retain a previous tree of layer plans only when it has the same plan inputs.
+                        PreparedLayerPlan::for_display_list(
+                            message.layer_plan.map(LayerPlanOnWire::into_received),
+                            installation.display_list(),
+                            installation.tree_for_layer_plans(),
+                        )
+                    } else {
+                        Ok(None)
+                    };
+                    Some(PreparedListForInstall {
+                        installation,
+                        layer_plan,
+                    })
+                }
+            };
+            Ok(ListForResources {
+                image_frame_ids,
+                install,
+            })
+        })();
+        Ok(Some(ListForContext {
+            storage,
+            sent_chunk_count,
+            chunk_count,
+            for_resources,
+        }))
+    }
+}
+
+pub struct PreparedVisualContextUpdate {
+    pub context_id: CompositorContextId,
+    pub update: Option<VisualContextForInstall>,
+}
+
+pub struct VisualContextForInstall {
+    pub tree: PreparedVisualContextTree,
+    pub scroll_state: ScrollStateSnapshot,
+    pub keyboard_scroll_state: KeyboardScrollState,
+    pub layer_plan: Option<UnvalidatedLayerPlan>,
+    pub image_frame_ids: Vec<u64>,
+}
+
+impl PreparedVisualContextUpdate {
+    pub fn new(message: UpdateVisualContextTree) -> Self {
+        let update = message.scroll_state.has_only_finite_offsets().then(|| {
+            let mut scroll_state = message.scroll_state;
+            scroll_state.set_node_count(message.visual_context_tree.spatial_nodes.len());
+            let tree = PreparedVisualContextTree::new(message.visual_context_tree);
+            let _ = scroll_state.world_transforms(&tree.published);
+            VisualContextForInstall {
+                image_frame_ids: image_frames_drawn(None, &tree.published),
+                tree,
+                scroll_state,
+                keyboard_scroll_state: message.keyboard_scroll_state,
+                layer_plan: message.layer_plan.map(LayerPlanOnWire::into_received),
+            }
+        });
+        Self {
+            context_id: message.context_id,
+            update,
+        }
+    }
+}
+
+pub struct PreparedRasterization {
+    pub token: u64,
+    pub rasterization: Result<Rasterization, RasterizationFailure>,
+}
+
+pub enum RasterizationFailure {
+    Receive(&'static str),
+    Misbehavior(&'static str),
+    Skip(&'static str),
+}
+
+pub struct Rasterization {
+    pub storage: Arc<DisplayListStorage>,
+    pub tree: Arc<VisualContextTree>,
+    pub scroll_offsets: Vec<FloatPoint>,
+    pub inside_context: Option<(RasterInsideContext, Vec<bool>)>,
+    pub image_frame_ids: Vec<u64>,
+    pub root_group_color: Color,
+}
+
+impl PreparedRasterization {
+    pub fn new(message: RasterizeDisplayList, mapper: FfiSharedMemoryMapper) -> Self {
+        use RasterizationFailure::{Misbehavior, Receive, Skip};
+
+        let SharedDisplayList {
+            chunks_in_paint_order,
+            packed_chunks,
+            packed_chunk_sizes,
+            properties,
+            ..
+        } = message.display_list;
+        let rasterization = (|| {
+            let storage = mapper
+                .receive_display_list_chunks(packed_chunks, &packed_chunk_sizes)
+                .and_then(|sent| chunks_of_list_sent_whole(sent, &chunks_in_paint_order))
+                .and_then(DisplayListStorage::of_chunks)
+                .map_err(Receive)?;
+            let tree = message.visual_context_tree;
+            let scroll_offsets = message.scroll_offsets;
+            if !scroll_offsets
+                .iter()
+                .all(|offset| offset.x.is_finite() && offset.y.is_finite())
+            {
+                return Err(Misbehavior(
+                    "WebContent asked to rasterize a display list with scroll offsets that are not finite",
+                ));
+            }
+            if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch
+                || !tree.display_list_contexts_are_valid(storage.runs())
+            {
+                return Err(Skip("Display list does not match its visual context tree"));
+            }
+            if let Some(inside_context) = message.inside_context {
+                if !inside_context.is_valid_under(&tree) {
+                    return Err(Misbehavior(
+                        "WebContent asked to rasterize what a display list draws inside a context its tree does not hold",
+                    ));
+                }
+                if inside_context
+                    .composited_effect()
+                    .is_some_and(|effect| !storage.effects_entered(&tree)[effect.0 as usize])
+                {
+                    return Err(Skip("Display list draws nothing inside the context to rasterize"));
+                }
+            }
+            let inside_context = message
+                .inside_context
+                .map(|inside_context| (inside_context, inside_context.clips_left_to_composite(&tree)));
+            let image_frame_ids = image_frames_drawn(Some(&storage), &tree);
+            Ok(Rasterization {
+                storage,
+                tree,
+                scroll_offsets,
+                inside_context,
+                image_frame_ids,
+                root_group_color: properties.root_group_color,
+            })
+        })();
+        Self {
+            token: message.token,
+            rasterization,
+        }
+    }
+}
+
+fn image_frames_drawn(storage: Option<&DisplayListStorage>, tree: &VisualContextTree) -> Vec<u64> {
+    let mut ids = storage.map_or_else(Vec::new, |storage| storage.summary().image_frame_ids.clone());
+    tree.for_each_effects_filter_image_frame_id(&mut |id| ids.push(id));
+    ids
+}
