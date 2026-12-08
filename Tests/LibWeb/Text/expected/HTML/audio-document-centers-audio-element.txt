@@ -1,0 +1,4 @@
+Element: audio
+Height is more than 0px and less than 150px: true
+Centered horizontally: true
+Centered vertically: true
