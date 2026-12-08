@@ -83,6 +83,11 @@ IN_ONE_LIBRARY = {
         {"libweb_bindings_rust"},
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
+    "mediaserver_service": (
+        set(),
+        "the crate of the MediaServer process alone, whose archive only that program links; a crate that comes to "
+        "depend on it, such as a tool, links a copy into a separate program",
+    ),
     "libwasm_engine": (
         {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_callback_test", "wasm_utility"},
         "a dev-dependency of libwasm_jit, whose tests run compiled code against it, a dependency of "
