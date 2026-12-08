@@ -94,7 +94,7 @@ fn nodes_whose_scroll_offset_plan_reads(plan: &ValidatedLayerPlan, tree: &Visual
 pub struct ReceivedLayerPlan {
     /// The viewport, in device pixels, the plan was made within.
     pub viewport_rect: IntRect,
-    pub stack: Rc<LayerStack>,
+    pub stack: Arc<LayerStack>,
     /// The spatial nodes whose scroll offset the plan reads. It holds wherever the compositor scrolls or moves the
     /// other nodes to, which include the anchors of its spaces. Empty for a plan of one layer.
     pub nodes_whose_scroll_offset_plan_reads: Rc<[u32]>,
@@ -472,7 +472,7 @@ impl ContextScene {
         self.layer_plan = Some(HeldLayerPlan {
             plan: ReceivedLayerPlan {
                 viewport_rect: layer_plan.viewport_rect,
-                stack: Rc::new(layer_plan.stack),
+                stack: Arc::new(layer_plan.stack),
                 nodes_whose_scroll_offset_plan_reads: nodes_read.into(),
                 note_lines: layer_plan.note_lines.into(),
             },
