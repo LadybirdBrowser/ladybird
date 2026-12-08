@@ -21,7 +21,6 @@ ALLOWED_HEADERS = {
     "LibJS/Forward.h",
     "LibJS/Heap/Cell.h",
     "LibJS/HostClassBuilder.h",
-    "LibJS/HostObjectABI.h",
     "LibJS/Runtime/ConsoleObject.h",
     "LibJS/Runtime/ExternalMemory.h",
     "LibJS/Runtime/GlobalObject.h",

@@ -13,8 +13,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
-struct JSObject;
-
 namespace Web::HTML {
 
 // 7.2.3 The WindowProxy exotic object, https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-windowproxy-exotic-object

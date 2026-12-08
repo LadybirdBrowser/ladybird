@@ -11,8 +11,9 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    DEFAULT_ATTRIBUTES, ErrorKind, ErrorType, Gc, MarkedVec, Object, PropertyKey, Realm, Script, Strict, Throw, Value,
-    Vm, can_be_held_weakly, functions_share_code as js_functions_share_code, wrappable_of,
+    DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object,
+    PropertyKey, Realm, Script, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
+    functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
@@ -21,8 +22,12 @@ use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, w
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
-use crate::webdriver::json::{JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_node_steps};
+use crate::webdriver::json::{
+    ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
+    json_node_steps,
+};
 
 unsafe extern "C" {
     /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
@@ -113,10 +118,19 @@ unsafe extern "C" {
 
     /// The node with the unique ID, or null if there is none.
     fn web_internals_node_with_unique_id(node_id: i64) -> *const NodeCell;
-    fn web_internals_devtools_grip(internals: *mut c_void, value: u64) -> usize;
-    fn web_internals_devtools_properties(internals: *mut c_void, value: u64) -> usize;
-    fn web_internals_devtools_log(internals: *mut c_void, arguments: *const u64, count: usize) -> usize;
-    fn web_internals_devtools_log_table(internals: *mut c_void, table_data: u64) -> usize;
+    /// The cell of the DevTools objects of the Internals object, or null before the bindings give it one.
+    fn web_internals_devtools_objects(internals: *mut c_void) -> *mut c_void;
+    /// Gives the Internals object the cell of its DevTools objects, which it keeps alive.
+    fn web_internals_set_devtools_objects(internals: *mut c_void, devtools_objects: NonNull<c_void>);
+    /// A reference to the text of the JSON value that the steps append.
+    fn web_internals_json_text(context: *mut c_void, steps: JsonCloneSteps) -> usize;
+    /// A reference to the text of what DevTools lists when an object is expanded, which the steps list: the names of
+    /// its own properties, and if asked for, the class of its prototype.
+    fn web_internals_devtools_properties_text(
+        context: *mut c_void,
+        steps: DevToolsPropertiesSteps,
+        with_prototype: bool,
+    ) -> usize;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -379,58 +393,152 @@ pub(crate) fn image_animation_state_for_url(
     Ok(report.expect("C++ lends the report").as_object())
 }
 
-/// The grip that the DevTools console shows for a value, from a new table.
-pub(crate) fn devtools_grip(this: &CppInterface, _cx: &mut CallContext, value: Value) -> WebIdlResult<Utf16String> {
+/// The objects that the DevTools methods of an Internals object keep, which it keeps alive.
+#[derive(Default, Trace)]
+struct DevToolsObjects {
+    /// The objects of the latest devtoolsGrip() or devtoolsProperties().
+    object_table: OwnedObjectTable,
+    /// The objects of the messages of devtoolsLog() and devtoolsLogTable(), as for a document's console.
+    logged_objects: LoggedObjects,
+}
+
+static DEVTOOLS_OBJECTS_CLASS: EmbedderClass<DevToolsObjects> = EmbedderClass::new("InternalsDevToolsObjects");
+
+impl EmbedderValue for DevToolsObjects {
+    const CLASS: &'static EmbedderClass<Self> = &DEVTOOLS_OBJECTS_CLASS;
+}
+
+/// The DevTools objects of the Internals object, which this gives it the first time.
+fn devtools_objects(vm: &Vm, this: &CppInterface) -> Gc<EmbedderCell<DevToolsObjects>> {
     let internals = this.cell().as_ptr();
-    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_internals_devtools_grip(internals, value.to_raw())) })
+    // SAFETY: The Internals object is live.
+    if let Some(devtools_objects) = NonNull::new(unsafe { web_internals_devtools_objects(internals) }) {
+        // SAFETY: The Internals object keeps its live DevTools objects, which only this gives it.
+        return unsafe { DEVTOOLS_OBJECTS_CLASS.downcast(devtools_objects) }.expect("the cell holds DevTools objects");
+    }
+    let devtools_objects = DEVTOOLS_OBJECTS_CLASS.allocate(vm, |_| DevToolsObjects::default());
+    // SAFETY: The Internals object and the cell are live.
+    unsafe { web_internals_set_devtools_objects(internals, devtools_objects.as_non_null().cast()) };
+    devtools_objects
+}
+
+/// The text of the JSON value.
+fn json_text(json: &Json) -> Utf16String {
+    let mut append = |builder: &JsonBuilder, _: &ErrorSlot| {
+        json.append_to(builder);
+        true
+    };
+    let (context, steps) = json_clone_steps(&mut append);
+    // SAFETY: The steps outlive the call, and C++ transfers a reference to the string.
+    unsafe { Utf16String::from_raw_owned(web_internals_json_text(context, steps)) }
+}
+
+/// The steps that list the prototype and the own properties of an object into the result given their context.
+type DevToolsPropertiesSteps = unsafe extern "C" fn(*mut c_void, &DebuggerObjectProperties) -> PropertiesError;
+
+/// What DevTools lists when an object is expanded, which the steps list into the result.
+fn properties_text<F: FnMut(&DebuggerObjectProperties) -> PropertiesError>(
+    mut steps: F,
+    with_prototype: bool,
+) -> Utf16String {
+    unsafe extern "C" fn run_steps<F: FnMut(&DebuggerObjectProperties) -> PropertiesError>(
+        context: *mut c_void,
+        result: &DebuggerObjectProperties,
+    ) -> PropertiesError {
+        // SAFETY: The context is the steps, which outlive the call.
+        let steps = unsafe { &mut *context.cast::<F>() };
+        steps(result)
+    }
+    let context = core::ptr::from_mut(&mut steps).cast();
+    // SAFETY: The steps outlive the call, and C++ transfers a reference to the string.
+    unsafe {
+        Utf16String::from_raw_owned(web_internals_devtools_properties_text(
+            context,
+            run_steps::<F>,
+            with_prototype,
+        ))
+    }
+}
+
+/// The grip that the DevTools console shows for a value, from a new table.
+pub(crate) fn devtools_grip(this: &CppInterface, cx: &mut CallContext, value: Value) -> WebIdlResult<Utf16String> {
+    let vm = cx.vm();
+    let devtools_objects = devtools_objects(vm, this);
+    devtools_objects.object_table.clear();
+    Ok(json_text(&devtools_objects.object_table.grip(vm, value)))
 }
 
 /// What DevTools lists when an object is expanded: the names of its own properties, and the class of its prototype.
 pub(crate) fn devtools_properties(
     this: &CppInterface,
-    _cx: &mut CallContext,
+    cx: &mut CallContext,
     value: Value,
 ) -> WebIdlResult<Utf16String> {
-    let internals = this.cell().as_ptr();
-    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_internals_devtools_properties(internals, value.to_raw())) })
+    if !value.is_object() {
+        return Ok(Utf16String::from_utf8("not an object"));
+    }
+    let vm = cx.vm();
+    let devtools_objects = devtools_objects(vm, this);
+    devtools_objects.object_table.clear();
+    Ok(properties_text(
+        |result| {
+            devtools_objects
+                .object_table
+                .properties_for_new_object(vm, value.as_object(), result)
+        },
+        true,
+    ))
 }
 
 /// The grips that the DevTools console shows for the arguments of one logged message. The objects stay in the same
 /// table across calls, as they do for a document's console.
 pub(crate) fn devtools_log(
     this: &CppInterface,
-    _cx: &mut CallContext,
+    cx: &mut CallContext,
     arguments: MarkedVec<'_, Value>,
 ) -> WebIdlResult<Utf16String> {
-    let internals = this.cell().as_ptr();
-    let raw_arguments: Vec<u64> = arguments.values().iter().map(|argument| argument.to_raw()).collect();
-    // SAFETY: The Internals object is live, the marked arguments stay alive for the call, and C++ transfers a reference
-    //         to the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_devtools_log(
-            internals,
-            raw_arguments.as_ptr(),
-            raw_arguments.len(),
-        ))
-    })
+    let vm = cx.vm();
+    let devtools_objects = devtools_objects(vm, this);
+    let grips = devtools_objects
+        .logged_objects
+        .serialize_message_arguments(vm, &arguments.values());
+    Ok(json_text(&Json::Array(grips)))
+}
+
+/// The names of the own properties of a logged object, if it's still kept.
+pub(crate) fn devtools_logged_properties(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    object_id: u64,
+) -> WebIdlResult<Utf16String> {
+    let vm = cx.vm();
+    let devtools_objects = devtools_objects(vm, this);
+    if !devtools_objects.logged_objects.contains(object_id) {
+        return Ok(Utf16String::from_utf8("not kept"));
+    }
+    Ok(properties_text(
+        |result| {
+            devtools_objects
+                .logged_objects
+                .properties_for_object(vm, object_id, result)
+                .unwrap_or(PropertiesError::UnknownObject)
+        },
+        false,
+    ))
 }
 
 /// The arguments of a console.table() message, from the rows and columns that the console made of the data.
 pub(crate) fn devtools_log_table(
     this: &CppInterface,
-    _cx: &mut CallContext,
+    cx: &mut CallContext,
     table_data: Gc<Object>,
 ) -> WebIdlResult<Utf16String> {
-    let internals = this.cell().as_ptr();
-    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_internals_devtools_log_table(
-            internals,
-            Value::from_object(table_data).to_raw(),
-        ))
-    })
+    let vm = cx.vm();
+    let devtools_objects = devtools_objects(vm, this);
+    let arguments = devtools_objects
+        .logged_objects
+        .serialize_console_table_arguments(vm, table_data);
+    Ok(json_text(&Json::Array(arguments)))
 }
 
 /// Whether the object is a wrapper that is preserved, so that it lives as long as the object it wraps.

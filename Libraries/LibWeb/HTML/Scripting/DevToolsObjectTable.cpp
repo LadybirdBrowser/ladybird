@@ -12,30 +12,14 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/HTML/Scripting/DevToolsObjectTable.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/WebDriver/JSON.h>
+#include <LibWebCommon/WebView/Debugger.h>
 
 namespace Web::HTML {
 
 // How many items, entries, or properties a preview lists, which is all a console shows of an object before it's expanded.
 static constexpr size_t PREVIEW_ITEM_COUNT = 10;
-
-// NB: Why the Rust bindings could not list the properties of an object.
-enum class PropertiesError : u8 {
-    None,
-    Prototype,
-    Properties,
-    Property,
-};
-
-// NB: The serialization of the Rust bindings, in Bindings/Rust/src/html/devtools_object_table.rs.
-extern "C" {
-void web_devtools_serialize_value(DevToolsObjectTable&, JSValue, WebView::DebuggerValue&);
-void web_devtools_serialize_value_as_grip(DevToolsObjectTable&, JSValue, WebDriver::JSONBuilder&);
-void web_devtools_serialize_console_table_arguments(DevToolsObjectTable&, JSValue table_data, WebDriver::JSONBuilder&);
-PropertiesError web_devtools_properties_for_object(DevToolsObjectTable&, GC::Cell& object, WebView::DebuggerObjectProperties&);
-}
 
 static String preview_text(Utf16View text)
 {
@@ -46,98 +30,14 @@ static String preview_text(Utf16View text)
     return prefix;
 }
 
-WebView::DebuggerValue DevToolsObjectTable::serialize_value(JSValue value)
-{
-    WebView::DebuggerValue result;
-    web_devtools_serialize_value(*this, value, result);
-    return result;
-}
-
-JsonValue DevToolsObjectTable::serialize_value_as_grip(JSValue value)
-{
-    return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
-        web_devtools_serialize_value_as_grip(*this, value, builder);
-    });
-}
-
-Vector<JsonValue> DevToolsObjectTable::serialize_console_table_arguments(JSValue table_data)
-{
-    auto arguments = WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
-        web_devtools_serialize_console_table_arguments(*this, table_data, builder);
-    });
-    Vector<JsonValue> result;
-    arguments.as_array().for_each([&](auto const& argument) {
-        result.append(argument);
-    });
-    return result;
-}
-
-// Every table in the process takes its IDs from one count, so an ID never names a different object: The table of a
-// document's console starts over when the next document replaces it, and DevTools may still hold IDs from the last.
-static u64 s_next_object_id = 1;
-
-u64 DevToolsObjectTable::id_for_object(GC::Cell& object)
-{
-    if (auto existing_id = m_object_ids.get(&object); existing_id.has_value())
-        return *existing_id;
-
-    auto object_id = s_next_object_id++;
-    m_object_ids.set(&object, object_id);
-    m_objects.set(object_id, object);
-    if (m_root_objects == RootObjects::Yes)
-        m_roots.append(GC::make_root(object));
-    return object_id;
-}
-
-ErrorOr<WebView::DebuggerObjectProperties> DevToolsObjectTable::properties_for_object(u64 object_id)
-{
-    auto object_iterator = m_objects.find(object_id);
-    if (object_iterator == m_objects.end())
-        return Error::from_string_literal("Unable to locate object");
-    // serialize_value() may add entries to m_objects, so keep a reference independent of the map's storage.
-    auto object = object_iterator->value;
-
-    WebView::DebuggerObjectProperties result;
-    switch (web_devtools_properties_for_object(*this, object, result)) {
-    case PropertiesError::None:
-        return result;
-    case PropertiesError::Prototype:
-        return Error::from_string_literal("Unable to inspect object prototype");
-    case PropertiesError::Properties:
-        return Error::from_string_literal("Unable to inspect object properties");
-    case PropertiesError::Property:
-        return Error::from_string_literal("Unable to inspect object property");
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void DevToolsObjectTable::clear()
-{
-    m_objects.clear();
-    m_object_ids.clear();
-    m_roots.clear();
-}
-
-void DevToolsObjectTable::visit_edges(GC::Cell::Visitor& visitor)
-{
-    visitor.visit(m_objects);
-    visitor.visit(m_object_ids);
-}
-
 // NB: Called by the Rust bindings, in Bindings/Rust/src/html/devtools_object_table.rs.
 extern "C" {
-u64 web_devtools_id_for_object(DevToolsObjectTable&, GC::Cell& object);
 void web_devtools_set_value(WebView::DebuggerValue&, WebView::DebuggerValueType, bool boolean_value, double number_value, bool has_text, FlatPtr text, u64 object_id, ReadonlyBytes object_class, void* context, WebDriver::JSONCloneSteps grip_fields);
 WebView::DebuggerValue* web_devtools_set_prototype(WebView::DebuggerObjectProperties&);
 WebView::DebuggerProperty* web_devtools_append_property(WebView::DebuggerObjectProperties&, FlatPtr name, bool writable, bool enumerable, bool configurable);
 WebView::DebuggerValue* web_devtools_set_property_value(WebView::DebuggerProperty&, u8 which);
 bool web_devtools_is_node_list_or_html_collection(Bindings::Wrappable const&);
 void web_devtools_node_grip_fields(DOM::Node&, void* context, WebDriver::JSONNodeSteps);
-}
-
-u64 web_devtools_id_for_object(DevToolsObjectTable& table, GC::Cell& object)
-{
-    return table.id_for_object(object);
 }
 
 void web_devtools_set_value(WebView::DebuggerValue& result, WebView::DebuggerValueType type, bool boolean_value, double number_value, bool has_text, FlatPtr text, u64 object_id, ReadonlyBytes object_class, void* context, WebDriver::JSONCloneSteps grip_fields)
