@@ -101,8 +101,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         mach_server_name, MediaServer::ConnectionFromClient::Role::Controller));
 
     // Every playback stream opens through the AudioServer; this process never reaches a device itself.
-    Audio::ClientConnection::set_transport_factory([client] {
-        return client->request_audio_server_transport();
+    Audio::ClientConnection::set_transport_factory([client](auto callback) {
+        client->request_audio_server_transport(move(callback));
     });
     Media::RemoteVideoDecoder::set_server_broker(
         [client](auto callback) { client->request_video_decoder_server_transport(move(callback)); },

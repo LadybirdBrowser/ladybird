@@ -623,6 +623,8 @@ struct RemoteSinkFixture {
     Vector<NonnullRefPtr<Audio::ServerConnection>> servers;
     size_t connections_requested { 0 };
     bool accepting_connections { true };
+    bool holds_connection_requests { false };
+    Vector<Audio::ClientConnection::TransportCallback> held_connection_requests;
 
     RemoteSinkFixture()
     {
@@ -633,20 +635,38 @@ struct RemoteSinkFixture {
             return promise;
         });
         mixer->set_group_authorization(AUTHORIZED_GROUP, Audio::PlaybackGroupAuthorization::Authorized);
-        Audio::ClientConnection::set_transport_factory([this]() -> ErrorOr<NonnullOwnPtr<IPC::Transport>> {
+        Audio::ClientConnection::set_transport_factory([this](Audio::ClientConnection::TransportCallback callback) {
             connections_requested++;
-            if (!accepting_connections)
-                return Error::from_string_literal("The fixture is no longer accepting connections");
-            auto paired = TRY(IPC::Transport::create_paired());
-            servers.append(Audio::ServerConnection::construct(move(paired.local), static_cast<int>(connections_requested), *mixer, Audio::CaptureDevices::create([](Audio::SampleSpecification const&, u32, StringView, Audio::RecordStream::RecordCallback) { return Audio::RecordStream::CreatePromise::rejected(Error::from_string_literal("No capture in this test")); }), [](ByteString const&, Audio::PlaybackGroupId, Function<void(bool)> on_decided) { on_decided(false); }));
-            auto transport = TRY(paired.remote_handle.create_transport());
-            return transport;
+            if (holds_connection_requests) {
+                held_connection_requests.append(move(callback));
+                return;
+            }
+            callback(connect());
         });
     }
 
     ~RemoteSinkFixture()
     {
+        accepting_connections = false;
+        answer_held_connection_requests();
         Audio::ClientConnection::set_transport_factory({});
+    }
+
+    ErrorOr<NonnullOwnPtr<IPC::Transport>> connect()
+    {
+        if (!accepting_connections)
+            return Error::from_string_literal("The fixture is no longer accepting connections");
+        auto paired = TRY(IPC::Transport::create_paired());
+        servers.append(Audio::ServerConnection::construct(move(paired.local), static_cast<int>(connections_requested), *mixer, Audio::CaptureDevices::create([](Audio::SampleSpecification const&, u32, StringView, Audio::RecordStream::RecordCallback) { return Audio::RecordStream::CreatePromise::rejected(Error::from_string_literal("No capture in this test")); }), [](ByteString const&, Audio::PlaybackGroupId, Function<void(bool)> on_decided) { on_decided(false); }));
+        auto transport = TRY(paired.remote_handle.create_transport());
+        return transport;
+    }
+
+    void answer_held_connection_requests()
+    {
+        auto requests = move(held_connection_requests);
+        for (auto& request : requests)
+            request(connect());
     }
 
     template<typename Condition>
@@ -776,4 +796,59 @@ TEST_CASE(a_session_rebound_while_playing_keeps_its_new_group_through_output_los
     EXPECT(fixture.pump_until([&] { return output_lost; }));
     stream = nullptr;
     fixture.pump_until([] { return false; }, AK::Duration::from_milliseconds(10));
+}
+
+TEST_CASE(streams_created_while_the_connection_is_requested_open_on_the_one_connection_in_order)
+{
+    Source source;
+    Vector<size_t> resolved_stream_indices;
+    Vector<NonnullRefPtr<Audio::PlaybackStream>> streams;
+    RemoteSinkFixture fixture;
+    fixture.holds_connection_requests = true;
+    auto session = Audio::OutputSession::create(AUTHORIZED_GROUP);
+
+    for (size_t stream_index = 0; stream_index < 2; stream_index++) {
+        Audio::PlaybackStream::create(Audio::OutputState::Playing, RemoteFixture::TARGET_LATENCY_MS, session, source.callback())->when_resolved([&, stream_index](NonnullRefPtr<Audio::PlaybackStream>& stream) {
+            resolved_stream_indices.append(stream_index);
+            streams.append(stream);
+        });
+    }
+    fixture.pump_until([] { return false; }, AK::Duration::from_milliseconds(10));
+    EXPECT_EQ(fixture.connections_requested, 1u);
+    EXPECT(streams.is_empty());
+
+    fixture.answer_held_connection_requests();
+    EXPECT(fixture.pump_until([&] { return streams.size() == 2; }));
+    EXPECT_EQ(fixture.connections_requested, 1u);
+    EXPECT_EQ(resolved_stream_indices, (Vector<size_t> { 0, 1 }));
+    for (auto const& stream : streams)
+        EXPECT_EQ(stream->name(), "Remote"sv);
+
+    streams.clear();
+    fixture.accepting_connections = false;
+    fixture.servers.clear();
+    EXPECT(fixture.pump_until([] { return Audio::ClientConnection::acquire().is_error(); }));
+}
+
+TEST_CASE(streams_waiting_on_a_refused_connection_request_play_into_null_outputs)
+{
+    Source source;
+    Vector<NonnullRefPtr<Audio::PlaybackStream>> streams;
+    RemoteSinkFixture fixture;
+    fixture.holds_connection_requests = true;
+    auto session = Audio::OutputSession::create(AUTHORIZED_GROUP);
+
+    for (size_t stream_index = 0; stream_index < 2; stream_index++) {
+        Audio::PlaybackStream::create(Audio::OutputState::Suspended, RemoteFixture::TARGET_LATENCY_MS, session, source.callback())->when_resolved([&](NonnullRefPtr<Audio::PlaybackStream>& stream) {
+            streams.append(stream);
+        });
+    }
+    EXPECT_EQ(fixture.connections_requested, 1u);
+
+    fixture.accepting_connections = false;
+    fixture.answer_held_connection_requests();
+    EXPECT_EQ(streams.size(), 2u);
+    for (auto const& stream : streams)
+        EXPECT_EQ(stream->name(), "Null"sv);
+    EXPECT_EQ(fixture.connections_requested, 1u);
 }

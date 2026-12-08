@@ -78,18 +78,20 @@ void Client::die()
         promise->reject(Error::from_string_literal("The media server is gone"));
 }
 
-Messages::MediaClient::RequestAudioServerConnectionResponse Client::request_audio_server_connection()
+void Client::request_audio_server_connection(u64 request_id)
 {
     if (!on_request_audio_server_connection) {
         dbgln("A MediaServer asked a non-controller for an AudioServer connection");
-        return OptionalNone {};
+        async_audio_server_connection_ready(request_id, OptionalNone {});
+        return;
     }
     auto handle = on_request_audio_server_connection();
     if (handle.is_error()) {
         warnln("Unable to connect a MediaServer to the AudioServer: {}", handle.error());
-        return OptionalNone {};
+        async_audio_server_connection_ready(request_id, OptionalNone {});
+        return;
     }
-    return handle.release_value();
+    async_audio_server_connection_ready(request_id, handle.release_value());
 }
 
 void Client::request_video_decoder_server_connection(u64 request_id)
