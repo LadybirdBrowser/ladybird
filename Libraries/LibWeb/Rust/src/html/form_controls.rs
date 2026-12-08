@@ -40,7 +40,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// Whether `element`, a form-associated element, is resettable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-reset
 #[inline(always)]
-fn is_resettable(element: NodeRef) -> bool {
+pub(crate) fn is_resettable(element: NodeRef) -> bool {
     ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_RESETTABLE != 0
         || is_form_associated_custom_element(element)
 }
@@ -126,20 +126,13 @@ pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
 /// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///
-/// # Safety
-///
-/// The element must be live, new, not connected and without style, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_reset_algorithm_of_new_element(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+/// The element must be new, not connected and without style.
+pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if element.class_id() == NodeClassId::HTMLInputElement {
-        input_state::reset_algorithm_of_new_input(&mut main_thread, element);
+        input_state::reset_algorithm_of_new_input(main_thread, element);
         return;
     }
-    reset_algorithm(&mut main_thread, element);
+    reset_algorithm(main_thread, element);
 }
 
 /// Invokes the clear algorithm of `element`, a resettable element whose C++ class has none, which its class has in

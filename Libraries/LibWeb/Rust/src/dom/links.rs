@@ -246,8 +246,10 @@ pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
 ///       does.
 ///     - Adding the animations associated with the subtree of `node` to the counts of `parent` and its ancestors, as a
 ///       new node without children has none.
+/// The parent must be an element that the fragment parser made and has not inserted yet, and the node one that it made,
+/// without a parent, children or associated animations.
 #[inline(always)]
-fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
+pub(crate) fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
     debug_assert!(parent.is_element() && !parent.is_connected());
     debug_assert!(node.parent().is_none() && node.first_child().is_none());
     debug_assert!(node.associated_animation_count_in_subtree().get() == 0);
@@ -260,46 +262,10 @@ fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
     }
 }
 
-/// Appends `node` to the children of `parent`, for the fragment parser, see append_new_child_for_parser().
-///
-/// # Safety
-///
-/// The nodes must be live, `parent` an element that the fragment parser made and has not inserted yet, `node` a node
-/// that it made, without a parent, children or associated animations, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_new_child_for_parser(parent: &NodeCell, node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (parent, node) = unsafe {
-        (
-            NodeRef::from_cell(parent, &main_thread),
-            NodeRef::from_cell(node, &main_thread),
-        )
-    };
-    append_new_child_for_parser(parent, node);
-}
-
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
 /// `parent`, for the fragment parser, see append_new_child_for_parser().
-///
-/// # Safety
-///
-/// `parent` must be a live element that the fragment parser made and has not inserted yet, which the caller keeps alive
-/// for the call, `data` the raw word of an AK::Utf16String whose reference the caller hands over, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_new_text_for_parser(parent: &NodeCell, data: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (parent, data) = unsafe {
-        (
-            NodeRef::from_cell(parent, &main_thread),
-            ak::Utf16String::from_raw_owned(data),
-        )
-    };
-    let text = create_text(&mut main_thread, parent.document(), data);
+pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, data: ak::Utf16String) {
+    let text = create_text(main_thread, parent.document(), data);
     append_new_child_for_parser(parent, text);
 }
 
