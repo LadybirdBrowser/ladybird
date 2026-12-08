@@ -1,0 +1,235 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use crate::color::color_metadata::ColorMetadata;
+use crate::gfx::{IntSize, Size};
+use crate::invalidate_held_data::InvalidateHeldData;
+use crate::media_pipeline_node::MediaPipelineNode;
+use crate::media_time::{MediaTimeProgression, MediaTimeReader, MediaTimeWriter};
+use crate::pipeline_status::{PipelineCheckpoint, PipelineStatus, PipelineWakeHandler};
+use crate::producers::video_producer::{VideoProducer, VideoProducerOutput};
+use crate::subsampling::Subsampling;
+use crate::video_frame::{VideoFrame, VideoFramePixels};
+use crate::video_frame_metadata::frame_plane_layout;
+use crate::video_frame_pool::{VideoFrameReleaseCallback, VideoFrameStorage};
+use ak::time::{Duration, MonotonicTime};
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
+pub use libcore_rust::test_support::{TEST_TIME_LIMIT, TimeLimit};
+use std::sync::{Arc, Mutex};
+
+#[cfg(target_os = "macos")]
+pub mod io_surface;
+
+pub fn milliseconds(count: i64) -> Duration {
+    Duration::from_milliseconds(count)
+}
+
+// A clock that is at the given time at its anchor, and is either stopped there or advancing from there.
+pub struct AnchoredClock {
+    pub anchor: MonotonicTime,
+    pub writer: MediaTimeWriter,
+}
+
+impl AnchoredClock {
+    pub fn new(time: Duration, progression: MediaTimeProgression) -> Self {
+        let anchor = MonotonicTime::now();
+        let mut writer = MediaTimeWriter::create().unwrap();
+        writer.publish_monotonic_anchor(anchor, time, 1.0, progression);
+        Self { anchor, writer }
+    }
+
+    pub fn reader(&self) -> MediaTimeReader {
+        MediaTimeReader::create(self.writer.duplicate_buffer().unwrap()).unwrap()
+    }
+}
+
+pub const TEST_FRAME_SIZE: IntSize = IntSize::new(2, 2);
+pub const TEST_FRAME_BIT_DEPTH: u8 = 8;
+
+// The pixels of a 4:2:0 picture of the test frame size, in a buffer that holds zeros.
+pub fn create_test_frame_pixels() -> VideoFramePixels {
+    let layout = frame_plane_layout(TEST_FRAME_SIZE, TEST_FRAME_BIT_DEPTH, Subsampling::yuv420(), false).unwrap();
+    VideoFramePixels::SharedMemory(AnonymousBuffer::create(layout.total_byte_count).unwrap())
+}
+
+pub fn create_test_frame_with_release_callback(
+    timestamp: Duration,
+    duration: Duration,
+    on_release: Option<VideoFrameReleaseCallback>,
+) -> Arc<VideoFrame> {
+    let storage = Arc::new(VideoFrameStorage::new(create_test_frame_pixels(), 0, on_release));
+    Arc::new(VideoFrame::new(
+        timestamp,
+        duration,
+        Size::new(2, 2),
+        TEST_FRAME_BIT_DEPTH,
+        Subsampling::yuv420(),
+        ColorMetadata::default(),
+        storage,
+        None,
+    ))
+}
+
+pub fn create_test_frame(timestamp: Duration, duration: Duration) -> Arc<VideoFrame> {
+    create_test_frame_with_release_callback(timestamp, duration, None)
+}
+
+#[derive(Default)]
+struct ScriptedVideoProducerState {
+    outputs: Vec<VideoProducerOutput>,
+    seek_count: usize,
+    last_seek_timestamp: Option<Duration>,
+    start_count: usize,
+    suspend_count: usize,
+}
+
+#[derive(Default)]
+pub struct ScriptedVideoProducer {
+    mutex: Mutex<ScriptedVideoProducerState>,
+    wake_handler: Mutex<WakeHandlerState>,
+}
+
+#[derive(Default)]
+struct WakeHandlerState {
+    // Counts the times the handler was set.
+    generation: u64,
+    handler: Option<PipelineWakeHandler>,
+    is_waking: bool,
+    // A wake from inside the handler, which runs the handler again once it returns.
+    wakes_again: bool,
+}
+
+impl ScriptedVideoProducer {
+    pub fn create() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn append_frame(&self, frame: Arc<VideoFrame>) {
+        self.append_output(Some(frame), PipelineStatus::HaveData, 0);
+    }
+
+    pub fn append_output(
+        &self,
+        frame: Option<Arc<VideoFrame>>,
+        status: PipelineStatus,
+        checkpoint: PipelineCheckpoint,
+    ) {
+        let mut state = self.mutex.lock().unwrap();
+        state.outputs.push(VideoProducerOutput {
+            frame,
+            status,
+            checkpoint,
+        });
+    }
+
+    pub fn wake(&self) {
+        // The handler is called without the lock held, so that it may replace itself, as a sink that disconnects does.
+        let (generation, handler) = {
+            let mut wake_handler = self.wake_handler.lock().unwrap();
+            if wake_handler.is_waking {
+                wake_handler.wakes_again = true;
+                return;
+            }
+            let Some(handler) = wake_handler.handler.take() else {
+                return;
+            };
+            wake_handler.is_waking = true;
+            (wake_handler.generation, handler)
+        };
+        let mut handler = handler;
+        loop {
+            handler();
+            let mut wake_handler = self.wake_handler.lock().unwrap();
+            let wakes_again = std::mem::take(&mut wake_handler.wakes_again);
+            if wake_handler.generation != generation {
+                wake_handler.is_waking = false;
+                drop(wake_handler);
+                drop(handler);
+                if wakes_again {
+                    self.wake();
+                }
+                return;
+            }
+            if !wakes_again {
+                wake_handler.handler = Some(handler);
+                wake_handler.is_waking = false;
+                return;
+            }
+        }
+    }
+
+    pub fn seek_count(&self) -> usize {
+        self.mutex.lock().unwrap().seek_count
+    }
+
+    pub fn last_seek_timestamp(&self) -> Option<Duration> {
+        self.mutex.lock().unwrap().last_seek_timestamp
+    }
+
+    pub fn start_count(&self) -> usize {
+        self.mutex.lock().unwrap().start_count
+    }
+
+    pub fn suspend_count(&self) -> usize {
+        self.mutex.lock().unwrap().suspend_count
+    }
+}
+
+impl MediaPipelineNode for ScriptedVideoProducer {}
+
+impl VideoProducer for ScriptedVideoProducer {
+    fn start(&self) {
+        let mut state = self.mutex.lock().unwrap();
+        state.start_count += 1;
+    }
+
+    fn suspend(&self) {
+        let mut state = self.mutex.lock().unwrap();
+        state.suspend_count += 1;
+    }
+
+    fn peek(&self) -> VideoProducerOutput {
+        let state = self.mutex.lock().unwrap();
+        if state.outputs.is_empty() {
+            return VideoProducerOutput {
+                frame: None,
+                status: PipelineStatus::Pending,
+                checkpoint: 0,
+            };
+        }
+        state.outputs[0].clone()
+    }
+
+    fn consume(&self) {
+        let mut state = self.mutex.lock().unwrap();
+        state.outputs.remove(0);
+    }
+
+    fn set_wake_handler(&self, handler: Option<PipelineWakeHandler>) {
+        let mut wake_handler = self.wake_handler.lock().unwrap();
+        wake_handler.generation += 1;
+        wake_handler.handler = handler;
+    }
+
+    fn seek(&self, timestamp: Duration, _: InvalidateHeldData) {
+        let mut state = self.mutex.lock().unwrap();
+        state.seek_count += 1;
+        state.last_seek_timestamp = Some(timestamp);
+    }
+}
+
+pub const SHORT_AUTO_SUSPEND_TIMEOUT: Duration = Duration::from_milliseconds(50);
+
+pub fn sleep_past_the_idle_timeout() {
+    std::thread::sleep(std::time::Duration::from_millis(
+        (SHORT_AUTO_SUSPEND_TIMEOUT.to_milliseconds() * 4) as u64,
+    ));
+}
+
+// A stalled test thread can leave the producer idle long enough to suspend before it is ever seen with data.
+pub fn has_data_or_already_suspended(status: PipelineStatus) -> bool {
+    status == PipelineStatus::HaveData || status == PipelineStatus::Suspended
+}

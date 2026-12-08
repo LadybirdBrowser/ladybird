@@ -97,6 +97,7 @@ compile_ipc(VideoPresentation/VideoPresentationClient.ipc VideoPresentation/Vide
 compile_ipc(VideoPresentation/VideoPresentationServer.ipc VideoPresentation/VideoPresentationServerEndpoint.h)
 
 ladybird_lib(LibMedia media EXPLICIT_SYMBOL_EXPORT)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmedia_rust)
 target_link_libraries(LibMedia PRIVATE LibCore LibCrypto LibIPC LibGfx LibThreading LibUnicode)
 target_link_libraries(LibMedia PUBLIC LibAudio LibMediaCodecs)
 
