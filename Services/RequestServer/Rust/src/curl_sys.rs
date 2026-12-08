@@ -177,6 +177,7 @@ pub const CURLINFO_PRETRANSFER_TIME_T: OffsetInfo = OffsetInfo(0x60_0035);
 pub const CURLINFO_STARTTRANSFER_TIME_T: OffsetInfo = OffsetInfo(0x60_0036);
 pub const CURLINFO_APPCONNECT_TIME_T: OffsetInfo = OffsetInfo(0x60_0038);
 pub const CURLINFO_QUEUE_TIME_T: OffsetInfo = OffsetInfo(0x60_0041);
+pub const CURLINFO_POSTTRANSFER_TIME_T: OffsetInfo = OffsetInfo(0x60_0043);
 
 pub const CURL_HTTP_VERSION_1_0: c_long = 1;
 pub const CURL_HTTP_VERSION_1_1: c_long = 2;

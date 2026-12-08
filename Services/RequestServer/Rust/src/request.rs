@@ -3365,6 +3365,7 @@ impl Request {
         let connect_end_time = get_timing_info(CURLINFO_CONNECT_TIME_T);
         let secure_connect_end_time = get_timing_info(CURLINFO_APPCONNECT_TIME_T);
         let request_start_time = get_timing_info(CURLINFO_PRETRANSFER_TIME_T);
+        let request_end_time = get_timing_info(CURLINFO_POSTTRANSFER_TIME_T);
         let response_start_time = get_timing_info(CURLINFO_STARTTRANSFER_TIME_T);
         let response_end_time = get_timing_info(CURLINFO_TOTAL_TIME_T);
         let encoded_body_size = get_timing_info(CURLINFO_SIZE_DOWNLOAD_T);
@@ -3393,6 +3394,7 @@ impl Request {
             },
             secure_connect_start_microseconds: if used_tls { connect_end_time } else { 0 },
             request_start_microseconds: request_start_time,
+            request_end_microseconds: request_end_time,
             response_start_microseconds: response_start_time,
             response_end_microseconds: response_end_time,
             encoded_body_size,

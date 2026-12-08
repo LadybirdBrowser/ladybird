@@ -681,6 +681,7 @@ pub struct Requests_RequestTimingInfo {
     pub connect_end_microseconds: i64,
     pub secure_connect_start_microseconds: i64,
     pub request_start_microseconds: i64,
+    pub request_end_microseconds: i64,
     pub response_start_microseconds: i64,
     pub response_end_microseconds: i64,
     pub encoded_body_size: i64,

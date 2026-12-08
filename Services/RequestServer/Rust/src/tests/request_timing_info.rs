@@ -6,6 +6,9 @@
 
 use std::time::{Duration, Instant};
 
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
 use libipc_rust::wire::{Decoder, Encoder};
 
 use super::harness::{TestHttpServer, TestService, default_options, run_test, start_request};
@@ -80,7 +83,8 @@ fn timing_phases_are_ordered_and_bounded_by_the_request_duration() {
         assert_eq!(timing.connect_start_microseconds, timing.domain_lookup_end_microseconds);
         assert!(timing.connect_end_microseconds >= timing.connect_start_microseconds);
         assert!(timing.request_start_microseconds >= timing.connect_end_microseconds);
-        assert!(timing.response_start_microseconds >= timing.request_start_microseconds);
+        assert!(timing.request_end_microseconds >= timing.request_start_microseconds);
+        assert!(timing.response_start_microseconds >= timing.request_end_microseconds);
         assert!(timing.response_end_microseconds >= timing.response_start_microseconds);
         assert!(timing.response_end_microseconds > 0);
         assert!(i128::from(timing.response_end_microseconds) <= finished.elapsed.as_micros() as i128);
@@ -96,5 +100,51 @@ fn plain_http_has_no_secure_connection_start() {
     run_test(default_options(), async |mut service| {
         let finished = fetch(&mut service).await;
         assert_eq!(finished.timing_info.secure_connect_start_microseconds, 0);
+    });
+}
+
+// The request ends once its last byte is sent, so the time the server takes to answer comes after it.
+#[test]
+fn request_ends_before_the_server_answers() {
+    const SERVER_DELAY: Duration = Duration::from_millis(200);
+
+    run_test(default_options(), async |mut service| {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("a local port to listen on");
+        let port = listener.local_addr().expect("the address of the listener").port();
+        tokio::task::spawn_local(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut request = Vec::new();
+            let mut buffer = [0; 4096];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                match socket.read(&mut buffer).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(byte_count) => request.extend_from_slice(&buffer[..byte_count]),
+                }
+            }
+            tokio::time::sleep(SERVER_DELAY).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+                .await;
+            let _ = socket.shutdown().await;
+        });
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            ..start_request(1, &format!("http://127.0.0.1:{port}/resource"))
+        });
+        let finished = client.wait_for_request_finished(1).await;
+        assert_eq!(finished.network_error, None);
+
+        let timing = finished.timing_info;
+        assert!(timing.request_end_microseconds >= timing.request_start_microseconds);
+        assert!(
+            i128::from(timing.response_start_microseconds - timing.request_end_microseconds)
+                >= SERVER_DELAY.as_micros() as i128
+        );
     });
 }
