@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibAudio/ClientConnection.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
@@ -14,20 +13,18 @@
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
-#include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
-#include <LibMedia/DecoderRegistrations.h>
-#include <LibMedia/RemoteVideoDecoder.h>
-#include <LibMediaCodecs/AlphaVideoDecoders.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
-#include <MediaServer/ConnectionFromClient.h>
 #include <MediaServer/Sandbox.h>
 
 #if defined(AK_OS_LINUX)
 #    include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #endif
+
+// Serves the connections of the process on the event loop of this thread, which runs once this returns 0.
+extern "C" int media_server_initialize(ReadonlyBytes mach_server_name);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -89,24 +86,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Media::FFmpeg::SystemFFmpeg::load();
 #endif
 
-    Media::install_video_decoders({ Media::raw_video_decoders(), Media::alpha_video_decoders(), Media::remote_video_decoders(), Media::platform_software_video_decoders(), Media::ffmpeg_video_decoders() });
-    Media::install_audio_decoders({ Media::audio_decoders() });
-
     Core::CrashHandler::refresh_loaded_images();
 
     if (!disable_sandbox)
         TRY(MediaServer::apply_sandbox(mach_server_name));
 
-    auto client = TRY(IPC::take_over_accepted_client_from_system_server<MediaServer::ConnectionFromClient>(
-        mach_server_name, MediaServer::ConnectionFromClient::Role::Controller));
-
-    // Every playback stream opens through the AudioServer; this process never reaches a device itself.
-    Audio::ClientConnection::set_transport_factory([client](auto callback) {
-        client->request_audio_server_transport(move(callback));
-    });
-    Media::RemoteVideoDecoder::set_server_broker(
-        [client](auto callback) { client->request_video_decoder_server_transport(move(callback)); },
-        [client] { client->report_unresponsive_video_decoder_server(); });
+    if (auto result = media_server_initialize(mach_server_name.bytes()); result != 0)
+        return result;
 
     if (stats_log)
         stats_log->start_sampling();

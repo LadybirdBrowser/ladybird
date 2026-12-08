@@ -8,6 +8,7 @@ pub mod anonymous_buffer;
 pub mod args_parser;
 pub mod core_event_loop;
 pub mod event_loop_handle;
+pub mod process;
 #[cfg(unix)]
 pub mod system;
 #[cfg(any(test, feature = "test-support"))]
