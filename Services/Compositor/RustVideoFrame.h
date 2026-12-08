@@ -104,6 +104,10 @@ static_assert(offsetof(LadybirdMediaVideoFrameView, attached_alpha_bit_depth) ==
 static_assert(offsetof(LadybirdMediaVideoFrameView, pixels) == 120);
 static_assert(sizeof(LadybirdMediaVideoFrameView) == 120 + 2 * sizeof(LadybirdMediaVideoFramePixelsView));
 
+// Makes a frame in a new buffer of zeroed samples, which is mapped as the buffer of a frame from another process is.
+// Answers the frame with one reference, or null if there can be no such frame.
+LadybirdMediaRustVideoFrame const* ladybird_media_rust_video_frame_create_in_new_buffer(i32 width, i32 height, u8 bit_depth, bool subsampling_x, bool subsampling_y, u64 sender_id);
+
 // These may be called on any thread.
 void ladybird_media_rust_video_frame_retain(LadybirdMediaRustVideoFrame const*);
 void ladybird_media_rust_video_frame_release(LadybirdMediaRustVideoFrame const*);

@@ -5,12 +5,18 @@
  */
 
 use crate::rust_panic::abort_on_panic;
+use ak::error::ErrorOr;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
+use ak::time::Duration;
 #[cfg(any(target_os = "macos", windows))]
 use core::ffi::c_void;
-use libmedia_rust::color::color_metadata::FfiColorMetadata;
-use libmedia_rust::video_frame::VideoFrame;
-use libmedia_rust::video_frame_pool::VideoFrameStorage;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libmedia_rust::color::color_metadata::{ColorMetadata, FfiColorMetadata};
+use libmedia_rust::gfx::IntSize;
+use libmedia_rust::subsampling::Subsampling;
+use libmedia_rust::video_frame::{VideoFrame, VideoFramePixels};
+use libmedia_rust::video_frame_metadata::{VideoFrameMetadata, frame_plane_layout};
+use libmedia_rust::video_frame_pool::{VideoFrameStorage, create_received_video_frame};
 use std::mem::offset_of;
 use std::sync::Arc;
 
@@ -218,6 +224,47 @@ fn video_frame_view(frame: &VideoFrame) -> VideoFrameView {
         attached_alpha_pixels: attached_alpha
             .map_or_else(no_pixels_view, |attached_alpha| pixels_view(&attached_alpha.storage)),
     }
+}
+
+fn create_in_new_buffer(
+    size: IntSize,
+    bit_depth: u8,
+    subsampling: Subsampling,
+    sender_id: u64,
+) -> ErrorOr<Arc<VideoFrame>> {
+    let layout = frame_plane_layout(size, bit_depth, subsampling, false)?;
+    let buffer = AnonymousBuffer::create(layout.total_byte_count)?;
+    let metadata = VideoFrameMetadata {
+        timestamp: Duration::zero(),
+        duration: Duration::zero(),
+        size,
+        bit_depth,
+        subsampling,
+        color_metadata: ColorMetadata::default(),
+        alpha_type: None,
+        attached_alpha_bit_depth: None,
+    };
+    create_received_video_frame(&metadata, VideoFramePixels::SharedMemory(buffer), None, sender_id, None)
+}
+
+// Makes a frame in a new buffer of zeroed samples, which is mapped as the buffer of a frame from another process is.
+// Answers the frame with one reference, or null if there can be no such frame.
+#[unsafe(no_mangle)]
+pub extern "C" fn ladybird_media_rust_video_frame_create_in_new_buffer(
+    width: i32,
+    height: i32,
+    bit_depth: u8,
+    subsampling_x: bool,
+    subsampling_y: bool,
+    sender_id: u64,
+) -> *const VideoFrame {
+    abort_on_panic(|| {
+        let subsampling = Subsampling::new(subsampling_x, subsampling_y);
+        match create_in_new_buffer(IntSize::new(width, height), bit_depth, subsampling, sender_id) {
+            Ok(frame) => Arc::into_raw(frame),
+            Err(_) => std::ptr::null(),
+        }
+    })
 }
 
 // The frame must be a pointer that Arc::into_raw() gave, to a frame that is still alive.
