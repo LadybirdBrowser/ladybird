@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    form, fieldset { color: green }
+    form:invalid, fieldset:invalid { color: red }
+</style>
+<form id="form"><fieldset id="fieldset"><input id="input" required value="x"></fieldset></form>
+<script>
+    test(() => {
+        const form = document.getElementById("form");
+        const fieldset = document.getElementById("fieldset");
+        const input = document.getElementById("input");
+
+        function report(label) {
+            println(`${label}: form ${getComputedStyle(form).color}, fieldset ${getComputedStyle(fieldset).color}`);
+        }
+
+        report("valid");
+        input.value = "";
+        report("value emptied");
+        input.value = "x";
+        report("value restored");
+
+        const invalidInput = document.createElement("input");
+        invalidInput.required = true;
+        fieldset.append(invalidInput);
+        report("invalid control inserted");
+        invalidInput.remove();
+        report("invalid control removed");
+    });
+</script>

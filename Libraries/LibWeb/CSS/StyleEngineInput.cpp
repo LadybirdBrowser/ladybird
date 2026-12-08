@@ -3091,6 +3091,19 @@ bool can_record_element_state_change(DOM::Element& element)
     return style_engine_for_published(element);
 }
 
+void defer_validity_states(DOM::Element& element)
+{
+    // An element waiting in a display:none subtree has no identity to defer under, and the state it takes may release
+    // the children waiting with it.
+    auto* style_engine = style_engine_for_published(element);
+    if (!style_engine) {
+        Invalidation::record_validity_states(element);
+        return;
+    }
+    if (!element_validity_is_withheld(element))
+        style_engine->defer_element_validity_states(element);
+}
+
 void move_style_hover(DOM::Document& document, GC::Ptr<DOM::Node> node)
 {
     if (!document.layout_node_arena_if_created())
