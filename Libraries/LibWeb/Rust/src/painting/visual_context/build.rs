@@ -127,6 +127,7 @@ impl BoxFacts {
         layout_arena: &impl PaintableRowsRead,
         slot: NodeSlotId,
         pixel_ratio: f64,
+        force_dark: bool,
         consults_default_scroll_shift_anchors: bool,
     ) -> (Self, Option<crate::layout::used_values::FfiCssPixelRect>) {
         let default_scroll_shift_anchor = if consults_default_scroll_shift_anchors {
@@ -141,7 +142,7 @@ impl BoxFacts {
             pixel_ratio,
             default_scroll_shift_anchor,
             |layout_arena| {
-                let resolved = super::node_values::resolve_effects_data(layout_arena, slot, pixel_ratio)?;
+                let resolved = super::node_values::resolve_effects_data(layout_arena, slot, pixel_ratio, force_dark)?;
                 svg_filter_bounds = resolved.svg_filter_bounds;
                 resolved.effects
             },
@@ -155,10 +156,11 @@ impl BoxFacts {
         layout_arena: &impl PaintRead,
         slot: NodeSlotId,
         pixel_ratio: f64,
+        force_dark: bool,
     ) -> (Self, Option<crate::layout::used_values::FfiCssPixelRect>) {
         let mut svg_filter_bounds = None;
         let facts = Self::gather_with_effects(layout_arena, slot, pixel_ratio, NodeSlotId::INVALID, |layout_arena| {
-            let resolved = super::node_values::resolve_effects_data(layout_arena, slot, pixel_ratio)?;
+            let resolved = super::node_values::resolve_effects_data(layout_arena, slot, pixel_ratio, force_dark)?;
             svg_filter_bounds = resolved.svg_filter_bounds;
             resolved.effects
         });

@@ -16,6 +16,7 @@ use libgfx_rust::FloatPoint;
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
     pub pixel_ratio: f64,
+    pub force_dark: bool,
     pub root_background_source: crate::painting::host::RootBackgroundSource,
 }
 
@@ -294,7 +295,8 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     anchor_scroll_shift_resolver: &dyn AnchorScrollShiftResolver,
 ) -> PaintableVisualContextAssignment {
     let layout_arena = env.layout_arena;
-    let (facts, svg_filter_bounds) = super::build::BoxFacts::gather(layout_arena, slot, env.pixel_ratio, true);
+    let (facts, svg_filter_bounds) =
+        super::build::BoxFacts::gather(layout_arena, slot, env.pixel_ratio, env.force_dark, true);
     let position = crate::painting::style_queries::position(layout_arena, slot);
     let is_fixed = position == crate::css::css_enums::positioning::FIXED;
     let is_absolute = position == crate::css::css_enums::positioning::ABSOLUTE;

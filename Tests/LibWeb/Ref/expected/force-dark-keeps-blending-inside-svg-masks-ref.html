@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>body { margin: 0; }</style>
+<svg width="200" height="100">
+    <mask id="mask" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="100">
+        <rect width="200" height="100" fill="#808080"/>
+    </mask>
+    <rect width="200" height="100" fill="#2040c0" mask="url(#mask)"/>
+</svg>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

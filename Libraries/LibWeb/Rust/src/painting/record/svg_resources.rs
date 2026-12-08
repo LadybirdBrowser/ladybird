@@ -369,8 +369,12 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let walk = self
             .svg_resource_walk
             .expect("resource content paints inside a resource walk");
-        let (facts, svg_filter_bounds) =
-            BoxFacts::gather_for_resource_content(self.source, svg_box, self.inputs.device_pixels_per_css_pixel);
+        let (facts, svg_filter_bounds) = BoxFacts::gather_for_resource_content(
+            self.source,
+            svg_box,
+            self.inputs.device_pixels_per_css_pixel,
+            self.recorder.force_dark_settings().is_some(),
+        );
         if facts.is_hidden_by_empty_svg_mask_or_clip() {
             return;
         }

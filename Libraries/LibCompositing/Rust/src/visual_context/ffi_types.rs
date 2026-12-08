@@ -17,6 +17,8 @@ pub struct FfiVisualContextTreeInputs {
     pub visual_viewport_offset_x: f64,
     pub visual_viewport_offset_y: f64,
     pub visual_viewport_scale: f64,
+    /// Whether force-dark applies to the document, which changes how some blend modes resolve.
+    pub force_dark: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

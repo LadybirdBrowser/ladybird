@@ -379,13 +379,26 @@ pub(crate) fn prepare_paint_properties(main_thread: &MainThread, host: &Document
 
     settle_scrollable_overflow_and_root_background(main_thread, host, read, &callbacks);
 
+    // Whether force dark applies can change with no box's visual context changing: when the page background turns
+    // dark, e.g.
+    let viewport = callbacks.viewport(main_thread);
+    let force_dark_changed = run(read, host, PassEffect::KeepsPaintPreparation, |arena| {
+        arena
+            .paint_state()
+            .visual_context
+            .last_tree_inputs
+            .is_some_and(|last| last.force_dark != viewport.visual_context_tree_inputs.force_dark)
+    });
+    if force_dark_changed {
+        notes.visual_contexts_need_update.set(true);
+    }
+
     if notes.visual_contexts_need_update.replace(false) {
         update_visual_contexts(main_thread, host, read, &callbacks);
     }
 
     // Scroll nodes are (re)created by the visual context tree build above, so scroll offsets and the snapshot must be
     // derived only after structure work is done.
-    let viewport = callbacks.viewport(main_thread);
     let refreshed = run(read, host, PassEffect::RewritesRows, |arena| {
         committed_viewport(arena)?;
         Some(refresh_scroll_state(
@@ -708,7 +721,9 @@ pub(crate) fn update_accumulated_visual_contexts(
         arena.note_everything_paints_anew();
     }
     if state.last_tree_inputs.is_some_and(|last| {
-        last.device_pixels_per_css_pixel != inputs.device_pixels_per_css_pixel || viewport_overflow_changed
+        last.device_pixels_per_css_pixel != inputs.device_pixels_per_css_pixel
+            || last.force_dark != inputs.force_dark
+            || viewport_overflow_changed
     }) {
         scope = scope.max(VisualContextUpdateScope::EveryBox);
     }

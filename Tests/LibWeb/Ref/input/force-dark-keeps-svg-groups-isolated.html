@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-svg-groups-isolated-ref.html">
+<style>
+    body { margin: 0; }
+</style>
+<svg width="200" height="100">
+    <rect width="200" height="100" fill="#ff0000"/>
+    <g style="mix-blend-mode: multiply">
+        <rect width="100" height="100" fill="#00ff00" style="mix-blend-mode: screen"/>
+    </g>
+</svg>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
