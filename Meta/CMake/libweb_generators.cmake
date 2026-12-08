@@ -152,15 +152,6 @@ function (generate_html_implementation)
     set(LIBWEB_INPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
 
     invoke_py_generator(
-        "NamedCharacterReferences.cpp"
-        "generate_libweb_html_named_character_references.py"
-        "${LIBWEB_INPUT_FOLDER}/HTML/Parser/Entities.json"
-        "HTML/Parser/NamedCharacterReferences.h"
-        "HTML/Parser/NamedCharacterReferences.cpp"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/HTML/Parser/Entities.json"
-    )
-
-    invoke_py_generator(
         "MediaControlsDOM.cpp"
         "generate_dom_tree.py"
         "${LIBWEB_INPUT_FOLDER}/HTML/MediaControls.html"
@@ -181,7 +172,6 @@ function (generate_html_implementation)
     )
 
     set(HTML_GENERATED_HEADERS
-       "HTML/Parser/NamedCharacterReferences.h"
        "HTML/MediaControlsDOM.h"
     )
     list(TRANSFORM HTML_GENERATED_HEADERS PREPEND "${CMAKE_CURRENT_BINARY_DIR}/")

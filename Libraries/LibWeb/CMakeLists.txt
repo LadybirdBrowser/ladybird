@@ -381,7 +381,6 @@ set(SOURCES
     HTML/OffscreenCanvas.cpp
     HTML/OffscreenCanvasRenderingContext2D.cpp
     HTML/PageTransitionEvent.cpp
-    HTML/Parser/Entities.cpp
     HTML/Parser/HTMLEncodingDetection.cpp
     HTML/Parser/HTMLParser.cpp
     HTML/Parser/IncrementalDocumentParser.cpp
@@ -748,7 +747,6 @@ set(GENERATED_SOURCES
     MathML/MathMLStyleSheetSource.cpp
     SVG/SVGStyleSheetSource.cpp
     HTML/MediaControlsDOM.cpp
-    HTML/Parser/NamedCharacterReferences.cpp
     PictureInPicture/PictureInPicturePlayerDOM.cpp
 )
 

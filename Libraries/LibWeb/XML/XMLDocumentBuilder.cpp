@@ -18,10 +18,9 @@
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
-#include <LibWeb/HTML/Parser/Entities.h>
-#include <LibWeb/HTML/Parser/NamedCharacterReferences.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
+#include <LibWeb/HTMLTokenizerRustFFI.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/XML/XMLDocumentBuilder.h>
 
@@ -29,23 +28,15 @@ namespace Web {
 
 Optional<String> resolve_named_html_entity(StringView entity_name)
 {
-    HTML::NamedCharacterReferenceMatcher matcher;
-    for (auto c : entity_name) {
-        if (!matcher.try_consume_ascii_char(c))
-            return {};
-    }
-    if (!matcher.try_consume_ascii_char(';'))
-        return {};
-
-    auto codepoints = matcher.code_points();
-    if (!codepoints.has_value())
+    u32 first_code_point = 0;
+    u32 second_code_point = 0;
+    if (!rust_html_named_character_reference_code_points(entity_name.bytes(), &first_code_point, &second_code_point))
         return {};
 
     StringBuilder builder;
-    builder.append_code_point(codepoints.value().first);
-    auto second_codepoint = HTML::named_character_reference_second_codepoint_value(codepoints.value().second);
-    if (second_codepoint.has_value())
-        builder.append_code_point(second_codepoint.value());
+    builder.append_code_point(first_code_point);
+    if (second_code_point != 0)
+        builder.append_code_point(second_code_point);
 
     return builder.to_string_without_validation();
 }
