@@ -824,6 +824,7 @@ mod section_dump_tests {
             context: ContextRef { spatial, ..context },
             ink_bounds: IntRect::default(),
             has_compositor_metadata: false,
+            is_inside_root_group: false,
         }
     }
 

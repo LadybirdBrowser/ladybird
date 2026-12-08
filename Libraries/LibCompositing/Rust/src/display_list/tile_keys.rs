@@ -1517,7 +1517,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         hasher.write_content_hash(parent_hash);
         hasher.write_content_hash(self.spatial_content_hash(node.spatial));
         hasher.write_content_hash(output_clip_hash);
-        hasher.write_bool(tree.root_isolation_effect == Some(effect));
         let tiles_leave_effect_out = self.list.compositor_composites(effect);
         hasher.write_bool(tiles_leave_effect_out);
         match &node.data {
@@ -2198,7 +2197,7 @@ mod tests {
     use crate::display_list::test_fixtures::{
         GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, animation_of, canvas, caret, chunk_of, effects,
         element_with_filter, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, transform,
-        transform_animation_of, tree_with_document_scroll, tree_with_root_isolation_effect,
+        transform_animation_of, tree_of_viewport_alone, tree_with_document_scroll,
     };
     use crate::display_list::tiles::TILE_WIDTH_IN_DEVICE_PIXELS;
     use crate::host::FfiVisualAnimationTargetKind;
@@ -2213,7 +2212,7 @@ mod tests {
     // it, and the mask itself is keyed with the content.
     #[test]
     fn a_mask_the_compositor_composites_is_keyed_with_the_content_it_declares_which_no_tile_inside_it_replays() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let masked = alpha_mask(&mut tree, root, IntRect::new(0, 0, 100, 400));
         let faded = tree.append_effect_node_under(masked, effects(1.0, CompositingAndBlendingOperator::Normal));
         tree.set_visual_animations(vec![opacity_animation_of(faded.effect, 0.0, 1.0)]);
@@ -2343,7 +2342,7 @@ mod tests {
 
     #[test]
     fn a_wide_run_has_one_owner_in_all_three_tiles_across_a_canvas() {
-        let (tree, root) = tree_with_root_isolation_effect(1.0);
+        let (tree, root) = tree_of_viewport_alone();
         let viewport = IntRect::new(0, 0, 3 * TILE_WIDTH_IN_DEVICE_PIXELS, 512);
         for (top, expected_owner) in [(150, LayerIndex(0)), (50, LayerIndex(2))] {
             let mut list = ListOfOneChunk::default()
@@ -2421,7 +2420,7 @@ mod tests {
         animated_operation: crate::host::FfiVisualAnimationTransformOperationKind,
         value_at_end: f32,
     ) -> (VisualContextTree, Arc<DisplayListStorage>, SpatialNodeIndex) {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let moving_node = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 origin: FloatPoint::default(),
@@ -2520,7 +2519,7 @@ mod tests {
 
     #[test]
     fn a_ring_whose_inner_edges_lie_past_the_coordinate_range_is_no_device_aligned_fill() {
-        let (tree, root) = tree_with_root_isolation_effect(1.0);
+        let (tree, root) = tree_of_viewport_alone();
         let near_the_limit = i32::MAX - 100;
         let list = ListOfOneChunk::default().with(
             FillRoundedRectRing {
@@ -2600,7 +2599,7 @@ mod tests {
     // live content and so reads the frame state of the list.
     #[test]
     fn a_caret_with_a_layer_keys_no_tile_anew_as_it_blinks() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let moved_by_filter = element_with_filter(
             &mut tree,
             root,
@@ -2654,7 +2653,7 @@ mod tests {
     #[test]
     fn a_new_canvas_frame_keys_again_only_the_layers_whose_records_draw_the_canvas() {
         let canvas_rect = IntRect::new(100, 100, 200, 100);
-        let (tree, root) = tree_with_root_isolation_effect(1.0);
+        let (tree, root) = tree_of_viewport_alone();
         let list_with_canvas_in_own_layer = ListOfOneChunk::default()
             .with(fill(VIEWPORT, GREEN), root)
             .with(canvas(canvas_rect, 1), root);
@@ -2669,7 +2668,7 @@ mod tests {
         assert!(frames[0].0 > 0);
         assert_eq!([frames[1].0, frames[2].0], [0, 0]);
 
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let moved_by_filter = element_with_filter(
             &mut tree,
             root,
@@ -2725,7 +2724,7 @@ mod tests {
     // past its cell shows the edge of the viewport where the blur reads past it.
     #[test]
     fn a_tile_whose_backdrop_blur_reads_past_its_cell_is_keyed_with_the_part_of_the_viewport_its_raster_reads() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let region_of_glass = IntRect::new(100, 450, 200, 100);
         let glass = frosted_glass(&mut tree, root, region_of_glass);
         let page = IntRect::new(0, 0, 1100, 700);
@@ -2806,7 +2805,7 @@ mod tests {
     #[test]
     fn a_tile_kept_through_an_animation_sample_reads_the_sampled_background_color_again() {
         use crate::visual_animation::{VisualAnimationKeyframe, VisualAnimationValue};
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let animated_color = tree.append_effect(
             EffectNodeData::BackgroundColorAnimation,
             root.effect,
@@ -2910,7 +2909,7 @@ mod tests {
 
     #[test]
     fn a_tile_kept_through_an_animation_sample_reads_the_sampled_opacity_of_an_effect_without_a_layer_again() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let list = list_with_a_box_whose_animated_opacity_has_no_layer(&mut tree, root, root);
         assert_only_the_cell_drawing_the_sampled_value_gets_a_new_hash(
             &list.display_list,
@@ -2923,7 +2922,7 @@ mod tests {
 
     #[test]
     fn a_kept_tile_reads_the_sampled_opacity_of_an_effect_without_a_layer_inside_a_blur_again() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let blurred = element_with_filter(
             &mut tree,
             root,
@@ -2949,7 +2948,7 @@ mod tests {
     // An effect that holds a backdrop filter gets no layer for the animation of its opacity.
     #[test]
     fn a_kept_tile_with_no_raster_margin_known_reads_the_sampled_opacity_of_an_effect_without_a_layer_again() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         // An effect that blends with what is below it gets no layer for its animated opacity.
         let faded = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Overlay));
         tree.set_visual_animations(vec![opacity_animation_of(faded.effect, 1.0, 0.2)]);
@@ -3011,7 +3010,7 @@ mod tests {
     // `transform-style: preserve-3d` and `translateZ()` make them, drawn as one layer.
     #[test]
     fn the_tiles_of_one_layer_over_planes_sorted_by_depth_replay_the_whole_list_and_have_no_coverage_known() {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let context_root = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 establishes_sorting_context: true,
@@ -3065,7 +3064,7 @@ mod tests {
     #[test]
     fn the_coverage_of_a_tile_under_deeply_nested_effects_and_clips_holds_what_its_fills_draw() {
         use crate::visual_context::VisualContextNodeSink;
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let mut innermost = root;
         for _ in 0..20_000 {
             innermost = tree.append_clip_node_under(innermost, ClipNodeData::rect_clip(VIEWPORT.to_float()));
@@ -3129,7 +3128,7 @@ mod tests {
     }
 
     fn viewport_filled_with_green() -> (VisualContextTree, Arc<DisplayListStorage>) {
-        let (tree, root) = tree_with_root_isolation_effect(1.0);
+        let (tree, root) = tree_of_viewport_alone();
         let display_list = DisplayListStorage::of_chunks(vec![chunk_of(fill(VIEWPORT, GREEN), root)]).unwrap();
         (tree, display_list)
     }
@@ -3169,7 +3168,7 @@ mod tests {
     #[test]
     fn content_inside_a_chain_of_100000_clips_and_effects_is_keyed() {
         const CHAIN_LENGTH: usize = 100_000;
-        let (mut tree, mut context) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, mut context) = tree_of_viewport_alone();
         for _ in 0..CHAIN_LENGTH {
             let clip = tree.append_clip(
                 ClipNodeData::rect_clip(VIEWPORT.to_float()),
@@ -3281,7 +3280,7 @@ mod tests {
     // The region of a backdrop filter in a tree from another process can lie past the extent of any space.
     #[test]
     fn a_backdrop_filter_whose_region_lies_past_the_extent_limit_reads_within_rects_whose_edges_fit() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let region_past_extent_limit = IntRect::new(i32::MAX - 1000, 0, 1000, 100);
         let frosted = frosted_glass(&mut tree, root, region_past_extent_limit);
         let list = ListOfOneChunk::default()
@@ -3443,7 +3442,7 @@ mod tests {
     // A layer of what a mask holds can leave out the declaration of the mask's content, which another layer holds.
     #[test]
     fn a_tile_of_masked_content_is_keyed_with_the_content_its_mask_declares_in_a_chunk_its_layer_does_not_hold() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let masked = alpha_mask(&mut tree, root, IntRect::new(0, 0, 100, 100));
         let content_hash_of_tile_of_masked_box_with_mask_content_of = |color_of_mask_content: Color| {
             let mut builder = DisplayListBuilder::new();
@@ -3503,7 +3502,7 @@ mod tests {
     // of the group in a cell the masked box does not reach.
     #[test]
     fn a_tile_holds_only_the_records_that_reach_it_in_a_group_that_holds_a_mask() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let group = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Normal));
         let masked = alpha_mask(&mut tree, group, IntRect::new(0, 0, 100, 100));
         let masked_box = IntRect::new(10, 10, 80, 80);

@@ -1,7 +1,7 @@
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
-  [L1] painted space=document inside e1
-  [L2] painted space=scroller@s2 in document inside e1 composited within [20,20 300x100] of document
-  [L3] vertical scroll bar #0 space=document inside e1 region=[302,17 21x106]
-  composited e1 space=document: it holds content in another raster space, can be composited by the window server
+  [L1] painted space=document inside e0
+  [L2] painted space=scroller@s2 in document inside e0 composited within [20,20 300x100] of document
+  [L3] vertical scroll bar #0 space=document inside e0 region=[302,17 21x106]
+  composited e0 space=document: it holds content in another raster space, can be composited by the window server
 

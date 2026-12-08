@@ -214,16 +214,6 @@ impl VisualContextTree {
                 return false;
             }
         }
-        // Plane clips are pushed immediately above this root isolation layer.
-        if let Some(effect) = self.root_isolation_effect {
-            let Some(node) = self.effect_nodes.get(effect.0 as usize) else {
-                return false;
-            };
-            if !matches!(node.data, EffectNodeData::Effects(_)) || !node.parent.is_none() || !node.output_clip.is_none()
-            {
-                return false;
-            }
-        }
         true
     }
 }
@@ -231,7 +221,6 @@ impl VisualContextTree {
 impl Encode for VisualContextTree {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         encoder.encode(&self.structural_epoch)?;
-        encoder.encode(&self.root_isolation_effect)?;
         encoder.encode(&self.spatial_nodes)?;
         encoder.encode(&self.clip_nodes)?;
         encoder.encode(&self.effect_nodes)?;
@@ -243,7 +232,6 @@ impl Encode for VisualContextTree {
 impl Decode for VisualContextTree {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let structural_epoch = decoder.decode()?;
-        let root_isolation_effect = decoder.decode()?;
         let spatial_nodes = decoder.decode::<Vec<SpatialNode>>()?;
         if spatial_nodes.is_empty() {
             return Err(DecodeError::InvalidValue("VisualContextTree without a root"));
@@ -253,13 +241,7 @@ impl Decode for VisualContextTree {
         let visual_animations = decoder.decode::<Vec<VisualAnimation>>()?;
         let compositor_scroll_table = decoder.decode::<CompositorScrollTable>()?;
 
-        let mut tree = Self::from_nodes(
-            spatial_nodes,
-            clip_nodes,
-            effect_nodes,
-            root_isolation_effect,
-            structural_epoch,
-        );
+        let mut tree = Self::from_nodes(spatial_nodes, clip_nodes, effect_nodes, structural_epoch);
         if !tree.node_references_are_consistent() {
             return Err(DecodeError::InvalidValue("VisualContextTree node references"));
         }
@@ -498,7 +480,6 @@ mod tests {
         );
         let background_color_animation =
             tree.append_effect(EffectNodeData::BackgroundColorAnimation, mask, sorting_root, clip_path);
-        tree.root_isolation_effect = Some(root_effect);
         tree.set_visual_animations(vec![
             VisualAnimation {
                 target_kind: FfiVisualAnimationTargetKind::Opacity,
@@ -1127,17 +1108,6 @@ mod tests {
         );
         assert!(effect_under_tombstoned_output_clip.tombstone_clip_slot(output_clip));
         rejected(&effect_under_tombstoned_output_clip);
-
-        let mut tombstoned_isolation_effect = fresh();
-        let isolation_effect = tombstoned_isolation_effect.append_effect(
-            effects(1.0),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            ClipNodeIndex::NONE,
-        );
-        assert!(tombstoned_isolation_effect.tombstone_effect_slot(isolation_effect));
-        tombstoned_isolation_effect.root_isolation_effect = Some(isolation_effect);
-        rejected(&tombstoned_isolation_effect);
     }
 
     #[test]
@@ -1328,29 +1298,6 @@ mod tests {
         let mut child_outside_parent_output_clip = hostile_tree();
         child_outside_parent_output_clip.effect_nodes[0].output_clip = ClipNodeIndex(1);
         rejected(&child_outside_parent_output_clip);
-
-        let mut isolation_effect_out_of_range = hostile_tree();
-        isolation_effect_out_of_range.root_isolation_effect = Some(EffectNodeIndex(2));
-        rejected(&isolation_effect_out_of_range);
-
-        let mut isolation_effect_is_a_mask = hostile_tree();
-        isolation_effect_is_a_mask.effect_nodes[0].data = EffectNodeData::Mask(MaskData {
-            rect: IntRect::new(0, 0, 1, 1),
-            kind: MaskKind::Alpha,
-            origin: MaskLayerOrigin::CssMaskLayers,
-            masks_backdrop: false,
-        });
-        isolation_effect_is_a_mask.root_isolation_effect = Some(EffectNodeIndex(0));
-        rejected(&isolation_effect_is_a_mask);
-
-        // The isolation layer must be a root effect.
-        let mut isolation_effect_has_a_parent = hostile_tree();
-        isolation_effect_has_a_parent.root_isolation_effect = Some(EffectNodeIndex(1));
-        rejected(&isolation_effect_has_a_parent);
-
-        let mut isolation_effect_at_the_root = hostile_tree();
-        isolation_effect_at_the_root.root_isolation_effect = Some(EffectNodeIndex(0));
-        assert!(VisualContextTree::from_bytes(&isolation_effect_at_the_root.to_bytes()).is_ok());
     }
 
     #[test]
@@ -1359,7 +1306,7 @@ mod tests {
         let bytes = tree.to_bytes();
         let count_size = size_of::<u32>();
         let index_size = size_of::<u32>();
-        let spatial_count_offset = encoded_size(&tree.structural_epoch) + encoded_size(&tree.root_isolation_effect);
+        let spatial_count_offset = encoded_size(&tree.structural_epoch);
         let clip_count_offset = spatial_count_offset + encoded_size(&tree.spatial_nodes);
         let effect_count_offset = clip_count_offset + encoded_size(&tree.clip_nodes);
 

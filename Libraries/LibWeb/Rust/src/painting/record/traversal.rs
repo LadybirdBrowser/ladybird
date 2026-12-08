@@ -150,6 +150,9 @@ fn record_display_list_impl<O: Observer>(
         None => recorder.record_canvas(),
     };
     let prologue = recorder.take_run_chunk();
+    if !inputs.records_without_visual_contexts {
+        recorder.recorder.enter_root_group();
+    }
     let prologue_id = prologue.as_ref().map(|chunk| chunk.recorded().id);
     let has_inspector_overlays = inputs.inspector_highlight.is_some()
         || inputs.grid_overlays.is_some()

@@ -130,10 +130,7 @@ impl ListBeingPlaced<'_> {
             location: location.clone(),
             moves_within_space,
             reach,
-            paints_within_root_group: self
-                .tree
-                .root_isolation_effect
-                .is_none_or(|root| self.nesting_of_live_effects.is_or_is_inside(run.context.effect, root)),
+            paints_within_root_group: run.is_inside_root_group,
         }
     }
 
@@ -185,20 +182,9 @@ impl ListBeingPlaced<'_> {
             }
             state.resolved.push(item);
         }
-        let mut roots = Vec::new();
-        for &index in &scene.roots {
-            match &scene.items[index].kind {
-                SceneItem::EffectScope { effect, children }
-                    if Some(*effect) == self.tree.root_isolation_effect && state.resolved[index].group.is_none() =>
-                {
-                    roots.extend(children);
-                }
-                _ => roots.push(index),
-            }
-        }
-        let prefix = state.pack_children(&roots, None);
+        let prefix = state.pack_children(&scene.roots, None);
         let mut composited_reader_bounds = CompositedReaderBounds::new();
-        let groups = state.emit(&roots, prefix, &mut composited_reader_bounds);
+        let groups = state.emit(&scene.roots, prefix, &mut composited_reader_bounds);
         state.finish_placement();
         self.collect_backdrop_reads(&mut state.result, &composited_reader_bounds);
         (state.result, groups)
@@ -306,17 +292,6 @@ impl ScenePlacement<'_, '_> {
                 }
             }
             SceneItem::EffectScope { effect, children } => {
-                let root = Some(*effect) == p.tree.root_isolation_effect;
-                // The plain root normally shares the frame's layers with the canvas background.
-                // Keep it explicit when an animated transform carries the whole root independently.
-                if root {
-                    let first = &self.resolved[children[0]].location;
-                    if !is_animated_space(&self.graph.spaces[first.raster_space_index.0])
-                        || children.iter().any(|&i| self.resolved[i].location != *first)
-                    {
-                        return result;
-                    }
-                }
                 result.flat_prefix = self.pack_children(children, Some(*effect));
                 let node = &p.tree.effect_nodes[effect.0 as usize];
                 let effect_context = ContextRef {
@@ -393,7 +368,7 @@ impl ScenePlacement<'_, '_> {
                     result.location = output;
                     space = result.location.raster_space_index;
                 }
-                if !root && result.group.is_none() && (!all_in_own_space || !same_clips) {
+                if result.group.is_none() && (!all_in_own_space || !same_clips) {
                     result.location = p.common_location(runs.clone(), space);
                     result.reach = self.rasterize(runs.clone(), &result.location);
                 } else {
@@ -492,7 +467,6 @@ impl ScenePlacement<'_, '_> {
                 if is_animated_space(&self.graph.spaces[native.0])
                     && self.result.swept[native.0].is_some()
                     && (enclosing.is_none()
-                        || enclosing == p.tree.root_isolation_effect
                         || needs_backdrop_layer
                         || child.group.is_some()
                         || child.location.raster_space_index != native)

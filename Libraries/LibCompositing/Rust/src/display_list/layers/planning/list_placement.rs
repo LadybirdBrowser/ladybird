@@ -124,7 +124,7 @@ pub struct PlacedRun {
     /// that moves on its own is taken to be anywhere its fixed clips let it show.
     pub reach: IntRect,
     pub moves_within_space: bool,
-    /// Whether this run contributes to the backdrop inside the root isolation effect.
+    /// Whether this run contributes to the backdrop inside the root group, which a canvas background does not.
     pub paints_within_root_group: bool,
 }
 

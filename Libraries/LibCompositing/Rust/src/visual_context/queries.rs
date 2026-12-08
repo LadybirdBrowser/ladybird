@@ -498,15 +498,13 @@ impl StickyData {
 
 impl VisualContextTree {
     /// An effects node whose values are all no-ops (opacity 1, normal blending, no filters) exists as the target of
-    /// values that may arrive later; replay draws its content directly rather than through a layer. The root isolation
-    /// effect keeps its layer at those values, and so does an effect whose opacity or filter an animation of the tree
-    /// animates, which isolates its content at every sample of the animation.
+    /// values that may arrive later; replay draws its content directly rather than through a layer. An effect whose
+    /// opacity or filter an animation of the tree animates keeps its layer at those values, which isolates its
+    /// content at every sample of the animation.
     pub fn effect_pushes_layer_at_replay(&self, effect: EffectNodeIndex) -> bool {
         match &self.effect_nodes[effect.0 as usize].data {
             EffectNodeData::Effects(effects) => {
-                effects.needs_layer()
-                    || self.root_isolation_effect == Some(effect)
-                    || self.effect_opacity_or_filter_is_animated(effect)
+                effects.needs_layer() || self.effect_opacity_or_filter_is_animated(effect)
             }
             EffectNodeData::Mask(_) => true,
             EffectNodeData::BackgroundColorAnimation | EffectNodeData::Dead => false,
@@ -535,8 +533,7 @@ impl VisualContextTree {
     }
 
     pub fn content_under_effect_composites_into_root_group(&self, effect: EffectNodeIndex) -> bool {
-        self.nearest_layer_at_or_above(effect)
-            .is_none_or(|layer| self.root_isolation_effect == Some(layer))
+        self.nearest_layer_at_or_above(effect).is_none()
     }
 
     /// Per live effect node, the node whose layer reads its backdrop: the outermost of the masks of the effect's box
@@ -566,7 +563,6 @@ impl VisualContextTree {
         if !self.effect_nodes.iter().any(|node| {
             reads_backdrop(&node.data)
                 && (node.parent.is_none()
-                    || self.root_isolation_effect == Some(node.parent)
                     || !matches!(&self.effect_nodes[node.parent.0 as usize].data, EffectNodeData::Effects(parent) if parent.needs_layer()))
         }) {
             return false;
@@ -576,11 +572,8 @@ impl VisualContextTree {
         self.visit_effect_nodes_parents_first(|index| {
             let effect = EffectNodeIndex(index as u32);
             let parent = self.effect_nodes[index].parent;
-            content_composites_into_root_group_by_effect_index[index] = if self.effect_pushes_layer_at_replay(effect) {
-                self.root_isolation_effect == Some(effect)
-            } else {
-                parent.is_none() || content_composites_into_root_group_by_effect_index[parent.0 as usize]
-            };
+            content_composites_into_root_group_by_effect_index[index] = !self.effect_pushes_layer_at_replay(effect)
+                && (parent.is_none() || content_composites_into_root_group_by_effect_index[parent.0 as usize]);
         });
         self.effect_nodes.iter().enumerate().any(|(index, node)| {
             let parent_of_reader = || self.effect_nodes[reader_by_effect_index[index].0 as usize].parent;
@@ -847,7 +840,7 @@ mod tests {
     }
 
     // A backdrop is read where the outermost of the masks of its box that draw it composites, which is the root group
-    // where no layer but the root isolation layer is around that mask.
+    // where no layer is around that mask.
     #[test]
     fn a_blend_mode_or_backdrop_filter_reads_the_root_group_where_no_other_layer_is_around_where_it_reads() {
         let effects = |opacity: f32, blend_mode, backdrop_filter: Option<crate::visual_context::BackdropFilterData>| {
@@ -890,9 +883,7 @@ mod tests {
         assert!(tree.blend_mode_or_backdrop_filter_reads_root_group());
 
         let mut tree = identity_tree();
-        let root_isolation = append(&mut tree, effects(1.0, normal, None), EffectNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root_isolation);
-        let translucent_group = append(&mut tree, effects(0.5, normal, None), root_isolation);
+        let translucent_group = append(&mut tree, effects(0.5, normal, None), EffectNodeIndex::NONE);
         let mask_in_translucent_group = append(&mut tree, mask_drawing_backdrop(), translucent_group);
         append(
             &mut tree,
@@ -900,7 +891,7 @@ mod tests {
             mask_in_translucent_group,
         );
         assert!(!tree.blend_mode_or_backdrop_filter_reads_root_group());
-        let outer_mask = append(&mut tree, mask_drawing_backdrop(), root_isolation);
+        let outer_mask = append(&mut tree, mask_drawing_backdrop(), EffectNodeIndex::NONE);
         let inner_mask = append(&mut tree, mask_drawing_backdrop(), outer_mask);
         append(&mut tree, effects(1.0, normal, backdrop_filter()), inner_mask);
         assert!(tree.blend_mode_or_backdrop_filter_reads_root_group());

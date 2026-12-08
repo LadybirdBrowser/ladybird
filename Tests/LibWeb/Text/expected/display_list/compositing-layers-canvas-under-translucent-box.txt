@@ -2,8 +2,6 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-  effects:
-    [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
@@ -11,9 +9,9 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L2] painted space=viewport
 
 DisplayList:
-L0 DrawRepeatedTile@s1/e0 dst_rect=[0,0 800x13] clip_rect=[0,0 800x600] tile_size=[800x13] tile_step=[800x13] scaling_mode=Bilinear repeat={x=true y=true} inline_clips=[clip=[0,0 800x600]] owner=BlockContainer<HTML> phase=background
-     PaintLinearGradient@s1/e0 gradient_rect=[0,0 800x13] gradient_angle=90 color_stops=[rgb(238, 238, 255) 0, rgb(255, 238, 238) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} owner=BlockContainer<HTML> phase=background
-L1 DrawCanvas@s1/e0 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear inline_clips=[clip=[20,20 200x120] radii=(12,12,12,12)] owner=CanvasBox<CANVAS>#canvas phase=foreground
-L2 FillRect@s1/e0 rect=[60,60 100x40] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over phase=background
-L0 FillRect@s1/e0 rect=[600,540 50x50] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#elsewhere phase=background
+L0 DrawRepeatedTile@s1 dst_rect=[0,0 800x13] clip_rect=[0,0 800x600] tile_size=[800x13] tile_step=[800x13] scaling_mode=Bilinear repeat={x=true y=true} inline_clips=[clip=[0,0 800x600]] owner=BlockContainer<HTML> phase=background
+     PaintLinearGradient@s1 gradient_rect=[0,0 800x13] gradient_angle=90 color_stops=[rgb(238, 238, 255) 0, rgb(255, 238, 238) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} owner=BlockContainer<HTML> phase=background
+L1 DrawCanvas@s1 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear inline_clips=[clip=[20,20 200x120] radii=(12,12,12,12)] owner=CanvasBox<CANVAS>#canvas phase=foreground
+L2 FillRect@s1 rect=[60,60 100x40] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over phase=background
+L0 FillRect@s1 rect=[600,540 50x50] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#elsewhere phase=background
 

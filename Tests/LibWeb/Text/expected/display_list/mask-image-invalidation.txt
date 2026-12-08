@@ -4,32 +4,29 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
   effects:
-    [e0 in s0] effects=[]
-      [e1 in s1] mask=[8,8 100x100] kind=alpha origin=css-mask-layers (BlockContainer<DIV>#box.box)
+    [e0 in s1] mask=[8,8 100x100] kind=alpha origin=css-mask-layers (BlockContainer<DIV>#box.box)
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 DeclareMaskContent@s1/e1 rect=[8,8 100x100] effect=e1 owner=BlockContainer<DIV>#box.box phase=preamble
-     PaintLinearGradient@s1/e1 gradient_rect=[8,8 100x100] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,8 100x100]] owner=BlockContainer<DIV>#box.box phase=preamble
-L0 FillRect@s1/e1 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
-L0 DrawGlyphRun@s1/e1 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
+L0 DeclareMaskContent@s1/e0 rect=[8,8 100x100] effect=e0 owner=BlockContainer<DIV>#box.box phase=preamble
+     PaintLinearGradient@s1/e0 gradient_rect=[8,8 100x100] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,8 100x100]] owner=BlockContainer<DIV>#box.box phase=preamble
+L0 FillRect@s1/e0 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
 
 After mask-image removal:
 AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-  effects:
-    [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 FillRect@s1/e0 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
-L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
+L0 FillRect@s1 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
+L0 DrawGlyphRun@s1 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
 
 After mask-image reinstatement:
 AccumulatedVisualContext Tree:
@@ -37,15 +34,14 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
   effects:
-    [e0 in s0] effects=[]
-      [e1 in s1] mask=[8,8 100x100] kind=alpha origin=css-mask-layers (BlockContainer<DIV>#box.box)
+    [e0 in s1] mask=[8,8 100x100] kind=alpha origin=css-mask-layers (BlockContainer<DIV>#box.box)
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 DeclareMaskContent@s1/e1 rect=[8,8 100x100] effect=e1 owner=BlockContainer<DIV>#box.box phase=preamble
-     PaintLinearGradient@s1/e1 gradient_rect=[8,8 100x100] gradient_angle=90 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,8 100x100]] owner=BlockContainer<DIV>#box.box phase=preamble
-L0 FillRect@s1/e1 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
-L0 DrawGlyphRun@s1/e1 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
+L0 DeclareMaskContent@s1/e0 rect=[8,8 100x100] effect=e0 owner=BlockContainer<DIV>#box.box phase=preamble
+     PaintLinearGradient@s1/e0 gradient_rect=[8,8 100x100] gradient_angle=90 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,8 100x100]] owner=BlockContainer<DIV>#box.box phase=preamble
+L0 FillRect@s1/e0 rect=[8,8 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,8 30x16] glyph_bounding_rect=[8,8 33x15] translation=[8,21] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
 

@@ -231,6 +231,7 @@ pub struct DisplayListBuilder {
     open_group_depth: usize,
     open_group_context: Option<ContextRef>,
     last_record_is_alone_in_its_run: bool,
+    records_inside_root_group: bool,
 }
 
 impl DisplayListBuilder {
@@ -248,6 +249,11 @@ impl DisplayListBuilder {
 
     pub fn chunks(&self) -> &[DisplayListChunk] {
         &self.chunks
+    }
+
+    /// What is appended from now on is inside the root group, which is isolated from what was appended before.
+    pub fn enter_root_group(&mut self) {
+        self.records_inside_root_group = true;
     }
 
     /// Ends the tape with the chunk still open and names every chunk.
@@ -300,7 +306,12 @@ impl DisplayListBuilder {
             .last()
             .is_some_and(|chunk| chunk.run_end as usize == self.runs.len());
         let record_is_alone_in_its_run = command_type.is_alone_in_its_run();
+        let last_run_is_outside_root_group_that_record_is_inside = self
+            .runs
+            .last()
+            .is_some_and(|run| run.is_inside_root_group != self.records_inside_root_group);
         if every_run_so_far_belongs_to_a_chunk_that_has_ended
+            || last_run_is_outside_root_group_that_record_is_inside
             || (!self.runs.is_empty() && (record_is_alone_in_its_run || self.last_record_is_alone_in_its_run))
         {
             self.runs.push(DisplayListCommandRun {
@@ -310,6 +321,10 @@ impl DisplayListBuilder {
             });
         }
         note_command(&mut self.runs, command_type, bounding_rect, context, offset, size);
+        self.runs
+            .last_mut()
+            .expect("the record is in a run")
+            .is_inside_root_group = self.records_inside_root_group;
         self.last_record_is_alone_in_its_run = record_is_alone_in_its_run;
     }
 

@@ -617,6 +617,11 @@ impl DisplayListRecorder {
         self.builder.take_chunk()
     }
 
+    /// What is recorded from now on is inside the root group, which is isolated from what was recorded before.
+    pub fn enter_root_group(&mut self) {
+        self.builder.enter_root_group();
+    }
+
     pub fn fill_rect(&mut self, rect: IntRect, color: Color, force_dark_role: ForceDarkRole) {
         if color.alpha() == 0 {
             return;

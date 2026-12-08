@@ -2,8 +2,6 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-  effects:
-    [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
@@ -12,8 +10,8 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L3] painted space=viewport
 
 DisplayList:
-L1 DrawCanvas@s1/e0 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#upper phase=foreground
-L2 DrawCanvas@s1/e0 dst_rect=[20,530 200x60] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#lower phase=foreground
-L3 FillRect@s1/e0 rect=[100,60 40x500] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over-both phase=background
-L3 FillRect@s1/e0 rect=[150,550 50x20] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#over-lower phase=background
+L1 DrawCanvas@s1 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#upper phase=foreground
+L2 DrawCanvas@s1 dst_rect=[20,530 200x60] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#lower phase=foreground
+L3 FillRect@s1 rect=[100,60 40x500] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over-both phase=background
+L3 FillRect@s1 rect=[150,550 50x20] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#over-lower phase=background
 

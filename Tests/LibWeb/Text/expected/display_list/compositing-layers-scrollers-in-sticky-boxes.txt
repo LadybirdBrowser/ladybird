@@ -9,8 +9,6 @@ AccumulatedVisualContext Tree:
   clips:
     [c0 in s2] clip=[0,0 300x40] (BlockContainer<DIV>#tabs)
     [c1 in s4] clip=[0,60 200x300] (BlockContainer<DIV>#side-bar)
-  effects:
-    [e0 in s0] effects=[]
 
 ScrollNodes:
 ScrollNode scroll_node_index=s1 parent_scroll_node_index=s0 scrollport_rect=[0,0 800x600] min_scroll_offset=[0,0] max_scroll_offset=[0,2400] is_viewport=true

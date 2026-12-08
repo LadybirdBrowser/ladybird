@@ -802,8 +802,6 @@ pub struct VisualContextTree {
     pub spatial_nodes: Vec<SpatialNode>,
     pub clip_nodes: Vec<ClipNode>,
     pub effect_nodes: Vec<EffectNode>,
-    /// The layer at the root of the effect tree that 3D plane clips are pushed right above.
-    pub root_isolation_effect: Option<EffectNodeIndex>,
     pub structural_epoch: u64,
     spatial_slots: SlotAccounting<SpatialNodeIndex>,
     clip_slots: SlotAccounting<ClipNodeIndex>,
@@ -956,7 +954,6 @@ impl VisualContextTree {
             }],
             clip_nodes: Vec::new(),
             effect_nodes: Vec::new(),
-            root_isolation_effect: None,
             copy: VisualContextTreeCopy::new(),
             animation_samples_taken_from_copy: AnimationSamplesTakenFromCopy::default(),
             structural_epoch: allocate_structural_epoch(),
@@ -991,7 +988,6 @@ impl VisualContextTree {
         spatial_nodes: Vec<SpatialNode>,
         clip_nodes: Vec<ClipNode>,
         effect_nodes: Vec<EffectNode>,
-        root_isolation_effect: Option<EffectNodeIndex>,
         structural_epoch: u64,
     ) -> Self {
         fn accounting<N: SlotNode>(nodes: &[N]) -> SlotAccounting<N::Index> {
@@ -1007,7 +1003,6 @@ impl VisualContextTree {
             spatial_nodes,
             clip_nodes,
             effect_nodes,
-            root_isolation_effect,
             copy: VisualContextTreeCopy::new(),
             animation_samples_taken_from_copy: AnimationSamplesTakenFromCopy::default(),
             structural_epoch,
@@ -1034,7 +1029,6 @@ impl VisualContextTree {
     fn has_same_content_but_maybe_the_visual_viewport_as(&self, other: &Self, ignores_visual_viewport: bool) -> bool {
         self.structural_epoch == other.structural_epoch
             && self.animation_samples_taken_from_copy == other.animation_samples_taken_from_copy
-            && self.root_isolation_effect == other.root_isolation_effect
             && self.spatial_nodes.len() == other.spatial_nodes.len()
             && self
                 .spatial_nodes
@@ -1151,11 +1145,6 @@ impl VisualContextTree {
     }
 
     pub fn tombstone_effect_slot(&mut self, index: EffectNodeIndex) -> bool {
-        assert_ne!(
-            Some(index),
-            self.root_isolation_effect,
-            "the root isolation effect is never tombstoned"
-        );
         tombstone_slot(&mut self.effect_nodes, &mut self.effect_slots, index)
     }
 

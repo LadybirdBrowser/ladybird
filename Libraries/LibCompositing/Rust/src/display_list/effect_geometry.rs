@@ -11,7 +11,9 @@
 //! subtree. Content is therefore mapped into each effect's space before that effect's filter
 //! spreads it, and an effect's output becomes part of its parent's content.
 
-use crate::display_list::commands::{DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex};
+use crate::display_list::commands::{
+    DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
+};
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, RasterSpaceGeometry, enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
@@ -431,12 +433,14 @@ pub struct EffectGeometry {
     pub output: Extent,
 }
 
+/// Fills in the geometry of each effect, and returns what the root group holds in the space of the visual viewport:
+/// the ink of its runs with no effect and the output of the effects with no effect around them.
 pub fn compute_effect_geometry<'a>(
     tree: &VisualContextTree,
     command_runs: impl IntoIterator<Item = &'a DisplayListCommandRun>,
     world: &WorldTransformsWorkedOutAsRead<'_>,
     geometry: &mut Vec<EffectGeometry>,
-) {
+) -> Extent {
     geometry.clear();
     geometry.resize(
         tree.effect_nodes.len(),
@@ -446,17 +450,28 @@ pub fn compute_effect_geometry<'a>(
         },
     );
 
+    let mut content_of_root_group = Extent::Nothing;
     let mut ink_of_consecutive_runs_in_one_effect_and_space: Option<(DisplayListCommandRun, FloatRect)> = None;
-    let add_ink_to_effect_content =
-        |geometry: &mut Vec<EffectGeometry>, run: &DisplayListCommandRun, ink: FloatRect| {
-            let node = &tree.effect_nodes[run.context.effect.0 as usize];
-            let ink_in_effect_space =
-                extent_mapped_between_spaces(Extent::Within(ink), world, run.context.spatial, node.spatial);
-            let content = &mut geometry[run.context.effect.0 as usize].content;
-            *content = content.united(ink_in_effect_space);
+    let add_ink_to_content_of_effect_or_root_group =
+        |geometry: &mut Vec<EffectGeometry>,
+         content_of_root_group: &mut Extent,
+         run: &DisplayListCommandRun,
+         ink: FloatRect| {
+            let (content, space_of_content) = if run.context.effect.is_none() {
+                (content_of_root_group, VISUAL_VIEWPORT_NODE_INDEX)
+            } else {
+                let effect_index = run.context.effect.0 as usize;
+                (
+                    &mut geometry[effect_index].content,
+                    tree.effect_nodes[effect_index].spatial,
+                )
+            };
+            let ink_in_space_of_content =
+                extent_mapped_between_spaces(Extent::Within(ink), world, run.context.spatial, space_of_content);
+            *content = content.united(ink_in_space_of_content);
         };
     for run in command_runs {
-        if run.ink_bounds.is_empty() || run.context.effect.is_none() {
+        if run.ink_bounds.is_empty() || (run.context.effect.is_none() && !run.is_inside_root_group) {
             continue;
         }
         let ink = run.ink_bounds.to_float();
@@ -471,13 +486,18 @@ pub fn compute_effect_geometry<'a>(
                 if let Some((first_run, united_ink)) =
                     ink_of_consecutive_runs_in_one_effect_and_space.replace((*run, ink))
                 {
-                    add_ink_to_effect_content(geometry, &first_run, united_ink);
+                    add_ink_to_content_of_effect_or_root_group(
+                        geometry,
+                        &mut content_of_root_group,
+                        &first_run,
+                        united_ink,
+                    );
                 }
             }
         }
     }
     if let Some((first_run, united_ink)) = ink_of_consecutive_runs_in_one_effect_and_space {
-        add_ink_to_effect_content(geometry, &first_run, united_ink);
+        add_ink_to_content_of_effect_or_root_group(geometry, &mut content_of_root_group, &first_run, united_ink);
     }
 
     let mut effects_parents_first = Vec::with_capacity(tree.effect_nodes.len());
@@ -487,6 +507,12 @@ pub fn compute_effect_geometry<'a>(
         let output = effect_output_extent(node, geometry[index].content);
         geometry[index].output = output;
         if node.parent.is_none() {
+            content_of_root_group = content_of_root_group.united(extent_mapped_between_spaces(
+                output,
+                world,
+                node.spatial,
+                VISUAL_VIEWPORT_NODE_INDEX,
+            ));
             continue;
         }
         let parent_spatial = tree.effect_nodes[node.parent.0 as usize].spatial;
@@ -494,12 +520,13 @@ pub fn compute_effect_geometry<'a>(
         let parent_content = &mut geometry[node.parent.0 as usize].content;
         *parent_content = parent_content.united(output_in_parent_space);
     }
+    content_of_root_group
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display_list::commands::{ClipNodeIndex, ContextRef, EffectNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
+    use crate::display_list::commands::{ClipNodeIndex, ContextRef, EffectNodeIndex};
     use crate::visual_context::test_nodes::transform;
     use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
     use crate::visual_context::{EffectsData, SpatialData};

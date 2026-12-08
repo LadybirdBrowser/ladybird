@@ -2,8 +2,6 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-  effects:
-    [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport held by the frame: it is under a layer the frame holds
@@ -12,13 +10,13 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L3] painted space=viewport
 
 DisplayList:
-L0 CompositorWheelHitTestTarget@s0/e0 target_scroll_node_index=s0 rect=[0,0 800x600] owner=Viewport<#document> phase=scroll-metadata
-L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[0,0 800x13] owner=BlockContainer<HTML> phase=scroll-metadata
-L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[20,20 200x120] owner=NavigableContainerViewport<IFRAME>#frame phase=scroll-metadata
-L1 DrawCompositedContext@s1/e0 dst_rect=[20,20 200x120] child_context_id=context1 scaling_mode=NearestNeighbor spatial_node_index=s1 snap_origin_if_untransformed=true inline_clips=[clip=[20,20 200x120]] owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
-L0 CompositorNestedContextWheelRegion@s1/e0 rect=[20,20 200x120] child_context_id=context1 owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
-L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[20,530 200x60] owner=CanvasBox<CANVAS>#canvas phase=scroll-metadata
-L2 DrawCanvas@s1/e0 dst_rect=[20,530 200x60] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
-L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[100,60 40x500] owner=BlockContainer<DIV>#over-both phase=scroll-metadata
-L3 FillRect@s1/e0 rect=[100,60 40x500] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over-both phase=background
+L0 CompositorWheelHitTestTarget@s0 target_scroll_node_index=s0 rect=[0,0 800x600] owner=Viewport<#document> phase=scroll-metadata
+L0 CompositorWheelHitTestTarget@s1 target_scroll_node_index=s0 rect=[0,0 800x13] owner=BlockContainer<HTML> phase=scroll-metadata
+L0 CompositorWheelHitTestTarget@s1 target_scroll_node_index=s0 rect=[20,20 200x120] owner=NavigableContainerViewport<IFRAME>#frame phase=scroll-metadata
+L1 DrawCompositedContext@s1 dst_rect=[20,20 200x120] child_context_id=context1 scaling_mode=NearestNeighbor spatial_node_index=s1 snap_origin_if_untransformed=true inline_clips=[clip=[20,20 200x120]] owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
+L0 CompositorNestedContextWheelRegion@s1 rect=[20,20 200x120] child_context_id=context1 owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
+L0 CompositorWheelHitTestTarget@s1 target_scroll_node_index=s0 rect=[20,530 200x60] owner=CanvasBox<CANVAS>#canvas phase=scroll-metadata
+L2 DrawCanvas@s1 dst_rect=[20,530 200x60] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
+L0 CompositorWheelHitTestTarget@s1 target_scroll_node_index=s0 rect=[100,60 40x500] owner=BlockContainer<DIV>#over-both phase=scroll-metadata
+L3 FillRect@s1 rect=[100,60 40x500] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over-both phase=background
 

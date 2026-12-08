@@ -8,9 +8,9 @@
 
 use crate::display_list::builder::DisplayListBuilder;
 use crate::display_list::commands::{
-    CanvasId, ClipNodeIndex, CompositorContextId, ContextRef, DisplayListCommand, DrawCanvas, DrawCompositedContext,
-    EffectNodeIndex, FillRect, ImageFrameResourceId, PaintCaret, PaintScrollBar, SpatialNodeIndex,
-    VISUAL_VIEWPORT_NODE_INDEX, VideoSinkHandle,
+    CanvasId, CompositorContextId, ContextRef, DisplayListCommand, DrawCanvas, DrawCompositedContext, EffectNodeIndex,
+    FillRect, ImageFrameResourceId, PaintCaret, PaintScrollBar, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
+    VideoSinkHandle,
 };
 use crate::display_list::layers::LayerStack;
 use crate::display_list::layers::planning::{LayerStackInputs, PlannedLayers, plan_layer_stack};
@@ -95,21 +95,9 @@ pub fn transform(bounds: FloatRect) -> TransformData {
     }
 }
 
-/// A tree whose root isolation effect has `root_opacity`, and the context of the viewport inside that effect.
-pub fn tree_with_root_isolation_effect(root_opacity: f32) -> (VisualContextTree, ContextRef) {
-    let mut tree = VisualContextTree::create_identity();
-    let root = tree.append_effect(
-        effects(root_opacity, CompositingAndBlendingOperator::Normal),
-        EffectNodeIndex::NONE,
-        VISUAL_VIEWPORT_NODE_INDEX,
-        ClipNodeIndex::NONE,
-    );
-    tree.root_isolation_effect = Some(root);
-    let viewport = ContextRef {
-        effect: root,
-        ..ContextRef::default()
-    };
-    (tree, viewport)
+/// A tree of the visual viewport alone, and the context of what is painted in it directly in the root group.
+pub fn tree_of_viewport_alone() -> (VisualContextTree, ContextRef) {
+    (VisualContextTree::create_identity(), ContextRef::default())
 }
 
 pub fn scroll_node(tree: &mut VisualContextTree, parent: SpatialNodeIndex) -> SpatialNodeIndex {
@@ -147,7 +135,7 @@ pub fn scroll_record(
 /// A tree whose document scrolls by up to 2000 px down the viewport, with the context of the viewport, and those of the
 /// document and of a scroller in it per rect of `nested_scrollers`, which scrolls by up to 500 px.
 pub fn tree_with_document_scroller(nested_scrollers: &[IntRect]) -> (VisualContextTree, ContextRef, Vec<ContextRef>) {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let document_node = scroll_node(&mut tree, VISUAL_VIEWPORT_NODE_INDEX);
     let mut records = vec![scroll_record(
         document_node,
@@ -290,12 +278,28 @@ pub fn frosted_glass(tree: &mut VisualContextTree, parent: ContextRef, region: I
     )
 }
 
-#[derive(Default)]
+/// The list of a page in one chunk. All it paints is inside the root group, but for a canvas background.
 pub struct ListOfOneChunk {
     pub builder: DisplayListBuilder,
 }
 
+impl Default for ListOfOneChunk {
+    fn default() -> Self {
+        let mut builder = DisplayListBuilder::new();
+        builder.enter_root_group();
+        Self { builder }
+    }
+}
+
 impl ListOfOneChunk {
+    /// A list that paints `command` as its canvas background, below the root group.
+    pub fn with_canvas_background<C: DisplayListCommand>(command: C) -> Self {
+        let mut builder = DisplayListBuilder::new();
+        builder.append(&command, &[], ContextRef::default());
+        builder.enter_root_group();
+        Self { builder }
+    }
+
     pub fn with<C: DisplayListCommand>(mut self, command: C, context: ContextRef) -> Self {
         self.builder.append(&command, &[], context);
         self
@@ -323,6 +327,7 @@ impl ListOfOneChunk {
 
 pub fn chunk_of<C: DisplayListCommand>(command: C, context: ContextRef) -> Arc<ListChunk> {
     let mut builder = DisplayListBuilder::new();
+    builder.enter_root_group();
     builder.append(&command, &[], context);
     Arc::new(ListChunk::copied(builder.bytes(), builder.command_runs(), 0))
 }
