@@ -833,8 +833,8 @@ static constexpr bool is_fragment_whitespace(u32 code_unit)
 
 static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child);
 
-// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the elements and the
-// attribute names it makes, and the nodes without a parent, which it keeps.
+// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the elements it makes, and
+// the nodes without a parent, which it keeps.
 struct FragmentFastPathBuilder {
     // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
     //               numbers the tag names of the fragment, and an element is made from the interface with the number of
@@ -851,10 +851,6 @@ struct FragmentFastPathBuilder {
     GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes;
     Function<void()> did_accept;
     Vector<TagInterface, 8> tag_interfaces {};
-    // NB: The names that Rust finds once for the markup, which live until the nodes are built, and the others, which
-    //     live until the element whose attribute they name has taken them.
-    Vector<DOM::QualifiedName, 8> attribute_names {};
-    Vector<DOM::QualifiedName, 4> uncached_attribute_names {};
 };
 
 // The registry that the elements of the fragment fast path get, as Rust/src/html/fragment_fast_path.rs takes it.
@@ -868,8 +864,6 @@ extern "C" {
 void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&, FragmentFastPathRegistry&);
 DOM::QualifiedName::Impl const* web_html_fragment_fast_path_tag_interface(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name, DOM::NodeClassId&);
 DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name);
-DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder&, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached);
-void web_html_fragment_fast_path_release_uncached_attribute_names(FragmentFastPathBuilder&);
 void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder&, DOM::Node&);
 void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
 }
@@ -917,24 +911,6 @@ DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder
     if (!tag_interface.has_value()) [[unlikely]]
         return MUST(DOM::create_element(*builder.document, Utf16FlyString::from_raw(local_name_raw), Namespace::HTML, {}, {}, false, builder.registry)).ptr();
     return DOM::create_uncustomized_html_element(*builder.document, *tag_interface, builder.new_element_registry).ptr();
-}
-
-DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder& builder, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached)
-{
-    // NB: The scanner only takes names of lowercase ASCII letters, digits and hyphens.
-    auto local_name = known_name ? Utf16FlyString::from_raw(known_name) : Utf16FlyString::from_utf16(utf16_view_from_ffi(name));
-    DOM::QualifiedName qualified_name { move(local_name), {}, {} };
-    auto* parts = const_cast<DOM::QualifiedName::Impl*>(qualified_name.identity());
-    if (is_cached)
-        builder.attribute_names.append(move(qualified_name));
-    else
-        builder.uncached_attribute_names.append(move(qualified_name));
-    return parts;
-}
-
-void web_html_fragment_fast_path_release_uncached_attribute_names(FragmentFastPathBuilder& builder)
-{
-    builder.uncached_attribute_names.clear_with_capacity();
 }
 
 void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder& builder, DOM::Node& node)

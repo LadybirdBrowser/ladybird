@@ -486,7 +486,7 @@ pub(super) fn hold_qualified_name(parts: &QualifiedNameImpl) -> NonNull<Qualifie
 
 /// Drops a reference to the parts of a qualified name, which the caller holds.
 #[inline(always)]
-pub(super) fn release_qualified_name(main_thread: &mut MainThread<'_>, name: NonNull<QualifiedNameImpl>) {
+pub(crate) fn release_qualified_name(main_thread: &mut MainThread<'_>, name: NonNull<QualifiedNameImpl>) {
     // SAFETY: The caller holds the reference, on the main thread.
     unsafe { qualified_name::release(main_thread, name) }
 }
