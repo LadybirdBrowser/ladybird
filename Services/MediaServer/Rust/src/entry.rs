@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::connection_from_client::{ConnectionFromClient, ProcessHooks, Role, find_connection};
+use crate::connection_from_client::ProcessHooks;
+use crate::connection_from_controller::{ConnectionFromController, find_controller};
 use crate::decoder_registrations::install_media_server_decoders;
 use crate::remote_video_decoder::RemoteVideoDecoder;
 use crate::rust_panic::abort_on_panic;
@@ -30,9 +31,8 @@ fn initialize(mach_server_name: &str) -> Result<(), String> {
 
     install_media_server_decoders();
 
-    let client = ConnectionFromClient::create(
+    ConnectionFromController::create(
         take_over_startup_transport(mach_server_name)?,
-        Role::Controller,
         event_loop.clone(),
         ProcessHooks {
             terminate_immediately,
@@ -41,27 +41,28 @@ fn initialize(mach_server_name: &str) -> Result<(), String> {
     );
 
     // Every playback stream opens through the AudioServer; this process never reaches a device itself.
-    let client_id = client.client_id();
     ClientConnection::set_transport_factory(
         &event_loop,
-        Some(Box::new(move |callback: TransportCallback| {
-            let Some(client) = find_connection(client_id) else {
+        Some(Box::new(|callback: TransportCallback| {
+            let Some(controller) = find_controller() else {
                 callback(Err(Error::from_string_literal("The Browser's connection is gone")));
                 return;
             };
-            client.request_audio_server_transport(callback);
+            controller.request_audio_server_transport(callback);
         })),
     );
     RemoteVideoDecoder::set_server_broker(
         event_loop,
         Some(Box::new(move |callback: TransportCallback| {
-            if let Some(client) = find_connection(client_id) {
-                client.request_video_decoder_server_transport(callback);
-            }
+            let Some(controller) = find_controller() else {
+                callback(Err(Error::from_string_literal("The Browser's connection is gone")));
+                return;
+            };
+            controller.request_video_decoder_server_transport(callback);
         })),
         Some(Box::new(move || {
-            if let Some(client) = find_connection(client_id) {
-                client.report_unresponsive_video_decoder_server();
+            if let Some(controller) = find_controller() {
+                controller.report_unresponsive_video_decoder_server();
             }
         })),
     );

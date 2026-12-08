@@ -17,6 +17,7 @@ mod rust_panic;
 
 pub mod audio;
 pub mod connection_from_client;
+pub mod connection_from_controller;
 #[cfg(all(test, cpp_media_libraries))]
 mod core_event_loop_tests;
 pub mod decode_audio_stream;

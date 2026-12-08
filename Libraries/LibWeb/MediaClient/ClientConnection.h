@@ -41,9 +41,6 @@ public:
 private:
     virtual void die() override;
 
-    virtual void request_audio_server_connection(u64 request_id) override;
-    virtual void request_video_decoder_server_connection(u64 request_id) override;
-    virtual void video_decoder_server_unresponsive() override;
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
 
     RustFFI::Client const* m_client { nullptr };

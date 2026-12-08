@@ -876,12 +876,12 @@ ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<Medi
     if (!controller || !controller->is_open())
         TRY(launch());
 
-    auto response = send_sync_to_helper<Messages::MediaServer::ConnectNewClient>(*controller);
+    auto response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
     // A server exits once its last renderer has gone, which this process only notices later, so a server that is
     // already exiting can get the request. One that does not answer is replaced by a new one, which is asked instead.
     if (!response) {
         TRY(launch());
-        response = send_sync_to_helper<Messages::MediaServer::ConnectNewClient>(*controller);
+        response = send_sync_to_helper<Messages::MediaServerControl::ConnectNewClient>(*controller);
     }
     if (!response || !response->handle().has_value())
         return Error::from_string_literal("Failed to connect to MediaServer");
