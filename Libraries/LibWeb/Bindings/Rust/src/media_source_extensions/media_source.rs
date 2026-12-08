@@ -21,8 +21,9 @@ use ak::time::Duration;
 use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
 use libmedia_rust::time_ranges::Range;
 use libmediaclient_rust::client::Client;
-use libmediaclient_rust::ffi::playback_manager_from_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::media_element_playback_manager;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
@@ -52,7 +53,6 @@ pub(crate) enum TrackListKind {
 
 unsafe extern "C" {
     fn web_media_source_type_is_supported_in_a_byte_stream(r#type: usize, codecs: *mut usize) -> bool;
-    fn web_html_media_element_playback_manager(media_element: *mut c_void) -> *const c_void;
     fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
     fn web_media_source_media_element_duration_changed(
         media_element: *mut c_void,
@@ -197,8 +197,9 @@ pub(crate) fn type_is_supported(r#type: &Utf16String) -> bool {
 
 /// The playback manager of the media element, which has one while a media source is attached to it.
 pub(crate) fn playback_manager_of(media_element: *mut c_void) -> Rc<RemotePlaybackManager> {
-    // SAFETY: The media element is live, and lends its playback manager.
-    unsafe { playback_manager_from_facade(web_html_media_element_playback_manager(media_element).cast()) }
+    // SAFETY: The media element is live, and the bindings run on the main thread.
+    unsafe { media_element_playback_manager(&*media_element.cast::<NodeCell>()) }
+        .expect("the media element has a playback manager while a media source is attached to it")
 }
 
 fn set_live_seekable_range_of_media_element(media_element: *mut c_void, range: Option<(f64, f64)>) {

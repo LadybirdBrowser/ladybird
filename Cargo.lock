@@ -2352,6 +2352,8 @@ dependencies = [
  "libgc_api",
  "libgfx_rust",
  "libipc_rust",
+ "libmedia_rust",
+ "libmediaclient_rust",
  "libtextcodec_rust",
  "liburl_rust",
  "libweb_html_tokenizer",

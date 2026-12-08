@@ -91,7 +91,7 @@ static void receive_audio(NonnullRefPtr<MediaStreamPlayback::AudioInput> const& 
     });
 }
 
-NonnullOwnPtr<MediaStreamPlayback> MediaStreamPlayback::create(MediaClient::RemotePlaybackManager& playback_manager, MediaCapture::MediaStream& stream, ActivityOf activity_of)
+NonnullOwnPtr<MediaStreamPlayback> MediaStreamPlayback::create(MediaClient::RemotePlaybackManager playback_manager, MediaCapture::MediaStream& stream, ActivityOf activity_of)
 {
     auto playback = adopt_own(*new MediaStreamPlayback(playback_manager, stream, activity_of));
     stream.add_observer(*playback);
@@ -100,7 +100,7 @@ NonnullOwnPtr<MediaStreamPlayback> MediaStreamPlayback::create(MediaClient::Remo
     return playback;
 }
 
-MediaStreamPlayback::MediaStreamPlayback(MediaClient::RemotePlaybackManager& playback_manager, MediaCapture::MediaStream& stream, ActivityOf activity_of)
+MediaStreamPlayback::MediaStreamPlayback(MediaClient::RemotePlaybackManager playback_manager, MediaCapture::MediaStream& stream, ActivityOf activity_of)
     : m_playback_manager(playback_manager)
     , m_stream(stream)
     , m_activity_of(activity_of)

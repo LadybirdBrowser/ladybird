@@ -51,6 +51,7 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
@@ -3275,12 +3276,12 @@ NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory
     VERIFY_NOT_REACHED();
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager(MediaClient::PlaybackMode)
+MediaClient::OwnedRemotePlaybackManager PageClient::create_media_playback_manager(MediaClient::PlaybackMode)
 {
     VERIFY_NOT_REACHED();
 }
 
-void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager&)
+void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager const&)
 {
     VERIFY_NOT_REACHED();
 }

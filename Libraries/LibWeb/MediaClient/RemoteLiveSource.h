@@ -30,8 +30,8 @@ class WEB_API RemoteLiveSource
     , public Weakable<RemoteLiveSource> {
 public:
     // Audio is given as whole frames of interleaved 32-bit float samples in this format.
-    static NonnullRefPtr<RemoteLiveSource> create_for_audio(RemotePlaybackManager&, u32 sample_rate, u8 channel_count, Utf16String const& label);
-    static NonnullRefPtr<RemoteLiveSource> create_for_video(RemotePlaybackManager&, Utf16String const& label);
+    static NonnullRefPtr<RemoteLiveSource> create_for_audio(RemotePlaybackManager const&, u32 sample_rate, u8 channel_count, Utf16String const& label);
+    static NonnullRefPtr<RemoteLiveSource> create_for_video(RemotePlaybackManager const&, Utf16String const& label);
     ~RemoteLiveSource();
 
     RustFFI::RemoteLiveSource const& rust_live_source() const { return *m_source; }

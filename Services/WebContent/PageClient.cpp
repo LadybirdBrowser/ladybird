@@ -2656,12 +2656,12 @@ NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory
     return Media::AudioOutputFactory::create(Audio::OutputSession::create(audio_playback_group(m_id)));
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
+MediaClient::OwnedRemotePlaybackManager PageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
 {
-    return MediaClient::RemotePlaybackManager::create(audio_playback_group(m_id), mode);
+    return MediaClient::OwnedRemotePlaybackManager::create(audio_playback_group(m_id), mode);
 }
 
-void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager& playback_manager)
+void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager const& playback_manager)
 {
     playback_manager.set_audio_group(audio_playback_group(m_id));
 }

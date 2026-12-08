@@ -26,13 +26,10 @@ use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
 use libmedia_rust::playback_mode::PlaybackMode;
-use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
-use libmedia_rust::seek_mode::{SeekDecision, SeekMode};
 use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
-use std::cell::Cell;
 use std::rc::Rc;
 
 // An AK::Duration, as its seconds and the nanoseconds past them, so that its extremes cross intact.
@@ -96,29 +93,6 @@ impl Drop for CppCallbackContext {
         // SAFETY: C++ handed over the context, which only this destroys.
         unsafe { (self.destroy)(self.context) };
     }
-}
-
-// The C++ object that a Rust object calls back into, until the C++ object is destroyed and forgets it.
-#[derive(Clone)]
-pub struct CppOwner(Rc<Cell<*mut c_void>>);
-
-impl CppOwner {
-    fn new(owner: *mut c_void) -> Self {
-        Self(Rc::new(Cell::new(owner)))
-    }
-
-    fn get(&self) -> Option<*mut c_void> {
-        let owner = self.0.get();
-        (!owner.is_null()).then_some(owner)
-    }
-}
-
-// The C++ object is destroyed, and is called back no more.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_forget_owner(owner: *mut CppOwner) {
-    // SAFETY: The caller gives up the owner that a set_callbacks function made.
-    let owner = unsafe { Box::from_raw(owner) };
-    owner.0.set(std::ptr::null_mut());
 }
 
 fn utf16_string_from(units: ak::Span<'_, u16>) -> Utf16String {
@@ -297,31 +271,12 @@ fn optional_track(track: Option<Track>) -> *mut Track {
     }
 }
 
-// How a playback manager calls back into its C++ facade.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlaybackManagerCallbacks {
-    pub owner: *mut c_void,
-    pub playback_state_changed: unsafe extern "C" fn(*mut c_void),
-    pub playback_state_settled_changed: unsafe extern "C" fn(*mut c_void),
-    pub duration_changed: unsafe extern "C" fn(*mut c_void, FfiDuration),
-    pub buffered_ranges_changed: unsafe extern "C" fn(*mut c_void),
-    pub seek_decided: unsafe extern "C" fn(*mut c_void, SeekDecision),
-    pub seekable_ranges_changed: unsafe extern "C" fn(*mut c_void),
-    pub error: unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>),
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_create(
     audio_group: u64,
     mode: PlaybackMode,
 ) -> *const RemotePlaybackManager {
     Rc::into_raw(RemotePlaybackManager::create(PlaybackGroupId::new(audio_group), mode))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_create_without_media_server() -> *const RemotePlaybackManager {
-    Rc::into_raw(RemotePlaybackManager::create_without_media_server())
 }
 
 // One more reference to the playback manager, for Rust code that C++ lends the facade's manager to.
@@ -332,58 +287,8 @@ pub unsafe fn playback_manager_from_facade(
     unsafe { borrow_rc(playback_manager) }
 }
 
-// The facade hands the owner that this returns to media_client_forget_owner() as it is destroyed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_set_callbacks(
-    playback_manager: &RemotePlaybackManager,
-    callbacks: PlaybackManagerCallbacks,
-) -> *mut CppOwner {
-    let owner = CppOwner::new(callbacks.owner);
-    let owner_to_forget = Box::into_raw(Box::new(owner.clone()));
-
-    let call = |function: unsafe extern "C" fn(*mut c_void)| {
-        let owner = owner.clone();
-        Some(Rc::new(move || {
-            if let Some(owner) = owner.get() {
-                // SAFETY: The facade is alive until it forgets the manager.
-                unsafe { function(owner) };
-            }
-        }) as Rc<dyn Fn()>)
-    };
-    playback_manager.set_on_playback_state_change(call(callbacks.playback_state_changed));
-    playback_manager.set_on_playback_state_settled_change(call(callbacks.playback_state_settled_changed));
-    playback_manager.set_on_buffered_ranges_change(call(callbacks.buffered_ranges_changed));
-    playback_manager.set_on_seekable_ranges_change(call(callbacks.seekable_ranges_changed));
-
-    let duration_owner = owner.clone();
-    playback_manager.set_on_duration_change(Some(Rc::new(move |duration| {
-        if let Some(owner) = duration_owner.get() {
-            // SAFETY: The facade is alive until it forgets the manager.
-            unsafe { (callbacks.duration_changed)(owner, FfiDuration::from_duration(duration)) };
-        }
-    })));
-    let seek_owner = owner.clone();
-    playback_manager.set_on_seek_decided(Some(Rc::new(move |decision| {
-        if let Some(owner) = seek_owner.get() {
-            // SAFETY: The facade is alive until it forgets the manager.
-            unsafe { (callbacks.seek_decided)(owner, decision) };
-        }
-    })));
-    let error_owner = owner;
-    playback_manager.set_on_error(Some(Rc::new(move |error| {
-        if let Some(owner) = error_owner.get() {
-            // SAFETY: The facade is alive until it forgets the manager, and the error outlives the call.
-            unsafe { (callbacks.error)(owner, FfiDecoderError::lend(&error)) };
-        }
-    })));
-    owner_to_forget
-}
-
 // The facade lets go of the playback manager.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager: *const RemotePlaybackManager) {
-    // SAFETY: The facade gives up its reference.
-    let playback_manager = unsafe { adopt_rc(playback_manager) };
+pub fn release_playback_manager_of_facade(playback_manager: Rc<RemotePlaybackManager>) {
     playback_manager.set_on_playback_state_change(None);
     playback_manager.set_on_playback_state_settled_change(None);
     playback_manager.set_on_duration_change(None);
@@ -395,46 +300,14 @@ pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager:
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_session_id(playback_manager: &RemotePlaybackManager) -> u64 {
-    playback_manager.session_id()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_duration(playback_manager: &RemotePlaybackManager) -> FfiDuration {
-    FfiDuration::from_duration(playback_manager.duration())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_set_duration(
-    playback_manager: &RemotePlaybackManager,
-    duration: FfiDuration,
-) {
-    playback_manager.set_duration(duration.to_duration());
+pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager: *const RemotePlaybackManager) {
+    // SAFETY: The facade gives up its reference.
+    release_playback_manager_of_facade(unsafe { adopt_rc(playback_manager) });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_current_time(playback_manager: &RemotePlaybackManager) -> FfiDuration {
     FfiDuration::from_duration(playback_manager.current_time())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_start_time_realtime(
-    playback_manager: &RemotePlaybackManager,
-    nanoseconds_since_epoch: *mut i64,
-) -> bool {
-    let Some(start_time_realtime) = playback_manager.start_time_realtime() else {
-        return false;
-    };
-    // SAFETY: The caller passes where to write the time.
-    unsafe { *nanoseconds_since_epoch = start_time_realtime.nanoseconds_since_epoch() };
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_earliest_possible_position(
-    playback_manager: &RemotePlaybackManager,
-) -> FfiDuration {
-    FfiDuration::from_duration(playback_manager.earliest_possible_position())
 }
 
 #[unsafe(no_mangle)]
@@ -564,25 +437,6 @@ pub extern "C" fn media_client_playback_manager_start(playback_manager: &RemoteP
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_play(playback_manager: &RemotePlaybackManager) {
-    playback_manager.play();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_pause(playback_manager: &RemotePlaybackManager) {
-    playback_manager.pause();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_seek(
-    playback_manager: &RemotePlaybackManager,
-    timestamp: FfiDuration,
-    mode: SeekMode,
-) {
-    playback_manager.seek(timestamp.to_duration(), mode);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_is_playing(playback_manager: &RemotePlaybackManager) -> bool {
     playback_manager.is_playing()
 }
@@ -590,27 +444,6 @@ pub extern "C" fn media_client_playback_manager_is_playing(playback_manager: &Re
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_state(playback_manager: &RemotePlaybackManager) -> PlaybackState {
     playback_manager.state()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_available_data(
-    playback_manager: &RemotePlaybackManager,
-) -> AvailableData {
-    playback_manager.available_data()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_knows_where_latest_seek_landed(
-    playback_manager: &RemotePlaybackManager,
-) -> bool {
-    playback_manager.knows_where_latest_seek_landed()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_playback_state_is_settled(
-    playback_manager: &RemotePlaybackManager,
-) -> bool {
-    playback_manager.playback_state_is_settled()
 }
 
 // Hands each buffered range to add_range, and answers whether the resource is complete.
@@ -632,42 +465,6 @@ pub unsafe extern "C" fn media_client_playback_manager_buffered_time_ranges(
         }
     }
     buffered.resource_is_complete
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_buffered_range_at_or_after(
-    playback_manager: &RemotePlaybackManager,
-    point: FfiDuration,
-    start: *mut FfiDuration,
-    end: *mut FfiDuration,
-) -> bool {
-    let buffered = playback_manager.buffered_time_ranges();
-    let Some(range) = buffered.time_ranges.range_at_or_after(point.to_duration()) else {
-        return false;
-    };
-    // SAFETY: The caller passes where to write the range.
-    unsafe {
-        *start = FfiDuration::from_duration(range.start);
-        *end = FfiDuration::from_duration(range.end);
-    }
-    true
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_seekable_time_ranges(
-    playback_manager: &RemotePlaybackManager,
-    start: *mut FfiDuration,
-    end: *mut FfiDuration,
-) -> bool {
-    let Some(range) = playback_manager.seekable_time_ranges() else {
-        return false;
-    };
-    // SAFETY: The caller passes where to write the range.
-    unsafe {
-        *start = FfiDuration::from_duration(range.start);
-        *end = FfiDuration::from_duration(range.end);
-    }
-    true
 }
 
 #[unsafe(no_mangle)]
