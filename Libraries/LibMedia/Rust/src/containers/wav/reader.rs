@@ -6,7 +6,7 @@
 
 use crate::codec_id::CodecID;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use crate::media_stream::{Endianness, MediaStreamCursor, MediaStreamCursorExtensions};
+use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions};
 use ak::time::Duration;
 use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
@@ -104,22 +104,22 @@ fn parse_format_chunk(cursor: &mut (impl MediaStreamCursor + ?Sized), chunk_size
         return Err(DecoderError::corrupted("WAVE fmt chunk is too small"));
     }
 
-    let mut format_tag = cursor.read_value::<u16>(Endianness::Little)?;
-    let channel_count = cursor.read_value::<u16>(Endianness::Little)?;
-    let sample_rate = cursor.read_value::<u32>(Endianness::Little)?;
-    cursor.read_value::<u32>(Endianness::Little)?; // Average bytes per second, which the fields around it determine.
-    let mut bytes_per_frame = cursor.read_value::<u16>(Endianness::Little)?;
-    let bits_per_sample = cursor.read_value::<u16>(Endianness::Little)?;
+    let mut format_tag = cursor.read_array().map(u16::from_le_bytes)?;
+    let channel_count = cursor.read_array().map(u16::from_le_bytes)?;
+    let sample_rate = cursor.read_array().map(u32::from_le_bytes)?;
+    cursor.read_array().map(u32::from_le_bytes)?; // Average bytes per second, which the fields around it determine.
+    let mut bytes_per_frame = cursor.read_array().map(u16::from_le_bytes)?;
+    let bits_per_sample = cursor.read_array().map(u16::from_le_bytes)?;
 
     let mut speaker_position_mask: u32 = 0;
     if format_tag == FORMAT_TAG_EXTENSIBLE {
         if chunk_size < EXTENSIBLE_FORMAT_CHUNK_SIZE {
             return Err(DecoderError::corrupted("WAVE extensible fmt chunk is too small"));
         }
-        cursor.read_value::<u16>(Endianness::Little)?; // Extension size.
-        cursor.read_value::<u16>(Endianness::Little)?; // Valid bits per sample, within the container size above.
-        speaker_position_mask = cursor.read_value::<u32>(Endianness::Little)?;
-        format_tag = cursor.read_value::<u16>(Endianness::Little)?;
+        cursor.read_array().map(u16::from_le_bytes)?; // Extension size.
+        cursor.read_array().map(u16::from_le_bytes)?; // Valid bits per sample, within the container size above.
+        speaker_position_mask = cursor.read_array().map(u32::from_le_bytes)?;
+        format_tag = cursor.read_array().map(u16::from_le_bytes)?;
         let mut subformat_guid_tail = [0u8; MEDIA_SUBTYPE_GUID_TAIL.len()];
         cursor.read_until_filled(&mut subformat_guid_tail)?;
         if subformat_guid_tail != MEDIA_SUBTYPE_GUID_TAIL {
@@ -211,7 +211,7 @@ impl Reader {
             cursor.seek_to_position(chunk_position as usize)?;
             let mut chunk_type: ChunkType = [0u8; 4];
             cursor.read_until_filled(&mut chunk_type)?;
-            let chunk_size = cursor.read_value::<u32>(Endianness::Little)?;
+            let chunk_size = cursor.read_array().map(u32::from_le_bytes)?;
             let chunk_body = chunk_position.wrapping_add(CHUNK_HEADER_SIZE as u64);
 
             if chunk_type_is(&chunk_type, "fmt ") {
