@@ -2169,6 +2169,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libmedia_test_demuxer"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "libipc_rust",
+ "libmedia_rust",
+ "mediaserver_service",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "libmediaclient_rust"
 version = "0.1.0"
 dependencies = [
