@@ -7919,6 +7919,75 @@ fn interpolate_gap_decoration_list(
     }
 }
 
+/// The interpolation of two computed colors of a custom property, where at least one reads currentcolor, at `delta`.
+/// The element's color isn't known while its custom properties animate, so the result keeps currentcolor in a mix of
+/// the two, which the value resolves against the element's color wherever it is used.
+fn current_color_interpolation_mix(from: &StyleValueData, to: &StyleValueData, delta: f64) -> Option<StyleValueData> {
+    // NB: Only a single color is mixed. Lists of colors, which a mix can't hold, keep the discrete swap.
+    let is_computed_color = |value: &StyleValueData| match value {
+        StyleValueData::Keyword { keyword } => *keyword == crate::css::style_compute::current_color_keyword(),
+        StyleValueData::ColorFunction(_)
+        | StyleValueData::ColorMix(_)
+        | StyleValueData::LightDark(_)
+        | StyleValueData::ContrastColor { .. } => true,
+        _ => false,
+    };
+    if !is_computed_color(from)
+        || !is_computed_color(to)
+        || !(crate::css::style_value::value_depends_on_current_color(from)
+            || crate::css::style_value::value_depends_on_current_color(to))
+    {
+        return None;
+    }
+    // NB: A mix only takes percentages from 0% to 100%, so an easing that overshoots falls back to the discrete swap.
+    if !(0.0..=1.0).contains(&delta) {
+        return None;
+    }
+    // https://drafts.csswg.org/css-color-4/#interpolation-space
+    // Legacy colors interpolate in sRGB, and the result is a legacy color too. Other colors interpolate in Oklab by
+    // default. The mix records which in its syntax, taking currentcolor as legacy, since its used value is.
+    let is_legacy = |value: &StyleValueData| match value {
+        StyleValueData::Keyword { .. } => true,
+        StyleValueData::ColorFunction(payload) => payload.color_base.color_syntax == COLOR_SYNTAX_LEGACY,
+        // NB: A mix that an earlier interpolation made, which a retargeted transition starts from.
+        StyleValueData::ColorMix(payload) => payload.color_base.color_syntax == COLOR_SYNTAX_LEGACY,
+        _ => false,
+    };
+    let (color_syntax, color_space) = if is_legacy(from) && is_legacy(to) {
+        // Gfx::RectangularColorSpace::Srgb.
+        (COLOR_SYNTAX_LEGACY, 0)
+    } else {
+        (
+            COLOR_SYNTAX_MODERN,
+            crate::css::color_resolution::RECTANGULAR_COLOR_SPACE_OKLAB,
+        )
+    };
+    let percentage =
+        |value: f64| RetainedStyleValueData::from_owned(StyleValueData::Percentage { value: value * 100.0 });
+    Some(StyleValueData::ColorMix(StyleValueBox::new(
+        crate::css::style_value::ColorMixPayload {
+            color_base: ColorBase {
+                has_color_type: false,
+                color_type: 0,
+                color_syntax,
+            },
+            color_interpolation_method: RetainedStyleValueData::from_owned(StyleValueData::ColorInterpolationMethod {
+                is_polar: false,
+                color_space,
+                hue_interpolation_method: 0,
+            }),
+            colors: RetainedStyleValueDataList::from_retained_values(vec![
+                RetainedStyleValueData::from_owned(from.clone()),
+                RetainedStyleValueData::from_owned(to.clone()),
+            ]),
+            percentages: RetainedStyleValueDataList::from_retained_values(vec![
+                percentage(1.0 - delta),
+                percentage(delta),
+            ]),
+        },
+    )))
+}
+
 pub(crate) fn interpolate_value(
     context: Option<&FfiAnimationContext>,
     property_id: u16,
@@ -7930,6 +7999,11 @@ pub(crate) fn interpolate_value(
         // https://drafts.css-houdini.org/css-properties-values-api/#animation-behavior-of-custom-properties
         // When referenced by animations and transitions, custom property values interpolate by computed value, in accordance with the type that they parsed as.
         let result = interpolate_scalar_value(property_id, from, to, delta, &[]);
+        if !result.handled
+            && let Some(mix) = current_color_interpolation_mix(from, to, delta)
+        {
+            return owned(mix);
+        }
         if !result.handled || result.value.is_none() && context.is_some_and(|context| context.allow_discrete) {
             return discrete_value(context, from, to, delta);
         }

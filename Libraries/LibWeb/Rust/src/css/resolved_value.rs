@@ -37,7 +37,7 @@ use crate::css::style_value::{
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::table_group_builder::group_index;
 use crate::css::transform_functions::multiply_transform_functions;
-use crate::css::value_codes::{COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
+use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::script_entries::FfiAnchorSizedProperty;
 use crate::painting::ffi::FfiBoxModelMetrics;
@@ -113,7 +113,9 @@ fn resolve_color_style_value(
         }
 
         // NB: A computed color-mix() is still a mix only where it reads currentcolor, which the used value resolves.
-        if matches!(&**value, StyleValueData::ColorMix(_))
+        //     A mix of legacy colors that an interpolation made resolves to a legacy color, the used color below.
+        if let StyleValueData::ColorMix(payload) = &**value
+            && payload.color_base.color_syntax != COLOR_SYNTAX_LEGACY
             && let Some(resolved) = resolve_color_mix(value, style)
         {
             return StyleValueArc::new(resolved);
