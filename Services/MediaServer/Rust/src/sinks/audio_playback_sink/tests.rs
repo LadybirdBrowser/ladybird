@@ -305,6 +305,42 @@ fn audio_playback_sink_reopens_its_output_after_loss_with_a_seek_in_flight() {
     ));
 }
 
+#[test]
+fn audio_playback_sink_reopens_an_output_whose_requests_succeeded_before_its_loss_was_reported() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let outputs = FakeOutputs::create();
+    let sink = AudioPlaybackSink::try_create(
+        event_loop.handle(),
+        Some(Box::new(|_, _| {})),
+        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
+    )
+    .unwrap();
+    sink.start();
+    sink.resume();
+    assert!(event_loop.pump_until(
+        || outputs.stream_count() == 1 && outputs.stream().is_playing(),
+        TEST_TIME_LIMIT
+    ));
+
+    // The output goes away while its data callback runs: the sink hears of the seek's request, then of the loss.
+    let lost_stream = outputs.stream();
+    lost_stream.holds_requests.store(true, Ordering::SeqCst);
+    sink.seek(Duration::from_seconds(1));
+    lost_stream.answer_requests_as_lost();
+    while event_loop.pump() > 0 {}
+    assert_eq!(outputs.stream_count(), 1);
+    lost_stream.lose_output();
+    assert!(event_loop.pump_until(|| outputs.stream_count() == 2, TEST_TIME_LIMIT));
+
+    // The new stream seeks to where the sink was and plays on.
+    assert!(event_loop.pump_until(|| outputs.stream().is_playing(), TEST_TIME_LIMIT));
+    let time_reader = sink.time_reader();
+    assert!(event_loop.pump_until(
+        || time_reader.current_time() >= Duration::from_seconds(1),
+        TEST_TIME_LIMIT
+    ));
+}
+
 // Once what the sink was given has been played and its input has nothing more, it says that it is waiting.
 #[test]
 fn audio_playback_sink_reports_waiting_once_it_runs_dry() {

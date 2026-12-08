@@ -196,3 +196,29 @@ fn live_audio_sink_suspends_its_output_while_paused_and_reopens_a_lost_one() {
     assert!(event_loop.pump_until(|| fixture.outputs.stream_count() == 2, TEST_TIME_LIMIT));
     assert!(event_loop.pump_until(|| fixture.outputs.stream().resume_count() == 1, TEST_TIME_LIMIT));
 }
+
+#[test]
+fn live_audio_sink_reopens_an_output_whose_requests_succeeded_before_its_loss_was_reported() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let fixture = LiveSinkFixture::new(
+        &event_loop,
+        milliseconds(1000),
+        &ScriptedAudioProducer::create(&[], PipelineStatus::Pending),
+    );
+    assert_eq!(fixture.outputs.stream_count(), 1);
+
+    // The output goes away while its data callback runs: the sink hears of its requests, then of the loss.
+    let lost_stream = fixture.outputs.stream();
+    lost_stream
+        .holds_requests
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    fixture.sink.clock_paused();
+    fixture.sink.clock_resumed();
+    lost_stream.answer_requests_as_lost();
+    while event_loop.pump() > 0 {}
+    assert_eq!(fixture.outputs.stream_count(), 1);
+    lost_stream.lose_output();
+    assert!(event_loop.pump_until(|| fixture.outputs.stream_count() == 2, TEST_TIME_LIMIT));
+    assert!(event_loop.pump_until(|| fixture.outputs.stream().resume_count() == 1, TEST_TIME_LIMIT));
+    assert!(fixture.outputs.stream().is_playing());
+}
