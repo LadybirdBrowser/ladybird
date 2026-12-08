@@ -115,6 +115,26 @@ pub(crate) struct ContainingBlockGeometry {
 }
 
 impl ContainingBlockGeometry {
+    /// The geometry of a containing block that is the rect `rect` of the content box `geometry` describes, such as a
+    /// grid area or a position area.
+    pub(crate) fn of_rect_in(geometry: &ContainingBlockGeometry, rect: geometry::LogicalRect) -> Self {
+        Self {
+            content_origin_in_entry_space: formatting_context::point_add(
+                geometry.content_origin_in_entry_space,
+                FfiCssPixelPoint {
+                    x: rect.offset.inline_offset,
+                    y: rect.offset.block_offset,
+                },
+            ),
+            padding_left: CssPixels::default(),
+            padding_right: CssPixels::default(),
+            padding_top: CssPixels::default(),
+            padding_bottom: CssPixels::default(),
+            content_inline_size: rect.size.inline_size,
+            content_block_size: rect.size.block_size,
+        }
+    }
+
     pub(crate) fn from_box_metrics(
         metrics: &impl BoxMetricCells,
         content_origin_in_entry_space: FfiCssPixelPoint,
@@ -1231,21 +1251,8 @@ impl AbsposEngine<'_> {
         containing_block_info.block_placement = placed_by_area(block_alignment);
         containing_block_info.is_position_area = true;
 
-        let position_area_geometry = ContainingBlockGeometry {
-            content_origin_in_entry_space: formatting_context::point_add(
-                containing_block_geometry.content_origin_in_entry_space,
-                FfiCssPixelPoint {
-                    x: inline_offset,
-                    y: block_offset,
-                },
-            ),
-            padding_left: CssPixels::default(),
-            padding_right: CssPixels::default(),
-            padding_top: CssPixels::default(),
-            padding_bottom: CssPixels::default(),
-            content_inline_size: inline_size,
-            content_block_size: block_size,
-        };
+        let position_area_geometry =
+            ContainingBlockGeometry::of_rect_in(containing_block_geometry, containing_block_info.rect);
 
         Some((containing_block_info, position_area_geometry, anchor_box, stretches))
     }
@@ -3571,16 +3578,22 @@ impl<'pass> AbsposEngine<'pass> {
                 default_scroll_shift,
             )
         } else {
+            // https://drafts.csswg.org/css-grid-2/#abspos-items
+            // NB: A containing block the formatting context gives the box, such as its grid area, is what its anchor
+            //     functions resolve against.
+            let anchor_resolution_geometry = containing_block_info_override.map_or(containing_block_geometry, |info| {
+                ContainingBlockGeometry::of_rect_in(&containing_block_geometry, info.rect)
+            });
             let mut resolved_anchor_sizes = self.resolve_anchor_sizes(
                 child_box,
                 child.containing_block(),
-                &containing_block_geometry,
+                &anchor_resolution_geometry,
                 child.coordinate_space_box,
             );
             let (resolved, mut default_scroll_shift) = self.resolve_anchor_insets(
                 child_box,
                 child.containing_block(),
-                &containing_block_geometry,
+                &anchor_resolution_geometry,
                 child.coordinate_space_box,
                 None,
             );
