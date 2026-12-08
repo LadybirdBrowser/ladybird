@@ -213,6 +213,13 @@ fn resolve_svg_color_style_value(value: &StyleValueArc, style: &ColorResolutionI
         });
     }
 
+    // https://drafts.csswg.org/css-color-5/#funcdef-light-dark
+    // NB: Only the branch for the color scheme is the color, so the other one has no say in how it resolves.
+    if let StyleValueData::LightDark(payload) = &**value {
+        let branch = if style.dark() { &payload.dark } else { &payload.light };
+        return resolve_svg_color_style_value(&branch.clone().into_arc(), style);
+    }
+
     match to_color(value, style) {
         Some(color) => resolve_color_style_value(value, color, Some(style)),
         None => value.clone(),
@@ -1153,6 +1160,33 @@ fn resolve_animation_duration_values(
         separator: *separator,
         collapsible: *collapsible,
     })
+}
+
+/// The resolved value of a custom property whose computed value is `value`. A registered custom property keeps
+/// currentcolor in the colors of its computed value, so that it inherits as currentcolor. Its resolved value gives
+/// them their used value, against the element's color and color scheme, which `style` gives.
+/// Returns one strong reference to the new value, or null when the resolved value is the computed value.
+///
+/// # Safety
+/// `style` must point at an `FfiColorResolutionStyle` whose group payloads are live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_custom_property_resolved_value(
+    value: &StyleValueData,
+    style: *const crate::css::color_resolution::FfiColorResolutionStyle,
+) -> *const StyleValueData {
+    // NB: A value that attr() substituted into stays wrapped as unresolved, carrying what it computed to.
+    let value = match value {
+        StyleValueData::Unresolved(payload) if payload.contains_attr_tainted_values => {
+            payload.parsed_value.optional_data().unwrap_or(value)
+        }
+        _ => value,
+    };
+    if !value_depends_on_current_color(value) {
+        return core::ptr::null();
+    }
+    // SAFETY: Guaranteed by the caller.
+    let color_input = unsafe { ColorResolutionInput::for_ffi_style(style) };
+    StyleValueArc::into_raw(resolve_svg_color_style_value(&retained(value), &color_input))
 }
 
 /// The resolved value of the longhand `property` of a style with no box behind it, as one strong reference.

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_tokenizer::tokenize_for_parser;
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::parser::arbitrary_substitution::{
@@ -342,13 +341,11 @@ fn parse_node(context: &ParseContext, syntax: &SyntaxNode, tokens: &mut TokenStr
             if !identifier_matches(identifier, value, *case_sensitive) {
                 return None;
             }
-            if let Some(keyword) = keyword_from_ascii_case_insensitive(value) {
-                Some(StyleValueData::Keyword { keyword })
-            } else {
-                Some(StyleValueData::CustomIdent {
-                    custom_ident: CssString::from_utf16(value),
-                })
-            }
+            // NB: A literal identifier of the syntax is that identifier, even where it names a keyword such as
+            //     currentcolor, so it is never taken for a color or another value that keyword would be.
+            Some(StyleValueData::CustomIdent {
+                custom_ident: CssString::from_utf16(value),
+            })
         }
         SyntaxNode::Type(syntax_type) => parse_type(context, *syntax_type, tokens),
         SyntaxNode::Multiplier { child, multiplier } => {
