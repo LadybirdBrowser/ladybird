@@ -680,7 +680,7 @@ pub(crate) struct ColorResolutionInput<'a> {
 }
 
 impl ColorResolutionInput<'_> {
-    fn dark(&self) -> bool {
+    pub(crate) fn dark(&self) -> bool {
         self.scheme == Some(PREFERRED_COLOR_SCHEME_DARK)
     }
 }
