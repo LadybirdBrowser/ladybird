@@ -430,6 +430,19 @@ pub unsafe extern "C" fn web_bindings_main_world_wrapper_settings_object(wrappab
     crate::bindings::environment_settings_object::relevant_settings_object(wrapper).as_ptr()
 }
 
+/// The Bindings::Wrappable that a platform object wraps, or null for an object that is no platform object or wraps
+/// none, such as a WindowProxy, for C++ Bindings::wrappable_impl_from().
+///
+/// # Safety
+///
+/// `object` must be a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_wrappable_of_object(object: *mut JSObject) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let object = unsafe { object_from_abi(object) };
+    wrappable_of(&object).map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
 /// Whether the cell is of the realm of the wrapper of the wrappable in the main world, which it must have, for C++:
 /// the realm itself, or an object whose shape has that realm.
 ///
