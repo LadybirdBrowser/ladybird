@@ -27,10 +27,6 @@ LICENSE_HEADER_CHECK_EXCLUDES = {
     "AK/Checked.h",
     "AK/Function.h",
     "AK/Rust/src/math/fdlibm.rs",
-    "Libraries/LibMedia/Audio/WSOLAAlgorithm.cpp",
-    "Libraries/LibMedia/Audio/WSOLAAlgorithm.h",
-    "Libraries/LibMedia/Audio/WSOLAInternals.cpp",
-    "Libraries/LibMedia/Audio/WSOLAInternals.h",
     "Services/MediaServer/Rust/src/audio/wsola_algorithm.rs",
     "Services/MediaServer/Rust/src/audio/wsola_internals.rs",
 }

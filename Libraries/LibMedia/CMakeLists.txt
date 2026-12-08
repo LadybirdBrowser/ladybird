@@ -1,8 +1,4 @@
 set(SOURCES
-    Audio/AudioRingBuffer.cpp
-    Audio/WSOLAAlgorithm.cpp
-    Audio/WSOLAInternals.cpp
-    Audio/WSOLATimeStretcher.cpp
     AudioDiscardIntervals.cpp
     Codecs/AudioPacketDurationParser.cpp
     Codecs/FLAC.cpp
@@ -34,51 +30,18 @@ set(SOURCES
     Containers/Ogg/Reader.cpp
     Containers/WAV/Reader.cpp
     Containers/WAV/WAVDemuxer.cpp
-    DecodeAudioStream.cpp
     DecoderRegistrations.cpp
     DecoderRegistrationsFFI.cpp
     DemuxerRegistry.cpp
     DemuxerScanState.cpp
     IncrementallyPopulatedStream.cpp
     I420Picture.cpp
-    LiveDemuxer.cpp
     MediaSourceExtensions/ISOBMFFByteStreamParser.cpp
-    MediaSourceExtensions/SourceBufferDemuxer.cpp
-    MediaSourceExtensions/SourceBufferProcessor.cpp
-    MediaSourceExtensions/TrackBuffer.cpp
     MediaSourceExtensions/WebMByteStreamParser.cpp
     MediaSupport.cpp
-    MediaTime.cpp
-    MonotonicMediaClock.cpp
     PlaybackDebugInfo.cpp
-    PlaybackManager.cpp
-    PlaybackStates/BufferingStateHandler.cpp
-    PlaybackStates/EndedStateHandler.cpp
-    PlaybackStates/PausedStateHandler.cpp
-    PlaybackStates/PlaybackStateHandler.cpp
-    PlaybackStates/PlayingStateHandler.cpp
-    PlaybackStates/ResumingStateHandler.cpp
-    PlaybackStates/StartingStateHandler.cpp
-    PlaybackStates/SuspendedStateHandler.cpp
-    Processors/AudioMixer.cpp
-    Processors/AudioTimeStretchProcessor.cpp
-    Producers/DecodedAudioProducer.cpp
-    Producers/DecodedVideoProducer.cpp
-    Producers/RemoteVideoProducer.cpp
-    RemoteVideoDecoder.cpp
-    Sinks/AudioPlaybackSink.cpp
-    Sinks/DisplayingVideoSink.cpp
-    Sinks/LiveAudioSink.cpp
-    Sinks/RemoteVideoSink.cpp
     TimeRanges.cpp
     Track.cpp
-    VideoPresentation/VideoPresentationClientConnection.cpp
-    VideoPresentation/VideoPresentationServerConnection.cpp
-)
-
-set(GENERATED_SOURCES
-    VideoPresentation/VideoPresentationClientEndpoint.h
-    VideoPresentation/VideoPresentationServerEndpoint.h
 )
 
 if (APPLE)
@@ -92,9 +55,6 @@ if (WIN32)
         WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.cpp
     )
 endif()
-
-compile_ipc(VideoPresentation/VideoPresentationClient.ipc VideoPresentation/VideoPresentationClientEndpoint.h)
-compile_ipc(VideoPresentation/VideoPresentationServer.ipc VideoPresentation/VideoPresentationServerEndpoint.h)
 
 ladybird_lib(LibMedia media EXPLICIT_SYMBOL_EXPORT)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmedia_rust)
