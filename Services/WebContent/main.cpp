@@ -334,7 +334,7 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
         [webcontent_client] { webcontent_client->async_did_release_image_decoder(); }));
 
     MediaClient::Client::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_media_server_transport();
+        return webcontent_client->request_media_server_transport_handle();
     });
     // Microphones and the list of devices are reached through the AudioServer; this process never opens a device.
     Audio::ClientConnection::set_transport_factory([webcontent_client](auto callback) {

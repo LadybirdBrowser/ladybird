@@ -107,7 +107,7 @@ impl RemoteLiveSource {
         self.client.borrow().as_ref().is_some_and(|client| client.is_open())
     }
 
-    fn send<M: libipc_rust::wire::EndpointMessage>(&self, message: M) {
+    fn send<M: libipc_rust::wire::EndpointMessage<Endpoint = media_server::Endpoint>>(&self, message: M) {
         let client = self.client.borrow().clone();
         if let Some(client) = client {
             client.post(message);
