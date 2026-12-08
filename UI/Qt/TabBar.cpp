@@ -3316,6 +3316,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     : QWidget(parent)
     , m_show_all_tabs_button(Application::settings().appearance().show_all_tabs_button)
     , m_show_sidebar_button(Application::settings().appearance().show_sidebar_button)
+    , m_show_home_button(Application::settings().appearance().show_home_button)
 {
     // NB: The window is marked as private before any chrome inside it is made.
     if (is_private == WebView::IsPrivate::Yes)
@@ -4894,7 +4895,8 @@ void TabWidget::update_toolbar_button_visibility()
     auto const& appearance = Application::settings().appearance();
 
     if (m_show_all_tabs_button == appearance.show_all_tabs_button
-        && m_show_sidebar_button == appearance.show_sidebar_button) {
+        && m_show_sidebar_button == appearance.show_sidebar_button
+        && m_show_home_button == appearance.show_home_button) {
         return;
     }
 
@@ -4903,6 +4905,8 @@ void TabWidget::update_toolbar_button_visibility()
 
     m_show_all_tabs_button = appearance.show_all_tabs_button;
     m_show_sidebar_button = appearance.show_sidebar_button;
+    m_show_home_button = appearance.show_home_button;
+    m_toolbar->update_home_button();
     rebuild_layout();
 
     if (m_vertical_tabs_toggling)
