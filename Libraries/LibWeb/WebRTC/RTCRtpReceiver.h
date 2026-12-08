@@ -53,7 +53,7 @@ public:
 
 private:
     explicit RTCRtpReceiver(GC::Ref<MediaCapture::MediaStreamTrack>);
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(Cell::Visitor&) override;
 
     struct FrameSources {
         u32 ssrc;

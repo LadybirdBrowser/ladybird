@@ -53,7 +53,7 @@ void RTCRtpSender::set_ssrc(u32 ssrc)
 
 RTCRtpSender::~RTCRtpSender() = default;
 
-void RTCRtpSender::visit_edges(JS::Cell::Visitor& visitor)
+void RTCRtpSender::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_connection);

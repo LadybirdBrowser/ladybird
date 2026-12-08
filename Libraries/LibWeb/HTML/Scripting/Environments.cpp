@@ -375,13 +375,6 @@ Window& current_window()
     return *window;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
-JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
-{
-    // NB: The global object of the principal realm of a global is its wrapper in the main world.
-    return *Bindings::web_bindings_main_world_wrapper_realm(&global_scope.this_impl());
-}
-
 EnvironmentSettingsObject& relevant_settings_object(Window const& window)
 {
     return const_cast<Window&>(window).relevant_settings_object();

@@ -45,7 +45,7 @@ public:
 
 private:
     explicit RTCRtpSender(GC::Ref<RTCPeerConnection>, u64 sender_id, u32 ssrc);
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(Cell::Visitor&) override;
 
     GC::Ref<RTCPeerConnection> m_connection;
     u64 m_sender_id { 0 };
