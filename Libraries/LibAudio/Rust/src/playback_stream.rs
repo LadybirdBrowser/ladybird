@@ -57,7 +57,8 @@ pub trait PlaybackStream: Send + Sync {
     fn set_volume(&self, volume: f64, completion: PlaybackStreamRequestCompletion);
 
     // Unlike the control functions, this must be called on the creating thread, where the callback runs once when the
-    // output device can no longer play this stream. Streams whose device is never lost may drop it.
+    // output device can no longer play this stream. The data callback is not running then, and is not invoked again.
+    // Streams whose device is never lost may drop it.
     fn set_on_output_lost(&self, on_output_lost: Option<Box<dyn FnOnce() + Send>>);
 }
 
