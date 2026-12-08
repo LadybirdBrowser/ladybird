@@ -30,4 +30,3 @@ pub mod link_header;
 pub mod port;
 pub mod proxy;
 pub mod status;
-pub mod time;

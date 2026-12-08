@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use libhttp_rust::time::{Duration, UnixDateTime};
+use ak::time::{Duration, UnixDateTime};
 
 // https://www.rfc-editor.org/rfc/rfc7838#section-3.1
 // When an alternative service is advertised using Alt-Svc, it is considered fresh for 24 hours from generation of the
@@ -377,7 +377,7 @@ mod tests {
     }
 
     fn parse(value: &str) -> Option<Vec<AlternativeService>> {
-        parse_alt_svc(value.as_bytes(), NOW, Duration::ZERO)
+        parse_alt_svc(value.as_bytes(), NOW, Duration::zero())
     }
 
     #[test]
@@ -428,7 +428,7 @@ mod tests {
     fn cache() {
         let mut cache = AlternativeServiceCache::default();
         let update = |cache: &mut AlternativeServiceCache, value: &str, now| {
-            cache.update(false, "example.com", 443, value.as_bytes(), now, Duration::ZERO);
+            cache.update(false, "example.com", 443, value.as_bytes(), now, Duration::zero());
         };
 
         update(&mut cache, "h3=\":443\"; ma=60", NOW);
@@ -462,9 +462,16 @@ mod tests {
     #[test]
     fn cache_clearing() {
         let mut cache = AlternativeServiceCache::default();
-        cache.update(false, "first.example", 443, b"h3=\":443\"", NOW, Duration::ZERO);
-        cache.update(false, "second.example", 443, b"h3=\":443\"", later(10), Duration::ZERO);
-        cache.update(true, "first.example", 443, b"h3=\":443\"", NOW, Duration::ZERO);
+        cache.update(false, "first.example", 443, b"h3=\":443\"", NOW, Duration::zero());
+        cache.update(
+            false,
+            "second.example",
+            443,
+            b"h3=\":443\"",
+            later(10),
+            Duration::zero(),
+        );
+        cache.update(true, "first.example", 443, b"h3=\":443\"", NOW, Duration::zero());
 
         cache.remove_entries_received_since(later(5));
         assert!(cache.find(false, "first.example", 443, NOW).is_some());
@@ -488,7 +495,7 @@ mod tests {
             443,
             many.join(", ").as_bytes(),
             NOW,
-            Duration::ZERO,
+            Duration::zero(),
         );
 
         for index in 0..=MAXIMUM_ORIGINS {
@@ -499,7 +506,7 @@ mod tests {
                 443,
                 b"h3=\":443\"",
                 later(index as i64 + 1),
-                Duration::ZERO,
+                Duration::zero(),
             );
         }
 

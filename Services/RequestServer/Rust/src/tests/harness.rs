@@ -316,7 +316,7 @@ impl TestService {
         let cache_size_estimation_id = NEXT_CACHE_SIZE_ESTIMATION_ID.fetch_add(1, Ordering::Relaxed);
         self.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
             cache_size_estimation_id,
-            since: UnixDateTime(libhttp_rust::time::UnixDateTime::from_parts(0, 0)),
+            since: UnixDateTime(ak::time::UnixDateTime::epoch()),
         });
         self.wait_for(|message| match message {
             request_server_control_client::Message::EstimatedCacheSize(estimated)

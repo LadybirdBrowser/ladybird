@@ -12,6 +12,7 @@ use std::net::IpAddr;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
+use ak::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
 use libhttp_rust::cache::{
     CacheMode, RevalidationAttributes, TEST_CACHE_REVALIDATION_STATUS_HEADER, TEST_CACHE_STATUS_HEADER,
     can_freshen_stored_response, compute_current_time_offset_for_testing,
@@ -27,7 +28,6 @@ use libhttp_rust::hsts;
 use libhttp_rust::http::normalize_header_value;
 use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
-use libhttp_rust::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
@@ -2083,7 +2083,7 @@ impl Request {
             .response_headers
             .get(b"Age")
             .and_then(|value| std::str::from_utf8(&value).ok()?.parse::<u32>().ok())
-            .map_or(HttpDuration::ZERO, |seconds| {
+            .map_or(HttpDuration::zero(), |seconds| {
                 HttpDuration::from_seconds(i64::from(seconds))
             });
 

@@ -191,7 +191,7 @@ mod cache_index {
         assert_eq!(
             state
                 .index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total,
             50
         );
@@ -266,7 +266,7 @@ mod cache_index {
         assert_eq!(removed_entries.len(), 0);
         assert_eq!(
             reloaded_index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total,
             80
         );
@@ -346,7 +346,7 @@ mod cache_index {
         assert_eq!(
             state
                 .index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total,
             0
         );
@@ -432,7 +432,7 @@ mod cache_index {
             .remove_entries_accessed_before(UnixDateTime::now(), &mut |_, _| {});
         state
             .index
-            .remove_entries_accessed_since(UnixDateTime::EARLIEST, &mut |_, _| {});
+            .remove_entries_accessed_since(UnixDateTime::earliest(), &mut |_, _| {});
         assert!(state.index.find_entry(&key(1), &request_headers).is_some());
 
         state.index.remove_entry(&key(1), &NO_VARY_KEY);
@@ -513,7 +513,7 @@ mod cache_index {
             ("ETag", "older"),
         ]);
         let now = UnixDateTime::now();
-        let earlier = now.saturating_add_seconds(-10);
+        let earlier = now + Duration::from_seconds(-10);
 
         state
             .index
@@ -654,7 +654,7 @@ mod cache_index {
 
         assert_eq!(
             reloaded_index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total,
             10 + 25
         );
@@ -702,7 +702,7 @@ mod cache_index {
 
         assert_eq!(
             reloaded_index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total,
             10 + 25
         );
@@ -720,7 +720,7 @@ mod cache_index {
         reloaded_index.remove_entries_exceeding_cache_limit(&mut |_, _| {});
         assert!(
             reloaded_index
-                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
                 .total
                 <= 40
         );
@@ -755,7 +755,7 @@ mod cache_index {
         let mut removed_entries = Vec::new();
         state
             .index
-            .remove_entries_accessed_since(UnixDateTime::EARLIEST, &mut |cache_key, _| {
+            .remove_entries_accessed_since(UnixDateTime::earliest(), &mut |cache_key, _| {
                 removed_entries.push(cache_key.bytes[31]);
             });
 
@@ -802,7 +802,7 @@ mod cache_index {
         .unwrap();
         state.index.set_maximum_disk_cache_size(40);
         state.index.remove_entries_exceeding_cache_limit(&mut |_, _| {});
-        let _ = state.index.estimate_cache_size_accessed_since(UnixDateTime::EARLIEST);
+        let _ = state.index.estimate_cache_size_accessed_since(UnixDateTime::earliest());
     }
 
     #[test]
@@ -1061,7 +1061,7 @@ mod disk_cache {
 
     fn total_cache_size(disk_cache: &DiskCache) -> u64 {
         disk_cache
-            .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+            .estimate_cache_size_accessed_since(UnixDateTime::earliest())
             .total
     }
 
@@ -1300,7 +1300,7 @@ mod disk_cache {
             .unwrap();
         writer.write_data(b"hello").unwrap();
 
-        disk_cache.remove_entries_accessed_since(UnixDateTime::EARLIEST);
+        disk_cache.remove_entries_accessed_since(UnixDateTime::earliest());
 
         assert!(writer.flush(&request_headers).is_err());
         assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
@@ -1414,7 +1414,7 @@ mod disk_cache {
 
         assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_some());
 
-        disk_cache.remove_entries_accessed_since(UnixDateTime::EARLIEST);
+        disk_cache.remove_entries_accessed_since(UnixDateTime::earliest());
     }
 
     fn open_stale_cache_entry(
