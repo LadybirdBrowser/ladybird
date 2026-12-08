@@ -13,6 +13,15 @@ use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encod
 use std::cell::RefCell;
 use std::sync::Arc;
 
+fn same_device_offset(a: FloatPoint, b: FloatPoint) -> bool {
+    a.x.to_bits() == b.x.to_bits() && a.y.to_bits() == b.y.to_bits()
+}
+
+fn offsets_match(a: &[FloatPoint], b: &[FloatPoint], equal: impl Fn(FloatPoint, FloatPoint) -> bool) -> bool {
+    let offset_at = |offsets: &[FloatPoint], index| offsets.get(index).copied().unwrap_or_default();
+    (0..a.len().max(b.len())).all(|index| equal(offset_at(a, index), offset_at(b, index)))
+}
+
 // The world transforms built for one visual context tree under a snapshot's offsets. A copy starts empty, so the table
 // never outlives the offsets it was built for. A move takes the table along with the offsets.
 #[derive(Default)]
@@ -88,14 +97,29 @@ impl ScrollStateSnapshot {
 
     /// Whether this holds the offsets `other` holds, as the compositor receives them, which holds no zero offset.
     pub fn holds_the_offsets_of(&self, other: &Self) -> bool {
-        let offset_at = |offsets: &[FloatPoint], index: usize| offsets.get(index).copied().unwrap_or_default();
-        let count = self.device_offsets.len().max(other.device_offsets.len());
-        (0..count).all(|index| offset_at(&self.device_offsets, index) == offset_at(&other.device_offsets, index))
+        offsets_match(&self.device_offsets, &other.device_offsets, |a, b| a == b)
     }
 
     // The world transforms of the tree under these offsets, in the layout viewport's space, kept until either changes.
     pub fn world_transforms(&self, tree: &Arc<VisualContextTree>) -> Arc<WorldTransforms> {
         self.world_transforms_cache.get_or_build(tree, &self.device_offsets)
+    }
+
+    /// Keeps the previous snapshot's transforms when the effective tree and final offsets are the same.
+    pub fn reuse_world_transforms_from(&mut self, previous: Self, tree: &Arc<VisualContextTree>) {
+        let cached = self.world_transforms_cache.cached.get_mut();
+        if cached.as_ref().is_some_and(|(retained, _)| Arc::ptr_eq(retained, tree)) {
+            return;
+        }
+        let Some((retained, transforms)) = previous.world_transforms_cache.cached.into_inner() else {
+            return;
+        };
+        if !Arc::ptr_eq(&retained, tree) {
+            return;
+        }
+        if offsets_match(&self.device_offsets, &previous.device_offsets, same_device_offset) {
+            *cached = Some((retained, transforms));
+        }
     }
 
     pub fn has_only_finite_offsets(&self) -> bool {
@@ -108,11 +132,14 @@ impl ScrollStateSnapshot {
     }
 
     pub fn set_device_offset_for_index(&mut self, index: SpatialNodeIndex, offset: FloatPoint) {
+        let previous = self.device_offset_for_index(index);
         let index = index.0 as usize;
         if index >= self.node_count {
             return;
         }
-        self.world_transforms_cache.clear();
+        if !same_device_offset(previous, offset) {
+            self.world_transforms_cache.clear();
+        }
         if index >= self.device_offsets.len() {
             self.device_offsets.resize(index + 1, FloatPoint::default());
         }
@@ -124,6 +151,9 @@ impl ScrollStateSnapshot {
     // staged pairs are applied through the bounded setter above, dropping any whose index is at or past the node count.
     // And any offset already stored past the count is discarded. Every later mutation stays bounded by the count.
     pub fn set_node_count(&mut self, node_count: usize) {
+        if self.node_count == node_count && self.staged_offsets.is_empty() {
+            return;
+        }
         self.world_transforms_cache.clear();
         self.node_count = node_count;
         self.device_offsets.truncate(node_count);
