@@ -67,6 +67,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGScriptElement.h>
@@ -80,7 +81,6 @@
 namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(HTMLParser);
-GC_DEFINE_ALLOCATOR(HTMLParserEndState);
 
 static DOM::Node& node_from_html_parser_ffi(size_t);
 static HTMLParser& parser_from_html_parser_ffi(void*);
@@ -449,7 +449,83 @@ void HTMLParser::did_run()
         m_document->schedule_text_fragment_search_after_parser_progress({});
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#the-end
+// The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
+enum class TheEndQuery : u8 {
+    IsFullyActive,
+    HasAStyleSheetThatIsBlockingScripts,
+    HasABrowsingContext,
+    AnythingIsDelayingTheLoadEvent,
+    HasScriptsToExecuteAsSoonAsPossible,
+    ForceLoadAtTop,
+    HasPendingTextDirectives,
+    PendingTextDirectiveScrollAllowed,
+    HasTextFragmentRanges,
+    IsInitialAboutBlank,
+    PageShowing,
+    PrintWhenLoaded,
+};
+
+enum class TheEndOperation : u8 {
+    UpdateReadinessToInteractive,
+    UpdateReadinessToComplete,
+    DiscardSpeculativePreloads,
+    UpdateLayoutIfContainerIsRendered,
+    ScrollToTheFragment,
+    ScrollToTheFragmentAllowingTextDirectiveScroll,
+    RemoveFirstScriptToExecuteWhenParsingHasFinished,
+    SetDOMContentLoadedEventStartTime,
+    LogDOMContentLoadedStatsEvent,
+    FireDOMContentLoaded,
+    SetDOMContentLoadedEventEndTime,
+    ReleaseServiceWorkerJobs,
+    EnableClientMessageQueue,
+    InvokeWebDriverBiDiDOMContentLoaded,
+    SetReadyForPostLoadTasks,
+    DetachParser,
+    SetLoadEventStartTime,
+    LogLoadStatsEvent,
+    FireLoadEventAtWindow,
+    ClearPendingTextDirectives,
+    ScrollToTheElementFragmentAgainIfNothingScrolledSince,
+    InvokeWebDriverBiDiLoadComplete,
+    ClearDuringLoadingNavigationId,
+    SetLoadEventEndTime,
+    SetPageShowing,
+    FirePageshow,
+    CompletelyFinishLoading,
+    QueueNavigationTimingEntry,
+    RunThePrintingSteps,
+};
+
+enum class TheEndTask : u8 {
+    FireDOMContentLoaded,
+    CompleteLoading,
+};
+
+extern "C" {
+// Defined in Rust/src/html/the_end.rs.
+void rust_html_the_end(DOM::Document&, Parser::HtmlParser const*, u64 parser_generation);
+void rust_html_the_end_run_progress_check(DOM::Document&, Platform::Timer&);
+void rust_html_the_end_run_task(DOM::Document&, Platform::Timer&, TheEndTask);
+void rust_html_the_end_finish_loading(DOM::Document&, Parser::EndState const&);
+void rust_html_the_end_timed_out(DOM::Document&);
+
+Parser::EndState const* web_html_the_end_document_state(DOM::Document&);
+void web_html_the_end_set_document_state(DOM::Document&, Parser::EndState const*);
+HTMLParser* web_html_the_end_document_parser(DOM::Document&, u64& parser_generation);
+bool web_html_the_end_query(DOM::Document&, TheEndQuery);
+void web_html_the_end_run(DOM::Document&, TheEndOperation);
+DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
+DOM::Element* web_html_the_end_first_script_to_execute_when_parsing_has_finished(DOM::Document&, bool& is_ready);
+void web_html_the_end_execute_script(DOM::Element&);
+void web_html_the_end_fire_load_event_at_svg_elements(DOM::Document&, u64 parser_generation);
+void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document&, Parser::EndState const&);
+void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
+void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
+Platform::Timer* web_html_the_end_start_timeout(DOM::Document&);
+void web_html_the_end_stop_timeout(Platform::Timer&);
+}
+
 HTMLParser::ParserlessCompletionToken HTMLParser::parserless_completion_token(DOM::Document const& document)
 {
     return { document.parser_generation() };
@@ -457,17 +533,227 @@ HTMLParser::ParserlessCompletionToken HTMLParser::parserless_completion_token(DO
 
 void HTMLParser::the_end(GC::Ref<DOM::Document> document, ParserlessCompletionToken token)
 {
-    the_end(document, nullptr, token.parser_generation);
+    rust_html_the_end(document, nullptr, token.parser_generation);
 }
 
 void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser)
 {
-    the_end(document, parser, document->parser_generation());
+    if (parser)
+        VERIFY(document == parser->m_document);
+    rust_html_the_end(document, parser ? parser->m_rust_parser : nullptr, document->parser_generation());
+}
+
+Parser::EndState const* web_html_the_end_document_state(DOM::Document& document)
+{
+    return document.html_parser_end_state();
+}
+
+void web_html_the_end_set_document_state(DOM::Document& document, Parser::EndState const* state)
+{
+    document.set_html_parser_end_state(state);
+}
+
+HTMLParser* web_html_the_end_document_parser(DOM::Document& document, u64& parser_generation)
+{
+    parser_generation = document.parser_generation();
+    return document.parser().ptr();
+}
+
+bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
+{
+    switch (query) {
+    case TheEndQuery::IsFullyActive:
+        return document.is_fully_active();
+    case TheEndQuery::HasAStyleSheetThatIsBlockingScripts:
+        return document.has_a_style_sheet_that_is_blocking_scripts();
+    case TheEndQuery::HasABrowsingContext:
+        return document.browsing_context() != nullptr;
+    case TheEndQuery::AnythingIsDelayingTheLoadEvent:
+        return document.anything_is_delaying_the_load_event();
+    case TheEndQuery::HasScriptsToExecuteAsSoonAsPossible:
+        return !document.scripts_to_execute_as_soon_as_possible().is_empty()
+            || !document.scripts_to_execute_in_order_as_soon_as_possible().is_empty();
+    case TheEndQuery::ForceLoadAtTop:
+        return document.policy_container()->force_load_at_top;
+    case TheEndQuery::HasPendingTextDirectives:
+        return document.pending_text_directives().has_value() && !document.pending_text_directives()->is_empty();
+    case TheEndQuery::PendingTextDirectiveScrollAllowed:
+        return document.pending_text_directive_scroll_allowed();
+    case TheEndQuery::HasTextFragmentRanges:
+        return !document.text_fragment_ranges().is_empty();
+    case TheEndQuery::IsInitialAboutBlank:
+        return document.is_initial_about_blank();
+    case TheEndQuery::PageShowing:
+        return document.page_showing();
+    case TheEndQuery::PrintWhenLoaded:
+        return document.print_when_loaded();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static void log_document_stats_event(DOM::Document const& document, StringView name)
+{
+    auto* log = Core::StatsLog::the();
+    if (!log || document.is_decoded_svg() || !document.is_active())
+        return;
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->is_top_level_traversable())
+        return;
+    JsonObject data;
+    data.set("page_id"sv, document.page().client().id().value());
+    data.set("navigable_id"sv, MUST(String::formatted("{}", navigable->id())));
+    data.set("document_id"sv, MUST(String::formatted("{}", document.id())));
+    data.set("url"sv, document.url().serialize());
+    log->event(name, move(data));
+}
+
+static HighResolutionTime::DOMHighResTimeStamp current_high_resolution_time_of(DOM::Document& document)
+{
+    return HighResolutionTime::current_high_resolution_time(relevant_settings_object(document));
+}
+
+static HighResolutionTime::DOMHighResTimeStamp current_high_resolution_time_of(Window& window)
+{
+    return HighResolutionTime::current_high_resolution_time(relevant_settings_object(window));
+}
+
+static void invoke_webdriver_bidi_navigation_event(DOM::Document& document, StringView event)
+{
+    if (!WebDriver::BiDi::is_active())
+        return;
+    if (auto navigable = document.navigable())
+        WebDriver::BiDi::navigation_event(*navigable, event, document.during_loading_navigation_id_for_webdriver_bidi(), document.url());
+}
+
+void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
+{
+    switch (operation) {
+    case TheEndOperation::UpdateReadinessToInteractive:
+        document.update_readiness(DocumentReadyState::Interactive);
+        return;
+    case TheEndOperation::UpdateReadinessToComplete:
+        document.update_readiness(DocumentReadyState::Complete);
+        return;
+    case TheEndOperation::DiscardSpeculativePreloads:
+        discard_speculative_preloads(document);
+        return;
+    case TheEndOperation::UpdateLayoutIfContainerIsRendered:
+        if (auto navigable = document.navigable(); navigable && navigable->container()) {
+            auto& container = *navigable->container();
+            if (!container.document().update_style_for_element(DOM::AbstractElement { container }, DOM::Document::StyleUpdateMode::StopAtDisplayNone))
+                return;
+        }
+        document.update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
+        return;
+    case TheEndOperation::ScrollToTheFragment:
+        document.scroll_to_the_fragment();
+        return;
+    case TheEndOperation::ScrollToTheFragmentAllowingTextDirectiveScroll:
+        document.scroll_to_the_fragment(true);
+        return;
+    case TheEndOperation::RemoveFirstScriptToExecuteWhenParsingHasFinished:
+        (void)document.scripts_to_execute_when_parsing_has_finished().take_first();
+        return;
+    case TheEndOperation::SetDOMContentLoadedEventStartTime:
+        document.load_timing_info().dom_content_loaded_event_start_time = current_high_resolution_time_of(document);
+        return;
+    case TheEndOperation::LogDOMContentLoadedStatsEvent:
+        log_document_stats_event(document, "DOMContentLoaded"sv);
+        return;
+    case TheEndOperation::FireDOMContentLoaded: {
+        auto content_loaded_event = DOM::Event::create(EventNames::DOMContentLoaded, current_high_resolution_time_of(document));
+        content_loaded_event->set_bubbles(true);
+        document.dispatch_event(content_loaded_event);
+        return;
+    }
+    case TheEndOperation::SetDOMContentLoadedEventEndTime:
+        document.load_timing_info().dom_content_loaded_event_end_time = current_high_resolution_time_of(document);
+        return;
+    case TheEndOperation::ReleaseServiceWorkerJobs:
+        if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())
+            document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id);
+        return;
+    case TheEndOperation::EnableClientMessageQueue:
+        ServiceWorker::enable_client_message_queue(relevant_settings_object(document));
+        return;
+    case TheEndOperation::InvokeWebDriverBiDiDOMContentLoaded:
+        // NB: The browsing context's active document's node navigable is the navigable the steps report on.
+        invoke_webdriver_bidi_navigation_event(document, "browsingContext.domContentLoaded"sv);
+        return;
+    case TheEndOperation::SetReadyForPostLoadTasks:
+        document.set_ready_for_post_load_tasks(true);
+        return;
+    case TheEndOperation::DetachParser:
+        document.detach_parser();
+        return;
+    case TheEndOperation::SetLoadEventStartTime:
+        document.load_timing_info().load_event_start_time = current_high_resolution_time_of(relevant_window(document));
+        return;
+    case TheEndOperation::LogLoadStatsEvent:
+        log_document_stats_event(document, "load"sv);
+        return;
+    case TheEndOperation::FireLoadEventAtWindow: {
+        auto& window = relevant_window(document);
+        DOM::EventDispatcher::dispatch(window, DOM::Event::create(EventNames::load, current_high_resolution_time_of(window)), true);
+        return;
+    }
+    case TheEndOperation::ClearPendingTextDirectives:
+        document.clear_pending_text_directives();
+        return;
+    case TheEndOperation::ScrollToTheElementFragmentAgainIfNothingScrolledSince:
+        document.scroll_to_the_element_fragment_again_if_nothing_scrolled_since();
+        return;
+    case TheEndOperation::InvokeWebDriverBiDiLoadComplete:
+        invoke_webdriver_bidi_navigation_event(document, "browsingContext.load"sv);
+        return;
+    case TheEndOperation::ClearDuringLoadingNavigationId:
+        document.set_during_loading_navigation_id_for_webdriver_bidi({});
+        return;
+    case TheEndOperation::SetLoadEventEndTime:
+        document.load_timing_info().load_event_end_time = current_high_resolution_time_of(relevant_window(document));
+        return;
+    case TheEndOperation::SetPageShowing:
+        document.set_page_showing(true);
+        return;
+    case TheEndOperation::FirePageshow:
+        relevant_window(document).fire_a_page_transition_event(EventNames::pageshow, false);
+        return;
+    case TheEndOperation::CompletelyFinishLoading:
+        document.completely_finish_loading();
+        return;
+    case TheEndOperation::QueueNavigationTimingEntry:
+        document.queue_navigation_timing_entry();
+        return;
+    case TheEndOperation::RunThePrintingSteps:
+        document.run_the_printing_steps();
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+DOM::Element* web_html_the_end_indicated_element(DOM::Document& document)
+{
+    auto indicated_part = document.determine_the_indicated_part();
+    return indicated_part.has<DOM::Element*>() ? indicated_part.get<DOM::Element*>() : nullptr;
+}
+
+DOM::Element* web_html_the_end_first_script_to_execute_when_parsing_has_finished(DOM::Document& document, bool& is_ready)
+{
+    auto& scripts = document.scripts_to_execute_when_parsing_has_finished();
+    if (scripts.is_empty())
+        return nullptr;
+    is_ready = as<HTMLOrSVGScriptElement>(*scripts.first()).is_ready_to_be_parser_executed();
+    return scripts.first().ptr();
+}
+
+void web_html_the_end_execute_script(DOM::Element& script)
+{
+    as<HTMLOrSVGScriptElement>(script).execute_script();
 }
 
 // Fires load at each svg element in the document's shadow-including tree, each one after the svg elements inside it,
 // until a listener replaces the document's parser.
-static void fire_load_event_at_svg_elements(DOM::Document& document, u64 parser_generation)
+void web_html_the_end_fire_load_event_at_svg_elements(DOM::Document& document, u64 parser_generation)
 {
     // A shadow root comes first among its host's children, and is followed by the host's own children.
     auto first_child = [](DOM::Node& node) -> DOM::Node* {
@@ -512,512 +798,40 @@ static void fire_load_event_at_svg_elements(DOM::Document& document, u64 parser_
     }
 }
 
-static bool parser_was_replaced(DOM::Document const& document, GC::Ptr<HTMLParser> parser, u64 parser_generation)
+void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document& document, Parser::EndState const& state)
 {
-    return document.parser_generation() != parser_generation || document.parser() != parser;
+    DOM::DocumentLoadEventDelayer load_event_delayer(document);
+    rust_html_the_end_finish_loading(document, state);
 }
 
-void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser, u64 parser_generation)
+void web_html_the_end_queue_task(DOM::Document& document, Platform::Timer& timer, TheEndTask task)
 {
-    // Once the user agent stops parsing the document, the user agent must run the following steps:
-
-    // NOTE: This is a static method because the spec sometimes wants us to "act as if the user agent had stopped
-    //       parsing document" which means running these steps without an HTML Parser. That makes it awkward to call,
-    //       but it's preferable to duplicating so much code.
-
-    if (parser)
-        VERIFY(document == parser->m_document);
-
-    // The entirety of "the end" should be a no-op for HTML fragment parsers. Fragment parsing does not complete its
-    // context document, dispatch document or Window events, or process the context document's script queues. Moreover,
-    // the unconditional "spin the event loop" invocations perform a microtask checkpoint, causing things to happen out
-    // of order. For example, YouTube sets the innerHTML of a <template> element in the constructor of the ytd-app custom
-    // element _before_ setting up class attributes. Since custom elements use microtasks to run callbacks, this causes
-    // custom element callbacks that rely on attributes setup by the constructor to run before the attributes are set up,
-    // causing unhandled exceptions.
-    // We can avoid these issues and also avoid doing unnecessary work by simply skipping "the end" for HTML fragment
-    // parsers.
-    // See the message of the commit that added this for more details.
-    if (parser && parser->m_parsing_fragment) {
-        // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
-        // NB: This still runs for fragments, so that the elements left open at the end of the input get the steps that
-        //     run when they're popped, such as a media element's blocked-on-parser flag being unset.
-        parser->pop_all_open_elements();
-        return;
-    }
-
-    // INTEROP: Blink and WebKit keep a parser object associated with media documents, so parser identity prevents stale
-    //          completion after document.open(). Ladybird's media documents are parserless, so also compare a generation
-    //          that changes whenever a replacement parser is associated with the Document.
-    if (parser_was_replaced(document, parser, parser_generation))
-        return;
-
-    // 1. If the active speculative HTML parser is not null, then stop the speculative HTML parser and return.
-    if (parser && parser->m_active_speculative_html_parser) {
-        parser->stop_the_speculative_html_parser();
-        return;
-    }
-
-    // 2. Set the insertion point to undefined.
-    // NB: A script that the parser is executing can get here through document.close(). Processing its end tag then
-    //     lets the insertion point have the value of the old insertion point, which would define it again for a
-    //     parser that has stopped, so the old insertion points are discarded as well.
-    if (parser)
-        Parser::rust_html_parser_discard_insertion_points(parser->m_rust_parser);
-
-    // NB: The normal parser fetches nothing more.
-    discard_speculative_preloads(*document);
-
-    // 3. Update the current document readiness to "interactive".
-    document->update_readiness(HTML::DocumentReadyState::Interactive);
-
-    // INTEROP: Step 3 can run a readystatechange event handler which calls document.open(), so recheck after it returns.
-    if (parser_was_replaced(document, parser, parser_generation))
-        return;
-
-    // 4. Pop all the nodes off the stack of open elements.
-    if (parser)
-        parser->pop_all_open_elements();
-
-    // AD-HOC: Skip remaining steps when there's no browsing context.
-    // This happens when parsing HTML via DOMParser or similar mechanisms.
-    // Note: This diverges from the spec, which expects more steps to follow.
-    if (!document->browsing_context()) {
-        // Parsed via DOMParser, no need to wait for load events.
-        document->update_readiness(HTML::DocumentReadyState::Complete);
-        return;
-    }
-
-    // Steps 5-11 are handled by the HTMLParserEndState state machine.
-    auto state = HTMLParserEndState::create(document, parser, parser_generation);
-    document->set_html_parser_end_state(state);
-    state->schedule_progress_check();
-}
-
-static constexpr int THE_END_TIMEOUT_MS = 15000;
-
-// Perform a microtask checkpoint matching spin_until's pre-check semantics: pending microtasks (e.g. image load-event
-// delayer creation from update_the_image_data step 8) must be drained before checking parser progress. The empty-queue
-// fast path avoids the save/clear/restore of the execution context stack and notify_about_rejected_promises when there
-// is nothing to drain.
-extern "C" {
-// Defined in Bindings/Rust/src/html/microtask_queue.rs.
-void web_html_set_aside_the_javascript_execution_context_stack();
-void web_html_restore_the_javascript_execution_context_stack();
-}
-
-static void perform_pre_progress_microtask_checkpoint()
-{
-    auto& event_loop = main_thread_event_loop();
-    if (event_loop.microtask_queue_empty())
-        return;
-    web_html_set_aside_the_javascript_execution_context_stack();
-    perform_a_microtask_checkpoint();
-    web_html_restore_the_javascript_execution_context_stack();
-}
-
-GC::Ref<HTMLParserEndState> HTMLParserEndState::create(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser, u64 parser_generation)
-{
-    return GC::Heap::the().allocate<HTMLParserEndState>(document, parser, parser_generation);
-}
-
-HTMLParserEndState::HTMLParserEndState(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser, u64 parser_generation)
-    : m_document(document)
-    , m_parser(parser)
-    , m_parser_generation(parser_generation)
-    , m_timeout(Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(THE_END_TIMEOUT_MS), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLParserEndState& self) {
-        if (self.m_phase != Phase::Completed && self.m_phase != Phase::Cancelled)
-            dbgln("HTMLParserEndState: timed out in phase {}", to_underlying(self.m_phase));
-    })))
-{
-    m_timeout->start();
-}
-
-void HTMLParserEndState::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_document);
-    visitor.visit(m_parser);
-    visitor.visit(m_timeout);
-    visitor.visit(m_fragment_target_awaiting_style_sheets);
-}
-
-void HTMLParserEndState::cancel()
-{
-    m_phase = Phase::Cancelled;
-    m_timeout->stop();
-}
-
-void HTMLParserEndState::schedule_progress_check()
-{
-    if (m_phase == Phase::Completed || m_phase == Phase::Cancelled)
-        return;
-    if (m_check_pending)
-        return;
-    m_check_pending = true;
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLParserEndState& self) {
-        auto scope_guard = SVG::ScopedSVGImageDocument::create_if_needed(self.m_document, SVG::ScopedSVGImageDocument::FrameRequests::Suppress);
-        perform_pre_progress_microtask_checkpoint();
-        self.check_progress();
-        self.m_check_pending = false;
+    queue_global_task(HTML::Task::Source::DOMManipulation, relevant_settings_object(document), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document), GC::Ref(timer), task), [](auto& document, auto& timer, auto task) {
+        rust_html_the_end_run_task(document, timer, task);
     }));
 }
 
-static bool navigable_container_is_rendered(DOM::Document& document)
+void web_html_the_end_defer_progress_check(DOM::Document& document, Platform::Timer& timer)
 {
-    auto navigable = document.navigable();
-    if (!navigable || !navigable->container())
-        return true;
-    auto& container = *navigable->container();
-    return container.document().update_style_for_element(DOM::AbstractElement { container }, DOM::Document::StyleUpdateMode::StopAtDisplayNone);
-}
-
-void HTMLParserEndState::check_progress()
-{
-    if (m_phase == Phase::Cancelled)
-        return;
-
-    // AD-HOC: Bail out if the document is no longer fully active (e.g. navigated away from).
-    if (!m_document->is_fully_active()) {
-        complete();
-        return;
-    }
-
-    if (m_fragment_target_awaiting_style_sheets && !m_document->has_a_style_sheet_that_is_blocking_scripts()) {
-        auto target = exchange(m_fragment_target_awaiting_style_sheets, nullptr);
-        auto indicated_part = m_document->determine_the_indicated_part();
-        if (indicated_part.has<DOM::Element*>() && indicated_part.get<DOM::Element*>() == target.ptr()) {
-            m_document->scroll_to_the_fragment();
-            if (m_phase == Phase::Cancelled)
-                return;
-        }
-    }
-
-    switch (m_phase) {
-    case Phase::WaitingForDeferredScripts:
-        // 5. While the list of scripts that will execute when the document has finished parsing is not empty:
-        while (!m_document->scripts_to_execute_when_parsing_has_finished().is_empty()) {
-            auto& first_script = as<HTMLOrSVGScriptElement>(*m_document->scripts_to_execute_when_parsing_has_finished().first());
-
-            // 1. Spin the event loop until the first script in the list of scripts that will execute when the document has finished parsing
-            //    has its "ready to be parser-executed" flag set and the parser's Document has no style sheet that is blocking scripts.
-            if (!first_script.is_ready_to_be_parser_executed() || m_document->has_a_style_sheet_that_is_blocking_scripts())
-                return;
-
-            // 2. Execute the first script in the list of scripts that will execute when the document has finished parsing.
-            first_script.execute_script();
-
-            // INTEROP: The script may have called document.open(), cancelling this parser's completion and clearing
-            //          its list of deferred scripts. Blink, WebKit, and Gecko detach or terminate the old parser here.
-            if (m_phase == Phase::Cancelled)
-                return;
-
-            // 3. Remove the first script element from the list of scripts that will execute when the document has finished parsing (i.e. shift out the first entry in the list).
-            (void)m_document->scripts_to_execute_when_parsing_has_finished().take_first();
-        }
-
-        advance_to_dom_content_loaded_phase();
-        return;
-
-    case Phase::WaitingForDOMContentLoaded:
-        // NB: The task queued by advance_to_dom_content_loaded_phase() advances the state machine once it has run.
-        return;
-
-    case Phase::WaitingForASAPScripts:
-        // 7. Spin the event loop until the set of scripts that will execute as soon as possible and the list of scripts
-        //    that will execute in order as soon as possible are empty.
-        if (!m_document->scripts_to_execute_as_soon_as_possible().is_empty()
-            || !m_document->scripts_to_execute_in_order_as_soon_as_possible().is_empty())
-            return;
-
-        m_phase = Phase::WaitingForLoadEventDelay;
-
-        // AD-HOC: Update layout on entering this phase so the fetches that layout starts do not wait for other delays.
-        if (navigable_container_is_rendered(*m_document))
-            m_document->update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
-        [[fallthrough]];
-
-    case Phase::WaitingForLoadEventDelay:
-        // 8. Spin the event loop until there is nothing that delays the load event in the Document.
-        if (m_document->anything_is_delaying_the_load_event())
-            return;
-
-        m_phase = Phase::Completed;
-        [[fallthrough]];
-
-    case Phase::Completed:
-        complete();
-        return;
-    case Phase::Cancelled:
-        return;
-    }
-}
-
-static void log_document_stats_event(DOM::Document const& document, StringView name)
-{
-    auto* log = Core::StatsLog::the();
-    if (!log || document.is_decoded_svg() || !document.is_active())
-        return;
-    auto navigable = document.navigable();
-    if (!navigable || !navigable->is_top_level_traversable())
-        return;
-    JsonObject data;
-    data.set("page_id"sv, document.page().client().id().value());
-    data.set("navigable_id"sv, MUST(String::formatted("{}", navigable->id())));
-    data.set("document_id"sv, MUST(String::formatted("{}", document.id())));
-    data.set("url"sv, document.url().serialize());
-    log->event(name, move(data));
-}
-
-void HTMLParserEndState::advance_to_dom_content_loaded_phase()
-{
-    // AD-HOC: We need to scroll to the fragment on page load somewhere.
-    // But a script that ran in step 5 above may have scrolled the page already,
-    // so only do this if there is an actual fragment to avoid resetting the scroll position unexpectedly.
-    // Spec bug: https://github.com/whatwg/html/issues/10914
-    // https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-    // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-    if (!m_document->policy_container()->force_load_at_top) {
-        if (m_document->pending_text_directives().has_value() && !m_document->pending_text_directives()->is_empty()) {
-            m_document->scroll_to_the_fragment(m_document->pending_text_directive_scroll_allowed());
-        } else {
-            auto indicated_part = m_document->determine_the_indicated_part();
-            if (indicated_part.has<DOM::Element*>() && indicated_part.get<DOM::Element*>()) {
-                if (m_document->has_a_style_sheet_that_is_blocking_scripts())
-                    m_fragment_target_awaiting_style_sheets = indicated_part.get<DOM::Element*>();
-                else
-                    m_document->scroll_to_the_fragment();
-            }
-        }
-    }
-
-    m_phase = Phase::WaitingForDOMContentLoaded;
-
-    // 6. Queue a global task on the DOM manipulation task source given the Document's relevant global object to run the following substeps:
-    queue_global_task(HTML::Task::Source::DOMManipulation, relevant_settings_object(*m_document), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), m_document), [](auto& state, auto& document) {
-        if (state->m_phase != Phase::WaitingForDOMContentLoaded)
-            return;
-        // 1. Set the Document's load timing info's DOM content loaded event start time to the current high resolution time given the Document's relevant global object.
-        document->load_timing_info().dom_content_loaded_event_start_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
-
-        if (Core::StatsLog::the())
-            log_document_stats_event(*document, "DOMContentLoaded"sv);
-
-        // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to true.
-        auto content_loaded_event = DOM::Event::create(
-            HTML::EventNames::DOMContentLoaded,
-            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)));
-        content_loaded_event->set_bubbles(true);
-        document->dispatch_event(content_loaded_event);
-
-        // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-        // If the document has no parser, or its parser has stopped parsing, then:
-        if (document->pending_text_directives().has_value() && !document->pending_text_directives()->is_empty()) {
-            auto const scrolling_blocked_in_new_document = document->policy_container()->force_load_at_top;
-            if (!scrolling_blocked_in_new_document)
-                document->scroll_to_the_fragment(document->pending_text_directive_scroll_allowed());
-
-            // AD-HOC: Retain unmatched directives through the rest of the loading lifecycle. A
-            //         load handler or load-delaying resource can make additional searchable content
-            //         available, and the load-completion pass below performs the final search.
-        }
-
-        // 3. Set the Document's load timing info's DOM content loaded event end time to the current high resolution time given the Document's relevant global object.
-        document->load_timing_info().dom_content_loaded_event_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
-
-        // NB: Run Job delays the service worker jobs that the document scheduled before this.
-        if (document->has_service_worker_jobs_waiting_for_dom_content_loaded())
-            document->page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*document).id);
-
-        // 4. Enable the client message queue of the ServiceWorkerContainer object whose associated service worker client
-        //    is the Document object's relevant settings object.
-        // AD-HOC: Not for an initial about:blank document, whose window and client a navigation can reuse. The
-        //         document that replaces it enables the queue.
-        //         https://github.com/w3c/ServiceWorker/issues/1091
-        if (!document->is_initial_about_blank())
-            ServiceWorker::enable_client_message_queue(HTML::relevant_settings_object(*document));
-
-        // 5. Invoke WebDriver BiDi DOM content loaded with the Document's browsing context, and a new WebDriver BiDi navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi, status is "pending", and url is the Document object's URL.
-        // NB: The browsing context's active document's node navigable is the navigable the steps report on.
-        // NB: The initial about:blank document of a navigable is not loaded by a navigation.
-        if (WebDriver::BiDi::is_active() && !document->is_initial_about_blank()) {
-            if (auto navigable = document->navigable())
-                WebDriver::BiDi::navigation_event(*navigable, "browsingContext.domContentLoaded"sv, document->during_loading_navigation_id_for_webdriver_bidi(), document->url());
-        }
-
-        // NB: Only advance the state machine after this task has run, so that anything the DOMContentLoaded event
-        //     handlers did (e.g. starting loads that delay the load event) is visible to the remaining phases. This
-        //     matches steps 7 and 8, whose "spin the event loop" continuations resume in a new task queued after the
-        //     DOMContentLoaded task, per https://html.spec.whatwg.org/multipage/webappapis.html#spin-the-event-loop.
-        if (state->m_phase == Phase::WaitingForDOMContentLoaded) {
-            state->m_phase = Phase::WaitingForASAPScripts;
-            state->schedule_progress_check();
-        }
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document), GC::Ref(timer)), [](auto& document, auto& timer) {
+        auto scope_guard = SVG::ScopedSVGImageDocument::create_if_needed(document, SVG::ScopedSVGImageDocument::FrameRequests::Suppress);
+        rust_html_the_end_run_progress_check(document, timer);
     }));
 }
 
-void HTMLParserEndState::complete()
+Platform::Timer* web_html_the_end_start_timeout(DOM::Document& document)
 {
-    m_phase = Phase::Completed;
-
-    // 9. Queue a global task on the DOM manipulation task source given the Document's relevant global object to run the following steps:
-    queue_global_task(HTML::Task::Source::DOMManipulation, relevant_settings_object(*m_document), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), m_document, m_parser, m_parser_generation), [](auto& state, auto& document, auto& parser, auto& parser_generation) {
-        if (state->m_phase != Phase::Completed)
-            return;
-        // document.open() can replace the parser after this completion task
-        // was queued but before it gets a chance to run. Do not let the old
-        // parser mark the replacement document ready for post-load tasks.
-        if (parser_was_replaced(document, parser, parser_generation))
-            return;
-        // NB: Step 8 can stop spinning and queue this task before an already-queued task reopens a descendant document.
-        //     Recheck its condition here and resume waiting using the same parser end state.
-        // INTEROP: Blink and WebKit recheck descendant completeness at their final load-completion gate. Gecko's
-        //          document loader likewise remains busy while a child loader is waiting to complete.
-        // NB: A task that ran since step 8 can have given an element an image that starting layout fetches, and that
-        //     fetch has to delay the load event too.
-        // AD-HOC: Update layout first so font loads selected by text shaping can delay the load event.
-        // INTEROP: Gecko also flushes layout before firing the load event — so lazily-started font loads hold it back.
-        if (document->is_fully_active() && navigable_container_is_rendered(*document))
-            document->update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
-        if (document->is_fully_active() && document->anything_is_delaying_the_load_event()) {
-            state->m_phase = Phase::WaitingForLoadEventDelay;
-            state->schedule_progress_check();
-            return;
-        }
-
-        state->m_timeout->stop();
-        document->set_html_parser_end_state(nullptr);
-
-        // Becoming ready reports this document's state to a container in another process, so delay the load event
-        // first, until the load event handlers below have started any resources of their own.
-        DOM::DocumentLoadEventDelayer load_event_delayer(*document);
-
-        // 11. The Document is now ready for post-load tasks.
-        // NB: The spec sets this synchronously after queueing this task, and relies on "spin the event loop"
-        //     continuations being queued tasks to keep an ancestor document's load event behind this document's own
-        //     load event and its container's load event. Our parser end state machine checks its progress from
-        //     deferred invocations, which run ahead of queued tasks, so flip readiness inside this task instead;
-        //     an ancestor then cannot complete until this task (and everything it queues) is already in the queue.
-        //     WebKit and Blink time their equivalent flag the same way.
-        document->set_ready_for_post_load_tasks(true);
-
-        // 1. Update the current document readiness to "complete".
-        document->update_readiness(HTML::DocumentReadyState::Complete);
-
-        // INTEROP: Step 1 can run a readystatechange event handler which calls document.open(), so recheck after it returns.
-        if (parser_was_replaced(document, parser, parser_generation))
-            return;
-
-        // AD-HOC: We need to wait until the document ready state is complete before detaching the parser, otherwise the DOM complete time will not be set correctly.
-        if (parser)
-            document->detach_parser();
-
-        // 2. If the Document object's browsing context is null, then abort these steps.
-        if (!document->browsing_context())
-            return;
-
-        // AD-HOC: Give the document a styled, laid-out state before load listeners run. Style and
-        //         layout otherwise wait for the next rendering update, and a load handler that
-        //         changes style would fold its change into the document's very first style pass,
-        //         where a transition it expects to start has no before-change style to start from.
-        if (navigable_container_is_rendered(*document))
-            document->update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
-
-        // 3. Let window be the Document's relevant global object.
-        auto& window = relevant_window(*document);
-
-        // AD-HOC: https://svgwg.org/svg2-draft/interact.html#LoadEvent
-        //         "Note that due to it's relationship with Window the load event on 'svg' elements is only dispatched
-        //         when all resources in the document have been completely loaded."
-        //         The HTML spec has no step for it, so fire it here, at each svg element the document has, the
-        //         innermost first, right before the window's, whose timing starts after them.
-        fire_load_event_at_svg_elements(*document, parser_generation);
-        if (document->parser_generation() != parser_generation)
-            return;
-
-        // 4. Set the Document's load timing info's load event start time to the current high resolution time given window.
-        document->load_timing_info().load_event_start_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window));
-
-        if (Core::StatsLog::the())
-            log_document_stats_event(*document, "load"sv);
-
-        // 5. Fire an event named load at window, with legacy target override flag set.
-        DOM::EventDispatcher::dispatch(window, DOM::Event::create(HTML::EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window))), true);
-
-        // INTEROP: A load event handler can call document.open(), which associates a replacement parser after the old
-        //          parser was detached above. Do not let this completion continue into the replacement document.
-        if (document->parser_generation() != parser_generation)
-            return;
-
-        // AD-HOC: Perform the final lifecycle-driven text-fragment search after all
-        //         load-event-delaying resources have settled and the load event has run. This also
-        //         observes content added by a load handler and corrects layout shifts in the absence of
-        //         CSS scroll anchoring.
-        // https://drafts.csswg.org/css-scroll-anchoring/
-        if (document->pending_text_directives().has_value() && !document->pending_text_directives()->is_empty()) {
-            auto const scrolling_blocked_in_new_document = document->policy_container()->force_load_at_top;
-            if (!scrolling_blocked_in_new_document)
-                document->scroll_to_the_fragment(document->pending_text_directive_scroll_allowed());
-
-            auto const text_fragment_was_found = !document->text_fragment_ranges().is_empty();
-
-            // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-            // 1. If pending text directives is not null, then:
-            // 1. Set pending text directives to null.
-            document->clear_pending_text_directives();
-
-            if (!scrolling_blocked_in_new_document
-                && (!text_fragment_was_found || !document->pending_text_directive_scroll_allowed())) {
-                // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
-                // If a UA chooses not to scroll automatically, it must scroll a fallback element-id
-                // into view, if provided, regardless of whether a text fragment was matched.
-                document->scroll_to_the_fragment();
-            }
-        }
-
-        if (!document->policy_container()->force_load_at_top)
-            document->scroll_to_the_element_fragment_again_if_nothing_scrolled_since();
-
-        // 6. Invoke WebDriver BiDi load complete with the Document's browsing context, and a new WebDriver BiDi navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi, status is "complete", and url is the Document object's URL.
-        // NB: The initial about:blank document of a navigable is not loaded by a navigation.
-        if (WebDriver::BiDi::is_active() && !document->is_initial_about_blank()) {
-            if (auto navigable = document->navigable())
-                WebDriver::BiDi::navigation_event(*navigable, "browsingContext.load"sv, document->during_loading_navigation_id_for_webdriver_bidi(), document->url());
-        }
-
-        // 7. Set the Document object's during-loading navigation ID for WebDriver BiDi to null.
-        document->set_during_loading_navigation_id_for_webdriver_bidi({});
-
-        // 8. Set the Document's load timing info's load event end time to the current high resolution time given window.
-        document->load_timing_info().load_event_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window));
-
-        // 9. Assert: Document's page showing is false.
-        VERIFY(!document->page_showing());
-
-        // 10. Set the Document's page showing to true.
-        document->set_page_showing(true);
-
-        // 11. Fire a page transition event named pageshow at window with false.
-        window.fire_a_page_transition_event(HTML::EventNames::pageshow, false);
-
-        // INTEROP: Step 11 can run a pageshow event handler which calls document.open(). As with the load event above,
-        //          do not let this completion continue into the replacement document contents.
-        if (document->parser_generation() != parser_generation)
-            return;
-
-        // 12. Completely finish loading the Document.
-        document->completely_finish_loading();
-
-        // 13. Queue the navigation timing entry for the Document.
-        document->queue_navigation_timing_entry();
-
-        // 10. If the Document's print when loaded flag is set, then run the printing steps.
-        // NB: This runs inside the task queued above, like step 11; see there.
-        if (document->print_when_loaded())
-            document->run_the_printing_steps();
+    static constexpr int THE_END_TIMEOUT_MS = 15000;
+    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(THE_END_TIMEOUT_MS), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document)), [](auto& document) {
+        rust_html_the_end_timed_out(document);
     }));
+    timer->start();
+    return timer.ptr();
+}
 
-    // NB: Step 11 (the Document is now ready for post-load tasks) runs inside the task queued above; see there.
+void web_html_the_end_stop_timeout(Platform::Timer& timer)
+{
+    timer.stop();
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
@@ -1731,9 +1545,6 @@ void web_html_parser_perform_pre_progress_microtask_checkpoint();
 void web_html_parser_set_script_text_from_parser(size_t element);
 void web_html_parser_prepare_script(size_t element);
 bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser&);
-void web_html_parser_discard_speculative_preloads(HTMLParser&);
-void web_html_parser_update_the_current_document_readiness(HTMLParser&, bool complete);
-void web_html_parser_release_service_worker_jobs(HTMLParser&);
 void web_html_parser_document_encoding(HTMLParser&, ReadonlyBytes& out_encoding);
 }
 
@@ -1771,9 +1582,22 @@ extern "C" void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript
         perform_a_microtask_checkpoint();
 }
 
+extern "C" {
+// Defined in Bindings/Rust/src/html/microtask_queue.rs.
+void web_html_set_aside_the_javascript_execution_context_stack();
+void web_html_restore_the_javascript_execution_context_stack();
+}
+
+// Perform a microtask checkpoint matching spin_until's pre-check semantics. The empty-queue fast path avoids the
+// save/clear/restore of the execution context stack and notify_about_rejected_promises when there is nothing to drain.
 extern "C" void web_html_parser_perform_pre_progress_microtask_checkpoint()
 {
-    perform_pre_progress_microtask_checkpoint();
+    auto& event_loop = main_thread_event_loop();
+    if (event_loop.microtask_queue_empty())
+        return;
+    web_html_set_aside_the_javascript_execution_context_stack();
+    perform_a_microtask_checkpoint();
+    web_html_restore_the_javascript_execution_context_stack();
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
@@ -1828,23 +1652,6 @@ extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(parser), [](HTMLParser& self) {
         Parser::rust_html_parser_run_resume_check(self.m_rust_parser);
     }));
-}
-
-extern "C" void web_html_parser_discard_speculative_preloads(HTMLParser& parser)
-{
-    discard_speculative_preloads(parser.document());
-}
-
-extern "C" void web_html_parser_update_the_current_document_readiness(HTMLParser& parser, bool complete)
-{
-    parser.document().update_readiness(complete ? DocumentReadyState::Complete : DocumentReadyState::Interactive);
-}
-
-extern "C" void web_html_parser_release_service_worker_jobs(HTMLParser& parser)
-{
-    auto& document = parser.document();
-    if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())
-        document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(document).id);
 }
 
 extern "C" void web_html_parser_document_encoding(HTMLParser& parser, ReadonlyBytes& out_encoding)

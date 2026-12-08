@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 struct RustFfiHtmlParserAttribute;
@@ -33,6 +32,15 @@ class HTMLParser;
 namespace Parser {
 
 struct HtmlParser;
+struct EndState;
+
+extern "C" {
+// Defined in Rust/src/html/the_end.rs.
+void rust_html_the_end_schedule_progress_check(DOM::Document&, EndState const&);
+void rust_html_the_end_cancel(EndState const*);
+void rust_html_the_end_release(EndState const*);
+void rust_html_the_end_visit_edges(EndState const&, GC::Cell::Visitor*);
+}
 
 }
 
@@ -202,7 +210,6 @@ private:
 
     void execute_pending_parsing_blocking_script();
     void did_run();
-    static void the_end(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>, u64 parser_generation);
 
     // The input the parser was created with, for the document's source.
     Utf16String m_source;
@@ -236,44 +243,6 @@ private:
     // The speculative HTML parser that the active one is whenever it's not null, so that it can go on from where it
     // stopped while this parser hasn't got past there.
     GC::Ptr<SpeculativeHTMLParser> m_speculative_html_parser;
-};
-
-class HTMLParserEndState final : public GC::Cell {
-    GC_CELL(HTMLParserEndState, GC::Cell);
-    GC_DECLARE_ALLOCATOR(HTMLParserEndState);
-
-public:
-    static GC::Ref<HTMLParserEndState> create(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>, u64 parser_generation);
-
-    void cancel();
-    void schedule_progress_check();
-
-private:
-    enum class Phase {
-        WaitingForDeferredScripts,
-        WaitingForDOMContentLoaded,
-        WaitingForASAPScripts,
-        WaitingForLoadEventDelay,
-        Completed,
-        Cancelled,
-    };
-
-    HTMLParserEndState(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>, u64 parser_generation);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    void check_progress();
-    void advance_to_dom_content_loaded_phase();
-    void complete();
-
-    Phase m_phase { Phase::WaitingForDeferredScripts };
-    bool m_check_pending { false };
-    GC::Ptr<DOM::Element> m_fragment_target_awaiting_style_sheets;
-
-    GC::Ref<DOM::Document> m_document;
-    GC::Ptr<HTMLParser> m_parser;
-    u64 m_parser_generation { 0 };
-    GC::Ref<Platform::Timer> m_timeout;
 };
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
