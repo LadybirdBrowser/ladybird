@@ -1636,22 +1636,24 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             receive(receiver, contexts_with_new_video_frames.span()); },
         .context_video_sinks_require_updates = [](void* host, u64 context_id) { return state_of(host).context_video_sinks_require_updates(Context { context_id }); },
         .set_maximum_display_refresh_rate = [](void* host, double refresh_rate) { state_of(host).set_maximum_display_refresh_rate(refresh_rate); },
-        .map_shared_memory = [](void*, Core::Handle::NativeType descriptor, u64 size, u8** data, size_t* data_size) -> void* {
-            auto buffer = Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(descriptor), size);
-            if (buffer.is_error()) {
-                dbgln("Compositor: Could not map shared memory from WebContent: {}", buffer.error());
-                return nullptr;
-            }
-            if (auto validation = buffer.value().validate_backing_size(); validation.is_error()) {
-                dbgln("Compositor: Could not map shared memory from WebContent: {}", validation.error());
-                return nullptr;
-            }
-            auto mapping = make<SharedMemoryMapping>(buffer.release_value());
-            *data = mapping->buffer.data<u8>();
-            *data_size = mapping->buffer.bytes().size();
-            return mapping.leak_ptr();
+        .shared_memory_mapper = {
+            .map = [](Core::Handle::NativeType descriptor, u64 size, u8** data, size_t* data_size) -> void* {
+                auto buffer = Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(descriptor), size);
+                if (buffer.is_error()) {
+                    dbgln("Compositor: Could not map shared memory from WebContent: {}", buffer.error());
+                    return nullptr;
+                }
+                if (auto validation = buffer.value().validate_backing_size(); validation.is_error()) {
+                    dbgln("Compositor: Could not map shared memory from WebContent: {}", validation.error());
+                    return nullptr;
+                }
+                auto mapping = make<SharedMemoryMapping>(buffer.release_value());
+                *data = mapping->buffer.data<u8>();
+                *data_size = mapping->buffer.bytes().size();
+                return mapping.leak_ptr();
+            },
+            .unmap = [](void* mapping) { delete static_cast<SharedMemoryMapping*>(mapping); },
         },
-        .unmap_shared_memory = [](void* mapping) { delete static_cast<SharedMemoryMapping*>(mapping); },
         .take_registered_image_frames = [](void* host, u64 context_id, ReadonlySpan<u64> image_frame_ids) { return state_of(host).take_registered_image_frames(Context { context_id }, image_frame_ids); },
         .set_drawn_resources = [](void* host, u64 context_id, RustFFI::FfiDrawnResources const* resources) { state_of(host).set_drawn_resources(Context { context_id }, *resources); },
         .context_holds_fonts = [](void* host, u64 context_id, ReadonlySpan<u64> font_ids) { return state_of(host).context_holds_fonts(Context { context_id }, font_ids); },
