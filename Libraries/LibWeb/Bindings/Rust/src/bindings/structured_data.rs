@@ -27,6 +27,7 @@ use libwebcommon_rust::html::serialization_records::SerializationType;
 
 use crate::bindings::interface::{ConstructedObject, Interface, Ref, implementation_of, wrap};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::file_api::blob::SharedBytes;
 use crate::html::message_port::{TransferredTransport, TransportHandle};
 use crate::html::structured_serialize::cpp::{
     ImageBitmapSharedPixels, SharedPixelBuffers, data_clone_error_from_serialization_error,
@@ -108,6 +109,21 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
 
     pub(crate) fn write_bytes(&mut self, bytes: &[u8]) {
         self.serialized().encode_bytes(bytes);
+    }
+
+    /// Whether the record is one for storage, rather than for IPC.
+    pub(crate) fn is_for_storage(&self) -> bool {
+        self.serialized().serialization_type() == SerializationType::Storage
+    }
+
+    /// Whether the record can carry the immutable bytes of Blobs to the Blobs that deserializing it creates.
+    pub(crate) fn shares_bytes(&self) -> bool {
+        self.serialized().shares_bytes()
+    }
+
+    pub(crate) fn write_shared_bytes(&mut self, bytes: SharedBytes) {
+        let index = self.serialized().append_shared_bytes(bytes);
+        self.serialized().encode_u32(index);
     }
 
     /// Writes the record of a serializable object in place, as StructuredSerializeInternal writes it, but without
@@ -226,6 +242,14 @@ impl<'a, 'memory> SerializationReader<'a, 'memory> {
 
     pub(crate) fn read_utf16_string(&mut self) -> WebIdlResult<Utf16String> {
         self.serialized().decode_utf16_string()
+    }
+
+    /// Another holder of immutable bytes that the record carries.
+    pub(crate) fn read_shared_bytes(&mut self) -> WebIdlResult<SharedBytes> {
+        let index = self.serialized().decode_u32()?;
+        self.serialized().shared_bytes(index).ok_or_else(|| {
+            data_clone_error_from_serialization_error(self.serialized().realm(), "Shared bytes are out of reach")
+        })
     }
 }
 

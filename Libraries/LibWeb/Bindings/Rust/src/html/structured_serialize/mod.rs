@@ -1787,8 +1787,9 @@ pub(crate) fn structured_serialize_with_transfer(
 
     // 3. Let serialized be ? StructuredSerializeInternal(value, false, memory).
     // NB: The record may leave the process, so it is a message record, which names the stores of its SharedArrayBuffers.
-    //     The data holders share the pixels of ImageBitmaps through its shared memory.
-    let serialized = StructuredSerializeWriter::new_for_message(vm);
+    //     The data holders share the pixels of ImageBitmaps through its shared memory. It carries the immutable bytes
+    //     of Blobs, which its routes out of the process copy.
+    let serialized = StructuredSerializeWriter::new_for_message_sharing_bytes(vm);
     structured_serialize_internal(
         vm,
         Some(cx.realm()),
