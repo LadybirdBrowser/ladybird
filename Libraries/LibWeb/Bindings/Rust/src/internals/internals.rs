@@ -603,11 +603,8 @@ pub(crate) fn active_timer_ids(
 /// # Safety
 ///
 /// `realm` must be a live realm of LibWeb, and `internals` the cell of a live Internals object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_define_internals_property(realm: NonNull<c_void>, internals: NonNull<c_void>) {
+pub(crate) unsafe fn define_internals_property(realm: Gc<Realm>, internals: NonNull<c_void>) {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { Gc::<Realm>::from_non_null(realm.cast()) };
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, internals) };
     realm.global_object().define_direct_property(

@@ -12,17 +12,13 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashSet.h>
 #include <LibIPC/File.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Window.h>
-#include <LibWeb/Bindings/WindowExposedInterfaces.h>
-#include <LibWeb/Bindings/WindowGlobalMixin.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -89,34 +85,17 @@
 
 namespace Web::Bindings {
 
-// Defined on the Rust side, see Bindings/Rust/src/internals/internals.rs.
-extern "C" void web_rust_define_internals_property(void* realm, Wrappable* internals);
 // Defined on the Rust side, see Bindings/Rust/src/html/environments.rs.
-extern "C" void* web_html_realm_of_realm_execution_context(GC::Cell*);
+extern "C" void web_html_initialize_window_web_interfaces(GC::Cell* realm_execution_context, Wrappable* internals);
 
 // Sets up the web interfaces of the window in the realm of a realm execution context from
 // create_a_new_javascript_realm(), whose global object is a wrapper of the window.
 WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window, GC::Cell& realm_execution_context)
 {
-    auto& realm = *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(&realm_execution_context));
-    auto& global_object = realm.global_object();
-
-    if (!global_object.shape().prototype())
-        global_object.set_prototype(JS::HostABI::object_from_abi(Bindings::web_bindings_ensure_intrinsic(&realm, Bindings::IntrinsicKind::Prototype, "Window"_utf16_fly_string.raw_identity(), Bindings::create_web_prototype_and_constructor<Bindings::WindowPrototype>)));
-
-    // OPTIMIZATION: The Window wrapper becomes the internal prototype of its WindowProxy. Mark it
-    // as a prototype before adding its many own properties so that attaching it does not copy them.
-    global_object.convert_to_prototype_if_needed();
-
-    Bindings::add_window_exposed_interfaces(global_object);
-
-    Bindings::WindowGlobalMixin window_global_mixin;
-    window_global_mixin.initialize(realm, global_object);
-    window_global_mixin.define_unforgeable_attributes(realm, global_object);
-
+    GC::Ptr<Internals::Internals> internals;
     if (window.is_internals_object_exposed())
-        web_rust_define_internals_property(&realm, GC::Heap::the().allocate<Internals::Internals>(window).ptr());
-
+        internals = GC::Heap::the().allocate<Internals::Internals>(window);
+    web_html_initialize_window_web_interfaces(&realm_execution_context, internals.ptr());
     return {};
 }
 
