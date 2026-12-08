@@ -755,8 +755,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return false;
     case Step::SetVideoDimensionsFromSelectedVideoTrack:
         if (auto* video_element = as_if<HTMLVideoElement>(self); video_element && self.m_selected_video_track) {
-            auto const& video_data = self.m_selected_video_track->track_in_playback_manager().video_data();
-            video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(video_data.pixel_width, video_data.pixel_height));
+            auto track = self.m_selected_video_track->track_in_playback_manager();
+            video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(track.video_pixel_width, track.video_pixel_height));
         }
         return false;
     case Step::EnableAnAudioTrackIfNoneIsEnabled:
@@ -1902,11 +1902,12 @@ void HTMLMediaElement::update_playback_of_audio_track(AudioTrack const& audio_tr
     if (!has_playback_manager())
         return;
 
-    if (playback_manager().audio_tracks().contains_slow(audio_track.track_in_playback_manager())) {
+    auto track_identifier = audio_track.track_in_playback_manager().identifier;
+    if (any_of(playback_manager().audio_tracks(), [&](auto const& track) { return track.identifier() == track_identifier; })) {
         if (enabled)
-            playback_manager().enable_an_audio_track(audio_track.track_in_playback_manager());
+            playback_manager().enable_an_audio_track(track_identifier);
         else
-            playback_manager().disable_an_audio_track(audio_track.track_in_playback_manager());
+            playback_manager().disable_an_audio_track(track_identifier);
         stop_suspending_the_download_after_a_track_change();
     }
 
@@ -1973,11 +1974,11 @@ void HTMLMediaElement::release_presented_video_frame_held_for_callbacks()
         m_active_video_sink->release_frame_held_for_video_frame_callbacks();
 }
 
-void HTMLMediaElement::attach_selected_video_track_sink(MediaClient::Track const& track)
+void HTMLMediaElement::attach_selected_video_track_sink(u64 track_identifier)
 {
     if (video_sink_handle().has_value())
         release_active_video_sink();
-    auto handle = playback_manager().reserve_video_sink_handle(track);
+    auto handle = playback_manager().reserve_video_sink_handle(track_identifier);
     playback_manager().set_video_resize_handler(handle, GC::weak_callback(*this, [](auto& self, Gfx::Size<u32> size) {
         if (auto* video_element = as_if<HTMLVideoElement>(&self))
             video_element->set_intrinsic_video_dimensions(size);
@@ -2056,17 +2057,20 @@ void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
     if (!has_playback_manager())
         return;
 
-    if (video_track && !playback_manager().video_tracks().contains_slow(video_track->track_in_playback_manager()))
-        return;
+    if (video_track) {
+        auto track_identifier = video_track->track_in_playback_manager().identifier;
+        if (!any_of(playback_manager().video_tracks(), [&](auto const& track) { return track.identifier() == track_identifier; }))
+            return;
+    }
 
     m_selected_video_track = video_track;
     stop_suspending_the_download_after_a_track_change();
     if (video_track) {
-        attach_selected_video_track_sink(video_track->track_in_playback_manager());
+        auto track = video_track->track_in_playback_manager();
+        attach_selected_video_track_sink(track.identifier);
         if (auto* video_element = as_if<HTMLVideoElement>(this)) {
-            auto const& video_data = video_track->track_in_playback_manager().video_data();
-            if (video_data.pixel_width != 0 && video_data.pixel_height != 0)
-                video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(video_data.pixel_width, video_data.pixel_height));
+            if (track.video_pixel_width != 0 && track.video_pixel_height != 0)
+                video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(track.video_pixel_width, track.video_pixel_height));
         }
     } else {
         if (auto handle = video_sink_handle(); handle.has_value()) {
@@ -2308,7 +2312,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         //    VideoTrackList object as appropriate.
         GC::Ptr<VideoTrack> video_track;
         for (size_t i = 0; i < self.m_video_tracks->length(); ++i) {
-            if (auto candidate = self.m_video_tracks->item(i); candidate->track_in_playback_manager().identifier() == track_identifier)
+            if (auto candidate = self.m_video_tracks->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
                 video_track = candidate;
         }
         if (video_track) {
@@ -2329,7 +2333,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
 
         GC::Ptr<AudioTrack> audio_track;
         for (size_t i = 0; i < self.m_audio_tracks->length(); ++i) {
-            if (auto candidate = self.m_audio_tracks->item(i); candidate->track_in_playback_manager().identifier() == track_identifier)
+            if (auto candidate = self.m_audio_tracks->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
                 audio_track = candidate;
         }
         if (!audio_track) {

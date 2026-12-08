@@ -10,7 +10,6 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use libmedia_rust::track::Track;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
@@ -21,7 +20,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_i
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::BrandedCallContext;
 use crate::html::audio_track_list::AudioTrackList;
-use crate::html::media_track::MediaTrackBase;
+use crate::html::media_track::{MediaTrackBase, TrackInPlaybackManager};
 
 unsafe extern "C" {
     fn web_html_media_element_audio_track_enabled_changed(element: *mut c_void, track: *mut c_void, enabled: bool);
@@ -136,16 +135,12 @@ impl AudioTrack {
     }
 }
 
-/// A new AudioTrack of the media element, which takes over the track of the playback manager, with the id, the
+/// A new AudioTrack of the media element, which stands for the track of the playback manager, with the id, the
 /// Media::Track::Kind, the label and the language.
-///
-/// # Safety
-///
-/// The track must be one that the media client gave out, which nothing else frees.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_audio_track_create(
+pub extern "C" fn web_rust_audio_track_create(
     media_element: &LentCppCell<cpp_class::Cell>,
-    track_in_playback_manager: *mut Track,
+    track_in_playback_manager: TrackInPlaybackManager,
     id: LentUtf16String<'_>,
     kind: u8,
     label: LentUtf16String<'_>,
@@ -154,8 +149,7 @@ pub unsafe extern "C" fn web_rust_audio_track_create(
     let vm = media_element.vm();
     let base = MediaTrackBase::new(
         CppCell::from_lent(media_element),
-        // SAFETY: The caller hands over the track.
-        *unsafe { Box::from_raw(track_in_playback_manager) },
+        track_in_playback_manager,
         id.to_utf16_string(),
         kind,
         label.to_utf16_string(),

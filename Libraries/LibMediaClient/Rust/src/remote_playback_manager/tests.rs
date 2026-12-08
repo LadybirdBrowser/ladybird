@@ -107,7 +107,7 @@ fn every_request_unsettles_the_playback_state_until_the_server_reports_it_applie
     assert_eq!(settled_changes.get(), 1);
 
     let audio_track = track(TrackType::Audio, 1);
-    playback_manager.enable_an_audio_track(&audio_track);
+    playback_manager.enable_an_audio_track(audio_track.identifier() as u64);
     let enabled = &take_posted::<media_server::messages::SetAudioTrackEnabled>()[0];
     assert_eq!(enabled.seek_request_id, start.seek_request_id.wrapping_add(1));
     assert_eq!(settled_changes.get(), 1);
@@ -244,11 +244,11 @@ fn ranges_follow_the_enabled_tracks_of_each_source() {
     assert_eq!(playback_manager.preferred_audio_track(), Some(audio_track.clone()));
     assert!(playback_manager.buffered_time_ranges().time_ranges.is_empty());
 
-    playback_manager.enable_an_audio_track(&audio_track);
+    playback_manager.enable_an_audio_track(audio_track.identifier() as u64);
     assert_eq!(buffered_changes.get(), 1);
     assert_eq!(playback_manager.buffered_time_ranges().time_ranges, ranges(&[(0, 10)]));
 
-    let handle = playback_manager.reserve_video_sink_handle(&video_track);
+    let handle = playback_manager.reserve_video_sink_handle(video_track.identifier() as u64);
     assert_eq!(playback_manager.buffered_time_ranges().time_ranges, ranges(&[(2, 8)]));
     assert_eq!(
         playback_manager.seekable_time_ranges(),

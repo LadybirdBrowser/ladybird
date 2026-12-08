@@ -104,6 +104,10 @@ pub struct PlaybackSession {
     weak_self: Weak<PlaybackSession>,
 }
 
+fn track_with_identifier(tracks: Vec<Track>, identifier: u64) -> Option<Track> {
+    tracks.into_iter().find(|track| track.identifier() as u64 == identifier)
+}
+
 fn stop_live_source(live_source: &LiveDemuxer) {
     // The decoding threads may hold on to the source for a while longer.
     live_source.set_on_keyframe_needed(None);
@@ -514,12 +518,15 @@ impl PlaybackSession {
     pub fn set_audio_track_enabled(
         &self,
         seek_request_id: u64,
-        track: &Track,
+        track_identifier: u64,
         enabled: bool,
         resume_ended_playback: bool,
     ) {
         self.applied_seek_request_id.set(seek_request_id);
-        if self.manager.audio_tracks().contains(track) && self.manager.track_is_enabled(track) != enabled {
+        let track = track_with_identifier(self.manager.audio_tracks(), track_identifier);
+        if let Some(track) = &track
+            && self.manager.track_is_enabled(track) != enabled
+        {
             if enabled {
                 let resume_ended_playback = if resume_ended_playback {
                     ResumeEndedPlayback::Yes
@@ -538,12 +545,12 @@ impl PlaybackSession {
     pub fn reserve_video_sink(
         &self,
         seek_request_id: u64,
-        track: &Track,
+        track_identifier: u64,
         handle: VideoSinkHandle,
         resume_ended_playback: bool,
     ) {
         self.applied_seek_request_id.set(seek_request_id);
-        if self.manager.video_tracks().contains(track) {
+        if let Some(track) = &track_with_identifier(self.manager.video_tracks(), track_identifier) {
             let resume_ended_playback = if resume_ended_playback {
                 ResumeEndedPlayback::Yes
             } else {

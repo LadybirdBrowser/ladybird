@@ -22,6 +22,7 @@ use ak::time::Duration;
 use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
 use libmedia_rust::media_source_extensions::source_buffer_processor as processor;
 use libmedia_rust::track::Track;
+use libmediaclient_rust::ffi::FfiTrack;
 use libmediaclient_rust::remote_source_buffer::RemoteSourceBuffer;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -65,7 +66,7 @@ unsafe extern "C" {
     fn web_html_media_element_create_media_track(
         media_element: *mut c_void,
         kind: TrackListKind,
-        track: *const c_void,
+        track: &FfiTrack<'_>,
     ) -> *mut c_void;
 }
 
@@ -1217,7 +1218,7 @@ impl SourceBuffer {
                         cell_from_abi::<AudioTrack>(web_html_media_element_create_media_track(
                             media_source.media_element(),
                             TrackListKind::Audio,
-                            core::ptr::from_ref(&tracks.tracks(TrackListKind::Audio)[index]).cast(),
+                            &FfiTrack::lend(&tracks.tracks(TrackListKind::Audio)[index]),
                         ))
                     };
 
@@ -1322,7 +1323,7 @@ impl SourceBuffer {
                         cell_from_abi::<VideoTrack>(web_html_media_element_create_media_track(
                             media_source.media_element(),
                             TrackListKind::Video,
-                            core::ptr::from_ref(&tracks.tracks(TrackListKind::Video)[index]).cast(),
+                            &FfiTrack::lend(&tracks.tracks(TrackListKind::Video)[index]),
                         ))
                     };
 
