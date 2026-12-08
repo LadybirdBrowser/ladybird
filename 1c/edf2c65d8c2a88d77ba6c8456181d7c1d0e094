@@ -1,0 +1,12 @@
+Ladybird’s frontends turn a vertical wheel step sideways for Shift, but
+only a step with no horizontal movement: the Qt UI on every platform
+except macOS, where the system has already done it, and the terminal
+view everywhere. Chromium does the same in its MouseWheelEventQueue,
+under !BUILDFLAG(IS_MAC) and only when the step’s delta_x is 0, but just
+for the gesture scroll: Its DOM wheel event keeps the vertical deltas,
+where Ladybird’s carries the swapped ones, as it did before this change.
+Gecko uses mousewheel.with_shift.action 1 (plain scrolling) on macOS,
+since shift+wheel already arrives there as a horizontal event, and 4
+(horizontal scrolling) elsewhere. These claims come from reading their
+source; on macOS, real Shift+wheel input now scrolls a sideways-
+overflowing box in Ladybird as it does natively.
