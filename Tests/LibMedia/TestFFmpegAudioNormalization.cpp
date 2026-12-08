@@ -9,13 +9,12 @@
 #include <AK/OwnPtr.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
-#include <LibMedia/Containers/WAV/WAVDemuxer.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/AudioDecoder.h>
 #include <LibMediaCodecs/AudioDecoderRegistry.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibMedia/RustDemuxer.h>
 
 TEST_SETUP
 {
@@ -80,8 +79,7 @@ static void decode_and_expect()
 {
     constexpr size_t sample_count = 2048;
     auto wav_data = make_square_wav<Sample>(sample_count);
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(wav_data);
-    auto demuxer = MUST(Media::WAV::WAVDemuxer::from_stream(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_bytes(wav_data));
 
     auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Audio));
     VERIFY(!tracks.is_empty());

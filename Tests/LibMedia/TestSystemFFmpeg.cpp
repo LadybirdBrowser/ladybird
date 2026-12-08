@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/Codecs/AAC.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
@@ -60,9 +58,7 @@ TEST_CASE(custom_channel_layouts_round_trip_through_the_loaded_library)
 
 static size_t decode_every_frame(Media::FFmpeg::SystemFFmpeg const& library, StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
 
@@ -120,9 +116,7 @@ enum class ConfigurationPlacement {
 
 static Vector<float> decode_aac_lc_with_configuration(Media::FFmpeg::SystemFFmpeg const& library, ReadonlyBytes configuration, ConfigurationPlacement placement)
 {
-    auto file = MUST(Core::File::open("./aac_lc_in_matroska.mka"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./aac_lc_in_matroska.mka"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Audio)).release_value();
     MUST(demuxer->create_context_for_track(track));
 

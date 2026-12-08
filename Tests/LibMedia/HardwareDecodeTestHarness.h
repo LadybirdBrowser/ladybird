@@ -10,7 +10,6 @@
 #include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
 #include <LibGfx/VulkanContext.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/VideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoSurface.h>
@@ -97,7 +96,7 @@ static inline u32 surface_format_of(Media::VideoSurface const& surface)
 
 struct HardwareDecoding {
     NonnullOwnPtr<Media::VideoDecoder> decoder;
-    NonnullRefPtr<Media::Demuxer> demuxer;
+    NonnullRefPtr<RustDemuxer> demuxer;
     Media::Track track;
     mutable size_t given_sample_count { 1 };
     // The index of the sample that the decoder refused, if it refused one.
@@ -143,15 +142,13 @@ struct HardwareDecoding {
 };
 
 struct DemuxedTrack {
-    NonnullRefPtr<Media::Demuxer> demuxer;
+    NonnullRefPtr<RustDemuxer> demuxer;
     Media::Track track;
 };
 
 static inline DemuxedTrack open_video_track(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));

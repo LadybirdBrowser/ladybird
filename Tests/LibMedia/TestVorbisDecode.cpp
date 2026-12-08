@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <Tests/LibMedia/TestMediaCommon.h>
@@ -18,9 +17,7 @@ TEST_SETUP
 
 TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 {
-    auto file = MUST(Core::File::open("vorbis/44_1Khz_stereo.ogg"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("vorbis/44_1Khz_stereo.ogg"sv));
     auto tracks = MUST(demuxer->get_tracks_for_type(Media::TrackType::Audio));
     VERIFY(!tracks.is_empty());
     auto const& track = tracks[0];

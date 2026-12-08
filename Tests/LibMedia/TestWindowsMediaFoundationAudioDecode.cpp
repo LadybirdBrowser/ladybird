@@ -6,14 +6,12 @@
 
 #include <AK/Vector.h>
 #include <LibCore/File.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMedia/Track.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibMedia/RustDemuxer.h>
 
 namespace {
 
@@ -34,9 +32,7 @@ struct DecodedBlock {
 
 CodedStream read_coded_stream(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Audio));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));

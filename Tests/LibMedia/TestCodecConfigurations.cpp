@@ -1327,9 +1327,7 @@ TEST_CASE(h265_parameter_store_keeps_enhancement_layer_sets_that_leave_their_for
 
 static Media::CodedFrame first_video_sample_of(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
     return MUST(demuxer->get_next_sample_for_track(track));
@@ -2282,9 +2280,7 @@ TEST_CASE(av1_metadata_obu_gives_the_dolby_vision_scene_peak)
 TEST_CASE(h265_dolby_vision_rpus_of_every_kind_give_their_scene_peaks)
 {
     ScenePeakChecker scene_peaks { hevc_dolby_vision_rpus_scene_peaks };
-    auto file = MUST(Core::File::open("./hevc_dolby_vision_rpus.mkv"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./hevc_dolby_vision_rpus.mkv"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
 
