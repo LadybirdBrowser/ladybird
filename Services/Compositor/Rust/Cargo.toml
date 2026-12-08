@@ -17,8 +17,10 @@ allocator = ["dep:ladybird_allocator"]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libcompositing_rust = { path = "../../../Libraries/LibCompositing/Rust" }
+libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
 libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
+libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 rustc-demangle = "0.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -45,6 +47,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
 libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
+libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }
 
 [lints]
 workspace = true
