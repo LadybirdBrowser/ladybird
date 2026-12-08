@@ -23,7 +23,7 @@ GC_DEFINE_ALLOCATOR(BitmapDecodedImageData);
 // NB: A page can hold on to many more images than it shows, e.g. a map that keeps the image of every tile it has
 //     uploaded to a WebGL texture. Once the frames of images that can be decoded again add up to more than this, the
 //     ones that have not been used for a while are discarded, least recently used first.
-static constexpr size_t discardable_frame_budget = 128 * MiB;
+static constexpr size_t discardable_frame_budget = 16 * MiB;
 static constexpr AK::Duration frame_idle_time_before_discard = AK::Duration::from_seconds(5);
 // NB: Frames that something else holds may be let go of at any time, which nothing tells us about, so they are looked
 //     at again after this long.
