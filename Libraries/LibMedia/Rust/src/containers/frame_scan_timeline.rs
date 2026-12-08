@@ -127,16 +127,9 @@ fn duration_from_ticks(ticks: u64) -> Duration {
     Duration::from_time_units(ticks as i64, 1, FRAME_DURATION_TIMEBASE as u32)
 }
 
-fn multiply_divide_would_overflow(multiplicand: u64, multiplier: u64, divisor: u64) -> bool {
-    assert!(divisor != 0);
+fn multiply_divide(multiplicand: u64, multiplier: u64, divisor: u64) -> Option<u64> {
     let product = u128::from(multiplicand).wrapping_mul(u128::from(multiplier));
-    (product >> 64) as u64 >= divisor
-}
-
-fn multiply_divide(multiplicand: u64, multiplier: u64, divisor: u64) -> u64 {
-    assert!(!multiply_divide_would_overflow(multiplicand, multiplier, divisor));
-    let product = u128::from(multiplicand).wrapping_mul(u128::from(multiplier));
-    product.checked_div(u128::from(divisor)).unwrap() as u64
+    u64::try_from(product.checked_div(u128::from(divisor)).unwrap()).ok()
 }
 
 fn find_containing_byte_range(byte_ranges: &[ByteRange], byte_position: usize) -> Option<ByteRange> {
@@ -207,7 +200,8 @@ impl FrameScanTimeline {
             time_span_in_ticks,
             byte.wrapping_sub(left.byte) as u64,
             right.byte.wrapping_sub(left.byte) as u64,
-        );
+        )
+        .unwrap();
         left.time + duration_from_ticks(ticks)
     }
 
@@ -227,7 +221,8 @@ impl FrameScanTimeline {
                     right.byte.wrapping_sub(left.byte) as u64,
                     numerator as u64,
                     denominator as u64,
-                );
+                )
+                .unwrap();
                 estimated_byte = left.byte.wrapping_add(byte_offset as usize);
             }
         }
@@ -406,10 +401,9 @@ impl FrameScanTimeline {
         if rate.byte_count == 0 {
             return Duration::zero();
         }
-        if multiply_divide_would_overflow(rate.ticks, byte_count as u64, rate.byte_count) {
+        let Some(ticks) = multiply_divide(rate.ticks, byte_count as u64, rate.byte_count) else {
             return Duration::zero();
-        }
-        let ticks = multiply_divide(rate.ticks, byte_count as u64, rate.byte_count);
+        };
         duration_from_ticks(ticks)
     }
 
