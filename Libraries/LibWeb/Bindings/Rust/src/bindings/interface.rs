@@ -24,10 +24,9 @@ use ak::Utf16FlyString;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass,
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
-    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSCompletion, JSHostClass, JSObject, Object, OwnedExecutionContext,
-    PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
-    ThrowCompletionOr, Trace, Value, Vm, completion_into_abi, get_function_realm, host_class_of, host_data_of,
-    is_host_instance_of, object_from_abi,
+    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, OwnedExecutionContext, PrimitiveString, PropertyAttributes,
+    PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm,
+    get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
@@ -509,27 +508,16 @@ fn set_prototype_of_new_cpp_wrapper(
 }
 
 /// Steps 3.2, 3.3 and 9 of internally creating a new object implementing the interface, for the [HTMLConstructor]
-/// steps of an interface implemented in C++,
+/// steps of an interface implemented in C++, whose new wrapper `wrapper` is,
 /// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
-///
-/// # Safety
-///
-/// `wrapper` must be the live new wrapper of an object of the interface that `interface_name` names, and `new_target`
-/// a live constructor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_prototype_from_new_target(
-    wrapper: *mut JSObject,
-    new_target: *mut JSObject,
+pub(crate) fn set_prototype_from_new_target(
+    vm: &Vm,
+    wrapper: Gc<Object>,
+    new_target: Gc<Object>,
     interface_name: u16,
-) -> JSCompletion {
-    // SAFETY: Guaranteed by the caller.
-    let (wrapper, new_target) = unsafe { (object_from_abi(wrapper), object_from_abi(new_target)) };
-    // SAFETY: The wrapper is live.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
-    completion_into_abi(
-        prototype_from_new_target(vm, new_target, interface_name)
-            .and_then(|prototype| set_prototype_of_new_cpp_wrapper(vm, wrapper, prototype, interface_name)),
-    )
+) -> ThrowCompletionOr<()> {
+    let prototype = prototype_from_new_target(vm, new_target, interface_name)?;
+    set_prototype_of_new_cpp_wrapper(vm, wrapper, prototype, interface_name)
 }
 
 /// The cell of the object, as the map of a wrapper world keys it.

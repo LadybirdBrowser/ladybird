@@ -55,7 +55,7 @@ pub(crate) enum NodeCollection {
 
 unsafe extern "C" {
     fn web_dom_node_element(node: *mut c_void, which: NodeElement) -> *mut c_void;
-    fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
+    pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
     fn web_dom_node_collection(
         node: *mut c_void,
         which: NodeCollection,

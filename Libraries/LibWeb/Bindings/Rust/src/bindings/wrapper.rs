@@ -9,8 +9,7 @@
 //!
 //! Rust owns the algorithm of wrapping. A wrapper is a JS object, so the steps that look a wrapper up, choose the realm
 //! a new wrapper is created in, create it, give a custom element's wrapper the prototype of its definition, and
-//! remember it in its world run here, for the Rust bindings and, through web_bindings_wrap(), for the C++ callers that
-//! still need a wrapper.
+//! remember it in its world run here.
 //!
 //! Rust also owns the storage that a wrapper is remembered in:
 //! - The wrapper of a wrappable in the main world is in Bindings::Wrappable::m_main_world_wrapper, a weak reference at a
@@ -42,16 +41,15 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use libjs_rust::api::{
-    CellHeader, Gc, GcWeak, JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
-    JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm, completion_into_abi, host_class_of, host_data_of,
-    is_host_instance_of, object_from_abi, wrappable_of,
+    CellHeader, Gc, GcWeak, JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_OBJECT, JSHostClass, JSObject, Object,
+    PropertyKey, Realm, ThrowCompletionOr, Trace, Visitor, Vm, host_class_of, host_data_of, is_host_instance_of,
+    object_from_abi, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
-use crate::bindings::interface::realm_argument;
 use crate::bindings::intrinsics::create_wrapper_with_shape_kept_in_realm;
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
@@ -145,21 +143,6 @@ pub(crate) unsafe fn has_wrapper_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: 
     // SAFETY: Guaranteed by the caller.
     let cell = unsafe { cell_header(wrappable) };
     realm_data(vm, realm).world_wrappers.wrapper_for(cell).is_some()
-}
-
-/// The wrapper of the wrappable in the wrapper world of the realm, for the C++ callers that need it: the generated C++
-/// bindings, and the C++ that hands a wrapper to script.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, and `wrappable` the start of the cell of a live Bindings::Wrappable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_wrap(realm: *mut c_void, wrappable: NonNull<c_void>) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, wrappable) };
-    wrapper.as_ptr().cast()
 }
 
 /// Preserves the wrapper of the node in the main world, which this creates in the node's relevant realm if there is
@@ -382,33 +365,30 @@ pub(crate) unsafe fn main_world_wrapper(wrappable: NonNull<c_void>) -> Option<Gc
     unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable).map(|wrapper| Gc::from_non_null(wrapper.cast())) }
 }
 
-/// Sets the prototype of the wrapper of the wrappable in the main world, if it has one, to the prototype, for the C++
-/// bindings of the HTML element constructors, which set the prototype of the custom element that they construct. Only
-/// a prototype of the main world goes on a wrapper of the main world: one from another world, as custom element
-/// construction in an isolated world makes, leaves the wrapper alone, as does a realm that is still being set up.
+/// Sets the prototype of the wrapper of the wrappable in the main world, if it has one, to the prototype, for the HTML
+/// element constructors, which set the prototype of the custom element that they construct. Only a prototype of the
+/// main world goes on a wrapper of the main world: one from another world, as custom element construction in an
+/// isolated world makes, leaves the wrapper alone, as does a realm that is still being set up.
 ///
 /// # Safety
 ///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `prototype` a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_prototype_of_main_world_wrapper(
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+pub(crate) unsafe fn set_prototype_of_main_world_wrapper(
+    vm: &Vm,
     wrappable: NonNull<c_void>,
-    prototype: *mut JSObject,
-) -> JSCompletion {
+    prototype: Gc<Object>,
+) -> ThrowCompletionOr<()> {
     // SAFETY: Guaranteed by the caller.
-    let (wrapper, prototype) = unsafe { (main_world_wrapper(wrappable), object_from_abi(prototype)) };
-    let Some(wrapper) = wrapper else {
-        return completion_into_abi(Ok(()));
+    let Some(wrapper) = (unsafe { main_world_wrapper(wrappable) }) else {
+        return Ok(());
     };
-    // SAFETY: The wrapper is live.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
     let is_in_main_world = |object: Gc<Object>| {
         wrapper_world_if_set_up(vm, object.shape().realm()).is_some_and(|world| world.is_main_world())
     };
     if !is_in_main_world(wrapper) || !is_in_main_world(prototype) {
-        return completion_into_abi(Ok(()));
+        return Ok(());
     }
-    completion_into_abi(wrapper.internal_set_prototype_of(vm, Some(prototype)).map(|_| ()))
+    wrapper.internal_set_prototype_of(vm, Some(prototype)).map(|_| ())
 }
 
 /// Sets up the web interfaces of a global, a wrappable that has a wrapper in the main world, in the realm of that

@@ -373,13 +373,12 @@ namespace Web::Bindings {{
     if cpp_constructors(interface):
         # NB: The Rust bindings convert the arguments and call the C++ steps, see write_rust_cpp_constructors().
         constructors.write_construct_through_rust(out, interface, rust_cpp_constructor_entry_point(interface))
+    elif interface.constructors:
+        constructors.write_html_constructor(out, interface, interface.constructors[0], includes)
     else:
         includes.add("LibJS/HostClassBuilder.h")
         constructors.write_construct_steps_start(out, interface)
-        if interface.constructors:
-            constructors.write_html_constructor_steps(out, interface, interface.constructors[0], includes)
-        else:
-            constructors.write_not_a_constructor_steps(out, interface)
+        constructors.write_not_a_constructor_steps(out, interface)
         constructors.write_construct_steps_end(out, interface)
 
     if any(is_reflected_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):

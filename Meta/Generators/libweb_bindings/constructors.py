@@ -10,7 +10,6 @@ from typing import TextIO
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
-from Generators.libweb_bindings.cpp_types import static_utf16_fly_string
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Utils.utils import title_case_to_snake_case
@@ -138,145 +137,48 @@ def cpp_construction_steps(
 
 
 # https://html.spec.whatwg.org/#htmlconstructor
-def write_html_constructor_steps(
+# The [[Construct]] steps of the interface object of an interface with an [HTMLConstructor], which the Rust bindings run,
+# see Libraries/LibWeb/Bindings/Rust/src/html/html_constructor.rs. They give the steps what they need of the interface.
+def write_html_constructor(
     out: TextIO, interface: Interface, constructor: Constructor, includes: GeneratedIncludes
 ) -> None:
     if constructor.parameters:
         raise RuntimeError(f"Unsupported [HTMLConstructor] with parameters on '{interface.name}'")
 
-    includes.add("AK/Optional.h")
-    includes.add("AK/String.h")
-    includes.add("LibWeb/Bindings/Wrappable.h")
-    includes.add("LibWeb/Bindings/WrapperWorld.h")
-    includes.add("LibWeb/HTML/CustomElements/CustomElementAlgorithms.h")
-    includes.add("LibGC/Ptr.h")
-    includes.add("LibJS/Runtime/Error.h")
-    includes.add("LibWeb/Bindings/MainThreadVM.h")
+    includes.add("AK/Utf16FlyString.h")
     includes.add("LibWeb/DOM/Document.h")
     includes.add("LibWeb/DOM/Element.h")
     includes.add("LibWeb/DOM/ElementFactory.h")
-    includes.add("LibWeb/HTML/CustomElements/CustomElementDefinition.h")
-    includes.add("LibWeb/HTML/CustomElements/CustomElementRegistry.h")
-    includes.add("LibWeb/HTML/Scripting/Environments.h")
-    includes.add("LibWeb/HTML/Window.h")
-    includes.add("LibWeb/WebIDL/AbstractOperations.h")
+    includes.add("LibWeb/HTML/CustomElements/CustomElementAlgorithms.h")
 
     out.write(
-        f"""    auto& vm = constructor.vm();
-    auto& realm = *vm.current_realm();
-    auto& window = HTML::current_window();
-    {static_utf16_fly_string("interface_name", interface.namespaced_name)}
+        f"""extern "C" JSCompletion web_rust_html_constructor(JSObject* new_target, HTMLConstructorInterface const*);
 
-    // 1. If NewTarget is equal to the active function object, then throw a TypeError.
-    if (&new_target == vm.active_function_object())
-        return vm.throw_completion<JS::TypeError>("Cannot directly construct an HTML element, it must be inherited"_utf16);
+static DOM::Element* create_element_for_html_constructor(DOM::Document* document, FlatPtr local_name)
+{{
+    // NB: Every class of elements keeps Cell::initialize(), which does nothing, see
+    //     RustElementObjectHooks::is_payload_class() in DOM/ElementObjects.cpp.
+    return DOM::allocate_element<{fully_qualified_name_for_interface(interface)}>(*document, DOM::QualifiedName {{ Utf16FlyString::from_raw(local_name), {{}}, Namespace::HTML }}).ptr();
+}}
 
-    // 2. Let registry be null.
-    GC::Ptr<HTML::CustomElementRegistry> registry;
+static bool is_valid_local_name_for_html_constructor(FlatPtr local_name)
+{{
+    static auto const& valid_local_names = *new auto(MUST(DOM::valid_local_names_for_given_html_element_interface("{interface.name}"sv)));
+    return valid_local_names.contains_slow(Utf16FlyString::from_raw(local_name));
+}}
 
-    // 3. If the surrounding agent's active custom element constructor map[NewTarget] exists:
-    //    1. Set registry to the surrounding agent's active custom element constructor map[NewTarget].
-    //    2. Remove the surrounding agent's active custom element constructor map[NewTarget].
-    if (auto* registry_for_constructor = web_rust_take_active_custom_element_constructor_registry(JS::HostABI::object_to_abi(&new_target))) {{
-        registry = registry_for_constructor;
-    }}
-    // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
-    else {{
-        registry = window.associated_document().custom_element_registry();
-    }}
+JSCompletion {interface.constructor_class}::construct(JSObject*, JSObject* new_target)
+{{
+    static constexpr HTMLConstructorInterface interface {{
+        .name = "{interface.name}",
+        .name_length = {len(interface.name)},
+        .interface_name = to_underlying(InterfaceName::{interface.name}),
+        .create_element = create_element_for_html_constructor,
+        .is_valid_local_name = is_valid_local_name_for_html_constructor,
+    }};
+    return web_rust_html_constructor(new_target, &interface);
+}}
 
-    // 5. Let definition be the item in registry's custom element definition set with constructor equal to NewTarget.
-    //    If there is no such item, then throw a TypeError.
-    GC::Ptr<HTML::CustomElementDefinition> definition = web_rust_custom_element_registry_definition_with_constructor(registry.ptr(), JS::HostABI::object_to_abi(&new_target));
-    if (!definition)
-        return vm.throw_completion<JS::TypeError>("There is no custom element definition assigned to the given constructor"_utf16);
-
-    // 6. Let isValue be null.
-    Optional<Utf16FlyString> is_value;
-
-    // 7. If definition's local name is equal to definition's name (i.e., definition is for an autonomous custom element):
-    if (definition->local_name() == definition->name()) {{
-        // 1. If the active function object is not HTMLElement, then throw a TypeError.
-        {'return vm.throw_completion<JS::TypeError>("Autonomous custom elements can only inherit from HTMLElement"_utf16);' if interface.name != "HTMLElement" else ""}
-    }}
-    // 8. Otherwise (i.e., if definition is for a customized built-in element):
-    else {{
-        // 1. Let valid local names be the list of local names for elements defined in this specification or in other applicable specifications that use the active function object as their element interface.
-        static auto const& valid_local_names = *new auto(MUST(DOM::valid_local_names_for_given_html_element_interface("{interface.name}"sv)));
-
-        // 2. If valid local names does not contain definition's local name, then throw a TypeError.
-        if (!valid_local_names.contains_slow(definition->local_name()))
-            return vm.throw_completion<JS::TypeError>(Utf16String::formatted("Local name '{{}}' of customized built-in element is not a valid local name for {interface.name}", definition->local_name()));
-
-        // 3. Set isValue to definition's name.
-        is_value = definition->name();
-    }}
-
-    // 9. If definition's construction stack is empty:
-    auto last_entry = definition->last_entry_in_construction_stack();
-    if (last_entry.is_empty_stack) {{
-        // 1. Let element be the result of internally creating a new object implementing the interface to which the active function object corresponds, given the current Realm Record and NewTarget.
-        // 2. Set element's node document to the current global object's associated Document.
-        // 3. Set element's namespace to the HTML namespace.
-        // 4. Set element's namespace prefix to null.
-        // 5. Set element's local name to definition's local name.
-        // NB: Every class of elements keeps JS::Cell::initialize(), which does nothing, see
-        //     RustElementObjectHooks::is_payload_class() in DOM/ElementObjects.cpp.
-        auto element = DOM::allocate_element<{fully_qualified_name_for_interface(interface)}>(window.associated_document(), DOM::QualifiedName {{ definition->local_name(), {{}}, Namespace::HTML }});
-
-        auto* wrapper = web_bindings_wrap(&realm, element.ptr());
-
-        // https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
-        TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_from_new_target(JS::HostABI::object_to_abi(wrapper), JS::HostABI::object_to_abi(&new_target), to_underlying(InterfaceName::{interface.name}))));
-
-        // 6. Set element's custom element registry to registry.
-        element->set_custom_element_registry(registry);
-
-        // 7. Set element's custom element state to "custom".
-        // 8. Set element's custom element definition to definition.
-        // 9. Set element's is value to isValue.
-        element->setup_custom_element_from_constructor(*definition, is_value);
-
-        // 10. Return element.
-        return *wrapper;
-    }}
-
-    // 10. Let prototype be ? Get(NewTarget, "prototype").
-    auto prototype = TRY(new_target.get(vm.names.prototype));
-
-    // 11. If Type(prototype) is not Object, then:
-    if (!prototype.is_object()) {{
-        // 1. Let realm be ? GetFunctionRealm(NewTarget).
-        auto* function_realm = TRY(JS::get_function_realm(vm, new_target));
-
-        // 2. Set prototype to the interface prototype object of realm whose interface is the same as the interface of the active function object.
-        VERIFY(function_realm);
-        prototype = JS::HostABI::object_from_abi(web_bindings_ensure_intrinsic(function_realm, IntrinsicKind::Prototype, interface_name.raw_identity(), create_web_prototype_and_constructor<{interface.prototype_class}>));
-    }}
-
-    VERIFY(prototype.is_object());
-
-    // 12. Let element be the last entry in definition's construction stack.
-    // NB: The prototype steps above can run script, which can change the stack.
-    last_entry = definition->last_entry_in_construction_stack();
-    VERIFY(!last_entry.is_empty_stack);
-
-    // 13. If element is an already constructed marker, then throw a TypeError.
-    if (!last_entry.element)
-        return vm.throw_completion<JS::TypeError>("Custom element has already been constructed"_utf16);
-
-    // 14. Perform ? element.[[SetPrototypeOf]](prototype).
-    GC::Ref<DOM::Element> actual_element = *last_entry.element;
-    auto* wrapper = web_bindings_wrap(&realm, actual_element.ptr());
-    web_rust_remember_custom_element_definition_prototype(definition.ptr(), JS::HostABI::object_to_abi(&prototype.as_object()));
-    TRY(wrapper->internal_set_prototype_of(&prototype.as_object()));
-    TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_of_main_world_wrapper(actual_element.ptr(), JS::HostABI::object_to_abi(&prototype.as_object()))));
-
-    // 15. Replace the last entry in definition's construction stack with an already constructed marker.
-    definition->replace_last_entry_in_construction_stack_with_already_constructed_marker();
-
-    // 16. Return element.
-    return *wrapper;
 """
     )
 

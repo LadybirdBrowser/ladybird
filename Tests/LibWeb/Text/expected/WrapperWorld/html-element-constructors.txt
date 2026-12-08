@@ -1,0 +1,9 @@
+main element is of its class: true
+main element local name: main-element
+extension wrapper of the main element is an HTMLElement of the extension world: true
+extension wrapper of the main element is not the main one: true
+direct construction in the extension world throws a TypeError of the extension world: true
+construction without a definition in the extension world throws a TypeError of the extension world: true
+upgraded element is of its class: true
+extension wrapper of the upgraded element is an HTMLElement of the extension world: true
+extension wrapper does not see the expando of the main world: true
