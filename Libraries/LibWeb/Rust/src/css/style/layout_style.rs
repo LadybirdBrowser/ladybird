@@ -33,6 +33,7 @@ pub(crate) enum AnonymousStyleKind {
     WritingSuggestion,
     /// The inline-block a text is set in as a horizontal-in-vertical composition.
     TextCombine,
+    GeneratedImage,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -727,11 +728,13 @@ impl LayoutStyle {
                 ));
                 style.copy_text_effects_of_boxless_element(engine, parent);
             }
-            AnonymousStyleKind::WritingSuggestion => style.set_display(FfiDisplay::outside_and_inside(
-                display_outside::INLINE,
-                display_inside::FLOW,
-                false,
-            )),
+            AnonymousStyleKind::WritingSuggestion | AnonymousStyleKind::GeneratedImage => {
+                style.set_display(FfiDisplay::outside_and_inside(
+                    display_outside::INLINE,
+                    display_inside::FLOW,
+                    false,
+                ));
+            }
             AnonymousStyleKind::TextCombine => {
                 style.make_text_combine();
                 // NB: The box of an element paints its decorations across the compositions in it. An element without
