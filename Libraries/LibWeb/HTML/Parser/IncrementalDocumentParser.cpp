@@ -30,10 +30,7 @@ void rust_html_incremental_document_parser_process_body_chunk(IncrementalDocumen
 void rust_html_incremental_document_parser_process_end_of_body(IncrementalDocumentParser*);
 void rust_html_incremental_document_parser_process_body_error(IncrementalDocumentParser*, ReadonlyBytes sniff_bytes);
 void rust_html_incremental_document_parser_run_task_to_feed_parser(IncrementalDocumentParser*);
-void rust_html_incremental_document_parser_feed_parser(IncrementalDocumentParser*);
 void rust_html_incremental_document_parser_run_deferred_start(IncrementalDocumentParser*);
-bool rust_html_incremental_document_parser_change_encoding(IncrementalDocumentParser*, ReadonlyBytes encoding_name);
-void rust_html_incremental_document_parser_parsing_complete(IncrementalDocumentParser*);
 }
 
 }
@@ -99,15 +96,6 @@ Parser::HtmlParser const* IncrementalDocumentParser::create_html_parser()
 {
     m_document->set_url(m_url);
     m_parser = HTMLParser::create_with_open_input_stream(m_document, EncodingConfidence::Tentative);
-    m_parser->set_change_encoding_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self, StringView encoding) {
-        return Parser::rust_html_incremental_document_parser_change_encoding(self->m_rust_parser, encoding.bytes());
-    }));
-    m_parser->set_parsing_complete_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self) {
-        Parser::rust_html_incremental_document_parser_parsing_complete(self->m_rust_parser);
-    }));
-    m_parser->set_ready_for_more_input_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self) {
-        Parser::rust_html_incremental_document_parser_feed_parser(self->m_rust_parser);
-    }));
     m_parser->set_allow_declarative_shadow_roots(m_allow_declarative_shadow_roots);
     return m_parser->rust_parser();
 }
