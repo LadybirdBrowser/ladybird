@@ -1,10 +1,10 @@
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEATURES allocator)
 # The crate calls into the C++ decoders, event loop and transports through their C interfaces.
-target_link_libraries(mediaserver_service INTERFACE LibCore LibIPC LibMedia LibMediaCodecs)
+target_link_libraries(mediaserver_service INTERFACE LibCore LibIPC LibMediaCodecs)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMedia>")
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMediaCodecs>")
 # The unit tests call into the C++ decoders, and so link what the executable does.
-add_dependencies(mediaserver_service-test LibCore LibIPC LibMedia LibMediaCodecs)
+add_dependencies(mediaserver_service-test LibCore LibIPC LibMediaCodecs)
 if (TARGET LibMediaTestSupport)
     add_dependencies(mediaserver_service-test LibMediaTestSupport)
 endif()

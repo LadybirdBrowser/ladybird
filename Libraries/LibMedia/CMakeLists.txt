@@ -42,5 +42,5 @@ set(SOURCES
 
 ladybird_lib(LibMedia media EXPLICIT_SYMBOL_EXPORT)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmedia_rust)
-target_link_libraries(LibMedia PRIVATE LibCore LibCrypto LibIPC LibGfx LibThreading LibUnicode)
-target_link_libraries(LibMedia PUBLIC LibAudio LibMediaCodecs)
+target_link_libraries(LibMedia PRIVATE LibAudio LibCore LibIPC LibThreading)
+target_link_libraries(LibMedia PUBLIC LibMediaCodecs)

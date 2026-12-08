@@ -17,4 +17,4 @@ set(GENERATED_SOURCES
 ladybird_lib(LibMediaClient mediaclient)
 # The renderer's client is the crate, which LibWeb's archive holds.
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediaclient_rust)
-target_link_libraries(LibMediaClient PRIVATE LibCore LibGfx LibIPC LibMedia)
+target_link_libraries(LibMediaClient PRIVATE LibCore LibGfx LibIPC)

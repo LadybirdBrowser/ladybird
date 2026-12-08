@@ -133,8 +133,7 @@ compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControl.ipc ../.
 compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControlClient.ipc ../../Services/VideoDecoderServer/VideoDecoderServerControlClientEndpoint.h)
 
 ladybird_lib(LibMediaCodecs mediacodecs EXPLICIT_SYMBOL_EXPORT)
-target_link_libraries(LibMediaCodecs PRIVATE LibCore LibGfx LibIPC LibPlatformFeatures LibThreading)
-target_link_libraries(LibMediaCodecs PUBLIC LibAudio)
+target_link_libraries(LibMediaCodecs PRIVATE LibAudio LibCore LibGfx LibIPC LibPlatformFeatures LibThreading)
 
 if (ANDROID)
     target_include_directories(LibMediaCodecs PRIVATE ${FFMPEG_INCLUDE_DIRS})
