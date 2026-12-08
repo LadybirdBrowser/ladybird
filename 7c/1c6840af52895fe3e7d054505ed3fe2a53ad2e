@@ -1,0 +1,12 @@
+Ladybird now centers a drop-down select’s label, and its chevron, in a
+block size that min-height decides, just as in one that height sets.
+Run headless through Playwright, Chrome 158 and Firefox 151 render the
+test and its reference identically. WebKit 26.5 centers the label of an
+appearance: none select the same way, but gives a native-appearance
+select its own control height and ignores min-height for it. Blink lays
+the select out as a flex container whose MenuListInnerElement takes
+auto block margins in place of align-items: center, so the label
+centers in whatever block size the select ends up with. Gecko’s
+nsComboboxControlFrame is a ButtonControlFrame, which centers its
+content the way a button does, and WebKit’s RenderMenuList is a
+RenderFlexibleBox that centers its inner block.
