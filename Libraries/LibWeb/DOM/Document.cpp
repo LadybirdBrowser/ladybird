@@ -8836,6 +8836,8 @@ void Document::schedule_compositor_animation_wakeup(double delay_ms)
             // Canceling a finite effect can leave this deadline armed. The single wake-up is harmless: it finds
             // nothing due and leaves the timer idle unless another effect supplies a deadline.
             document.m_compositor_animation_wakeup_deadline.clear();
+            // NB: The time origin of an SVG image document is that of its window while it is the window's document.
+            auto scope = SVG::ScopedSVGImageDocument::create_if_needed(&document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage);
             auto timestamp = HighResolutionTime::relative_high_resolution_time(
                 HighResolutionTime::unsafe_shared_current_time(), document.relevant_settings_object());
             document.service_compositor_animation_wakeup(timestamp);

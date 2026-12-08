@@ -63,6 +63,8 @@ private:
     static GC::Ref<SVGDecodedImageData> create(GC::Ref<Page>, GC::Ref<SVGPageClient>, GC::Ref<DOM::Document>, GC::Ref<SVG::SVGSVGElement>);
     SVGDecodedImageData(GC::Ref<Page>, GC::Ref<SVGPageClient>, GC::Ref<DOM::Document>, GC::Ref<SVG::SVGSVGElement>);
 
+    virtual void on_client_registered() override;
+
     CSS::SizeWithAspectRatio const& natural_size() const;
     Compositor::CompositorHost* host_compositor() const;
     RefPtr<Gfx::Bitmap> render_frame(Gfx::IntSize) const;
