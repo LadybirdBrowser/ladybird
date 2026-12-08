@@ -1,0 +1,124 @@
+Harness status: OK
+
+Found 119 tests
+
+119 Pass
+Pass	Non-fragment parsing needs no opt-in
+Pass	innerHTML on a <a>
+Pass	innerHTML on a <abbr>
+Pass	innerHTML on a <address>
+Pass	innerHTML on a <area>
+Pass	innerHTML on a <article>
+Pass	innerHTML on a <aside>
+Pass	innerHTML on a <audio>
+Pass	innerHTML on a <b>
+Pass	innerHTML on a <base>
+Pass	innerHTML on a <bdi>
+Pass	innerHTML on a <bdo>
+Pass	innerHTML on a <blockquote>
+Pass	innerHTML on a <body>
+Pass	innerHTML on a <br>
+Pass	innerHTML on a <button>
+Pass	innerHTML on a <canvas>
+Pass	innerHTML on a <caption>
+Pass	innerHTML on a <cite>
+Pass	innerHTML on a <code>
+Pass	innerHTML on a <col>
+Pass	innerHTML on a <data>
+Pass	innerHTML on a <datalist>
+Pass	innerHTML on a <dd>
+Pass	innerHTML on a <del>
+Pass	innerHTML on a <details>
+Pass	innerHTML on a <dfn>
+Pass	innerHTML on a <dialog>
+Pass	innerHTML on a <div>
+Pass	innerHTML on a <dl>
+Pass	innerHTML on a <dt>
+Pass	innerHTML on a <em>
+Pass	innerHTML on a <embed>
+Pass	innerHTML on a <fieldset>
+Pass	innerHTML on a <figcaption>
+Pass	innerHTML on a <figure>
+Pass	innerHTML on a <footer>
+Pass	innerHTML on a <form>
+Pass	innerHTML on a <h1>
+Pass	innerHTML on a <h2>
+Pass	innerHTML on a <h3>
+Pass	innerHTML on a <h4>
+Pass	innerHTML on a <h5>
+Pass	innerHTML on a <h6>
+Pass	innerHTML on a <head>
+Pass	innerHTML on a <header>
+Pass	innerHTML on a <hr>
+Pass	innerHTML on a <html>
+Pass	innerHTML on a <i>
+Pass	innerHTML on a <img>
+Pass	innerHTML on a <input>
+Pass	innerHTML on a <ins>
+Pass	innerHTML on a <kbd>
+Pass	innerHTML on a <label>
+Pass	innerHTML on a <legend>
+Pass	innerHTML on a <li>
+Pass	innerHTML on a <link>
+Pass	innerHTML on a <main>
+Pass	innerHTML on a <map>
+Pass	innerHTML on a <mark>
+Pass	innerHTML on a <menu>
+Pass	innerHTML on a <meta>
+Pass	innerHTML on a <meter>
+Pass	innerHTML on a <nav>
+Pass	innerHTML on a <object>
+Pass	innerHTML on a <ol>
+Pass	innerHTML on a <optgroup>
+Pass	innerHTML on a <option>
+Pass	innerHTML on a <output>
+Pass	innerHTML on a <p>
+Pass	innerHTML on a <param>
+Pass	innerHTML on a <pre>
+Pass	innerHTML on a <progress>
+Pass	innerHTML on a <q>
+Pass	innerHTML on a <rp>
+Pass	innerHTML on a <rt>
+Pass	innerHTML on a <ruby>
+Pass	innerHTML on a <s>
+Pass	innerHTML on a <samp>
+Pass	innerHTML on a <section>
+Pass	innerHTML on a <slot>
+Pass	innerHTML on a <small>
+Pass	innerHTML on a <source>
+Pass	innerHTML on a <span>
+Pass	innerHTML on a <strong>
+Pass	innerHTML on a <sub>
+Pass	innerHTML on a <sup>
+Pass	innerHTML on a <summary>
+Pass	innerHTML on a <table>
+Pass	innerHTML on a <tbody>
+Pass	innerHTML on a <td>
+Pass	innerHTML on a <tfoot>
+Pass	innerHTML on a <th>
+Pass	innerHTML on a <thead>
+Pass	innerHTML on a <time>
+Pass	innerHTML on a <tr>
+Pass	innerHTML on a <track>
+Pass	innerHTML on a <u>
+Pass	innerHTML on a <ul>
+Pass	innerHTML on a <var>
+Pass	innerHTML on a <video>
+Pass	innerHTML on a <wbr>
+Pass	innerHTML on template
+Pass	innerHTML on template, with nested template content
+Pass	innerHTML on shadowRoot
+Pass	DOMParser (includeShadowRoots is historical)
+Pass	createHTMLDocument with innerHTML - not supported
+Pass	createContextualFragment - not supported
+Pass	XMLHttpRequest - not supported
+Pass	XMLHttpRequest document.open() does not enable declarative shadow DOM when it is previously disabled
+Pass	XMLHttpRequest cloned document document.open() does not enable declarative shadow DOM when it is previously disabled
+Pass	document.open() of a document created with parseHTMLUnsafe keeps declarative shadow DOM opt-in
+Pass	insertAdjacentHTML on element - not supported
+Pass	document.write allowed from synchronous script loaded from main document
+Pass	document.write disallowed on fresh document
+Pass	iframe
+Pass	iframe, no sandbox
+Pass	sandboxed iframe allows declarative Shadow DOM
+Pass	iframe with no sandbox allows declarative Shadow DOM
