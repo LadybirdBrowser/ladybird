@@ -230,7 +230,7 @@ impl<'a> RasterSpaceGeometryForPlacing<'a> {
         space: RasterSpaceIndex,
         scroll_offsets: &[FloatPoint],
         viewport_rect: IntRect,
-        what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
+        what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
         world_of_viewport_space: Option<&Rc<WorldTransformsWorkedOutAsRead<'a>>>,
     ) -> Self {
         let raster = match world_of_viewport_space {
@@ -254,7 +254,7 @@ impl<'a> RasterSpaceGeometryForPlacing<'a> {
         let mut clip_chain_bounds_fixed_in_space_by_clip: Vec<Option<FloatRect>> = vec![None; tree.clip_nodes.len()];
         tree.visit_clip_nodes_parents_first(|index| {
             let node = &tree.clip_nodes[index];
-            let own_bounds_if_fixed_in_space = raster.rastered_affine_own_clip_bounds_by_clip[index].filter(|_| {
+            let own_bounds_if_fixed_in_space = raster.rastered_affine_own_clip_bounds(index).filter(|_| {
                 spaces.deepest_space_of(node.spatial) == space && !spaces.spatial_moves_on_its_own(node.spatial)
             });
             clip_chain_bounds_fixed_in_space_by_clip[index] = intersect_bounds(

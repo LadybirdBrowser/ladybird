@@ -320,7 +320,7 @@ struct StackOfFrames {
     geometry_by_space: Vec<Option<CachedRasterSpaceGeometry>>,
     /// With the copy of the tree without the samples of the compositor's animations it was worked out of, as it reads
     /// no sample.
-    what_every_space_of_tree_shares: Option<(u64, Rc<WhatEverySpaceOfTreeShares>)>,
+    what_every_space_of_tree_shares: Option<(u64, Arc<WhatEverySpaceOfTreeShares>)>,
     /// By layer index, the tile keys of the layers as the latest frame drawn with the stack keyed its tiles, painted or not,
     /// or none for a layer no frame has bound yet.
     tile_keys: Vec<Option<LayerTileKeysOfFrame>>,
@@ -395,11 +395,11 @@ impl StackOfFrames {
                         && cached.tree_copy_without_animation_samples == tree.copy_without_animation_samples()))
                 && match nodes_whose_scroll_offset_geometry_readers_read {
                     Some(nodes) => nodes.iter().all(|&node_index| {
-                        offset_of_node(&cached.geometry.raster_scroll_offsets, node_index)
+                        offset_of_node(cached.geometry.raster_scroll_offsets(), node_index)
                             == offset_of_node(scroll_offsets, node_index)
                     }),
                     None => {
-                        *cached.geometry.raster_scroll_offsets
+                        *cached.geometry.raster_scroll_offsets()
                             == *raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets)
                     }
                 }
@@ -424,7 +424,7 @@ impl StackOfFrames {
                         .1
                 }
             };
-            let raster_scroll_offsets: Rc<[FloatPoint]> =
+            let raster_scroll_offsets: Arc<[FloatPoint]> =
                 raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets).into();
             let world = Rc::new(WorldTransformsWorkedOutAsRead::new(
                 tree.clone(),
@@ -1895,8 +1895,8 @@ impl ContextPresenting {
                     .geometry;
                 let selection = ReplaySelection {
                     record_spans,
-                    clips_left_to_composite: (!geometry.clips_left_to_composite.is_empty())
-                        .then_some(&geometry.clips_left_to_composite[..]),
+                    clips_left_to_composite: (!geometry.clips_left_to_composite().is_empty())
+                        .then_some(geometry.clips_left_to_composite()),
                     composited_effect: stack.effect_of_layer(layer_index),
                     allows_lcd_text,
                     gain_map_headroom,
@@ -1906,7 +1906,7 @@ impl ContextPresenting {
                     ..ReplaySelection::default()
                 };
                 apply_raster_transform(raster, target, raster_scale, raster_translation);
-                replay_with_scroll_offsets(env, target, frame, selection, &geometry.raster_scroll_offsets);
+                replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
             };
             if let LayerContent::OwnSurface { record_span } = layer.content {
                 if compositing.presentation == LayerPresentation::ShownByWindowServer {

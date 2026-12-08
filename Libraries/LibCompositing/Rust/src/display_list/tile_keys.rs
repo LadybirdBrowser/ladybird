@@ -1582,7 +1582,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                     // A scroll bar that the frame does not show is drawn where the scroll offset its tiles are
                     // rastered at puts it.
                     LiveContent::ScrollBar { scroll_node, .. } => hasher.write_float_point(device_offset_for_index(
-                        &self.geometry.raster_scroll_offsets,
+                        self.geometry.raster_scroll_offsets(),
                         scroll_node,
                     )),
                     _ => {}
