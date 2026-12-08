@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 70 tests
 
-65 Pass
-5 Fail
+70 Pass
 Pass	e.style['offset-path'] = "none" should set the property value
 Pass	e.style['offset-path'] = "ray(0deg)" should set the property value
 Pass	e.style['offset-path'] = "ray(0rad closest-side)" should set the property value
@@ -50,11 +49,11 @@ Pass	e.style['offset-path'] = "ellipse(closest-side closest-side at 10% 20%)" sh
 Pass	e.style['offset-path'] = "ellipse(farthest-side 4% at 0% 100%)" should set the property value
 Pass	e.style['offset-path'] = "polygon(1% 2%)" should set the property value
 Pass	e.style['offset-path'] = "polygon(1px 2px, 3em 4em)" should set the property value
-Fail	e.style['offset-path'] = "polygon(round 0px, 1px 2px, 3px 4px)" should set the property value
-Fail	e.style['offset-path'] = "polygon(round 1px, 1% 2%)" should set the property value
-Fail	e.style['offset-path'] = "polygon(nonzero round 1px, 1px 2px, 3em 4em)" should set the property value
-Fail	e.style['offset-path'] = "polygon(evenodd round 1px, 1px 2px, 3em 4em, 5pt 6%)" should set the property value
-Fail	e.style['offset-path'] = "polygon(round calc(1em + 2px), 1px 2px, 3px 4px)" should set the property value
+Pass	e.style['offset-path'] = "polygon(round 0px, 1px 2px, 3px 4px)" should set the property value
+Pass	e.style['offset-path'] = "polygon(round 1px, 1% 2%)" should set the property value
+Pass	e.style['offset-path'] = "polygon(nonzero round 1px, 1px 2px, 3em 4em)" should set the property value
+Pass	e.style['offset-path'] = "polygon(evenodd round 1px, 1px 2px, 3em 4em, 5pt 6%)" should set the property value
+Pass	e.style['offset-path'] = "polygon(round calc(1em + 2px), 1px 2px, 3px 4px)" should set the property value
 Pass	e.style['offset-path'] = "xywh(0 1% 2px 3em)" should set the property value
 Pass	e.style['offset-path'] = "xywh(0px 1% 2px 3em round 0)" should set the property value
 Pass	e.style['offset-path'] = "xywh(0px 1% 2px 3em round 0 1px)" should set the property value

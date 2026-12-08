@@ -564,29 +564,96 @@ fn ellipse_to_path(
     path
 }
 
-fn polygon_to_path(points: &crate::css::style_value::RetainedShapePointList, reference_box: CssPixelRect) -> Path {
+fn polygon_to_path(
+    radius: &RetainedStyleValueData,
+    points: &crate::css::style_value::RetainedShapePointList,
+    reference_box: CssPixelRect,
+) -> Path {
+    let vertices = points
+        .as_slice()
+        .iter()
+        .map(|point| {
+            let [x, y] = point.values();
+            FloatPoint {
+                x: LengthPercentageRef::over(x.data())
+                    .to_px(reference_box.width)
+                    .to_float(),
+                y: LengthPercentageRef::over(y.data())
+                    .to_px(reference_box.height)
+                    .to_float(),
+            }
+        })
+        .collect::<Vec<_>>();
     let mut path = Path::new();
-    let mut first = true;
-    for point in points.as_slice() {
-        let [x, y] = point.values();
-        let resolved_x = LengthPercentageRef::over(x.data())
-            .to_px(reference_box.width)
-            .to_float();
-        let resolved_y = LengthPercentageRef::over(y.data())
-            .to_px(reference_box.height)
-            .to_float();
-        if first {
-            path.move_to(FloatPoint {
-                x: resolved_x,
-                y: resolved_y,
-            });
-        } else {
-            path.line_to(FloatPoint {
-                x: resolved_x,
-                y: resolved_y,
-            });
+    let Some(&first) = vertices.first() else {
+        return path;
+    };
+    let requested_radius = match radius.optional_data() {
+        Some(radius) => LengthPercentageRef::over(radius)
+            .to_px(CssPixels::from_raw(0))
+            .to_float(),
+        None => 0.0,
+    };
+    if requested_radius <= 0.0 || vertices.len() < 3 {
+        path.move_to(first);
+        for &vertex in &vertices[1..] {
+            path.line_to(vertex);
         }
-        first = false;
+        path.close();
+        return path;
+    }
+
+    // https://drafts.csswg.org/css-shapes-1/#funcdef-basic-shape-polygon
+    // The length is the radius of a circle whose center lies on the bisector of the smaller angle of the vertex, and
+    // that is tangential to both sides of the vertex. To avoid rounding more than half of any line segment, the
+    // rounding of each vertex must be clamped separately such that the radius is never more than the smaller of
+    // tan(angle/2) segment / 2 evaluated against both vertex line segments.
+    let edge = |from: FloatPoint, to: FloatPoint| {
+        let (dx, dy) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
+        let length = ak::math::hypot(dx, dy);
+        (dx / length, dy / length, length)
+    };
+    // The rounding of the vertex at `index`: the points where its arc starts and ends, its radius, and whether it turns
+    // clockwise. None for a straight or reversing vertex, or one with an empty side, which has no rounding.
+    let corner = |index: usize| -> Option<(FloatPoint, FloatPoint, f32, bool)> {
+        let vertex = vertices[index];
+        let previous = vertices[(index + vertices.len() - 1) % vertices.len()];
+        let next = vertices[(index + 1) % vertices.len()];
+        let (incoming_x, incoming_y, incoming_length) = edge(previous, vertex);
+        let (outgoing_x, outgoing_y, outgoing_length) = edge(vertex, next);
+        let interior_angle = ak::math::acos((-(incoming_x * outgoing_x + incoming_y * outgoing_y)).clamp(-1.0, 1.0));
+        let tan_half_angle = ak::math::tan(interior_angle / 2.0);
+        if !(incoming_length > 0.0 && outgoing_length > 0.0 && tan_half_angle.is_finite() && tan_half_angle > 1e-9) {
+            return None;
+        }
+        let radius = f64::from(requested_radius)
+            .min(tan_half_angle * incoming_length / 2.0)
+            .min(tan_half_angle * outgoing_length / 2.0);
+        let tangent_distance = radius / tan_half_angle;
+        let along = |x: f64, y: f64, distance: f64| FloatPoint {
+            x: (f64::from(vertex.x) + x * distance) as f32,
+            y: (f64::from(vertex.y) + y * distance) as f32,
+        };
+        // NB: The arc turns the way the outline does, clockwise on screen where the cross product is positive.
+        Some((
+            along(incoming_x, incoming_y, -tangent_distance),
+            along(outgoing_x, outgoing_y, tangent_distance),
+            radius as f32,
+            incoming_x * outgoing_y - incoming_y * outgoing_x > 0.0,
+        ))
+    };
+    // NB: The outline starts where the rounding of the first vertex ends, which is the first vertex where that isn't
+    //     rounded, so an offset-path starts at its initial position, and ends with the rest of that rounding.
+    let first_corner = corner(0);
+    path.move_to(first_corner.map_or(vertices[0], |(_, end, _, _)| end));
+    for index in (1..vertices.len()).chain([0]) {
+        match if index == 0 { first_corner } else { corner(index) } {
+            Some((start, end, radius, turns_clockwise)) => {
+                path.line_to(start);
+                path.arc_to(end, radius, false, turns_clockwise);
+            }
+            None => path.line_to(vertices[index]),
+        }
     }
     path.close();
     path
@@ -775,7 +842,7 @@ pub(crate) fn basic_shape_device_path(
         basic_shape_kind::INSET => inset_to_path(v0, v1, v2, v3, v4, local_reference_box),
         basic_shape_kind::CIRCLE => circle_to_path(v0, v1, local_reference_box),
         basic_shape_kind::ELLIPSE => ellipse_to_path(v0, v1, local_reference_box),
-        basic_shape_kind::POLYGON => polygon_to_path(points, local_reference_box),
+        basic_shape_kind::POLYGON => polygon_to_path(v0, points, local_reference_box),
         basic_shape_kind::PATH => path.to_gfx_path(),
         basic_shape_kind::SHAPE => shape_to_path(points.as_slice(), commands.as_slice(), local_reference_box),
         _ => unreachable!("a computed basic shape holds a lowered kind"),

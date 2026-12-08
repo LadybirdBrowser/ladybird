@@ -759,16 +759,19 @@ fn basic_shape(
 fn parse_fill_rule(values: &[ComponentValue]) -> Option<u8> {
     let mut tokens = TokenStream::new(values);
     tokens.discard_whitespace();
-    let identifier = tokens.consume_a_token().ident()?;
-    let fill_rule = if equals_ascii_case_insensitive(identifier, b"nonzero") {
-        0
-    } else if equals_ascii_case_insensitive(identifier, b"evenodd") {
-        1
-    } else {
-        return None;
-    };
+    let fill_rule = tokens.consume_a_token().ident().and_then(fill_rule_from_identifier)?;
     tokens.discard_whitespace();
     (!tokens.has_next_token()).then_some(fill_rule)
+}
+
+fn fill_rule_from_identifier(identifier: &[u16]) -> Option<u8> {
+    if equals_ascii_case_insensitive(identifier, b"nonzero") {
+        Some(0)
+    } else if equals_ascii_case_insensitive(identifier, b"evenodd") {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 fn parse_round_radius(context: &ParseContext, property: u16, tokens: &mut TokenStream<'_>) -> Option<StyleValueData> {
@@ -948,14 +951,40 @@ fn parse_circle_or_ellipse(
 }
 
 fn parse_polygon(context: &ParseContext, property: u16, arguments: &[ComponentValue]) -> Option<StyleValueData> {
+    // polygon( <'fill-rule'>? [ round <length> ]? , [<length-percentage> <length-percentage>]# )
     let mut arguments = arguments.split(ComponentValue::is_comma).collect::<Vec<_>>();
-    let fill_rule = arguments.first().and_then(|argument| parse_fill_rule(argument));
-    let fill_rule = if let Some(fill_rule) = fill_rule {
-        arguments.remove(0);
-        fill_rule
-    } else {
-        0
-    };
+    let mut fill_rule = 0;
+    let mut radius = None;
+    if let Some(first) = arguments.first() {
+        let mut tokens = TokenStream::new(first);
+        tokens.discard_whitespace();
+        let parsed_fill_rule = tokens.next_token().ident().and_then(fill_rule_from_identifier);
+        if parsed_fill_rule.is_some() {
+            tokens.discard_a_token();
+            tokens.discard_whitespace();
+        }
+        let has_round = tokens
+            .next_token()
+            .ident()
+            .is_some_and(|identifier| equals_ascii_case_insensitive(identifier, b"round"));
+        if has_round {
+            tokens.discard_a_token();
+            radius = Some(parse_length_from_stream(
+                context,
+                property,
+                &mut tokens,
+                NumericRange::NON_NEGATIVE,
+            )?);
+            tokens.discard_whitespace();
+        }
+        if parsed_fill_rule.is_some() || has_round {
+            if tokens.has_next_token() {
+                return None;
+            }
+            fill_rule = parsed_fill_rule.unwrap_or(0);
+            arguments.remove(0);
+        }
+    }
     if arguments.is_empty() {
         return None;
     }
@@ -984,7 +1013,13 @@ fn parse_polygon(context: &ParseContext, property: u16, arguments: &[ComponentVa
             Some(RetainedShapePoint::from_retained_values(retained(x), retained(y)))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(basic_shape(5, vec![], fill_rule, points, CssPath::none()))
+    Some(basic_shape(
+        5,
+        radius.into_iter().collect(),
+        fill_rule,
+        points,
+        CssPath::none(),
+    ))
 }
 
 fn parse_path(context: &ParseContext, property: u16, arguments: &[ComponentValue]) -> Option<StyleValueData> {

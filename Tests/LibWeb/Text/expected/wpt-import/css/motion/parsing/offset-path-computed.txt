@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 65 tests
 
-61 Pass
-4 Fail
+65 Pass
 Pass	Property offset-path value 'none'
 Pass	Property offset-path value 'ray(0deg)'
 Pass	Property offset-path value 'ray(0rad closest-side)'
@@ -47,10 +46,10 @@ Pass	Property offset-path value 'ellipse(closest-side closest-side at 10% 20%)'
 Pass	Property offset-path value 'ellipse(farthest-side 4% at bottom left)'
 Pass	Property offset-path value 'polygon(1% 2%)'
 Pass	Property offset-path value 'polygon(1px 2px, 3% 4%)'
-Fail	Property offset-path value 'polygon(round 1em, 1px 2px, 3em 4em)'
-Fail	Property offset-path value 'polygon(evenodd round 6pt, 1px 2px, 3em 4em, 6pt 6%)'
-Fail	Property offset-path value 'polygon(round 0px, 1px 2px, 3px 4px)'
-Fail	Property offset-path value 'polygon(round calc(1em + 2px), 1px 2px, 3px 4px)'
+Pass	Property offset-path value 'polygon(round 1em, 1px 2px, 3em 4em)'
+Pass	Property offset-path value 'polygon(evenodd round 6pt, 1px 2px, 3em 4em, 6pt 6%)'
+Pass	Property offset-path value 'polygon(round 0px, 1px 2px, 3px 4px)'
+Pass	Property offset-path value 'polygon(round calc(1em + 2px), 1px 2px, 3px 4px)'
 Pass	Property offset-path value 'xywh(0 1% 2px 3em)'
 Pass	Property offset-path value 'xywh(0px 1% 2px 3em round 0)'
 Pass	Property offset-path value 'xywh(0px 1% 2px 3em round 0 1px)'

@@ -1325,13 +1325,19 @@ fn absolutize_basic_shape(
                 let y = resolve_coordinate(y, &mut changed)?;
                 absolutized_points.push(crate::css::style_value::RetainedShapePoint::from_retained_values(x, y));
             }
+            // A polygon's rounding radius.
+            let radius = if v0.optional_data().is_some() {
+                resolve(v0, &mut changed)?
+            } else {
+                v0.clone_retained()
+            };
             if !changed {
                 return Some(Absolutized::Unchanged);
             }
             Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
                 shape: OwnedBasicShapeData::new(BasicShapeData {
                     kind: *kind,
-                    v0: v0.clone_retained(),
+                    v0: radius,
                     v1: v1.clone_retained(),
                     v2: v2.clone_retained(),
                     v3: v3.clone_retained(),

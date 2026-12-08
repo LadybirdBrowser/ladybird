@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/clip-path-polygon-round-ref.html" />
+<meta name="fuzzy" content="maxDifference=0-80;totalPixels=0-200">
+<style>
+  div { width: 100px; height: 100px; background: green; margin: 10px; }
+  #square { clip-path: polygon(round 20px, 0 0, 100% 0, 100% 100%, 0 100%); }
+  #clamped { clip-path: polygon(round 500px, 0 0, 100% 0, 100% 100%, 0 100%); }
+</style>
+<div id="square"></div>
+<div id="clamped"></div>
