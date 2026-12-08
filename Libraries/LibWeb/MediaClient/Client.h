@@ -9,12 +9,11 @@
 #include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Function.h>
-#include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
+#include <LibIPC/TransportHandle.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/RustFFI.h>
@@ -24,7 +23,7 @@ namespace MediaClient {
 // A reference to the connection of this thread to its MediaServer, which the client in Rust holds.
 class WEB_API Client final : public RefCounted<Client> {
 public:
-    using TransportFactory = Function<ErrorOr<NonnullOwnPtr<IPC::Transport>>()>;
+    using TransportFactory = Function<ErrorOr<IPC::TransportHandle>()>;
 
     // Installed by the process that reaches the Browser, which spawns the process's MediaServer and brokers the
     // connection to it on request.

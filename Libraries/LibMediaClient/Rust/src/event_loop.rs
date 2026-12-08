@@ -20,7 +20,7 @@ pub(crate) fn current_event_loop() -> EventLoopHandle {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use libcore_rust::test_support::ManuallyPumpedEventLoop;
+    use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT};
     use std::sync::Arc;
 
     thread_local! {
@@ -29,5 +29,9 @@ pub(crate) mod testing {
 
     pub(crate) fn pump() -> usize {
         TEST_EVENT_LOOP.with(|event_loop| event_loop.pump())
+    }
+
+    pub(crate) fn pump_until(condition: impl FnMut() -> bool) -> bool {
+        TEST_EVENT_LOOP.with(|event_loop| event_loop.pump_until(condition, TEST_TIME_LIMIT))
     }
 }

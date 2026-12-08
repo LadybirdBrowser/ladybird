@@ -4,22 +4,70 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteString.h>
+#include <AK/NeverDestroyed.h>
+#include <LibIPC/Connection.h>
+#include <LibIPC/TransportHandleFFI.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/MediaClient/ClientConnection.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace MediaClient {
 
+// A connection serves the thread that made it, so each agent has one of its own.
+static thread_local NeverDestroyed<Client::TransportFactory> s_transport_factory;
+
 void Client::set_transport_factory(TransportFactory factory)
 {
-    ClientConnection::set_transport_factory(move(factory));
+    *s_transport_factory = move(factory);
+    if (!*s_transport_factory)
+        RustFFI::media_client_forget_client_of_this_thread();
+}
+
+static ErrorOr<void> hand_media_server_transport_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over)
+{
+    if (!*s_transport_factory)
+        return Error::from_string_literal("No media server transport factory is installed");
+    auto handle = TRY((*s_transport_factory)());
+    return handle.hand_over_to_rust(hand_over);
+}
+
+void RustFFI::media_client_request_media_server_transport(void* receiver, void (*receive)(void* receiver, LadybirdIPCTransportHandle handle), void (*fail)(void* receiver, ReadonlyBytes error))
+{
+    auto result = hand_media_server_transport_to_rust([&](LadybirdIPCTransportHandle handle) {
+        receive(receiver, handle);
+    });
+    if (result.is_error()) {
+        auto description = ByteString::formatted("{}", result.error());
+        fail(receiver, description.bytes());
+    }
+}
+
+RustFFI::CancellableWaitStart RustFFI::media_client_begin_cancellable_wait(void* context, void (*cancel)(void* context))
+{
+    switch (IPC::SyncRequestCanceller::begin_wait_on_this_thread(context, cancel)) {
+    case IPC::SyncRequestCanceller::WaitStart::NoCancellerInstalled:
+        return RustFFI::CancellableWaitStart::NoCancellerInstalled;
+    case IPC::SyncRequestCanceller::WaitStart::MayWait:
+        return RustFFI::CancellableWaitStart::MayWait;
+    case IPC::SyncRequestCanceller::WaitStart::AlreadyCancelled:
+        return RustFFI::CancellableWaitStart::AlreadyCancelled;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void RustFFI::media_client_end_cancellable_wait()
+{
+    IPC::SyncRequestCanceller::end_wait_on_this_thread();
 }
 
 ErrorOr<NonnullRefPtr<Client>, ByteString> Client::acquire()
 {
-    auto const* client = RustFFI::media_client_acquire(nullptr, [](void*, ReadonlyBytes) { });
+    ByteString error;
+    auto const* client = RustFFI::media_client_acquire(&error, [](void* error_sink, ReadonlyBytes description) {
+        *static_cast<ByteString*>(error_sink) = ByteString(description);
+    });
     if (!client)
-        return ByteString::formatted("{}", ClientConnection::last_creation_error());
+        return error;
     return adopt_ref(*new Client(client));
 }
 

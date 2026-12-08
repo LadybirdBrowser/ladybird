@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::connection::scripted_peer::{take_posted, take_posted_message_ids, with_peer};
+use crate::connection::scripted_peer::{close_connection_unnoticed, take_posted, take_posted_message_ids};
 use crate::event_loop::testing::pump;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::media_time::MediaTimeProgression;
@@ -318,7 +318,7 @@ fn a_lost_connection_rejects_the_media_sources_being_added() {
     let playback_manager = create_playback_manager();
     let stream = RemoteMediaStream::create();
     let promise = playback_manager.add_media_source(&stream);
-    with_peer(|peer| peer.is_open = false);
+    close_connection_unnoticed();
     playback_manager.connection_lost();
     assert!(promise.is_rejected());
 }

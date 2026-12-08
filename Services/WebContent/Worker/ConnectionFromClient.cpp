@@ -78,13 +78,13 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
     connect_to_request_server(move(replacement_handle), client_id, move(top_level_site));
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_media_server_transport()
+ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transport_handle()
 {
     async_request_media_server_connection();
     auto answer = wait_for_specific_endpoint_message<Messages::WebWorkerServer::MediaServerConnectionReady>(MayCancel::Yes);
     if (!answer || !answer->handle().has_value())
         return Error::from_string_literal("The Browser did not connect a media server");
-    return answer->take_handle()->create_transport();
+    return answer->take_handle().release_value();
 }
 
 void ConnectionFromClient::media_server_connection_ready(Optional<IPC::TransportHandle>)
@@ -220,7 +220,7 @@ void ConnectionFromClient::set_up_agent_services()
     Web::IndexedDB::set_indexed_db_client(this);
 
     MediaClient::Client::set_transport_factory([this] {
-        return request_media_server_transport();
+        return request_media_server_transport_handle();
     });
 
     // Many workers never decode an image, so the Browser connects this one to a decoder when it first has one to decode.

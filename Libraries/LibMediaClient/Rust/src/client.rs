@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::connection::ClientConnection;
+use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot, request_transport};
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
@@ -13,7 +13,8 @@ use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::error::Error;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
-use libcore_rust::event_loop_handle::{EventLoopHandle, Timer};
+use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
+use libipc_rust::RequestError;
 use libipc_rust::wire::{EndpointMessage, Misbehavior, SyncMessage};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
@@ -28,6 +29,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // What a request fails with once the connection to the media server is lost.
@@ -136,7 +138,9 @@ fn demuxed_video_frames_from_reply(reply: media_client::messages::VideoFramesDem
 }
 
 pub struct Client {
-    connection: ClientConnection,
+    connection: Arc<ServerConnection>,
+    dispatcher: ServerDispatcherSlot,
+    has_died: Cell<bool>,
     creation_event_loop: EventLoopHandle,
     generation: u64,
     next_id: Cell<u64>,
@@ -149,7 +153,7 @@ pub struct Client {
     idle_timer: RefCell<Option<Timer>>,
 }
 
-trait ReplyToRequest: EndpointMessage + libipc_rust::wire::Decode + 'static {
+trait ReplyToRequest: EndpointMessage<Endpoint = media_client::Endpoint> + libipc_rust::wire::Decode + 'static {
     fn request_id(&self) -> u64;
 }
 
@@ -180,9 +184,8 @@ impl Client {
             return Ok(client);
         }
 
-        let connection = ClientConnection::create()?;
-        let client = Rc::new(Client::new(connection));
-        client.connection.attach(Rc::as_ptr(&client).cast());
+        let transport = request_transport()?;
+        let client = Client::new(transport);
         CLIENT.with(|current_client| *current_client.borrow_mut() = Some(Rc::clone(&client)));
         client.update_idle_timer();
         Ok(client)
@@ -194,19 +197,27 @@ impl Client {
         drop(client);
     }
 
-    fn new(connection: ClientConnection) -> Self {
-        Self {
-            connection,
-            creation_event_loop: current_event_loop(),
-            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
-            next_id: Cell::new(1),
-            pending_audio_data_decodes: RefCell::new(HashMap::new()),
-            pending_file_media_support_requests: RefCell::new(HashMap::new()),
-            pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
-            media_streams: RefCell::new(HashMap::new()),
-            playback_managers: RefCell::new(HashMap::new()),
-            idle_timer: RefCell::new(None),
-        }
+    fn new(transport: libipc_rust::transport::Transport) -> Rc<Self> {
+        let creation_event_loop = current_event_loop();
+        Rc::new_cyclic(|client: &Weak<Client>| {
+            let client = LoopBoundWeak::new(creation_event_loop.clone(), client.clone());
+            let (connection, dispatcher) =
+                ServerDispatcherSlot::connect(transport, move || client.post(|client| client.dispatch()));
+            Self {
+                connection,
+                dispatcher,
+                has_died: Cell::new(false),
+                creation_event_loop,
+                generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+                next_id: Cell::new(1),
+                pending_audio_data_decodes: RefCell::new(HashMap::new()),
+                pending_file_media_support_requests: RefCell::new(HashMap::new()),
+                pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
+                media_streams: RefCell::new(HashMap::new()),
+                playback_managers: RefCell::new(HashMap::new()),
+                idle_timer: RefCell::new(None),
+            }
+        })
     }
 
     pub fn generation(&self) -> u64 {
@@ -217,19 +228,64 @@ impl Client {
         self.connection.is_open()
     }
 
-    pub fn shutdown(&self) {
-        self.connection.shutdown();
+    // Closes the connection and dies at once, as when the server goes away.
+    pub fn shutdown(self: &Rc<Self>) {
+        self.verify_event_loop();
+        if self.has_died.replace(true) {
+            return;
+        }
+        self.dispatcher.close();
+        self.die();
     }
 
-    pub(crate) fn post<M: EndpointMessage>(&self, message: M) {
-        self.connection.post(message);
+    fn shutdown_from_event_loop(self: &Rc<Self>) {
+        let client = Rc::downgrade(self);
+        self.creation_event_loop.deferred_invoke_local(move || {
+            if let Some(client) = client.upgrade() {
+                client.shutdown();
+            }
+        });
     }
 
-    pub(crate) fn send_sync_but_allow_failure<M: SyncMessage>(&self, request: M) -> Option<M::Response> {
-        self.connection.send_sync_but_allow_failure(request)
+    fn dispatch(self: &Rc<Self>) {
+        let mut handler = MessagesFromServer {
+            client: Rc::clone(self),
+        };
+        self.dispatcher.dispatch_arrived(&mut handler);
     }
 
-    pub(crate) fn die(self: &Rc<Self>) {
+    pub(crate) fn post<M: EndpointMessage<Endpoint = media_server::Endpoint>>(&self, message: M) {
+        let _ = self.connection.post(message);
+    }
+
+    // A server found gone during a wait ends the connection before the wait returns. A request that could not be sent
+    // to it, as it was gone already, ends the connection from the event loop.
+    fn did_fail_to_hear_from_server(self: &Rc<Self>, error: &RequestError, was_open: bool) {
+        match error {
+            RequestError::Encode(_) | RequestError::TimedOut | RequestError::Cancelled => {}
+            RequestError::Transport(_) if self.is_open() => {}
+            RequestError::Disconnected | RequestError::Decode(_) if was_open => self.shutdown(),
+            RequestError::Transport(_) | RequestError::Disconnected | RequestError::Decode(_) => {
+                self.shutdown_from_event_loop();
+            }
+        }
+    }
+
+    pub(crate) fn send_sync_but_allow_failure<M: SyncMessage<Endpoint = media_server::Endpoint>>(
+        self: &Rc<Self>,
+        request: M,
+    ) -> Option<M::Response> {
+        let was_open = self.is_open();
+        match self.connection.request_cancellable(request, CancellableWait::begin) {
+            Ok(response) => Some(response),
+            Err(error) => {
+                self.did_fail_to_hear_from_server(&error, was_open);
+                None
+            }
+        }
+    }
+
+    fn die(self: &Rc<Self>) {
         self.verify_event_loop();
         // NB: Forgetting this client below, or running its on_death callback, can drop the last reference to it.
         let _keep_client_alive_until_death_is_handled = Rc::clone(self);
@@ -279,12 +335,14 @@ impl Client {
     ) -> Option<Reply> {
         let deadline = timeout.map(|timeout| MonotonicTime::now() + timeout);
         loop {
-            let remaining = deadline.map(|deadline| deadline - MonotonicTime::now());
-            let reply = self.connection.wait_for_specific_endpoint_message::<Reply>(remaining);
+            let reply = self.connection.wait_for_message::<Reply>(deadline);
             match reply {
-                None => return None,
-                Some(reply) if reply.request_id() == request_id => return Some(reply),
-                Some(reply) => {
+                Err(error) => {
+                    self.did_fail_to_hear_from_server(&error, true);
+                    return None;
+                }
+                Ok(reply) if reply.request_id() == request_id => return Some(reply),
+                Ok(reply) => {
                     let client = Rc::clone(self);
                     self.creation_event_loop.deferred_invoke_local(move || {
                         handle_other_reply(&client, reply);
@@ -590,14 +648,25 @@ impl Client {
     pub(crate) fn current_client_of_this_thread() -> Option<Rc<Client>> {
         CLIENT.with(|client| client.borrow().clone())
     }
+
+    #[cfg(test)]
+    pub(crate) fn flush_for_testing(&self) {
+        self.connection.flush();
+    }
+
+    // The connection closes as if the server went away, but the client does not hear of it.
+    #[cfg(test)]
+    pub(crate) fn close_connection_unnoticed_for_testing(&self) {
+        self.dispatcher.close();
+    }
 }
 
-// What the server sends the client, which the C++ connection hands over undecoded.
-pub(crate) struct MessagesFromServer<'a> {
-    pub(crate) client: &'a Rc<Client>,
+// What the server sends the client.
+struct MessagesFromServer {
+    client: Rc<Client>,
 }
 
-impl media_client::Stub for MessagesFromServer<'_> {
+impl media_client::Handler for MessagesFromServer {
     fn file_media_support_reported(
         &mut self,
         message: media_client::messages::FileMediaSupportReported,
@@ -878,6 +947,10 @@ impl media_client::Stub for MessagesFromServer<'_> {
             playback_manager.source_buffer_removal_completed(message.source_buffer_id, message.state);
         }
         Ok(())
+    }
+
+    fn peer_disconnected(&mut self) {
+        self.client.shutdown_from_event_loop();
     }
 }
 
