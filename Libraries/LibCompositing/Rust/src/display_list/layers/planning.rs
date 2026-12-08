@@ -169,17 +169,17 @@ fn scroll_offsets_layer_plans_read(
         .iter()
         .enumerate()
         .map(|(node_index, &scroll_offset)| {
-            if leaves_out_scroll_offset_of_node
-                .get(node_index)
-                .copied()
-                .unwrap_or(false)
-            {
-                FloatPoint::default()
-            } else {
-                scroll_offset
-            }
+            scroll_offset_a_plan_reads(scroll_offset, leaves_out_scroll_offset_of_node, node_index)
         })
         .collect()
+}
+
+fn scroll_offset_a_plan_reads(offset: FloatPoint, leaves_out: &[bool], node_index: usize) -> FloatPoint {
+    if leaves_out.get(node_index).copied().unwrap_or(false) {
+        FloatPoint::default()
+    } else {
+        offset
+    }
 }
 
 /// Plans the layers of a list, and gives the stack with where it placed the parts of the list. The plan holds for every
@@ -286,6 +286,27 @@ impl InputsOfLayerPlan {
 
     pub fn viewport_rect(&self) -> IntRect {
         self.viewport_rect
+    }
+
+    pub fn tree(&self) -> &Arc<VisualContextTree> {
+        &self.tree
+    }
+
+    pub fn list(&self) -> &Arc<DisplayListStorage> {
+        &self.list
+    }
+
+    /// Compares the offsets a plan would read without allocating another input snapshot.
+    pub fn reads_same_offsets(&self, scroll_offsets: &[FloatPoint]) -> bool {
+        let leaves_out = &self.anchors_of_tree.leaves_out_scroll_offset_of_node;
+        (0..self.scroll_offsets_plan_reads.len().max(scroll_offsets.len())).all(|node_index| {
+            let offset = scroll_offsets.get(node_index).copied().unwrap_or_default();
+            self.scroll_offsets_plan_reads
+                .get(node_index)
+                .copied()
+                .unwrap_or_default()
+                == scroll_offset_a_plan_reads(offset, leaves_out, node_index)
+        })
     }
 
     /// Whether a plan made from these inputs is the plan of `other`: the lists hold the same chunks in the same order,

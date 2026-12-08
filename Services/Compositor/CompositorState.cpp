@@ -81,10 +81,10 @@ public:
                 object.schedule(WebContentClientId { client }, [](CompositorState&, ConnectionFromWebContent& connection) {
                     connection.resume_after_preparing_message();
                 }); },
-            .tile_keying_completed = [](void* wake, u64 client, u64 context) {
+            .stack_preparation_completed = [](void* wake, u64 client, u64 context) {
                 auto& object = *static_cast<ClientWorkQueueWake*>(wake);
                 object.schedule(WebContentClientId { client }, [client, context](CompositorState& state, ConnectionFromWebContent&) {
-                    RustFFI::compositor_core_tile_keying_completed(state.m_core, client, context, now_nanoseconds());
+                    RustFFI::compositor_core_stack_preparation_completed(state.m_core, client, context, now_nanoseconds());
                 }); },
             .worker_started = [] {
                 if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())

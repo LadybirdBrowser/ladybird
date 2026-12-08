@@ -6,17 +6,16 @@
 
 //! Work a WebContent message can do ahead of main-thread dispatch, with only its own data and the client's chunks.
 
-use crate::context_scene::{PreparedLayerPlan, PreparedVisualContextTree};
+use crate::context_scene::PreparedVisualContextTree;
 use crate::context_state::PreparedDisplayListInstallation;
 use crate::display_list_chunk_stores::{DisplayListChunkStores, chunks_of_list_sent_whole};
 use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
-use libcompositing_rust::display_list::layers::UnvalidatedLayerPlan;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
 use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::*};
-use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, LayerPlanOnWire, SharedDisplayList};
+use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, SharedDisplayList};
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{Color, FloatPoint};
@@ -111,12 +110,7 @@ pub enum ListConsistency {
 
 pub struct ListForResources {
     pub image_frame_ids: Vec<u64>,
-    pub install: Option<PreparedListForInstall>,
-}
-
-pub struct PreparedListForInstall {
-    pub installation: PreparedDisplayListInstallation,
-    pub layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
+    pub install: Option<PreparedDisplayListInstallation>,
 }
 
 impl PreparedDisplayListUpdate {
@@ -184,26 +178,12 @@ impl PreparedDisplayListUpdate {
                     )
                     .with_window(window.flatten());
                     let scene_tree = PreparedVisualContextTree::new(tree);
-                    let installation = PreparedDisplayListInstallation::new(
+                    Some(PreparedDisplayListInstallation::new(
                         display_list,
                         scene_tree,
                         message.scroll_state,
                         message.keyboard_scroll_state,
-                    );
-                    let layer_plan = if installation.has_usable_scrolling_state() {
-                        // The scene can retain a previous tree of layer plans only when it has the same plan inputs.
-                        PreparedLayerPlan::for_display_list(
-                            message.layer_plan.map(LayerPlanOnWire::into_received),
-                            installation.display_list(),
-                            installation.tree_for_layer_plans(),
-                        )
-                    } else {
-                        Ok(None)
-                    };
-                    Some(PreparedListForInstall {
-                        installation,
-                        layer_plan,
-                    })
+                    ))
                 }
             };
             Ok(ListForResources {
@@ -229,7 +209,6 @@ pub struct VisualContextForInstall {
     pub tree: PreparedVisualContextTree,
     pub scroll_state: ScrollStateSnapshot,
     pub keyboard_scroll_state: KeyboardScrollState,
-    pub layer_plan: Option<UnvalidatedLayerPlan>,
     pub image_frame_ids: Vec<u64>,
 }
 
@@ -245,7 +224,6 @@ impl PreparedVisualContextUpdate {
                 tree,
                 scroll_state,
                 keyboard_scroll_state: message.keyboard_scroll_state,
-                layer_plan: message.layer_plan.map(LayerPlanOnWire::into_received),
             }
         });
         Self {
