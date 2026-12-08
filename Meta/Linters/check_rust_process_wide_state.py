@@ -89,9 +89,10 @@ IN_ONE_LIBRARY = {
         "library links, and which WebContent's processes reach the media server through",
     ),
     "mediaserver_service": (
-        set(),
+        {"libmedia_test_demuxer"},
         "the crate of the MediaServer process alone, whose archive only that program links; a crate that comes to "
-        "depend on it, such as a tool, links a copy into a separate program",
+        "depend on it, such as a tool, links a copy into a separate program, as libmedia_test_demuxer does into "
+        "TestLibMedia",
     ),
     "libwasm_engine": (
         {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_callback_test", "wasm_utility"},
