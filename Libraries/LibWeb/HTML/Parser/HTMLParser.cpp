@@ -222,9 +222,6 @@ void HTMLParser::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_document);
     visitor.visit(m_active_speculative_html_parser);
     visitor.visit(m_speculative_html_parser);
-    visitor.visit(m_change_encoding_callback);
-    visitor.visit(m_ready_for_more_input_callback);
-    visitor.visit(m_parsing_complete_callback);
 
     Parser::rust_html_parser_visit_edges(m_rust_parser, &visitor);
 }
@@ -1454,18 +1451,6 @@ bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_document_encoding(HTMLParser&, ReadonlyBytes& out_encoding);
 }
 
-extern "C" void web_html_parser_invoke_parsing_complete_callback(HTMLParser& parser)
-{
-    if (auto callback = exchange(parser.m_parsing_complete_callback, nullptr))
-        callback->function()();
-}
-
-extern "C" void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser& parser)
-{
-    if (parser.m_ready_for_more_input_callback)
-        parser.m_ready_for_more_input_callback->function()();
-}
-
 extern "C" void web_html_parser_did_run(HTMLParser& parser)
 {
     parser.did_run();
@@ -1554,15 +1539,6 @@ extern "C" void web_html_parser_document_encoding(HTMLParser& parser, ReadonlyBy
     auto encoding = TextCodec::get_standardized_encoding(parser.document().encoding().value());
     VERIFY(encoding.has_value());
     out_encoding = encoding->bytes();
-}
-
-extern "C" bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser& parser, ReadonlyBytes encoding_name)
-{
-    auto new_encoding = StringView { encoding_name };
-    if (!parser.m_change_encoding_callback || !parser.m_change_encoding_callback->function()(new_encoding))
-        return false;
-    parser.document().set_encoding(utf16_string_from_standardized_encoding_label(new_encoding));
-    return true;
 }
 
 extern "C" void ladybird_html_parser_log_parse_error(void* parser, u8 const* message_ptr, size_t message_len)

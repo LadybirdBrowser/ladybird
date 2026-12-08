@@ -52,8 +52,6 @@ enum class PendingParsingBlockingScript : u8 {
 };
 
 extern "C" {
-void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
-void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
 void web_html_parser_did_run(HTMLParser&);
 PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
@@ -61,7 +59,6 @@ void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
 void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
 bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
-bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser&, ReadonlyBytes);
 }
 
 class WEB_API HTMLParser final : public GC::Cell {
@@ -154,10 +151,6 @@ public:
     bool is_paused() const;
     bool is_script_created() const;
 
-    void set_change_encoding_callback(GC::Ref<GC::Function<bool(StringView)>> callback) { m_change_encoding_callback = callback; }
-    void set_ready_for_more_input_callback(GC::Ref<GC::Function<void()>> callback) { m_ready_for_more_input_callback = callback; }
-    void set_parsing_complete_callback(GC::Ref<GC::Function<void()>> callback) { m_parsing_complete_callback = callback; }
-
     size_t script_nesting_level() const;
 
     void schedule_resume_check();
@@ -168,15 +161,12 @@ public:
     void run_the_end_when_parsing_stops();
 
 private:
-    friend void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
-    friend void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
     friend void web_html_parser_did_run(HTMLParser&);
     friend void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
     friend void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
     friend void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
     friend bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
-    friend bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser&, ReadonlyBytes);
 
     static GC::Ptr<DOM::DocumentFragment> try_parse_html_fragment_fast(DOM::Element&, Utf16View);
 
@@ -217,10 +207,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
     Optional<SanitizerConfiguration> m_sanitizer_configuration;
-
-    GC::Ptr<GC::Function<bool(StringView)>> m_change_encoding_callback;
-    GC::Ptr<GC::Function<void()>> m_ready_for_more_input_callback;
-    GC::Ptr<GC::Function<void()>> m_parsing_complete_callback;
 
     GC::Ptr<DOM::Document> m_document;
 

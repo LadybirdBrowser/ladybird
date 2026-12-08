@@ -71,6 +71,8 @@ use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
 use crate::html::the_end::DocumentReadyState;
+#[cfg(not(test))]
+use crate::incremental_document_parser::IncrementalDocumentParser;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -112,8 +114,6 @@ pub enum PendingParsingBlockingScript {
 }
 
 unsafe extern "C" {
-    fn web_html_parser_invoke_parsing_complete_callback(host: Host);
-    fn web_html_parser_invoke_ready_for_more_input_callback(host: Host);
     /// Lets the document know the parser made progress, if it is still the document's parser.
     fn web_html_parser_did_run(host: Host);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
@@ -135,8 +135,6 @@ unsafe extern "C" {
     fn web_html_parser_document_encoding(host: Host, out_encoding: &mut ak::Span<'static, u8>);
     /// Changes the converter of the input stream to the encoding named `encoding_name` on the fly, and the document's
     /// character encoding with it, if the owner of the parser can. Returns whether it did.
-    fn web_html_parser_change_the_encoding_on_the_fly(host: Host, encoding_name: ak::Span<'_, u8>) -> bool;
-
     // The DOM operations of tree construction, see DOCUMENT_TREE_HOST.
     fn ladybird_html_parser_document_node(parser: Host) -> usize;
     fn ladybird_html_parser_document_html_element(parser: Host) -> usize;
@@ -650,6 +648,13 @@ pub struct HtmlParser {
     encoding_confidence: Cell<EncodingConfidence>,
     /// Whether "the end" runs for the parser once it stops parsing.
     run_the_end_when_parsing_stops: Cell<bool>,
+    /// The incremental document parser that feeds the parser the response body of its document, if one does, which
+    /// the parser keeps alive through its host.
+    #[cfg(not(test))]
+    owner: Cell<Option<NonNull<IncrementalDocumentParser>>>,
+    /// Whether the owner has heard that the parser has finished with its input.
+    #[cfg(not(test))]
+    notified_owner_of_parsing_complete: Cell<bool>,
 }
 
 /// The code units of `view`, which C++ lends for the duration of the call it is passed to.
@@ -801,6 +806,31 @@ impl HtmlParser {
         self.with_tokenizer(|tokenizer| tokenizer.set_input_stream_closed(true));
     }
 
+    /// Has `owner` feed the parser, which keeps `owner` alive from now on.
+    #[cfg(not(test))]
+    pub(crate) fn set_owner(&self, owner: &IncrementalDocumentParser) {
+        self.owner.set(Some(NonNull::from(owner)));
+    }
+
+    #[cfg(not(test))]
+    fn owner(&self) -> Option<&IncrementalDocumentParser> {
+        // SAFETY: The parser visits the host of its owner, which destroys the owner only as it is finalized.
+        self.owner.get().map(|owner| unsafe { owner.as_ref() })
+    }
+
+    /// Changes the encoding of the input on the fly to `new_encoding`, if the parser's owner can, and returns whether
+    /// it did.
+    #[cfg(not(test))]
+    fn change_the_encoding_on_the_fly(&self, new_encoding: &str) -> bool {
+        self.owner()
+            .is_some_and(|owner| owner.change_the_encoding_on_the_fly(new_encoding))
+    }
+
+    #[cfg(test)]
+    fn change_the_encoding_on_the_fly(&self, _new_encoding: &str) -> bool {
+        false
+    }
+
     pub(crate) fn pop_all_open_elements(&self) {
         // SAFETY: The state is live, and pop_all_open_elements() holds no reference to it across a call into C++.
         unsafe { TreeConstruction::pop_all_open_elements(self.tree_construction(), &DOCUMENT_TREE_HOST) };
@@ -891,9 +921,12 @@ impl HtmlParser {
         // AD-HOC: A resume from a parser-blocking script also lands here, with the input byte stream still open when
         //         more bytes are on the way. The input retained for a late encoding declaration is only safe to drop
         //         once it closes.
-        if self.is_input_stream_closed() {
-            // SAFETY: The host is live.
-            unsafe { web_html_parser_invoke_parsing_complete_callback(self.host) };
+        #[cfg(not(test))]
+        if self.is_input_stream_closed()
+            && !self.notified_owner_of_parsing_complete.replace(true)
+            && let Some(owner) = self.owner()
+        {
+            owner.parsing_complete();
         }
         if self.run_the_end_when_parsing_stops.replace(false) {
             // NB: Runs script.
@@ -1167,9 +1200,12 @@ impl HtmlParser {
         //         anything unconsumed. IncrementalDocumentParser pushes decoded characters instead and withholds bytes
         //         whose encoding is still in question while the tokenizer is stopped; this hands them over, and can
         //         pause us again.
-        if !self.parser_pause_flag.get() {
-            // SAFETY: The host is live.
-            unsafe { web_html_parser_invoke_ready_for_more_input_callback(self.host) };
+        #[cfg(not(test))]
+        if !self.parser_pause_flag.get()
+            && let Some(owner) = self.owner()
+        {
+            // NB: Runs script.
+            owner.feed_parser();
         }
 
         if self.parser_pause_flag.get() {
@@ -1267,9 +1303,7 @@ impl HtmlParser {
         //    changing the converter on the fly, then the user agent may change to the new converter for the encoding
         //    on the fly. Set the document's character encoding and the encoding used to convert the input stream to
         //    the new encoding, set the confidence to certain, and return.
-        // SAFETY: The host is live.
-        if unsafe { web_html_parser_change_the_encoding_on_the_fly(self.host, ak::Span::new(new_encoding.as_bytes())) }
-        {
+        if self.change_the_encoding_on_the_fly(new_encoding) {
             self.encoding_confidence.set(EncodingConfidence::Certain);
             return;
         }
@@ -1372,6 +1406,10 @@ pub unsafe extern "C" fn rust_html_parser_create(
         script_nesting_level: Cell::new(0),
         encoding_confidence: Cell::new(encoding_confidence),
         run_the_end_when_parsing_stops: Cell::new(false),
+        #[cfg(not(test))]
+        owner: Cell::new(None),
+        #[cfg(not(test))]
+        notified_owner_of_parsing_complete: Cell::new(false),
     }))
 }
 
@@ -1392,6 +1430,13 @@ pub unsafe extern "C" fn rust_html_parser_destroy(parser: *mut HtmlParser) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parser_visit_edges(parser: &HtmlParser, visitor: *mut c_void) {
     parser.with_tree_construction(|tree_construction| tree_construction.visit_edges(&DOCUMENT_TREE_HOST, visitor));
+    #[cfg(not(test))]
+    if let Some(owner) = parser.owner()
+        && let Some(host) = NonNull::new(owner.host())
+    {
+        // SAFETY: The visitor is the live one the caller passes, and the host is a live cell.
+        unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()).visit_foreign_cell(host) };
+    }
 }
 
 /// The tokenizer of the parser, which the preload scanner of its speculative HTML parser takes its input from.

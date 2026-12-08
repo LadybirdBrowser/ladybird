@@ -177,6 +177,8 @@ impl IncrementalDocumentParser {
         // is set along with its encoding.
         let parser = unsafe { web_html_incremental_document_parser_create_html_parser(self.host) };
         self.parser.set(Some(parser.cast()));
+        // NB: The parser keeps this alive through its host, see HtmlParser::set_owner().
+        self.html_parser().set_owner(self);
 
         // https://html.spec.whatwg.org/multipage/parsing.html#parsing-with-a-known-character-encoding
         // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
@@ -319,7 +321,13 @@ impl IncrementalDocumentParser {
         unsafe { web_html_incremental_document_parser_queue_task_to_feed_parser(self.host) };
     }
 
-    fn feed_parser(&self) {
+    /// The C++ IncrementalDocumentParser that owns this.
+    pub(crate) fn host(&self) -> Host {
+        self.host
+    }
+
+    /// Hands the parser the bytes withheld while its tokenizer could not consume them, for when it can again.
+    pub(crate) fn feed_parser(&self) {
         // The parser gets no bytes until the prescan has found their encoding.
         if self.prescan.borrow().is_some() {
             return;
@@ -517,6 +525,32 @@ impl IncrementalDocumentParser {
         self.pump();
     }
 
+    /// Changes the encoding of the input on the fly to the encoding named `new_encoding` for the HTML parser, if it
+    /// can, and the document's encoding along with it, and returns whether it did.
+    pub(crate) fn change_the_encoding_on_the_fly(&self, new_encoding: &str) -> bool {
+        let Some(encoding) = Encoding::for_label(new_encoding.as_bytes()) else {
+            return false;
+        };
+        if !self.change_encoding(encoding) {
+            return false;
+        }
+        unsafe {
+            web_html_incremental_document_parser_set_document_encoding(
+                self.host,
+                new_encoding.as_ptr(),
+                new_encoding.len(),
+            );
+        }
+        true
+    }
+
+    /// Lets go of the bytes and the decoded source kept for changing the encoding, for when the HTML parser has
+    /// finished.
+    pub(crate) fn parsing_complete(&self) {
+        self.release_encoding_change_buffers();
+        *self.source.borrow_mut() = CodeUnits::new();
+    }
+
     fn release_encoding_change_buffers(&self) {
         // Only bytes the decoder has yet to convert are still needed; the rest were kept solely to compare decoders.
         let decoded_byte_count = self.decoded_byte_count.replace(0);
@@ -621,12 +655,6 @@ pub extern "C" fn rust_html_incremental_document_parser_run_task_to_feed_parser(
     parser.feed_parser();
 }
 
-/// Feeds the parser the input it holds back, for when the HTML parser can take more.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_feed_parser(parser: &IncrementalDocumentParser) {
-    parser.feed_parser();
-}
-
 /// Runs the deferred start that web_html_incremental_document_parser_register_deferred_start() registered, once
 /// scripts may run for the document.
 #[unsafe(no_mangle)]
@@ -635,24 +663,4 @@ pub extern "C" fn rust_html_incremental_document_parser_run_deferred_start(parse
 
     // The tokenizer can consume input again, so hand over any bytes withheld while it could not.
     parser.feed_parser();
-}
-
-/// Tries to change the encoding of the input on the fly to the encoding with the given name, and returns whether it
-/// did.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_change_encoding(
-    parser: &IncrementalDocumentParser,
-    encoding_name: ak::Span<'_, u8>,
-) -> bool {
-    let Some(encoding) = Encoding::for_label(encoding_name.as_slice()) else {
-        return false;
-    };
-    parser.change_encoding(encoding)
-}
-
-/// Lets go of the bytes and the decoded source kept for changing the encoding, for when the HTML parser has finished.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_parsing_complete(parser: &IncrementalDocumentParser) {
-    parser.release_encoding_change_buffers();
-    *parser.source.borrow_mut() = CodeUnits::new();
 }
