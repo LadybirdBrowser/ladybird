@@ -7,6 +7,7 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/DOMParser.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/DOMParser.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -15,8 +16,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
-#include <LibWeb/XML/XMLDocumentBuilder.h>
-#include <LibXML/Parser/Parser.h>
+#include <LibWeb/XML/XMLParser.h>
 
 namespace Web::HTML {
 
@@ -65,12 +65,10 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> DOMParser::parse_from_string(Enviro
 
         // 1. Create an XML parser parse, associated with document, and with XML scripting support disabled.
         auto const utf8_complaint_string = compliant_string.to_utf8_but_should_be_ported_to_utf16();
-        XML::Parser parser(utf8_complaint_string, { .preserve_comments = true, .resolve_named_html_entity = resolve_named_html_entity });
-        XMLDocumentBuilder builder { *document, XMLScriptingSupport::Disabled };
         // 2. Parse compliantString using parser.
-        auto result = parser.parse_with_listener(builder);
+        auto error = XMLParser::parse_document(*document, utf8_complaint_string, XMLScriptingSupport::Disabled, PreserveXMLComments::Yes);
         // 3. If the previous step resulted in an XML well-formedness or XML namespace well-formedness error, then:
-        if (result.is_error() || builder.has_error()) {
+        if (error.has_value()) {
             // NOTE: The XML parsing can produce nodes before it hits an error, just remove them.
             // 1. Assert: document has no child nodes.
             document->remove_all_children(true);

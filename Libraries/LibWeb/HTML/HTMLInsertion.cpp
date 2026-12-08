@@ -18,7 +18,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/TrustedTypes/TrustedHTMLParserOptions.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
-#include <LibWeb/XML/XMLFragmentParser.h>
+#include <LibWeb/XML/XMLParser.h>
 
 namespace Web::HTML {
 
@@ -141,7 +141,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_s
     //    fragment parsing algorithm given target and markup.
     // NOTE: Sanitization is not supported for XML documents.
     if (mode == FragmentParserMode::Legacy && target_node(target)->document().is_xml_document())
-        return XMLFragmentParser::parse_xml_fragment(target, markup);
+        return XMLParser::parse_fragment(target, markup);
 
     // 2. Let safe be true if mode is Safe; otherwise false.
     auto safety = mode == FragmentParserMode::Safe ? SanitizerSafety::Safe : SanitizerSafety::Unsafe;

@@ -64,7 +64,7 @@ class Page;
 class PageClient;
 class Resource;
 class ResourceLoader;
-class XMLDocumentBuilder;
+class XMLParser;
 
 enum class InvalidateDisplayList;
 enum class TraversalDecision;

@@ -75,3 +75,4 @@ pub(crate) mod text_directive;
 pub(crate) mod the_end;
 pub(crate) mod title;
 pub(crate) mod tokenized_features;
+pub(crate) mod xml_parser;

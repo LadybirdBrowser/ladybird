@@ -2176,32 +2176,6 @@ WebIDL::ExceptionOr<void> Node::replace_with_html(Utf16String const& html, Bindi
     return HTML::filter_and_replace_with_html(*parent, *this, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
 }
 
-// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-// NB: libweb_rust walks the tree, see Rust/src/dom/queries.rs.
-Vector<Utf16FlyString> Node::get_in_scope_prefixes() const
-{
-    Vector<Utf16FlyString> prefixes;
-    RustFFI::rust_dom_get_in_scope_prefixes(this, &prefixes, [](void* prefixes, RustFFI::InScopePrefixKind kind, size_t string) {
-        auto& list = *static_cast<Vector<Utf16FlyString>*>(prefixes);
-        switch (kind) {
-        case RustFFI::InScopePrefixKind::Xml:
-            list.append("xml"_utf16_fly_string);
-            return;
-        case RustFFI::InScopePrefixKind::Xmlns:
-            list.append("xmlns"_utf16_fly_string);
-            return;
-        case RustFFI::InScopePrefixKind::Empty:
-            list.append(""_utf16_fly_string);
-            return;
-        case RustFFI::InScopePrefixKind::String:
-            list.append(Utf16FlyString::from_raw(string));
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    });
-    return prefixes;
-}
-
 // https://dom.spec.whatwg.org/#locate-a-namespace
 static Optional<Utf16String> located_namespace(RustFFI::LocatedNamespace located)
 {

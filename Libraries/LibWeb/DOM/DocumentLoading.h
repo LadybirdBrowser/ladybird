@@ -16,7 +16,7 @@
 
 namespace Web {
 
-enum class XMLScriptingSupport;
+enum class XMLScriptingSupport : u8;
 
 StringView determine_xml_encoding(ReadonlyBytes, Optional<StringView> content_encoding);
 bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optional<StringView> content_encoding, XMLScriptingSupport);

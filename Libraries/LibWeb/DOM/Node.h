@@ -579,7 +579,6 @@ public:
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     Optional<Utf16String> lookup_namespace_uri(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
-    Vector<Utf16FlyString> get_in_scope_prefixes() const;
 
     bool is_inert() const;
 

@@ -637,7 +637,7 @@ fn handle_of(node: Option<NodeRef>) -> usize {
 
 /// Runs `steps`, which change the children of `parent`, telling `parent` that the parser changes them where it is a
 /// script element, whose children changed steps then know the change is not one that script made.
-fn with_parser_changing_children<R>(parent: NodeRef, steps: impl FnOnce() -> R) -> R {
+pub(crate) fn with_parser_changing_children<R>(parent: NodeRef, steps: impl FnOnce() -> R) -> R {
     let class_id = parent.class_id();
     if class_id != NodeClassId::HTMLScriptElement && class_id != NodeClassId::SVGScriptElement {
         return steps();
@@ -1216,7 +1216,7 @@ pub struct HtmlParser {
 /// # Safety
 ///
 /// The view must name as many live code units as its length says.
-unsafe fn utf16_view_from_ffi<'a>(view: RustFfiHtmlUtf16View) -> Utf16View<'a> {
+pub(crate) unsafe fn utf16_view_from_ffi<'a>(view: RustFfiHtmlUtf16View) -> Utf16View<'a> {
     if view.length == 0 {
         Utf16View::Latin1(&[])
     } else if !view.latin1.is_null() {
