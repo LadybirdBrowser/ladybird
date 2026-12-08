@@ -5,7 +5,7 @@
  */
 
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use crate::media_stream::{Endianness, MediaStreamCursor, MediaStreamCursorExtensions};
+use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions};
 use crate::readonly_bytes_cursor::ReadonlyBytesCursor;
 use crate::{decoder_try, decoder_try_alloc};
 
@@ -18,28 +18,28 @@ pub fn codec_initialization_data_from_isobmff_configuration(configuration: &[u8]
     let mut cursor = ReadonlyBytesCursor::new(configuration);
     let version = decoder_try!(
         DecoderErrorCategory::Corrupted,
-        cursor.read_value::<u8>(Endianness::Big)
+        cursor.read_array().map(u8::from_be_bytes)
     );
     if version == 0 {
         let channel_count = decoder_try!(
             DecoderErrorCategory::Corrupted,
-            cursor.read_value::<u8>(Endianness::Big)
+            cursor.read_array().map(u8::from_be_bytes)
         );
         let pre_skip = decoder_try!(
             DecoderErrorCategory::Corrupted,
-            cursor.read_value::<u16>(Endianness::Big)
+            cursor.read_array().map(u16::from_be_bytes)
         );
         let input_sample_rate = decoder_try!(
             DecoderErrorCategory::Corrupted,
-            cursor.read_value::<u32>(Endianness::Big)
+            cursor.read_array().map(u32::from_be_bytes)
         );
         let output_gain = decoder_try!(
             DecoderErrorCategory::Corrupted,
-            cursor.read_value::<i16>(Endianness::Big)
+            cursor.read_array().map(i16::from_be_bytes)
         );
         let channel_mapping_family = decoder_try!(
             DecoderErrorCategory::Corrupted,
-            cursor.read_value::<u8>(Endianness::Big)
+            cursor.read_array().map(u8::from_be_bytes)
         );
 
         let signature = b"OpusHead";
@@ -65,7 +65,7 @@ pub fn parse_frame_duration_in_samples(cursor: &mut dyn MediaStreamCursor, frame
     }
 
     // https://datatracker.ietf.org/doc/html/rfc6716#section-3.1
-    let toc_byte = cursor.read_value::<u8>(Endianness::Big)?;
+    let toc_byte = cursor.read_array().map(u8::from_be_bytes)?;
     let configuration_number = (toc_byte >> 3) & 0b1_1111;
     let packet_code = toc_byte & 0b11;
 
@@ -90,7 +90,7 @@ pub fn parse_frame_duration_in_samples(cursor: &mut dyn MediaStreamCursor, frame
             if frame_size == 1 {
                 return Err(DecoderError::corrupted("Opus frame is too small"));
             }
-            let frame_count_byte = cursor.read_value::<u8>(Endianness::Big)?;
+            let frame_count_byte = cursor.read_array().map(u8::from_be_bytes)?;
             let frame_count = frame_count_byte & 0b11_1111;
             frame_duration.wrapping_mul(i32::from(frame_count))
         }

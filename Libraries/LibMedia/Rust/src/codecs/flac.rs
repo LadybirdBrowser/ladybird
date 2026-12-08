@@ -7,7 +7,7 @@
 use crate::codecs::bit_reader::BitReader;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use crate::decoder_try_alloc;
-use crate::media_stream::{Endianness, MediaStreamCursor, MediaStreamCursorExtensions, StreamInteger, StreamSeekMode};
+use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions, StreamSeekMode};
 use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 
@@ -68,17 +68,16 @@ fn propagate_abort(result: DecoderErrorOr<()>) -> DecoderErrorOr<bool> {
     Ok(false)
 }
 
-fn read_big_endian_value<T: StreamInteger>(cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<Option<T>> {
-    let mut value = [0u8; 8];
-    let value = &mut value[..T::SIZE];
-    if !propagate_abort(cursor.read_until_filled(value))? {
+fn read_array<const N: usize>(cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<Option<[u8; N]>> {
+    let mut bytes = [0u8; N];
+    if !propagate_abort(cursor.read_until_filled(&mut bytes))? {
         return Ok(None);
     }
-    Ok(Some(T::from_big_endian_bytes(value)))
+    Ok(Some(bytes))
 }
 
 fn read_coded_number(cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<Option<u64>> {
-    let Some(first_byte) = read_big_endian_value::<u8>(cursor)? else {
+    let Some([first_byte]) = read_array(cursor)? else {
         return Ok(None);
     };
     let mut value = u64::from(first_byte);
@@ -100,7 +99,7 @@ fn read_coded_number(cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<Optio
         if length == 0 {
             break;
         }
-        let Some(continuation_byte) = read_big_endian_value::<u8>(cursor)? else {
+        let Some([continuation_byte]) = read_array(cursor)? else {
             return Ok(None);
         };
         if continuation_byte >> 6 != 0b10 {
@@ -138,7 +137,7 @@ fn verify_header_crc(cursor: &mut dyn MediaStreamCursor, header_start: usize) ->
         return Ok(false);
     }
 
-    let Some(crc) = read_big_endian_value::<u8>(cursor)? else {
+    let Some([crc]) = read_array(cursor)? else {
         return Ok(false);
     };
 
@@ -256,15 +255,15 @@ pub fn parse_frame_header(
     } else if block_size_bits <= 0b0101 {
         block_size = 144u16.wrapping_mul(1 << block_size_bits);
     } else if block_size_bits == 0b0110 {
-        let Some(uncommon_block_size_minus_1) = read_big_endian_value::<u8>(cursor)? else {
+        let Some([uncommon_block_size_minus_1]) = read_array(cursor)? else {
             return Ok(None);
         };
         block_size = u16::from(uncommon_block_size_minus_1).wrapping_add(1);
     } else if block_size_bits == 0b0111 {
-        let Some(uncommon_block_size_minus_1) = read_big_endian_value::<u16>(cursor)? else {
+        let Some(uncommon_block_size_minus_1) = read_array(cursor)? else {
             return Ok(None);
         };
-        block_size = uncommon_block_size_minus_1.wrapping_add(1);
+        block_size = u16::from_be_bytes(uncommon_block_size_minus_1).wrapping_add(1);
     } else if block_size_bits >= 0b1000 {
         block_size = 1 << block_size_bits;
     }
@@ -365,7 +364,7 @@ impl PacketDurationParser {
         if packet_size < size_of::<u16>() {
             return Err(DecoderError::corrupted("FLAC frame is too small"));
         }
-        let sync_code = cursor.read_value::<u16>(Endianness::Big)?;
+        let sync_code = cursor.read_array().map(u16::from_be_bytes)?;
         if !is_sync_code(sync_code) {
             return Err(DecoderError::corrupted("FLAC frame does not begin with a sync code"));
         }

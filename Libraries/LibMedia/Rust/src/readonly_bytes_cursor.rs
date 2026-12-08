@@ -107,7 +107,7 @@ impl MediaStreamCursor for ReadonlyBytesCursor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media_stream::{Endianness, MediaStreamCursorExtensions};
+    use crate::media_stream::MediaStreamCursorExtensions;
 
     fn is_end_of_stream<T>(result: &DecoderErrorOr<T>) -> bool {
         matches!(result, Err(error) if error.category() == DecoderErrorCategory::EndOfStream)
@@ -165,13 +165,13 @@ mod tests {
     fn values_are_read_in_the_endianness_asked_for() {
         let data = [0x01u8, 0x02, 0x03, 0x04, 0x05, 0x06, 0xff];
         let mut cursor = ReadonlyBytesCursor::new(&data);
-        assert_eq!(cursor.read_value::<u16>(Endianness::Big).unwrap(), 0x0102);
-        assert_eq!(cursor.read_value::<u32>(Endianness::Little).unwrap(), 0x0605_0403);
-        assert_eq!(cursor.read_value::<i8>(Endianness::Host).unwrap(), -1);
-        assert!(is_end_of_stream(&cursor.read_value::<u8>(Endianness::Big)));
+        assert_eq!(cursor.read_array().map(u16::from_be_bytes).unwrap(), 0x0102);
+        assert_eq!(cursor.read_array().map(u32::from_le_bytes).unwrap(), 0x0605_0403);
+        assert_eq!(cursor.read_array().map(i8::from_ne_bytes).unwrap(), -1);
+        assert!(is_end_of_stream(&cursor.read_array().map(u8::from_be_bytes)));
 
         cursor.seek_to_position(5).unwrap();
-        let result = cursor.read_value::<u32>(Endianness::Big);
+        let result = cursor.read_array().map(u32::from_be_bytes);
         assert!(matches!(result, Err(error) if error.category() == DecoderErrorCategory::Corrupted));
     }
 }

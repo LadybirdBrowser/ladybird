@@ -180,7 +180,7 @@ fn synthesize_missing_aac_configurations(track: &mut TrackEntry) {
 fn read_descriptor_size(streamer: &mut Streamer<'_>) -> DecoderErrorOr<u32> {
     let mut size: u32 = 0;
     for _ in 0..4 {
-        let byte = streamer.read::<u8>()?;
+        let byte = streamer.read_u8()?;
         size = (size << 7) | u32::from(byte & 0x7F);
         if (byte & 0x80) == 0 {
             break;
@@ -248,12 +248,12 @@ impl Reader {
             ..BoxHeader::default()
         };
 
-        let size = streamer.read::<u32>()?;
+        let size = streamer.read_u32()?;
         header.r#type = streamer.read_four_cc()?;
 
         let mut total_size: Option<usize> = None;
         if size == 1 {
-            total_size = Some(streamer.read::<u64>()? as usize);
+            total_size = Some(streamer.read_u64()? as usize);
         } else if size != 0 {
             total_size = Some(size as usize);
         }
@@ -292,7 +292,7 @@ impl Reader {
     }
 
     pub fn read_full_box_header(streamer: &mut Streamer<'_>) -> DecoderErrorOr<FullBoxHeader> {
-        let version_and_flags = streamer.read::<u32>()?;
+        let version_and_flags = streamer.read_u32()?;
         Ok(FullBoxHeader {
             version: (version_and_flags >> 24) as u8,
             flags: version_and_flags & 0xFFFFFF,
@@ -399,7 +399,7 @@ impl Reader {
             major_brand: streamer.read_four_cc()?,
             ..FileType::default()
         };
-        file_type.minor_version = streamer.read::<u32>()?;
+        file_type.minor_version = streamer.read_u32()?;
         while streamer.position().wrapping_add(size_of::<u32>()) <= end {
             let brand = streamer.read_four_cc()?;
             decoder_try_alloc!(file_type.compatible_brands.try_reserve(1));
@@ -423,16 +423,16 @@ impl Reader {
                 if full_box.version == 0 {
                     // creation_time and modification_time
                     streamer.skip(8)?;
-                    movie.timescale = streamer.read::<u32>()?;
-                    let duration = streamer.read::<u32>()?;
+                    movie.timescale = streamer.read_u32()?;
+                    let duration = streamer.read_u32()?;
                     if duration != u32::MAX {
                         movie.duration = Some(u64::from(duration));
                     }
                 } else if full_box.version == 1 {
                     // creation_time and modification_time
                     streamer.skip(16)?;
-                    movie.timescale = streamer.read::<u32>()?;
-                    let duration = streamer.read::<u64>()?;
+                    movie.timescale = streamer.read_u32()?;
+                    let duration = streamer.read_u64()?;
                     if duration != u64::MAX {
                         movie.duration = Some(duration);
                     }
@@ -457,9 +457,9 @@ impl Reader {
                     if extends_child.r#type == MOVIE_EXTENDS_HEADER_BOX {
                         let full_box = Self::read_full_box_header(streamer)?;
                         if full_box.version == 0 {
-                            fragment_duration = Some(u64::from(streamer.read::<u32>()?));
+                            fragment_duration = Some(u64::from(streamer.read_u32()?));
                         } else if full_box.version == 1 {
-                            fragment_duration = Some(streamer.read::<u64>()?);
+                            fragment_duration = Some(streamer.read_u64()?);
                         } else {
                             return Err(DecoderError::corrupted(
                                 "Movie Extends Header box has an unsupported version",
@@ -467,12 +467,12 @@ impl Reader {
                         }
                     } else if extends_child.r#type == TRACK_EXTENDS_BOX {
                         Self::read_full_box_header(streamer)?;
-                        let track_id = streamer.read::<u32>()?;
+                        let track_id = streamer.read_u32()?;
                         let defaults = TrackFragmentSampleDefaults {
-                            sample_description_index: streamer.read::<u32>()?,
-                            sample_duration: streamer.read::<u32>()?,
-                            sample_size: streamer.read::<u32>()?,
-                            sample_flags: streamer.read::<u32>()?,
+                            sample_description_index: streamer.read_u32()?,
+                            sample_duration: streamer.read_u32()?,
+                            sample_size: streamer.read_u32()?,
+                            sample_flags: streamer.read_u32()?,
                         };
                         decoder_try_alloc!(track_extends_defaults.try_reserve(1));
                         track_extends_defaults.insert(track_id, defaults);
@@ -523,7 +523,7 @@ impl Reader {
                 } else {
                     return Err(DecoderError::corrupted("Track Header box has an unsupported version"));
                 }
-                track.track_id = streamer.read::<u32>()?;
+                track.track_id = streamer.read_u32()?;
                 found_track_header = true;
             } else if child.r#type == EDIT_BOX {
                 Self::parse_child_boxes(streamer, child, IsTopLevel::No, |streamer, edit_child| {
@@ -563,7 +563,7 @@ impl Reader {
             return Err(DecoderError::corrupted("Edit List box has an unsupported version"));
         }
 
-        let entry_count = streamer.read::<u32>()?;
+        let entry_count = streamer.read_u32()?;
         let entry_size: usize = if full_box.version == 0 { 12 } else { 20 };
         let end = header.end_position().unwrap();
         if streamer.position() > end
@@ -579,12 +579,12 @@ impl Reader {
             // segment_duration
             streamer.skip(if full_box.version == 0 { 4 } else { 8 })?;
             let media_time: i64 = if full_box.version == 0 {
-                i64::from(streamer.read::<i32>()?)
+                i64::from(streamer.read_i32()?)
             } else {
-                streamer.read::<i64>()?
+                streamer.read_i64()?
             };
-            let media_rate_integer = streamer.read::<i16>()?;
-            let media_rate_fraction = streamer.read::<i16>()?;
+            let media_rate_integer = streamer.read_i16()?;
+            let media_rate_fraction = streamer.read_i16()?;
             if media_rate_integer != 1 || media_rate_fraction != 0 {
                 return Err(DecoderError::with_description(
                     DecoderErrorCategory::NotImplemented,
@@ -608,16 +608,16 @@ impl Reader {
                 if full_box.version == 0 {
                     // creation_time and modification_time
                     streamer.skip(8)?;
-                    track.timescale = streamer.read::<u32>()?;
-                    let duration = streamer.read::<u32>()?;
+                    track.timescale = streamer.read_u32()?;
+                    let duration = streamer.read_u32()?;
                     if duration != u32::MAX {
                         track.duration = Some(u64::from(duration));
                     }
                 } else if full_box.version == 1 {
                     // creation_time and modification_time
                     streamer.skip(16)?;
-                    track.timescale = streamer.read::<u32>()?;
-                    let duration = streamer.read::<u64>()?;
+                    track.timescale = streamer.read_u32()?;
+                    let duration = streamer.read_u64()?;
                     if duration != u64::MAX {
                         track.duration = Some(duration);
                     }
@@ -629,7 +629,7 @@ impl Reader {
                 }
 
                 // The language uses three packed five-bit characters, each offset from 0x60.
-                let packed_language = streamer.read::<u16>()?;
+                let packed_language = streamer.read_u16()?;
                 let mut language = String::new();
                 let mut language_is_valid = true;
                 for index in 0..3u32 {
@@ -675,7 +675,7 @@ impl Reader {
             }
 
             Self::read_full_box_header(streamer)?;
-            let entry_count = streamer.read::<u32>()?;
+            let entry_count = streamer.read_u32()?;
             let child_end = child.end_position().unwrap();
             for _ in 0..entry_count {
                 if streamer.position() >= child_end {
@@ -742,7 +742,7 @@ impl Reader {
                     return Err(DecoderError::corrupted("Duplicate sample table"));
                 }
                 let mut sizes = SampleSizes::default();
-                let size_field = streamer.read::<u32>()?;
+                let size_field = streamer.read_u32()?;
                 let mut bits_per_entry: u8 = 32;
                 if child.r#type == SAMPLE_SIZE_BOX {
                     sizes.default_size = size_field;
@@ -752,21 +752,21 @@ impl Reader {
                         return Err(DecoderError::corrupted("Invalid compact sample size width"));
                     }
                 }
-                sizes.sample_count = streamer.read::<u32>()?;
+                sizes.sample_count = streamer.read_u32()?;
                 if sizes.default_size == 0 {
                     validate_sample_table_entries(streamer, child, sizes.sample_count, bits_per_entry)?;
                     decoder_try_alloc!(sizes.sizes.try_reserve_exact(sizes.sample_count as usize));
                     let mut packed_sizes: u8 = 0;
                     for index in 0..sizes.sample_count {
                         let size: u32 = if bits_per_entry == 32 {
-                            streamer.read::<u32>()?
+                            streamer.read_u32()?
                         } else if bits_per_entry == 16 {
-                            u32::from(streamer.read::<u16>()?)
+                            u32::from(streamer.read_u16()?)
                         } else if bits_per_entry == 8 {
-                            u32::from(streamer.read::<u8>()?)
+                            u32::from(streamer.read_u8()?)
                         } else {
                             if index.is_multiple_of(2) {
-                                packed_sizes = streamer.read::<u8>()?;
+                                packed_sizes = streamer.read_u8()?;
                             }
                             u32::from(
                                 (if index.is_multiple_of(2) {
@@ -783,12 +783,12 @@ impl Reader {
                 return Ok(IterationDecision::Continue);
             }
 
-            let count = streamer.read::<u32>()?;
+            let count = streamer.read_u32()?;
             if child.r#type == TIME_TO_SAMPLE_BOX {
                 read_sample_table_entries(streamer, child, &mut tables.time_to_sample, count, 64, |streamer| {
                     Ok(TimeToSampleEntry {
-                        sample_count: streamer.read::<u32>()?,
-                        sample_delta: streamer.read::<u32>()?,
+                        sample_count: streamer.read_u32()?,
+                        sample_delta: streamer.read_u32()?,
                     })
                 })?;
             } else if child.r#type == COMPOSITION_OFFSET_BOX {
@@ -799,11 +799,11 @@ impl Reader {
                     count,
                     64,
                     |streamer| {
-                        let sample_count = streamer.read::<u32>()?;
+                        let sample_count = streamer.read_u32()?;
                         // AD-HOC: ISO/IEC 14496-12 makes version 0 offsets unsigned, but muxers write negative offsets
                         //         into version 0 boxes too, which would put those samples over two billion ticks late.
                         //         So, read the offsets of either version as signed.
-                        let offset = i64::from(streamer.read::<i32>()?);
+                        let offset = i64::from(streamer.read_i32()?);
                         Ok(CompositionOffsetEntry {
                             sample_count,
                             sample_offset: offset,
@@ -813,9 +813,9 @@ impl Reader {
             } else if child.r#type == SAMPLE_TO_CHUNK_BOX {
                 read_sample_table_entries(streamer, child, &mut tables.sample_to_chunk, count, 96, |streamer| {
                     Ok(SampleToChunkEntry {
-                        first_chunk: streamer.read::<u32>()?,
-                        samples_per_chunk: streamer.read::<u32>()?,
-                        sample_description_index: streamer.read::<u32>()?,
+                        first_chunk: streamer.read_u32()?,
+                        samples_per_chunk: streamer.read_u32()?,
+                        sample_description_index: streamer.read_u32()?,
                     })
                 })?;
             } else if matches!(child.r#type, CHUNK_OFFSET_BOX | CHUNK_LARGE_OFFSET_BOX) {
@@ -828,15 +828,15 @@ impl Reader {
                     if large { 64 } else { 32 },
                     |streamer| {
                         if large {
-                            streamer.read::<u64>()
+                            streamer.read_u64()
                         } else {
-                            Ok(u64::from(streamer.read::<u32>()?))
+                            Ok(u64::from(streamer.read_u32()?))
                         }
                     },
                 )?;
             } else {
                 read_sample_table_entries(streamer, child, &mut tables.sync_samples, count, 32, |streamer| {
-                    streamer.read::<u32>()
+                    streamer.read_u32()
                 })?;
             }
             if matches!(
@@ -855,7 +855,7 @@ impl Reader {
         handler_type: HandlerType,
     ) -> DecoderErrorOr<Vec<SampleEntry>> {
         Self::read_full_box_header(streamer)?;
-        let entry_count = streamer.read::<u32>()?;
+        let entry_count = streamer.read_u32()?;
         let end = header.end_position().unwrap();
         if streamer.position() > end {
             return Err(DecoderError::corrupted(
@@ -907,22 +907,22 @@ impl Reader {
             // pre_defined, reserved, pre_defined
             streamer.skip(2 + 2 + 12)?;
             let mut video = VideoSampleData {
-                width: streamer.read::<u16>()?,
+                width: streamer.read_u16()?,
                 ..VideoSampleData::default()
             };
-            video.height = streamer.read::<u16>()?;
+            video.height = streamer.read_u16()?;
             // horizresolution, vertresolution, reserved, frame_count, compressorname, depth, pre_defined
             streamer.skip(4 + 4 + 4 + 2 + 32 + 2 + 2)?;
             entry.video = Some(video);
         } else if handler_type == HandlerType::Audio {
-            let version = streamer.read::<u16>()?;
+            let version = streamer.read_u16()?;
             // reserved
             streamer.skip(6)?;
             let mut audio = AudioSampleData {
-                channel_count: streamer.read::<u16>()?,
+                channel_count: streamer.read_u16()?,
                 ..AudioSampleData::default()
             };
-            audio.bits_per_sample = streamer.read::<u16>()?;
+            audio.bits_per_sample = streamer.read_u16()?;
             // pre_defined, reserved
             streamer.skip(2 + 2)?;
             audio.sample_rate = streamer.read_fixed_point_16_16()? as u32;
@@ -932,11 +932,11 @@ impl Reader {
                 streamer.skip(16)?;
                 entry.audio = Some(audio);
             } else if version == 2 {
-                let sample_entry_fields_size = streamer.read::<u32>()?;
-                let sample_rate = f64::from_bits(streamer.read::<u64>()?);
-                let channel_count = streamer.read::<u32>()?;
+                let sample_entry_fields_size = streamer.read_u32()?;
+                let sample_rate = f64::from_bits(streamer.read_u64()?);
+                let channel_count = streamer.read_u32()?;
                 streamer.skip(4)?;
-                let bits_per_sample = streamer.read::<u32>()?;
+                let bits_per_sample = streamer.read_u32()?;
                 streamer.skip(12)?;
 
                 if !sample_rate.is_finite() || sample_rate < 0.0 || sample_rate > f64::from(u32::MAX) {
@@ -1070,8 +1070,8 @@ impl Reader {
                     return Ok(IterationDecision::Continue);
                 }
                 let read_chromaticity = |streamer: &mut Streamer<'_>| -> DecoderErrorOr<Chromaticity> {
-                    let x = streamer.read::<u16>()?;
-                    let y = streamer.read::<u16>()?;
+                    let x = streamer.read_u16()?;
+                    let y = streamer.read_u16()?;
                     Ok(Chromaticity {
                         x: f32::from(x) * 0.00002f32,
                         y: f32::from(y) * 0.00002f32,
@@ -1082,8 +1082,8 @@ impl Reader {
                     blue: read_chromaticity(streamer)?,
                     red: read_chromaticity(streamer)?,
                     white_point: read_chromaticity(streamer)?,
-                    maximum_luminance: streamer.read::<u32>()? as f32 * 0.0001f32,
-                    minimum_luminance: streamer.read::<u32>()? as f32 * 0.0001f32,
+                    maximum_luminance: streamer.read_u32()? as f32 * 0.0001f32,
+                    minimum_luminance: streamer.read_u32()? as f32 * 0.0001f32,
                 };
                 video.mastering_display_color_volume = Some(volume);
             } else if child.r#type == CONTENT_LIGHT_LEVEL_BOX
@@ -1094,17 +1094,17 @@ impl Reader {
                     return Ok(IterationDecision::Continue);
                 }
                 video.content_light_level_information = Some(ContentLightLevelInformation {
-                    maximum_content_light_level: streamer.read::<u16>()?,
-                    maximum_frame_average_light_level: streamer.read::<u16>()?,
+                    maximum_content_light_level: streamer.read_u16()?,
+                    maximum_frame_average_light_level: streamer.read_u16()?,
                 });
             } else if child.r#type == COLOUR_INFORMATION_BOX
                 && entry.video.is_some()
                 && streamer.read_four_cc()? == NCLX_COLOUR_TYPE
             {
-                let colour_primaries = streamer.read::<u16>()?;
-                let transfer_characteristics = streamer.read::<u16>()?;
-                let matrix_coefficients = streamer.read::<u16>()?;
-                let is_full_range = (streamer.read::<u8>()? & 0x80) != 0;
+                let colour_primaries = streamer.read_u16()?;
+                let transfer_characteristics = streamer.read_u16()?;
+                let matrix_coefficients = streamer.read_u16()?;
+                let is_full_range = (streamer.read_u8()? & 0x80) != 0;
                 color_from_colour_information_box = Some(CodingIndependentCodePoints::new(
                     color_primaries_from_code_point(colour_primaries.into()),
                     transfer_characteristics_from_code_point(transfer_characteristics.into()),
@@ -1139,7 +1139,7 @@ impl Reader {
     ) -> DecoderErrorOr<Box<[u8]>> {
         Self::read_full_box_header(streamer)?;
 
-        if streamer.read::<u8>()? != ELEMENTARY_STREAM_DESCRIPTOR_TAG {
+        if streamer.read_u8()? != ELEMENTARY_STREAM_DESCRIPTOR_TAG {
             return Err(DecoderError::corrupted(
                 "Elementary stream descriptor box contains no ES_Descriptor",
             ));
@@ -1147,7 +1147,7 @@ impl Reader {
         read_descriptor_size(streamer)?;
         // ES_ID
         streamer.skip(2)?;
-        let flags = streamer.read::<u8>()?;
+        let flags = streamer.read_u8()?;
         if (flags & 0x80) != 0 {
             // dependsOn_ES_ID
             streamer.skip(2)?;
@@ -1155,7 +1155,7 @@ impl Reader {
         let end = header.end_position().unwrap();
         if (flags & 0x40) != 0 {
             // URLlength
-            let url_length = streamer.read::<u8>()?;
+            let url_length = streamer.read_u8()?;
             if streamer.position().wrapping_add(usize::from(url_length)) > end {
                 return Err(DecoderError::corrupted(
                     "ES_Descriptor's URL extends past the end of its box",
@@ -1169,18 +1169,18 @@ impl Reader {
             streamer.skip(2)?;
         }
 
-        if streamer.read::<u8>()? != DECODER_CONFIGURATION_DESCRIPTOR_TAG {
+        if streamer.read_u8()? != DECODER_CONFIGURATION_DESCRIPTOR_TAG {
             return Err(DecoderError::corrupted(
                 "ES_Descriptor contains no DecoderConfigDescriptor",
             ));
         }
         read_descriptor_size(streamer)?;
-        *object_type_indication = streamer.read::<u8>()?;
+        *object_type_indication = streamer.read_u8()?;
         *codec_id = codec_id_from_object_type_indication(*object_type_indication);
         // streamType, upStream and reserved, bufferSizeDB, maxBitrate, avgBitrate
         streamer.skip(1 + 3 + 4 + 4)?;
 
-        if streamer.position() >= end || streamer.read::<u8>()? != DECODER_SPECIFIC_INFO_TAG {
+        if streamer.position() >= end || streamer.read_u8()? != DECODER_SPECIFIC_INFO_TAG {
             return Ok(Box::default());
         }
         let size = read_descriptor_size(streamer)? as usize;
@@ -1218,7 +1218,7 @@ impl Reader {
                 }
                 let full_box = Self::read_full_box_header(streamer)?;
                 if full_box.version == 0 {
-                    fragment.sequence_number = streamer.read::<u32>()?;
+                    fragment.sequence_number = streamer.read_u32()?;
                 } else {
                     return Err(DecoderError::corrupted(
                         "Movie Fragment Header box has an unsupported version",
@@ -1294,7 +1294,7 @@ impl Reader {
                 }
                 let full_box = Self::read_full_box_header(streamer)?;
                 if full_box.version == 0 {
-                    track_id = streamer.read::<u32>()?;
+                    track_id = streamer.read_u32()?;
                 } else {
                     return Err(DecoderError::corrupted(
                         "Track Fragment Header box has an unsupported version",
@@ -1325,7 +1325,7 @@ impl Reader {
 
                 if has_base_data_offset {
                     addressing.any_track_fragment_has_base_data_offset = true;
-                    base_data_position = streamer.read::<u64>()? as usize;
+                    base_data_position = streamer.read_u64()? as usize;
                 } else if default_base_is_movie_fragment || is_first_track_fragment {
                     base_data_position = addressing.movie_fragment_position;
                 } else {
@@ -1334,16 +1334,16 @@ impl Reader {
                 next_track_run_position = base_data_position;
 
                 if (full_box.flags & TRACK_FRAGMENT_SAMPLE_DESCRIPTION_INDEX_PRESENT) != 0 {
-                    defaults.sample_description_index = streamer.read::<u32>()?;
+                    defaults.sample_description_index = streamer.read_u32()?;
                 }
                 if (full_box.flags & TRACK_FRAGMENT_DEFAULT_SAMPLE_DURATION_PRESENT) != 0 {
-                    defaults.sample_duration = streamer.read::<u32>()?;
+                    defaults.sample_duration = streamer.read_u32()?;
                 }
                 if (full_box.flags & TRACK_FRAGMENT_DEFAULT_SAMPLE_SIZE_PRESENT) != 0 {
-                    defaults.sample_size = streamer.read::<u32>()?;
+                    defaults.sample_size = streamer.read_u32()?;
                 }
                 if (full_box.flags & TRACK_FRAGMENT_DEFAULT_SAMPLE_FLAGS_PRESENT) != 0 {
-                    defaults.sample_flags = streamer.read::<u32>()?;
+                    defaults.sample_flags = streamer.read_u32()?;
                 }
                 if defaults.sample_description_index == 0
                     || defaults.sample_description_index as usize > context.sample_description_count
@@ -1367,11 +1367,11 @@ impl Reader {
                 }
                 let full_box = Self::read_full_box_header(streamer)?;
                 let base_media_decode_time: i64 = if full_box.version == 0 {
-                    i64::from(streamer.read::<u32>()?)
+                    i64::from(streamer.read_u32()?)
                 } else if full_box.version == 1 {
                     // AD-HOC: This field is supposed to be unsigned, but FFmpeg's MP4 encoder (movenc.c) writes it as
                     //         signed.
-                    streamer.read::<u64>()? as i64
+                    streamer.read_u64()? as i64
                 } else {
                     return Err(DecoderError::corrupted(
                         "Track Fragment Decode Time box has an unsupported version",
@@ -1395,7 +1395,7 @@ impl Reader {
                 {
                     return Err(DecoderError::corrupted("Track Run box has conflicting sample flags"));
                 }
-                let sample_count = streamer.read::<u32>()?;
+                let sample_count = streamer.read_u32()?;
 
                 let has_data_offset = (full_box.flags & TRACK_RUN_DATA_OFFSET_PRESENT) != 0;
                 if is_first_track_run {
@@ -1405,7 +1405,7 @@ impl Reader {
 
                 let mut track_run_position = next_track_run_position;
                 if has_data_offset {
-                    let data_offset = streamer.read::<i32>()?;
+                    let data_offset = streamer.read_i32()?;
                     if data_offset < 0 {
                         let magnitude = i64::from(data_offset).wrapping_neg() as u64;
                         if magnitude > base_data_position as u64 {
@@ -1424,7 +1424,7 @@ impl Reader {
 
                 let mut first_sample_flags: Option<u32> = None;
                 if (full_box.flags & TRACK_RUN_FIRST_SAMPLE_FLAGS_PRESENT) != 0 {
-                    first_sample_flags = Some(streamer.read::<u32>()?);
+                    first_sample_flags = Some(streamer.read_u32()?);
                 }
 
                 let track_run_end = child.end_position().unwrap();
@@ -1495,21 +1495,21 @@ impl Reader {
                     for _ in 0..sample_count {
                         let mut duration = defaults.sample_duration;
                         if has_sample_durations {
-                            duration = streamer.read::<u32>()?;
+                            duration = streamer.read_u32()?;
                             run.sample_durations.push(duration);
                         }
                         let mut size = defaults.sample_size;
                         if has_sample_sizes {
-                            size = streamer.read::<u32>()?;
+                            size = streamer.read_u32()?;
                             run.sample_sizes.push(size);
                         }
                         if has_sample_flags {
-                            run.sample_flags.push(streamer.read::<u32>()?);
+                            run.sample_flags.push(streamer.read_u32()?);
                         }
                         // AD-HOC: As in the Composition Offset box, read version 0 offsets as signed.
                         if has_composition_time_offsets {
                             run.sample_composition_time_offsets
-                                .push(i64::from(streamer.read::<i32>()?));
+                                .push(i64::from(streamer.read_i32()?));
                         }
                         total_data_size = total_data_size.wrapping_add(u64::from(size));
                         total_duration = total_duration.wrapping_add(u64::from(duration));
