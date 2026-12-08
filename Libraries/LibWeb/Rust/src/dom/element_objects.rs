@@ -740,6 +740,32 @@ pub(super) fn clone_element(
     ))
 }
 
+/// A new element of the class `class_id` with the node document `document`, named `name`, with the ELEMENT_* flags
+/// `flags` and the custom element state "uncustomized", as creating an element without a custom element definition makes
+/// it, where Rust makes the elements of the class whole. Otherwise none, and C++ makes the element.
+pub(crate) fn create_uncustomized_element_without_cxx_payload(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    class_id: NodeClassId,
+    name: &QualifiedNameImpl,
+    flags: u8,
+) -> Option<NodeRef> {
+    let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
+    // NB: C++ constructs the payload of an element of a class with one.
+    if index == u8::MAX || class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
+        return None;
+    }
+    let name = attributes::hold_qualified_name(name);
+    Some(create_element(
+        main_thread,
+        document,
+        usize::from(index),
+        name,
+        flags,
+        CUSTOM_ELEMENT_STATE_UNCUSTOMIZED,
+    ))
+}
+
 /// A new element of the class `class_id`, whose objects Rust defines, with the node document `document`, named `name`,
 /// with the ELEMENT_* flags `flags` and the custom element state `custom_element_state`, and otherwise as the
 /// constructors of the class make it, for DOM::allocate_element(), which constructs the payload of an element of a

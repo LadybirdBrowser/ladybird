@@ -1357,8 +1357,16 @@ struct FragmentFastPathBuilder {
     Vector<DOM::QualifiedName, 4> uncached_attribute_names {};
 };
 
+// The registry that the elements of the fragment fast path get, as Rust/src/html/fragment_fast_path.rs takes it.
+enum class FragmentFastPathRegistry : u8 {
+    None,
+    GlobalRegistryOfDocument,
+    Other,
+};
+
 extern "C" {
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&);
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&, FragmentFastPathRegistry&);
+DOM::QualifiedName::Impl const* web_html_fragment_fast_path_tag_interface(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name, DOM::NodeClassId&);
 DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name);
 DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder&, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached);
 void web_html_fragment_fast_path_release_uncached_attribute_names(FragmentFastPathBuilder&);
@@ -1366,20 +1374,24 @@ void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder&,
 void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
 }
 
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder)
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder, FragmentFastPathRegistry& registry)
 {
     if (builder.did_accept)
         builder.did_accept();
+    if (builder.new_element_registry.is_global_registry_of_document)
+        registry = FragmentFastPathRegistry::GlobalRegistryOfDocument;
+    else
+        registry = builder.new_element_registry.registry ? FragmentFastPathRegistry::Other : FragmentFastPathRegistry::None;
     // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
     return builder.document->shared_element_data_cache_for_parser();
 }
 
-DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
+static Optional<DOM::HTMLElementInterface> const& fragment_fast_path_tag_interface(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
 {
     if (tag_slot >= builder.tag_interfaces.size())
         builder.tag_interfaces.resize(tag_slot + 1);
     auto& tag_interface = builder.tag_interfaces[tag_slot];
-    if (!tag_interface.looked_up) [[unlikely]] {
+    if (!tag_interface.looked_up) {
         tag_interface.looked_up = true;
         // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless would get
         //     its definition looked up.
@@ -1387,9 +1399,24 @@ DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder
         if (!local_name.view().contains('-'))
             tag_interface.interface = DOM::html_element_interface_for(local_name);
     }
-    if (!tag_interface.interface.has_value()) [[unlikely]]
+    return tag_interface.interface;
+}
+
+DOM::QualifiedName::Impl const* web_html_fragment_fast_path_tag_interface(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw, DOM::NodeClassId& class_id)
+{
+    auto const& interface = fragment_fast_path_tag_interface(builder, tag_slot, local_name_raw);
+    if (!interface.has_value())
+        return nullptr;
+    class_id = interface->class_id;
+    return interface->qualified_name.identity();
+}
+
+DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
+{
+    auto const& tag_interface = fragment_fast_path_tag_interface(builder, tag_slot, local_name_raw);
+    if (!tag_interface.has_value()) [[unlikely]]
         return MUST(DOM::create_element(*builder.document, Utf16FlyString::from_raw(local_name_raw), Namespace::HTML, {}, {}, false, builder.registry)).ptr();
-    return DOM::create_uncustomized_html_element(*builder.document, *tag_interface.interface, builder.new_element_registry).ptr();
+    return DOM::create_uncustomized_html_element(*builder.document, *tag_interface, builder.new_element_registry).ptr();
 }
 
 DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder& builder, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached)
