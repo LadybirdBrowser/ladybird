@@ -50,7 +50,9 @@ DecoderErrorOr<u8> Streamer::read_octet()
 
 DecoderErrorOr<i16> Streamer::read_i16()
 {
-    return (TRY(read_octet()) << 8) | TRY(read_octet());
+    auto high_byte = TRY(read_octet());
+    auto low_byte = TRY(read_octet());
+    return static_cast<i16>((high_byte << 8) | low_byte);
 }
 
 DecoderErrorOr<u32> Streamer::read_element_id()
@@ -100,7 +102,7 @@ DecoderErrorOr<u64> Streamer::read_variable_size_integer()
         return DecoderError::corrupted("VINT is too large"sv);
 
     auto bytes_left = length;
-    auto result = length_byte & (0xFF >> length);
+    u64 result = length_byte & (0xFF >> length);
     while (--bytes_left > 0) {
         result <<= 8;
         result |= TRY(read_octet());

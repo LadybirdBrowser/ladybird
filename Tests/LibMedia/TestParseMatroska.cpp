@@ -165,7 +165,7 @@ enum class WithColorElement : u8 {
     WithNineByteMaximumContentLightLevel,
 };
 
-ByteBuffer make_matroska_with_av1_track(WithColorElement with_color_element, Function<void(ByteBuffer&)> const& append_cluster_contents = {})
+ByteBuffer make_matroska_with_av1_track(WithColorElement with_color_element, Function<void(ByteBuffer&)> const& append_cluster_contents = {}, u64 timestamp_scale = 1'000'000, Optional<double> duration = {})
 {
     ByteBuffer data;
     auto ebml_header = begin_ebml_master(data, Media::Matroska::EBML_MASTER_ELEMENT_ID);
@@ -175,7 +175,9 @@ ByteBuffer make_matroska_with_av1_track(WithColorElement with_color_element, Fun
 
     auto segment = begin_ebml_master(data, Media::Matroska::SEGMENT_ELEMENT_ID);
     auto info = begin_ebml_master(data, Media::Matroska::SEGMENT_INFORMATION_ELEMENT_ID);
-    append_ebml_uint(data, Media::Matroska::TIMESTAMP_SCALE_ID, 1000000);
+    append_ebml_uint(data, Media::Matroska::TIMESTAMP_SCALE_ID, timestamp_scale);
+    if (duration.has_value())
+        append_ebml_float(data, Media::Matroska::DURATION_ID, duration.value());
     finish_ebml_master(data, info);
 
     auto tracks = begin_ebml_master(data, Media::Matroska::TRACK_ELEMENT_ID);
@@ -632,6 +634,16 @@ TEST_CASE(streamer_read_variable_size_integer)
     // 0x10 0x00 0x01 0x00 → data=256
     streamer = streamer_from_bytes("\x10\x00\x01\x00"sv.bytes());
     EXPECT_EQ(MUST(streamer.read_variable_size_integer()), 256u);
+
+    // 5-byte VINT: 35 data bits
+    // 0x09 0x00 0x00 0x00 0x00 → data=2^32
+    streamer = streamer_from_bytes("\x09\x00\x00\x00\x00"sv.bytes());
+    EXPECT_EQ(MUST(streamer.read_variable_size_integer()), 0x1'0000'0000u);
+
+    // 8-byte VINT: 56 data bits
+    // 0x01 0xFF 0xFF 0xFF 0xFF 0xFF 0xFF 0xFF → data=2^56-1 (max for 8-byte)
+    streamer = streamer_from_bytes("\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF"sv.bytes());
+    EXPECT_EQ(MUST(streamer.read_variable_size_integer()), 0xFF'FFFF'FFFF'FFFFu);
 
     // Invalid: leading byte 0x00
     streamer = streamer_from_bytes("\x00"sv.bytes());
@@ -1598,4 +1610,44 @@ TEST_CASE(codec_private_data_past_the_codec_configuration_limit_is_corrupted)
     auto result = parse_track_entry(make_track_entry_with_element_of_size(Media::Matroska::TRACK_CODEC_PRIVATE_ID, Media::MAX_CODEC_CONFIGURATION_SIZE + 1));
     EXPECT(result.is_error());
     EXPECT_EQ(result.error().category(), Media::DecoderErrorCategory::Corrupted);
+}
+
+static void append_simple_block(ByteBuffer& data, i16 timestamp)
+{
+    // Track 1, the timestamp, the keyframe flag, and a temporal delimiter OBU as the frame.
+    Array<u8, 6> block { 0x81, static_cast<u8>(timestamp >> 8), static_cast<u8>(timestamp & 0xff), 0x80, 0x12, 0x00 };
+    append_ebml_binary(data, Media::Matroska::SIMPLE_BLOCK_ID, block);
+}
+
+TEST_CASE(block_timestamps_saturate_when_the_timestamp_scale_overflows_them)
+{
+    Function<void(ByteBuffer&)> append_cluster_contents = [](ByteBuffer& data) {
+        append_simple_block(data, NumericLimits<i16>::min());
+        append_simple_block(data, 4);
+    };
+    auto data = make_matroska_with_av1_track(WithColorElement::No, append_cluster_contents, 1ull << 62);
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(data);
+    auto reader = MUST(Media::Matroska::Reader::from_stream(stream->create_cursor()));
+    auto iterator = MUST(reader.create_sample_iterator(stream->create_cursor(), 1));
+
+    auto first_block = MUST(iterator.next_block());
+    EXPECT_EQ(first_block.timestamp().value(), AK::Duration::from_nanoseconds(NumericLimits<i64>::min()));
+    auto second_block = MUST(iterator.next_block());
+    EXPECT_EQ(second_block.timestamp().value(), AK::Duration::from_nanoseconds(NumericLimits<i64>::max()));
+}
+
+TEST_CASE(segment_duration_is_truncated_to_nanoseconds_and_ignored_when_nan)
+{
+    auto parse_duration = [](double duration) {
+        auto data = make_matroska_with_av1_track(WithColorElement::No, {}, 1'000'000, duration);
+        auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(data);
+        auto reader = MUST(Media::Matroska::Reader::from_stream(stream->create_cursor()));
+        return reader.duration();
+    };
+
+    EXPECT_EQ(parse_duration(1.0000019), AK::Duration::from_nanoseconds(1'000'001));
+    EXPECT_EQ(parse_duration(-1.0000019), AK::Duration::from_nanoseconds(-1'000'001));
+    EXPECT_EQ(parse_duration(1e300), AK::Duration::from_nanoseconds(NumericLimits<i64>::max()));
+    EXPECT_EQ(parse_duration(-1e300), AK::Duration::from_nanoseconds(NumericLimits<i64>::min()));
+    EXPECT(!parse_duration(AK::NaN<double>).has_value());
 }
