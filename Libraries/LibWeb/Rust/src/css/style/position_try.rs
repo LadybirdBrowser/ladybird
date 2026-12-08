@@ -847,20 +847,38 @@ impl RetainedState {
         let store = custom_property_store(Some(node));
         let inheritance_store = custom_property_store(self.projection.inheritance_parent(node));
         for declaration in declarations.properties() {
+            let mut property = declaration.property_id;
             let mut value = RetainedStyleValueData::from_arc(declaration.value.clone());
+            // https://drafts.csswg.org/css-values-5/#pending-substitution-value
+            // NB: The longhand of a shorthand written with an arbitrary substitution function takes its part of the
+            //     written shorthand's value once that substitutes. A nested shorthand's longhands pend the nested
+            //     shorthand's pending value in turn.
+            let pending_longhand = matches!(value.optional_data(), Some(StyleValueData::PendingSubstitution { .. }))
+                .then_some(declaration.property_id);
+            while let Some(StyleValueData::PendingSubstitution {
+                original_shorthand,
+                original_shorthand_value,
+            }) = value.optional_data()
+            {
+                property = *original_shorthand;
+                value = original_shorthand_value.clone_retained();
+            }
             if matches!(value.optional_data(), Some(StyleValueData::Unresolved { .. })) {
                 value = self.substitute_keyframe_value(
                     node,
                     None,
                     store,
                     inheritance_store,
-                    declaration.property_id,
+                    property,
                     &[],
                     &value,
                     &std::cell::RefCell::new(None),
                 );
             }
-            expand_shorthands_with(declaration.property_id, &value, false, &mut |longhand, data, _| {
+            expand_shorthands_with(property, &value, false, &mut |longhand, data, _| {
+                if pending_longhand.is_some_and(|pending_longhand| pending_longhand != longhand) {
+                    return;
+                }
                 let longhand = map_logical_alias_to_physical(longhand, own.writing_mode, own.direction);
                 if !ACCEPTED_POSITION_TRY_LONGHANDS.contains(&longhand) {
                     return;
