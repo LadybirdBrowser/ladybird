@@ -75,7 +75,7 @@ public:
     static GC::Ref<HTMLParser> create_for_scripting(DOM::Document&);
     static GC::Ref<HTMLParser> create_with_open_input_stream(DOM::Document&, EncodingConfidence = EncodingConfidence::Irrelevant);
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type = {});
-    static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding);
+    static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
     static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16View input, ParserScriptingMode, Utf16View encoding);
 
     enum class StopAtInsertionPoint {
@@ -174,17 +174,19 @@ private:
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
     static Badge<HTMLParser> badge() { return {}; }
 
-    enum class ScriptCreatedParser {
-        No,
-        Yes,
+    enum class Kind : u8 {
+        // A parser of the document whose input stream holds the input.
+        WithInput,
+        // A parser of the document whose input stream is open, and empty.
+        WithOpenInputStream,
+        // As WithOpenInputStream, for a script-created parser.
+        ScriptCreated,
+        // A parser for the HTML fragment parsing algorithm whose input stream holds the input, which is not the
+        // document's parser.
+        Fragment,
     };
 
-    HTMLParser(DOM::Document&, ParserScriptingMode, StringView input, StringView encoding, EncodingConfidence);
-    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16String input, StringView encoding, EncodingConfidence);
-    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input, Utf16View encoding, EncodingConfidence);
-    // Creates a parser for the HTML fragment parsing algorithm.
-    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input);
-    HTMLParser(DOM::Document&, ParserScriptingMode, ScriptCreatedParser, EncodingConfidence);
+    HTMLParser(DOM::Document&, ParserScriptingMode, Kind, Utf16String input, EncodingConfidence);
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
