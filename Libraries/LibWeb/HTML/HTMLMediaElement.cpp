@@ -244,6 +244,7 @@ struct HTMLMediaElement::RemoteFetchData {
     GC::Ptr<GC::Function<void(Utf16String)>> failure_callback;
     bool accepts_byte_ranges { false };
     u64 offset { 0 };
+    Optional<u64> resource_length;
     bool resource_was_complete { false };
     bool download_is_suspended { false };
     bool may_suspend_after_first_frame { true };
@@ -1659,14 +1660,26 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
         //    and if all of the data is available to the user agent without network access, then, the user agent must move on to the final step below.
         //    This might never happen, e.g. when streaming an infinite resource such as web radio, or if the resource is longer than the user agent's
         //    ability to cache data.
-        auto process_end_of_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), fetch_generation), [](auto& weak_self, auto& fetch_generation) {
+        auto response_is_partial = response->status() == 206;
+        auto process_end_of_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), first_byte, fetch_generation, response_is_partial), [](auto& weak_self, auto& first_byte, auto& fetch_generation, auto& response_is_partial) {
             if (!weak_self)
                 return;
             if (fetch_generation != weak_self->m_current_fetch_generation)
                 return;
 
-            weak_self->m_remote_fetch_data->fetch_controller = nullptr;
-            weak_self->m_remote_fetch_data->stream->close();
+            auto& fetch_data = weak_self->m_remote_fetch_data;
+            fetch_data->fetch_controller = nullptr;
+
+            // AD-HOC: A server may send only part of the range that was requested, and leave the client to request the
+            //         rest (RFC 9110, section 15.3.7).
+            auto received_data = fetch_data->offset > first_byte;
+            auto reached_resource_end = fetch_data->resource_length.has_value() && fetch_data->offset >= fetch_data->resource_length.value();
+            if (response_is_partial && received_data && !reached_resource_end) {
+                weak_self->run_remote_mode_resource_fetch_steps(fetch_data->offset, ++weak_self->m_current_fetch_generation);
+                return;
+            }
+
+            fetch_data->stream->close();
         });
 
         // 5. Otherwise, incrementally read response's body given updateMedia, processEndOfMedia, an empty algorithm, and global.
@@ -1911,8 +1924,10 @@ Optional<Utf16String> HTMLMediaElement::verify_response_or_get_failure_reason(GC
         return Utf16String::formatted("Content-Range does not begin at the requested byte {}: {}", first_byte, internal_response->header_list()->get("Content-Range"sv));
 
     m_remote_fetch_data->offset = content_range.first_byte_pos;
-    if (content_range.complete_length.has_value())
+    if (content_range.complete_length.has_value()) {
+        m_remote_fetch_data->resource_length = content_range.complete_length.value();
         m_remote_fetch_data->stream->set_expected_size(content_range.complete_length.value());
+    }
 
     return {};
 }
@@ -1956,6 +1971,8 @@ void HTMLMediaElement::handle_data_request(Optional<u64> offset)
             fetch_controller->stop_fetch();
             fetch_controller = nullptr;
         }
+        // Tasks that the stopped fetch already queued must not continue it.
+        m_current_fetch_generation++;
         return;
     }
 
