@@ -1,0 +1,11 @@
+Ladybird now places a fieldset’s rendered legend by its justify-self
+(what align maps to), and otherwise by its inherited text-align, with
+auto margins taking precedence. Run headless, Chrome 158 renders the
+test (align center, right and left, in both directions; text-align
+center and right; align overriding text-align) the same as its
+auto-margin reference, and so does WebKit 26.5. Firefox 151 centers a
+legend for align=center but not for its fieldset’s text-align: center,
+so the text-align part follows Chrome and WebKit. Blink’s
+ComputeLegendBlockAlignment(), in fieldset_layout_algorithm.cc, reads
+the auto margins first and then the legend’s text-align: left, right
+and center, with anything else at the start.
