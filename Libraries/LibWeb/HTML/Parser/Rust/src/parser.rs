@@ -4814,7 +4814,8 @@ impl TreeBuilder {
                 // 5. If node is not in the list of active formatting elements,
                 let Some(active_index) = active_index else {
                     // then remove node from the stack of open elements and continue.
-                    self.stack_of_open_elements.remove(node_index);
+                    let node = self.stack_of_open_elements.remove(node_index);
+                    self.handle_element_popped(&node);
                     continue;
                 };
 
