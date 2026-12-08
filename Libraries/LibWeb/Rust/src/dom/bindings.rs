@@ -92,7 +92,6 @@ pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
 pub use super::node_mixins::NodesOrStringsMethod;
 use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
-use super::node_objects::DOM_IMPLEMENTATION_DOCUMENT_OFFSET;
 use super::node_objects::create_attr;
 use super::node_objects::create_cdata_section as node_objects_create_cdata_section;
 use super::node_objects::create_comment as node_objects_create_comment;
@@ -1217,25 +1216,6 @@ pub unsafe fn html_all_collection_indexed_or_named<'a>(
         AllNamedElements::None => AllIndexedOrNamed::None,
         AllNamedElements::One(element) => AllIndexedOrNamed::One(cell_of(root, element)),
         AllNamedElements::Many => AllIndexedOrNamed::Many,
-    }
-}
-
-/// The associated document of the DOMImplementation whose cell starts at `implementation`.
-/// https://dom.spec.whatwg.org/#interface-domimplementation
-///
-/// # Safety
-///
-/// `implementation` must be the start of the cell of a live DOMImplementation.
-#[inline(always)]
-pub unsafe fn dom_implementation_document<'a>(implementation: NonNull<c_void>) -> &'a NodeCell {
-    // SAFETY: A DOMImplementation holds a pointer to its associated document DOM_IMPLEMENTATION_DOCUMENT_OFFSET bytes
-    //         into its cell, which keeps the document alive, and the caller passes a live one.
-    unsafe {
-        &**implementation
-            .as_ptr()
-            .cast_const()
-            .byte_add(DOM_IMPLEMENTATION_DOCUMENT_OFFSET)
-            .cast::<*const NodeCell>()
     }
 }
 

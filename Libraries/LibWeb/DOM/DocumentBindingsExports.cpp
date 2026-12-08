@@ -5,6 +5,7 @@
  */
 
 #include <AK/Utf16String.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/DOMImplementation.h>
@@ -90,6 +91,8 @@ bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr ur
 void web_dom_document_run(Document*, DocumentSteps);
 void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
+void web_dom_document_set_content_type(Document*, FlatPtr content_type);
+void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
 
 FlatPtr web_dom_document_string(Document* document, DocumentString which)
 {
@@ -224,6 +227,16 @@ void web_dom_document_exit_fullscreen(Document* document, WebIDL::Promise* promi
 void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)
 {
     document->exit_picture_in_picture(*promise);
+}
+
+void web_dom_document_set_content_type(Document* document, FlatPtr content_type)
+{
+    document->set_content_type(Utf16FlyString { Utf16String::from_raw(content_type) });
+}
+
+void web_dom_document_set_origin(Document* document, URL::FFI::FfiOrigin const* origin)
+{
+    document->set_origin(URL::RustIntegration::origin_from_ffi(*origin));
 }
 }
 

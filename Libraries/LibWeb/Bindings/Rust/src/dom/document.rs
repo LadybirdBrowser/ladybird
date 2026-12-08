@@ -24,6 +24,7 @@ use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::document_or_shadow_root::{NodeCollection, node_collection};
+use super::dom_implementation::DOMImplementation;
 use super::fragment_directive::FragmentDirective;
 use super::node::node_of;
 pub(crate) use super::node::{
@@ -103,6 +104,8 @@ unsafe extern "C" {
         html: usize,
         configuration: Option<Box<SanitizerConfiguration>>,
     );
+    fn web_dom_document_set_content_type(document: *mut c_void, content_type: usize);
+    fn web_dom_document_set_origin(document: *mut c_void, origin: *const FfiOrigin);
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -216,6 +219,11 @@ impl CppDocument {
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
     }
 
+    pub(crate) fn node(&self) -> DomNode {
+        // SAFETY: The Document is live.
+        unsafe { DomNode::from_ptr(self.0.as_ptr()) }.expect("a CppDocument holds a Document")
+    }
+
     pub(crate) fn downgrade(&self, vm: &Vm) -> WeakCppDocument {
         WeakCppDocument(WeakCppCell::new(vm, &self.0))
     }
@@ -251,6 +259,21 @@ impl CppDocument {
         // SAFETY: The Document is live, and the origin outlives the call.
         unsafe { web_bindings_document_origin(self.0.as_ptr(), (&raw mut origin).cast(), on_origin) };
         origin.expect("LibWeb lends the origin")
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-origin
+    pub(crate) fn set_origin(&self, origin: &Origin) {
+        // SAFETY: The Document is live, and the origin is lent for the call.
+        FfiOrigin::with_origin(origin, |origin| unsafe {
+            web_dom_document_set_origin(self.0.as_ptr(), origin);
+        });
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-content-type
+    pub(crate) fn set_content_type(&self, content_type: &str) {
+        let content_type = Utf16String::from_utf8(content_type);
+        // SAFETY: The Document is live, and the string is lent for the call.
+        unsafe { web_dom_document_set_content_type(self.0.as_ptr(), content_type.raw_identity()) };
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
@@ -1183,8 +1206,11 @@ fn set_document_string(this: &DomNode, which: DocumentSetString, value: &Utf16St
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-implementation
-pub(crate) fn implementation(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-    Ok(document_object(this, cx, DocumentObject::Implementation).expect("a document has a DOMImplementation"))
+pub(crate) fn implementation(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMImplementation>> {
+    // SAFETY: The node is a live document, which keeps its DOMImplementation.
+    let implementation = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Implementation) };
+    // SAFETY: LibWeb returns the cell of a live DOMImplementation.
+    Ok(unsafe { cell_from_abi(implementation) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode

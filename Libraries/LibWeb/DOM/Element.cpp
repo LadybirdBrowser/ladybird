@@ -724,27 +724,6 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
     document().page().client().page_did_request_hyperlink_download(settings.serialize(), url, proposed_filename, referrer_policy);
 }
 
-GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError error)
-{
-    switch (error) {
-    case ValidateAndExtractError::InvalidNamespacePrefix:
-        return WebIDL::InvalidCharacterError::create("Prefix not a valid namespace prefix."_utf16);
-    case ValidateAndExtractError::InvalidAttributeLocalName:
-        return WebIDL::InvalidCharacterError::create("Local name not a valid attribute local name."_utf16);
-    case ValidateAndExtractError::InvalidElementLocalName:
-        return WebIDL::InvalidCharacterError::create("Local name not a valid element local name."_utf16);
-    case ValidateAndExtractError::PrefixWithNullNamespace:
-        return WebIDL::NamespaceError::create("Prefix is non-null and namespace is null."_utf16);
-    case ValidateAndExtractError::XMLPrefixWithNonXMLNamespace:
-        return WebIDL::NamespaceError::create("Prefix is 'xml' and namespace is not the XML namespace."_utf16);
-    case ValidateAndExtractError::XMLNSPrefixWithNonXMLNSNamespace:
-        return WebIDL::NamespaceError::create("Either qualifiedName or prefix is 'xmlns' and namespace is not the XMLNS namespace."_utf16);
-    case ValidateAndExtractError::XMLNSNamespaceWithoutXMLNSPrefix:
-        return WebIDL::NamespaceError::create("Namespace is the XMLNS namespace and neither qualifiedName nor prefix is 'xmlns'."_utf16);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // https://dom.spec.whatwg.org/#concept-element-attributes-append
 void Element::append_attribute(QualifiedName name, Utf16String value)
 {
