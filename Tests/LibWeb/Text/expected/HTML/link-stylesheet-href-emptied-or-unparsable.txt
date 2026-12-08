@@ -1,0 +1,4 @@
+Style sheets before the href changes: 2
+Style sheets after the href changes: 0
+Link whose href was emptied: sheet null, its rule applies: false
+Link whose href was unparsable: sheet null, its rule applies: false
