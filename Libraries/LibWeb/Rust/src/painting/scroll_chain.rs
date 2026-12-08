@@ -10,6 +10,7 @@ use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor};
 use crate::painting::paintable_geometry::{absolute_padding_box_rect, has_scrollable_overflow};
 use crate::painting::paintable_rows::PaintableRowsRead;
+use crate::painting::viewport_mapping::ViewportMapping;
 use crate::painting::{chrome_geometry, scroll_snap, style_queries};
 
 /// The nearest box, `start` included, that keeps a scroll step by the delta to itself: neither it nor a box inside it
@@ -91,6 +92,7 @@ pub(crate) fn first_wheel_scrollable_box_along_axis_in_containing_block_chain(
 /// box keeps its block axis offset.
 pub(crate) fn scroll_target_for_text_position(
     arena: &impl PaintableRowsRead,
+    viewport_mapping: &ViewportMapping<'_>,
     text: NodeSlotId,
     offset: usize,
     affinity_is_downstream: bool,
@@ -135,6 +137,11 @@ pub(crate) fn scroll_target_for_text_position(
         }
         container = containing_block;
     }
+    // Layout places the caret where its box would be without sticky positioning, so shift it to where the box shows.
+    let caret_sticky_offset = viewport_mapping.sticky_offset(arena, caret.owner);
+    let container_sticky_offset = viewport_mapping.sticky_offset(arena, container);
+    rect.x += caret_sticky_offset.x - container_sticky_offset.x;
+    rect.y += caret_sticky_offset.y - container_sticky_offset.y;
     let snapport = scroll_snap::scroll_snapport_rect(arena, container, absolute_padding_box_rect(arena, container));
     let current_offset = arena.row_scroll_offset(container);
     if !scroll_block_axis {

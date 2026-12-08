@@ -212,7 +212,7 @@ void scroll_text_offset_into_view(Layout::BegunRead const& read, DOM::Text const
     CSSPixelPoint scroll_offset;
     auto container = Layout::RustFFI::render_state_scroll_target_for_text_position(
         layout_node->document_host(), Layout::Node::slot_id(layout_node), offset,
-        affinity == TextAffinity::Downstream, scroll_block_direction == ScrollBlockDirection::Yes, &scroll_offset);
+        affinity == TextAffinity::Downstream, scroll_block_direction == ScrollBlockDirection::Yes, viewport_mapping(text.document()), &scroll_offset);
     if (auto* scroll_container = layout_node_for_committed_slot(read, layout_node->node_arena(), container))
         set_scroll_offset(*scroll_container, scroll_offset, CompositorScrollRequest::ProgrammaticJump);
 }

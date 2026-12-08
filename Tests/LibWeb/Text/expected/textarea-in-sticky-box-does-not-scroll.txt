@@ -1,0 +1,4 @@
+page: focused true, after click 1200/0, after typing 1200/0
+scroller-top: focused true, after click 3000/600, after typing 3000/600
+scroller-bottom: focused true, after click 3000/600, after typing 3000/600
+out of view: textarea visible after typing true

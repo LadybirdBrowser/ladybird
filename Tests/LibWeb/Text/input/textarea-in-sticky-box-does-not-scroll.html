@@ -1,0 +1,71 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    textarea {
+        height: 30px;
+    }
+    .sticky-bottom {
+        position: sticky;
+        bottom: 0;
+    }
+    .sticky-top {
+        position: sticky;
+        top: 0;
+    }
+</style>
+<div style="height: 3000px">
+    <div style="height: 2800px"></div>
+    <div class="sticky-bottom"><textarea id="page"></textarea></div>
+</div>
+<div id="scroller" style="height: 300px; overflow: auto">
+    <div style="height: 200px"></div>
+    <div class="sticky-top"><textarea id="scroller-top"></textarea></div>
+    <div style="height: 1500px"></div>
+    <div class="sticky-bottom"><textarea id="scroller-bottom"></textarea></div>
+    <div style="height: 200px"></div>
+</div>
+<div style="height: 3000px"></div>
+<script src="include.js"></script>
+<script>
+    function nextFrame() {
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+
+    async function clickAndType(textarea) {
+        const rect = textarea.getBoundingClientRect();
+        internals.click(rect.x + 10, rect.y + 10);
+        await nextFrame();
+        const afterClick = `${window.scrollY}/${scroller.scrollTop}`;
+        internals.sendText(textarea, "x");
+        await nextFrame();
+        println(
+            `${textarea.id}: focused ${document.activeElement === textarea}, after click ${afterClick}, after typing ${window.scrollY}/${scroller.scrollTop}`
+        );
+        textarea.blur();
+    }
+
+    asyncTest(async done => {
+        window.scrollTo(0, 1200);
+        await nextFrame();
+        await clickAndType(page);
+
+        const scrollerTop = scroller.getBoundingClientRect().top + window.scrollY;
+        for (const id of ["scroller-top", "scroller-bottom"]) {
+            window.scrollTo(0, scrollerTop);
+            scroller.scrollTop = 600;
+            await nextFrame();
+            await clickAndType(document.getElementById(id));
+        }
+
+        // Once its containing block has scrolled out of view, the sticky box goes with it, so typing brings it back.
+        window.scrollTo(0, 5000);
+        page.focus({ preventScroll: true });
+        internals.sendText(page, "x");
+        await nextFrame();
+        const rect = page.getBoundingClientRect();
+        println(`out of view: textarea visible after typing ${rect.bottom > 0 && rect.top < window.innerHeight}`);
+        done();
+    });
+</script>

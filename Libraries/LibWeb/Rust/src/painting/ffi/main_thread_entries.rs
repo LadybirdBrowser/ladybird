@@ -328,17 +328,26 @@ pub extern "C" fn render_state_scroll_target_for_text_position(
     offset: usize,
     affinity_is_downstream: bool,
     scroll_block_axis: bool,
+    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
     offset_out: &mut FfiCssPixelPoint,
 ) -> NodeSlotId {
+    let viewport_mapping = viewport_mapping.resolve();
     let target = {
         read_arena(
             host,
             super::node_read(),
-            (text, offset, affinity_is_downstream, scroll_block_axis),
-            |arena, (text, offset, affinity_is_downstream, scroll_block_axis)| {
+            (
+                text,
+                offset,
+                affinity_is_downstream,
+                scroll_block_axis,
+                &viewport_mapping,
+            ),
+            |arena, (text, offset, affinity_is_downstream, scroll_block_axis, viewport_mapping)| {
                 arena.settle_scrollable_overflow();
                 crate::painting::scroll_chain::scroll_target_for_text_position(
                     &arena.paintable_rows(),
+                    &viewport_mapping.mapping(),
                     text,
                     offset,
                     affinity_is_downstream,
