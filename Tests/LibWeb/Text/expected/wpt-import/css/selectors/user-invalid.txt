@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	:user-invalid selector should respond to user action
+Pass	:user-invalid selector properly interacts with submit & reset buttons
+Pass	:user-error selector should not be supported
+Pass	required-input: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.
+Pass	required-textarea: A required input or textarea should match :user-invalid if a user types into it and then clears it before blurring.
+Pass	A required checkbox should match :user-invalid if the user unchecks it and blurs.
+Pass	A required radio should match :user-invalid if it is not checked.
+Pass	A required date should match :user-invalid if the user unchecks it and blurs.

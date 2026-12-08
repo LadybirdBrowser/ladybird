@@ -101,7 +101,13 @@ void HTMLTextAreaElement::did_lose_focus()
     if (!m_value_before_first_user_edit.has_value())
         return;
     auto value_before_first_user_edit = m_value_before_first_user_edit.release_value();
-    if (!is_connected() || value_before_first_user_edit == api_value())
+    if (!is_connected())
+        return;
+
+    // INTEROP: The spec never sets the user validity of a textarea, but other engines count any edit that the user
+    //          made as interaction, even one that left the value as it was, like they do for an input element.
+    set_user_validity(true);
+    if (value_before_first_user_edit == api_value())
         return;
 
     // The change event fires when the value is committed, if that makes sense for the control,
@@ -449,10 +455,9 @@ void HTMLTextAreaElement::attribute_changed(Utf16FlyString const& name, Optional
 void HTMLTextAreaElement::record_user_edit(Utf16View previous_value)
 {
     // NB: set_range_text() already updated the raw value, so callers supply the pre-edit value.
+    // NB: An edit that brings the value back to what it was is still interaction, so the pending edit stays.
     if (!m_value_before_first_user_edit.has_value())
         m_value_before_first_user_edit = Utf16String::from_utf16(previous_value);
-    if (*m_value_before_first_user_edit == api_value())
-        m_value_before_first_user_edit.clear();
 }
 
 void HTMLTextAreaElement::did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value)
