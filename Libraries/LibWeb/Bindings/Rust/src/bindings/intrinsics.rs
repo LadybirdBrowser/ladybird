@@ -32,6 +32,7 @@ use crate::bindings::interface::{
     realm_exposes_experimental_member, realm_is_secure_context,
 };
 use crate::bindings::realm_data::{RealmData, realm_data, wrapper_world_of};
+use crate::html::location_internal_methods::initialize_location_object;
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
 
@@ -193,6 +194,29 @@ pub(crate) unsafe fn create_wrapper_with_kept_shape(
     // SAFETY: Guaranteed by the caller, and the new objects of the class with the prototype in the realm share the
     //         shape.
     unsafe { HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, wrappable, host_data) }
+}
+
+/// A new wrapper of the wrappable in the realm, with the shape and the allocator that the table of interfaces of the
+/// realm keeps for the interface that the Web::Bindings::InterfaceName `interface_name` names, and so of the host
+/// class of the allocator, or None if it keeps none yet.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of the VM, the interface one whose wrappers the realm creates with nothing beyond the
+/// shape it keeps for them, and `wrappable` the start of the cell of a live Bindings::Wrappable of the interface.
+#[inline(always)]
+pub(crate) unsafe fn create_wrapper_of_cpp_interface_with_shape_kept_in_realm(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    interface_name: u16,
+    wrappable: NonNull<c_void>,
+) -> Option<Gc<HostObject>> {
+    let (shape, allocator) = realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))?;
+    // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
+    //         interface, which are of the host class of the allocator.
+    Some(unsafe { HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, Some(wrappable), None) })
 }
 
 /// A new wrapper of the wrappable in the realm, of the host class `table`, with the shape and the allocator that the
@@ -614,41 +638,75 @@ pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<
     }
 }
 
-/// A new wrapper of the wrappable in the realm, of the host class of the wrappers of the interface that the
-/// Web::Bindings::InterfaceName `interface_name` names, for the generated C++ bindings. Its prototype is the interface
-/// prototype object of the interface, which the table of interfaces of the realm has, or which the bindings create,
-/// and which goes in the table then. If `keeps_shape`, the wrapper gets the shape that new wrappers of the interface
-/// share in the realm, which the table keeps from the first of them on. The unforgeable members of the interface are
-/// then defined on the wrapper.
+/// How the bindings create a new wrapper of an interface implemented in C++.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WrapperCreation {
+    /// With the shape that the realm keeps for the new wrappers of the interface.
+    WithKeptShape,
+    /// With a shape of its own, as the wrappers of a class that is not cacheable across realms get.
+    WithOwnShape,
+    /// As the wrapper of a [Global] interface, which is created once per realm, with a shape of its own.
+    Global,
+    /// As the wrapper of a Location object, with a shape of its own, which the steps that set up a new Location object
+    /// then run on.
+    Location,
+}
+
+/// The host class of the wrappers of an interface implemented in C++, and how the bindings create them.
+pub(crate) struct CppWrapperClass {
+    pub(crate) host_class: &'static JSHostClass,
+    pub(crate) creation: WrapperCreation,
+}
+
+#[cfg(web_idl_bindings)]
+fn cpp_wrapper_class(interface_name: u16) -> &'static CppWrapperClass {
+    crate::bindings::generated::wrapper_classes::CPP_WRAPPER_CLASSES[usize::from(interface_name)]
+        .as_ref()
+        .expect("the interface is implemented in C++ and has wrappers")
+}
+
+#[cfg(not(web_idl_bindings))]
+fn cpp_wrapper_class(_: u16) -> &'static CppWrapperClass {
+    unreachable!("an interface has no wrappers without its bindings")
+}
+
+/// A new wrapper of the wrappable in the realm, of the host class of the wrappers of the interface implemented in C++
+/// that the Web::Bindings::InterfaceName `interface_name` names. Its prototype is the interface prototype object of the
+/// interface, which the table of interfaces of the realm has, or which the bindings create, and which goes in the table
+/// then. Unless the class is not cacheable across realms, or the interface is [Global], the wrapper gets the shape that
+/// new wrappers of the interface share in the realm, which the table keeps from the first of them on. The unforgeable
+/// members of the interface are then defined on the wrapper.
 /// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
 ///               interface prototype object, which leads to the same shape for every wrapper of the interface.
 /// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
-///     no realm keeps, so their wrappers do not keep a shape.
+///     no realm keeps, so their wrappers do not keep a shape. A [Global] wrapper is created once per realm.
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, and
-/// `wrappable` a live cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
-    realm: *mut c_void,
+/// `realm` must be a live realm of LibWeb in `vm`, and `wrappable` the start of the cell of a live Bindings::Wrappable
+/// whose interface the value names.
+pub(crate) unsafe fn create_wrapper_of_cpp_interface(
+    vm: &Vm,
+    realm: Gc<Realm>,
     interface_name: u16,
-    host_class: &'static JSHostClass,
     wrappable: NonNull<c_void>,
-    keeps_shape: bool,
-) -> *mut JSObject {
-    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { Gc::from_non_null(realm) };
-    // SAFETY: The realm is a live cell.
-    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+) -> Gc<HostObject> {
+    let CppWrapperClass { host_class, creation } = *cpp_wrapper_class(interface_name);
+    // NB: The realm of a [Global] wrapper gets its host-defined data after the wrapper is created, and only then does
+    //     setting up the realm's interfaces give the wrapper its prototype.
+    if creation == WrapperCreation::Global && realm.host_defined().is_none() {
+        // SAFETY: Guaranteed by the caller.
+        return unsafe { HostObject::create(vm, realm, host_class, None, Some(wrappable), None) };
+    }
+
+    let keeps_shape = creation == WrapperCreation::WithKeptShape;
     if keeps_shape {
         // SAFETY: Guaranteed by the caller.
         if let Some(wrapper) =
             unsafe { create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable)) }
         {
             define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
-            return wrapper.as_ptr().cast();
+            return wrapper;
         }
     }
 
@@ -662,7 +720,11 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
         }
     };
     define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
-    wrapper.as_ptr().cast()
+    if creation == WrapperCreation::Location {
+        // SAFETY: The wrapper is the live wrapper of a Location object that was just created.
+        unsafe { initialize_location_object(wrapper.as_ptr().cast()) };
+    }
+    wrapper
 }
 
 /// Creates the interface prototype object and the interface object of the interface in the realm, then its legacy

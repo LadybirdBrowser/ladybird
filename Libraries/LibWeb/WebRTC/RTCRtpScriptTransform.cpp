@@ -6,6 +6,7 @@
 
 #include <AK/Debug.h>
 #include <LibGC/Heap.h>
+#include <LibGC/WeakInlines.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>

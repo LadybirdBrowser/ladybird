@@ -6,6 +6,7 @@
 
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
+#include <LibGC/WeakInlines.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>

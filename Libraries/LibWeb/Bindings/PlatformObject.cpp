@@ -11,11 +11,6 @@
 
 namespace Web::Bindings {
 
-JSHostObjectHooks const* legacy_platform_object_hooks()
-{
-    return &web_bindings_legacy_platform_object_hooks;
-}
-
 // What the internal methods of platform objects, which the Rust bindings define in
 // Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs, ask LibWeb's C++ for.
 extern "C" {

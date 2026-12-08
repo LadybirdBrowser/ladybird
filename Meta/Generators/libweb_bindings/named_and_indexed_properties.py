@@ -34,7 +34,7 @@ INDEXED_PROPERTY_SETTER_FUNCTIONS = (
     "wrappable_set_value_of_existing_indexed_property",
 )
 
-# The functions of LegacyPlatformObjectInfo (LibWeb/Bindings/PlatformObject.h) that the special operations of the
+# The functions of LegacyPlatformObjectInfo (Bindings/Rust/src/bindings/platform_object.rs) that the special operations of the
 # interfaces implemented in C++ fill in, in declaration order. They take the wrapped implementation object and leave
 # the conversions between IDL values and JS values to the Rust bindings, see
 # Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
@@ -42,12 +42,12 @@ LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS = ("wrappable_item", "wrappable_named_item
 
 
 def legacy_platform_object_function_name(interface: Interface, function: str) -> str:
-    return f"{wrapper_name(interface)}_{function}"
+    return f"web_bindings_{wrapper_name(interface)}_{function}"
 
 
 def legacy_platform_object_function_signature(interface: Interface, function: str) -> str:
-    """The signature of the function of LegacyPlatformObjectInfo (LibWeb/Bindings/PlatformObject.h), which the internal
-    methods of legacy platform objects in the Rust bindings call."""
+    """The signature of the C function of the LegacyPlatformObjectInfo of the wrappers, which the internal methods of
+    legacy platform objects in the Rust bindings call, see rust_interface_objects.write_rust_wrapper_classes()."""
     name = legacy_platform_object_function_name(interface, function)
     if function == "wrappable_item":
         return f"Wrappable* {name}(Wrappable* wrappable, u32 index)"
@@ -94,14 +94,6 @@ def legacy_platform_object_info_functions(context: GenerationContext, interface:
     return {
         function: functions[function] for function in LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS if function in functions
     }
-
-
-def write_legacy_platform_object_function_declarations(out: TextIO, interface: Interface) -> None:
-    functions = legacy_platform_object_functions_declared_by(interface)
-    for function in functions:
-        out.write(f"{legacy_platform_object_function_signature(interface, function)};\n")
-    if functions:
-        out.write("\n")
 
 
 def indexed_property_index_argument(operation: SpecialOperation) -> str:
@@ -171,8 +163,10 @@ def write_legacy_platform_object_hook_implementations(
     if operation is not None and call is not None:
         include_object_property_value_type(includes, interface, operation, context)
         includes.add("LibWeb/Bindings/PlatformObject.h")
+        signature = legacy_platform_object_function_signature(interface, "wrappable_item")
         out.write(
-            f"""{legacy_platform_object_function_signature(interface, "wrappable_item")}
+            f"""extern "C" {signature};
+{signature}
 {{
     auto const& impl = static_cast<{fully_qualified_name_for_interface(interface)} const&>(*wrappable);
     return legacy_platform_object_property_value({call});
@@ -216,8 +210,10 @@ def write_indexed_property_setter_implementations(
     includes.add("LibWeb/HTML/HTMLOptionsCollection.h")
     for function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
         call = indexed_property_setter_call(interface, operation, function)
+        signature = legacy_platform_object_function_signature(interface, function)
         out.write(
-            f"""{legacy_platform_object_function_signature(interface, function)}
+            f"""extern "C" {signature};
+{signature}
 {{
     auto& impl = static_cast<{fully_qualified_name_for_interface(interface)}&>(*wrappable);
     Optional<GC::Ref<DOM::Element>> idl_value;
@@ -268,7 +264,8 @@ def write_named_item_value_implementation(
         value = f"legacy_platform_object_property_value({named_property_getter_call(interface)})"
 
     out.write(
-        f"""{signature}
+        f"""extern "C" {signature};
+{signature}
 {{
     auto const& impl = static_cast<{implementation} const&>(*wrappable);
     LentUtf16FlyString lent_name {{ raw_name }};
@@ -308,7 +305,7 @@ def write_named_properties_object_implementation(
     includes.add("LibJS/Runtime/PrimitiveString.h")
     includes.add("LibJS/Runtime/PropertyDescriptor.h")
     includes.add("LibJS/Runtime/PropertyKey.h")
-    includes.add("LibWeb/Bindings/Intrinsics.h")
+    includes.add("LibJS/Runtime/Realm.h")
     includes.add("LibWeb/Bindings/PlatformObject.h")
     includes.add("LibWeb/Bindings/WrapperWorld.h")
     includes.add("LibWeb/Bindings/Wrappable.h")

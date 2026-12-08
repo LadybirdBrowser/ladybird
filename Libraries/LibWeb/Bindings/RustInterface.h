@@ -29,25 +29,16 @@ namespace Web::Bindings {
 class RustInterfaceCell : public GC::ForeignCell {
 };
 
-// The class that the wrapper class of every interface implemented in Rust derives from.
-extern "C" JSHostClass const web_bindings_rust_interface_wrapper_host_class;
-
-// Says which interface a class that derives from RustInterfaceCell names the objects of. The generated header
-// LibWeb/Bindings/<class_>.h, which the header of the class includes, declares the class of the wrappers.
+// Says which interface a class that derives from RustInterfaceCell names the objects of.
 #define WEB_RUST_INTERFACE(class_, snake_name)                                       \
 public:                                                                              \
     static constexpr auto s_interface_name = ::Web::Bindings::InterfaceName::class_; \
-    static JSHostClass const& wrapper_host_class()                                   \
-    {                                                                                \
-        return ::Web::Bindings::web_bindings_##snake_name##_wrapper_host_class;      \
-    }                                                                                \
                                                                                      \
 private:
 
 template<typename T>
 concept RustInterfaceHandle = IsBaseOf<RustInterfaceCell, T> && GC::IsForeignCellHandle<T> && requires {
     { T::s_interface_name } -> ConvertibleTo<InterfaceName>;
-    { T::wrapper_host_class() } -> SameAs<JSHostClass const&>;
 };
 
 // The word in which the C++ steps of a [RustBindings] member hand an object of an interface to the Rust bindings, which

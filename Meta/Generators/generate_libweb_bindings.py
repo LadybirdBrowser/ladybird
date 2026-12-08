@@ -26,6 +26,7 @@ from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_im
 from Generators.libweb_bindings.intrinsics import write_wrapper_factory_implementation
 from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
 from Generators.libweb_bindings.rust_interface_objects import write_rust_interface_objects
+from Generators.libweb_bindings.rust_interface_objects import write_rust_wrapper_classes
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.to_idl_value import dictionaries_in_dependency_order
 from Generators.libweb_bindings.to_idl_value import write_dictionary_declaration
@@ -103,9 +104,8 @@ def write_idl_header(out: TextIO, module: Module, context: GenerationContext, us
     if module.enumerations:
         includes.add(f"LibWebCommon/Bindings/{module.path.stem}.h")
 
-    if module.interface is not None and rust_bindings.is_implemented_in_rust(module.interface):
-        rust_bindings.write_cpp_declaration(body, includes, module.interface)
-    else:
+    # NB: The bindings of an interface implemented in Rust are all Rust code.
+    if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
         interfaces.write_declaration(body, includes, context, module.interface)
 
     for enumeration in module.enumerations:
@@ -128,9 +128,7 @@ def write_idl_implementation(out: TextIO, module: Module, context: GenerationCon
     includes.add_binding(module.path.stem)
     body = StringIO()
 
-    if module.interface is not None and rust_bindings.is_implemented_in_rust(module.interface):
-        rust_bindings.write_cpp_implementation(body, includes, context, module.interface)
-    else:
+    if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
         interfaces.write_implementation(body, includes, context, module.interface)
 
     for enumeration in module.enumerations:
@@ -144,9 +142,9 @@ def write_idl_implementation(out: TextIO, module: Module, context: GenerationCon
 
 def write_rust_bindings(out: TextIO, context: GenerationContext, usage: DefinitionUsage, interface_sets) -> None:
     rust_bindings.write_rust_bindings(out, context, usage, interface_sets.intrinsics)
-    write_rust_interface_objects(
-        out, context, interface_sets, rust_bindings.interface_name_values(interface_sets.intrinsics)
-    )
+    values = rust_bindings.interface_name_values(interface_sets.intrinsics)
+    write_rust_interface_objects(out, context, interface_sets, values)
+    write_rust_wrapper_classes(out, context, interface_sets, values)
 
 
 def write_forward_header(out: TextIO, modules: List[Module], usage: DefinitionUsage) -> None:

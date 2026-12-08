@@ -6,7 +6,10 @@
 # interface, and the properties of the global objects that expose them, which the Rust bindings create in a realm on
 # first use. This module writes what each of them is to the module `interface_objects` of Bindings/RustBindings.rs: a
 # static table of definitions by the value of Web::Bindings::InterfaceName, with the functions that define the
-# properties of each object, which Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs walks.
+# properties of each object, which Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs walks. It writes the host
+# classes of the wrappers of every interface, and of the default iterator objects of the interfaces implemented in Rust,
+# to the module `wrapper_classes`, with the table by which the bindings create the wrappers of the interfaces
+# implemented in C++.
 
 from typing import Dict
 from typing import List
@@ -21,7 +24,11 @@ from Generators.libweb_bindings.intrinsics import interface_prototype_has_immuta
 from Generators.libweb_bindings.intrinsics import lookup_legacy_constructor
 from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
+from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
+from Generators.libweb_bindings.rust_bindings import wrapper_class_path
+from Generators.libweb_bindings.rust_bindings import write_rust_host_class
+from Generators.libweb_bindings.rust_bindings import write_rust_wrapper_host_class
 from Generators.libweb_bindings.rust_event_handlers import checks_host_class
 from Generators.libweb_bindings.rust_event_handlers import event_handler_attribute_number
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
@@ -39,9 +46,15 @@ from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_e
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
 from Generators.libweb_bindings.rust_types import without_rust_bindings
-from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.wrappers import has_unforgeable_members
+from Generators.libweb_bindings.wrappers import interface_needs_wrapper
 from Generators.libweb_bindings.wrappers import interfaces_defining_unforgeable_members_on_wrapper
+from Generators.libweb_bindings.wrappers import legacy_platform_object_info_fields
+from Generators.libweb_bindings.wrappers import parent_interface
+from Generators.libweb_bindings.wrappers import wrapper_host_class_flags
+from Generators.libweb_bindings.wrappers import wrapper_host_class_hooks
+from Generators.libweb_bindings.wrappers import wrapper_keeps_shape
+from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
@@ -73,14 +86,6 @@ def direct_getter_offset_symbol(interface: Interface, attribute: Attribute) -> s
     """The C symbol of the offset of the field of the C++ object that a [DirectGetter] attribute with C++ steps reads,
     which the C++ bindings define."""
     return f"web_bindings_{snake(interface)}_{title_case_to_snake_case(attribute.name)}_offset"
-
-
-def needs_wrapper_host_class_pointer(interface: Interface, context: GenerationContext) -> bool:
-    """Whether the interface objects need the host class of the wrappers of an interface implemented in C++, for its
-    event handler IDL attributes, which check their this value by it."""
-    return checks_host_class(interface, context) and any(
-        is_event_handler_in_rust(interface, attribute, context) for attribute in interface.regular_attributes
-    )
 
 
 def integer_constant_value(token: str) -> int:
@@ -147,8 +152,7 @@ class Writer:
                 number = event_handler_attribute_number(interface, attribute, self.context)
                 host_class = "None"
                 if checks_host_class(interface, self.context):
-                    symbol = wrapper_host_class_pointer_symbol(interface)
-                    host_class = f"Some(unsafe {{ &*{symbol} }})"
+                    host_class = f"Some(&{wrapper_class_path(interface)})"
                 definition = f"define_event_handler_attribute(vm, realm, object, {number}, {host_class});"
                 out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
                 continue
@@ -286,10 +290,6 @@ class Writer:
         name = snake(interface)
         id = self.value(interface.name)
         out.write(f"\n// {interface.name}\n\n")
-        if needs_wrapper_host_class_pointer(interface, self.context):
-            out.write(
-                f'unsafe extern "C" {{\n    static {wrapper_host_class_pointer_symbol(interface)}: *const JSHostClass;\n}}\n\n'
-            )
         for attribute in interface.regular_attributes:
             if "DirectGetter" in attribute.extended_attributes and cpp_defines_rust_attribute(attribute):
                 out.write(
@@ -723,6 +723,142 @@ pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, global: Gc<Obj
 {arms}        _ => unreachable!("the interface is that of a global"),
     }}
 }}
+}}
+"""
+    )
+
+
+WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
+
+    use libjs_rust::api::{
+        JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_GLOBAL_OBJECT, JS_HOST_CLASS_IS_HTMLDDA,
+        JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
+        JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE,
+        JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT, JSHostClass,
+    };
+    use libweb_rust::dom::bindings::HookException;
+
+    use crate::bindings::intrinsics::{CppWrapperClass, WrapperCreation};
+    use crate::bindings::platform_object::{
+        LegacyPlatformObjectInfo, PLATFORM_OBJECT_HOST_CLASS_FLAGS, web_bindings_dom_exception_wrapper_hooks,
+        web_bindings_global_platform_object_hooks, web_bindings_indexed_legacy_platform_object_hooks,
+        web_bindings_legacy_platform_object_hooks, web_bindings_platform_object_hooks,
+    };
+    use crate::html::location_internal_methods::web_html_location_wrapper_hooks;
+"""
+
+# The Rust signatures of the special operations of the interfaces implemented in C++, see
+# named_and_indexed_properties.legacy_platform_object_function_signature().
+CPP_SPECIAL_OPERATION_RUST_SIGNATURES = {
+    "wrappable_item": "(wrappable: *mut c_void, index: u32) -> *mut c_void",
+    "wrappable_named_item": "(wrappable: *mut c_void, name: usize) -> *mut c_void",
+    "wrappable_set_value_of_new_indexed_property": (
+        "(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool"
+    ),
+    "wrappable_set_value_of_existing_indexed_property": (
+        "(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool"
+    ),
+}
+
+
+def cpp_wrapper_creation(context: GenerationContext, interface: Interface) -> str:
+    """How the bindings create a new wrapper of an interface implemented in C++, as a WrapperCreation."""
+    if "Global" in interface.extended_attributes:
+        return "WrapperCreation::Global"
+    if interface.name == "Location":
+        return "WrapperCreation::Location"
+    if wrapper_keeps_shape(context, interface):
+        return "WrapperCreation::WithKeptShape"
+    return "WrapperCreation::WithOwnShape"
+
+
+def rust_host_class_flag(flag: str) -> str:
+    if flag == "platform_object_host_class_flags":
+        return "PLATFORM_OBJECT_HOST_CLASS_FLAGS"
+    return flag
+
+
+def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interface: Interface) -> None:
+    """The class of the wrappers of an interface implemented in C++, with the LegacyPlatformObjectInfo through which the
+    internal methods of a legacy platform object call the C++ functions of its special operations."""
+    fields = legacy_platform_object_info_fields(context, interface)
+    functions = legacy_platform_object_info_functions(context, interface)
+    info_fields = None
+    if fields is not None:
+        info_fields = [(field, "true") for field in fields]
+        info_fields += [(function, f"Some({name})") for function, name in functions.items()]
+    elif functions:
+        raise RuntimeError(f"Interface '{interface.name}' has special operations but is not a legacy platform object")
+    parent = parent_interface(context, interface)
+    write_rust_host_class(
+        out,
+        f"{wrapper_name(interface).upper()}_HOST_CLASS",
+        interface.name,
+        f"&{wrapper_name(parent).upper()}_HOST_CLASS" if parent is not None else None,
+        f"(&raw const {wrapper_host_class_hooks(context, interface)}).cast()",
+        info_fields,
+        " | ".join(rust_host_class_flag(flag) for flag in wrapper_host_class_flags(context, interface)),
+        "",
+    )
+
+
+def write_rust_wrapper_classes(
+    out: TextIO, context: GenerationContext, interface_sets: InterfaceSets, values: Dict[str, int]
+) -> None:
+    out.write(
+        f"""
+/// The host classes of the wrappers of the interfaces and of the default iterator objects of the interfaces implemented
+/// in Rust, and the table by which crate::bindings::intrinsics creates the wrappers of the interfaces implemented in
+/// C++.
+#[allow(
+    clippy::too_many_lines,
+    unused_imports,
+    reason = "the generated table is long, and not every IDL uses every import"
+)]
+pub(crate) mod wrapper_classes {{
+{WRAPPER_CLASSES_IMPORTS}"""
+    )
+    interfaces = [module.interface for module in context.modules if module.interface is not None]
+    cpp_interfaces = [
+        interface
+        for interface in interfaces
+        if interface_needs_wrapper(interface) and not is_implemented_in_rust(interface)
+    ]
+
+    special_operations = sorted(
+        {
+            (function, name)
+            for interface in cpp_interfaces
+            for function, name in legacy_platform_object_info_functions(context, interface).items()
+        },
+        key=lambda entry: entry[1],
+    )
+    if special_operations:
+        out.write('\nunsafe extern "C" {\n')
+        out.write(
+            "    // The special operations of the interfaces implemented in C++, which the C++ bindings define.\n"
+        )
+        for function, name in special_operations:
+            out.write(f"    fn {name}{CPP_SPECIAL_OPERATION_RUST_SIGNATURES[function]};\n")
+        out.write("}\n\n")
+
+    for interface in cpp_interfaces:
+        write_cpp_wrapper_host_class(out, context, interface)
+    for interface in interfaces:
+        if is_implemented_in_rust(interface):
+            write_rust_wrapper_host_class(out, context, interface)
+
+    entries = ["None"] * (len(interface_sets.intrinsics) + 1)
+    for interface in cpp_interfaces:
+        entries[values[interface.name]] = (
+            f"Some(CppWrapperClass {{ host_class: &{wrapper_name(interface).upper()}_HOST_CLASS, "
+            f"creation: {cpp_wrapper_creation(context, interface)} }})"
+        )
+    rows = "".join(f"    {entry},\n" for entry in entries)
+    out.write(
+        f"""/// The wrapper classes of the interfaces implemented in C++, by the value of their Web::Bindings::InterfaceName.
+pub(crate) static CPP_WRAPPER_CLASSES: [Option<CppWrapperClass>; {len(entries)}] = [
+{rows}];
 }}
 """
     )

@@ -8,7 +8,6 @@
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/Bindings/ElementInternals.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>

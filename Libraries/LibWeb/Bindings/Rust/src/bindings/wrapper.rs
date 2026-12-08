@@ -20,12 +20,10 @@
 //!   one is in the WorldWrappers of the data of the world's realm, as a world other than the main one has one realm.
 //!   Both sides of each entry are weak.
 //!
-//! C++ keeps the object behind the wrapper, and the generated C++ bindings create the wrapper of a C++ object
-//! (web_bindings_create_wrapper()), as only they know the host class and the unforgeable attributes of each
-//! interface implemented in C++. The exception is a node of a class whose wrappers need nothing beyond the shape that
-//! their realm keeps for them: once the realm keeps it, Rust creates the wrapper itself, with the host class that the
-//! generated WrapperFactory.cpp gives for the class (see create_wrapper()). The wrappers of a C++ object that an object
-//! of an interface implemented in Rust owns are the owner's, which Rust creates itself.
+//! C++ keeps the object behind the wrapper, and tells the interface of a C++ object, which the wrapper is created for
+//! with the host class that the generated bindings give for the interface (see create_wrapper()). The interface of a
+//! node is in the table by node class that the generated WrapperFactory.cpp defines, without a call into C++. The
+//! wrappers of a C++ object that an object of an interface implemented in Rust owns are the owner's.
 //!
 //! Nothing here holds a wrapper strongly beyond a call: a wrapper lives in locals, which the collector scans, until the
 //! slot or the map of its world remembers it. The main-world fast path reads the slot without a call into C++.
@@ -50,16 +48,17 @@ use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
-use crate::bindings::intrinsics::create_wrapper_with_shape_kept_in_realm;
+use crate::bindings::intrinsics::{
+    create_wrapper_of_cpp_interface, create_wrapper_of_cpp_interface_with_shape_kept_in_realm,
+};
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::html::environments::agent_data;
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
 
 /// The class that the wrapper class of every interface implemented in Rust derives from.
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
-pub static web_bindings_rust_interface_wrapper_host_class: JSHostClass = JSHostClass::new(
+#[allow(non_upper_case_globals, reason = "the class keeps the name that C++ gave it")]
+pub(crate) static web_bindings_rust_interface_wrapper_host_class: JSHostClass = JSHostClass::new(
     JS_HOST_CLASS_OBJECT,
     "RustInterface",
     None,
@@ -81,8 +80,8 @@ unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
     fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
 
-    /// A new wrapper of the wrappable in the realm, as the generated WrapperFactory.cpp creates it.
-    fn web_bindings_create_wrapper(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
+    /// The Web::Bindings::InterfaceName of the interface of the Bindings::Wrappable.
+    fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
 
     /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
     /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
@@ -101,9 +100,9 @@ unsafe extern "C" {
     /// once it keeps one, or 0 for any other class. The generated WrapperFactory.cpp defines the table.
     safe static web_bindings_node_wrapper_interface_names: [u16; NODE_CLASS_ID_COUNT];
 
-    /// The host class of the wrappers of the nodes of each class, by class id, for the same classes, or null for any
-    /// other class. The generated WrapperFactory.cpp defines the table.
-    safe static web_bindings_node_wrapper_host_classes: [Option<&'static JSHostClass>; NODE_CLASS_ID_COUNT];
+    /// The Web::Bindings::InterfaceName of the nodes of each class, by class id, or 0 for a class whose nodes do not
+    /// implement an interface of their own. The generated WrapperFactory.cpp defines the table.
+    safe static web_bindings_node_interface_names: [u16; NODE_CLASS_ID_COUNT];
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of `realm`, which the
@@ -679,19 +678,13 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
     //               a node. A new wrapper of a node needs no call into C++ to ask.
     let owner = if class_id.is_a(NodeClassId::Node) {
         // OPTIMIZATION: Once the realm keeps the shape of the wrappers of the interface of a node whose wrappers are
-        //               created with nothing more, the wrapper is created here, as the generated C++ function that
-        //               creates it would through web_bindings_create_wrapper_of_interface(), without a call into
-        //               C++. The first wrapper of the interface in the realm takes that call, and keeps the shape.
-        if let Some(host_class) = web_bindings_node_wrapper_host_classes[class_id.index()]
-            // SAFETY: Guaranteed by the caller, and the table gives the host class of the wrappers of the interface.
+        //               created with nothing more, the wrapper is created with it right away.
+        let interface_name = web_bindings_node_wrapper_interface_names[class_id.index()];
+        if interface_name != 0
+            // SAFETY: Guaranteed by the caller, and the table gives the interface of the node, whose wrappers are
+            //         created with nothing beyond the shape that the realm keeps for them.
             && let Some(wrapper) = unsafe {
-                create_wrapper_with_shape_kept_in_realm(
-                    vm,
-                    realm,
-                    web_bindings_node_wrapper_interface_names[class_id.index()],
-                    host_class,
-                    Some(wrappable),
-                )
+                create_wrapper_of_cpp_interface_with_shape_kept_in_realm(vm, realm, interface_name, wrappable)
             }
         {
             return wrapper.upcast();
@@ -701,16 +694,24 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
         // SAFETY: Guaranteed by the caller.
         unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }
     };
-    let wrapper = if owner.is_null() {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { web_bindings_create_wrapper(realm.as_ptr().cast(), wrappable.as_ptr()) }
-    } else {
+    if !owner.is_null() {
         // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
-        unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, owner) }
+        let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, owner) };
+        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the owner is created");
+        // SAFETY: The wrapper is live, and the caller's local keeps it alive until its world remembers it.
+        return unsafe { Gc::from_non_null(wrapper) };
+    }
+
+    // OPTIMIZATION: The interface of a node is in the table by its class, without a virtual call.
+    // NB: An object that is no node can keep an id of its own where a node keeps its class id, as a range does, which
+    //     is past the class ids.
+    let interface_name = match web_bindings_node_interface_names.get(class_id.index()) {
+        Some(&interface_name) if interface_name != 0 => interface_name,
+        // SAFETY: Guaranteed by the caller.
+        _ => unsafe { web_bindings_wrappable_interface_name(wrappable.as_ptr()) },
     };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the wrappable is created");
-    // SAFETY: The wrapper is live, and the caller's local keeps it alive until its world remembers it.
-    unsafe { Gc::from_non_null(wrapper) }
+    // SAFETY: Guaranteed by the caller, and C++ gives the interface of the wrappable.
+    unsafe { create_wrapper_of_cpp_interface(vm, realm, interface_name, wrappable) }.upcast()
 }
 
 /// The realm that a new wrapper of the wrappable in the world is created in: in the main world, the relevant realm of

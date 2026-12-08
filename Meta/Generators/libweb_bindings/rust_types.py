@@ -438,12 +438,6 @@ def wrapper_host_class_checks_this(interface: Interface, context: GenerationCont
     )
 
 
-def wrapper_host_class_pointer_symbol(interface: Interface) -> str:
-    """The C symbol through which the Rust bindings find the host class of an interface's wrappers, see
-    wrapper_host_class_checks_this()."""
-    return f"web_bindings_{title_case_to_snake_case(interface.name)}_wrapper_host_class"
-
-
 def node_class_name(interface: Optional[Interface], context: GenerationContext) -> Optional[str]:
     """The name of the DOM::NodeClassId of the nodes of the interface, if it is Node or inherits from it: the C++
     class of an interface's nodes has the interface's name (DOM/NodeClasses.json)."""

@@ -10,7 +10,6 @@
 #include <LibCore/System.h>
 #include <LibIPC/Limits.h>
 #include <LibWeb/Bindings/ImageData.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/Module.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 #include <LibWeb/FileAPI/File.h>
