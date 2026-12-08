@@ -63,9 +63,10 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         # The construct exists only while the navigator claims the named engine, which alone has it.
         "NavigatorCompatibilityMode",
         "NeedsCallerRealm",
+        # The C++ implementation of a member with C++ steps takes the settings object of the realm of the call.
+        "NeedsSettingsObject",
         "NewObject",
         "PutForwards",
-        "RealmFreeConstructor",
         "Reflect",
         "ReflectDefault",
         "ReflectNonNegative",

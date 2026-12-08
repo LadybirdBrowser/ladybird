@@ -62,7 +62,3 @@ def cross_origin_functions(interface_name: str) -> list[tuple[str, str]]:
         if entry[1]:
             functions.append((identifier, "setter"))
     return functions
-
-
-def on_the_window(call: str) -> str:
-    return f"HTML::invoke_on_window(idl_object, remote_window.ptr(), [&](auto& window) {{ return {call}; }})"

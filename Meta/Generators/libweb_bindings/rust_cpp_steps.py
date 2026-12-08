@@ -35,6 +35,7 @@ from Generators.libweb_bindings.attributes import bindings_attribute_getter_call
 from Generators.libweb_bindings.attributes import bindings_attribute_setter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_getter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_setter_call
+from Generators.libweb_bindings.attributes import leading_arguments
 from Generators.libweb_bindings.constructors import cpp_construction_steps
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import TypeOptionality
@@ -55,7 +56,7 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.operations import bindings_operation_call
 from Generators.libweb_bindings.operations import bindings_wrapper_header_for_operation
 from Generators.libweb_bindings.operations import implementation_operation_call
-from Generators.libweb_bindings.realms import member_realm_expr
+from Generators.libweb_bindings.realms import cpp_steps_settings_object_realm
 from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_types import FLOATING_POINT_TYPES
@@ -547,6 +548,15 @@ def rust_cpp_steps_call(
         else "implementation_pointer(&implementation)"
     )
     cpp_steps = "cpp_construction_steps" if key[0] == "constructor" else "cpp_steps"
+    entry = next(entry for entry in cpp_steps_members(interface) if key_of_member(entry.kind, entry.member) == key)
+    settings_object_realm = cpp_steps_settings_object_realm(entry.member, interface=interface, kind=entry.kind)
+    # NB: The settings object of a realm is that of its principal realm, which the realm keeps alive.
+    settings_object = (
+        "core::ptr::null_mut()"
+        if settings_object_realm is None
+        else f"crate::bindings::environment_settings_object::settings_object_of_realm(cx.vm(), {settings_object_realm}).as_ptr()"
+    )
+    receiver = f"{receiver}, {settings_object}"
     lines: List[str] = []
     offset = 0
     for value, expression, is_parameter in values:
@@ -610,8 +620,14 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     /// Runs the C++ steps of the member with the number, with the IDL values of its arguments in the slots, and returns
     /// the word of their result, see rust_cpp_steps_result() in Meta/Generators/libweb_bindings/rust_cpp_steps.py.
     #[inline(always)]
-    fn cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<u64> {
-        run_cpp_steps(receiver, cx, member, slots)
+    fn cpp_steps(
+        receiver: *mut c_void,
+        settings_object: *mut c_void,
+        cx: &CallContext,
+        member: u16,
+        slots: &[u64],
+    ) -> WebIdlResult<u64> {
+        run_cpp_steps(receiver, settings_object, cx, member, slots)
     }
 """
     if "constructor" in kinds:
@@ -621,11 +637,12 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     #[inline(always)]
     fn cpp_construction_steps(
         receiver: *mut c_void,
+        settings_object: *mut c_void,
         cx: &CallContext,
         member: u16,
         slots: &[u64],
     ) -> WebIdlResult<crate::bindings::interface::ConstructedCppCell> {
-        let result = run_cpp_steps(receiver, cx, member, slots)?;
+        let result = run_cpp_steps(receiver, settings_object, cx, member, slots)?;
         let object = core::ptr::NonNull::new(result as *mut c_void).expect("the C++ steps of a constructor create an object");
         Ok(crate::bindings::interface::ConstructedCppCell(object))
     }
@@ -635,23 +652,29 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     unsafe extern "C" {{
         fn {export}(
             receiver: *mut c_void,
-            realm: *mut c_void,
+            settings_object: *mut c_void,
             member: u16,
             slots: *const u64,
             exception: &mut libweb_rust::dom::hooks::HookException,
         ) -> u64;
     }}
 {implementation_pointer}
-    /// Runs the C++ steps of the member with the number, with the IDL values of its arguments in the slots, and returns
-    /// their result as a word: that of the result of a member, or the new object of a constructor. What the steps threw
-    /// is thrown in the current realm.
+    /// Runs the C++ steps of the member with the number, with the settings object that they take, or null if they take
+    /// none, and the IDL values of its arguments in the slots, and returns their result as a word: that of the result of
+    /// a member, or the new object of a constructor. What the steps threw is thrown in the current realm.
     #[inline(always)]
-    fn run_cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<u64> {{
+    fn run_cpp_steps(
+        receiver: *mut c_void,
+        settings_object: *mut c_void,
+        cx: &CallContext,
+        member: u16,
+        slots: &[u64],
+    ) -> WebIdlResult<u64> {{
         let mut exception = libweb_rust::dom::hooks::HookException::new();
         // SAFETY: The receiver is a live object of the interface, or null for a static operation or a constructor, the
-        //         realm is live, and the slots hold the arguments that the C++ steps of the member read, which the
-        //         caller keeps alive for the call.
-        let result = unsafe {{ {export}(receiver, cx.realm().as_ptr().cast(), member, slots.as_ptr(), &mut exception) }};
+        //         settings object is live or null, and the slots hold the arguments that the C++ steps of the member
+        //         read, which the caller keeps alive for the call.
+        let result = unsafe {{ {export}(receiver, settings_object, member, slots.as_ptr(), &mut exception) }};
         if exception.holds_exception() {{
             return Err(crate::bindings::dom_node::hook_exception(cx.vm(), &mut exception));
         }}
@@ -971,22 +994,19 @@ def cpp_receiver(interface: Interface, context: GenerationContext, includes: Gen
 
 
 def static_operation_call(
-    interface: Interface, operation: Operation, arguments: str, includes: GeneratedIncludes
+    interface: Interface,
+    operation: Operation,
+    arguments: str,
+    settings_object: Optional[str],
+    includes: GeneratedIncludes,
 ) -> str:
     """The call of the C++ steps of a static operation."""
     if "ImplementedInBindings" in operation.extended_attributes:
         includes.add(bindings_glue_header_for_interface(interface))
-        return bindings_operation_call(operation, arguments, has_this_object=False)
+        return bindings_operation_call(operation, arguments, has_this_object=False, settings_object=settings_object)
     callee = fully_qualified_name_for_interface(interface)
     method = idl_implementation_cpp_name(operation)
-    if "NeedsCallerRealm" in operation.extended_attributes:
-        return f"{callee}::{method}({f'realm, {arguments}' if arguments else 'realm'})"
-    arguments_with_vm = f"vm, {arguments}" if arguments else "vm"
-    return f"""[&]<typename Implementation = {callee}> {{
-                return Web::Bindings::invoke_first_available_static<Implementation>(
-                    [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method}({arguments})) {{ return StaticImplementation::{method}({arguments}); }},
-                    [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method}({arguments_with_vm})) {{ return StaticImplementation::{method}({arguments_with_vm}); }});
-            }}()"""
+    return f"{callee}::{method}({leading_arguments(settings_object, arguments)})"
 
 
 def write_cpp_steps_export(
@@ -998,6 +1018,7 @@ def write_cpp_steps_export(
         return
     includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibWeb/DOM/Node.h")
+    includes.add("LibWeb/HTML/Scripting/Environments.h")
     includes.add("LibWeb/WebIDL/ExceptionOr.h")
     receiver = cpp_receiver(interface, context, includes)
 
@@ -1007,26 +1028,27 @@ def write_cpp_steps_export(
         member = entry.member
         is_static = entry.kind == "static operation"
         is_constructor = entry.kind == "constructor"
-        realm_argument = (
-            "realm"
-            if isinstance(member, Constructor)
-            else member_realm_expr(member, interface=interface, is_static=is_static)
+        # NB: The steps hand the settings object to the implementation of a member that takes it, see
+        #     cpp_construction_steps() for a constructor.
+        settings_object = (
+            "*settings_object"
+            if not is_constructor
+            and cpp_steps_settings_object_realm(entry.member, interface=interface, kind=entry.kind) is not None
+            else None
         )
         # NB: A static operation runs on no object, and the Rust bindings pass it none. A constructor receives the
         #     prototype of the new object instead.
         lines = [] if is_static or is_constructor else [f"[[maybe_unused]] auto* idl_object = {receiver};"]
         if entry.kind == "getter":
             assert isinstance(member, Attribute)
-            call = implementation_attribute_getter_call(interface, member, realm_argument)
+            call = implementation_attribute_getter_call(member, settings_object)
             if "ImplementedInBindings" in member.extended_attributes:
                 includes.add(bindings_glue_header_for_interface(interface))
-                call = bindings_attribute_getter_call(member, realm_argument)
+                call = bindings_attribute_getter_call(member, settings_object)
             result = (
                 "JS::HostABI::value_to_abi(R)"
                 if "ReturnsJSValue" in member.extended_attributes
-                else cpp_steps_result_word(
-                    member.type, member.extended_attributes, "R", includes, context, realm_argument
-                )
+                else cpp_steps_result_word(member.type, member.extended_attributes, "R", includes, context)
             )
             lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
             lines.append(f"return {result};")
@@ -1040,10 +1062,10 @@ def write_cpp_steps_export(
                     value, "idl_value", cpp_type(member, context), 0, interface, context, includes, what
                 )
             )
-            call = implementation_attribute_setter_call(context, interface, member, realm_argument)
+            call = implementation_attribute_setter_call(context, interface, member, settings_object)
             if "ImplementedInBindings" in member.extended_attributes:
                 includes.add(bindings_glue_header_for_interface(interface))
-                call = bindings_attribute_setter_call(context, member, realm_argument)
+                call = bindings_attribute_setter_call(context, member, settings_object)
             lines.append(f"TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
             lines.append("return 0;")
         else:
@@ -1076,22 +1098,18 @@ def write_cpp_steps_export(
             arguments = cpp_steps_arguments(member.parameters, context)
             if is_constructor:
                 assert isinstance(member, Constructor)
-                lines.extend(cpp_construction_steps(context, includes, interface, member, arguments))
+                lines.extend(cpp_construction_steps(includes, interface, member, arguments))
             elif is_static:
                 assert isinstance(member, Operation)
-                includes.add("LibWeb/HTML/Scripting/Environments.h")
-                call = static_operation_call(interface, member, arguments, includes)
+                call = static_operation_call(interface, member, arguments, settings_object, includes)
                 lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
                 lines.append(
-                    f"return {cpp_steps_result_word(member.return_type, member.extended_attributes, 'R', includes, context, realm_argument)};"
+                    f"return {cpp_steps_result_word(member.return_type, member.extended_attributes, 'R', includes, context)};"
                 )
             elif "CreatesPromise" in member.extended_attributes:
                 assert isinstance(member, Operation)
                 includes.add("LibWeb/WebIDL/Promise.h")
-                includes.add("LibWeb/HTML/Scripting/Environments.h")
-                call = implementation_operation_call(
-                    interface, member, arguments, realm_argument, extra_argument="promise"
-                )
+                call = implementation_operation_call(member, arguments, settings_object, extra_argument="promise")
                 # NB: The Rust bindings create the promise in the realm of the call, and hand it over in the slot after
                 #     those of the arguments.
                 promise = cpp_core_slot_value(member.return_type, offset, interface, context, includes, what)
@@ -1100,16 +1118,15 @@ def write_cpp_steps_export(
                 lines.append("return 0;")
             else:
                 assert isinstance(member, Operation)
-                includes.add("LibWeb/HTML/Scripting/Environments.h")
-                call = implementation_operation_call(interface, member, arguments, realm_argument)
+                call = implementation_operation_call(member, arguments, settings_object)
                 if "ImplementedInBindings" in member.extended_attributes:
                     includes.add(bindings_wrapper_header_for_operation(context, interface, member))
                     call = bindings_operation_call(
-                        member, arguments, has_this_object=True, realm_argument=realm_argument
+                        member, arguments, has_this_object=True, settings_object=settings_object
                     )
                 lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
                 lines.append(
-                    f"return {cpp_steps_result_word(member.return_type, member.extended_attributes, 'R', includes, context, realm_argument)};"
+                    f"return {cpp_steps_result_word(member.return_type, member.extended_attributes, 'R', includes, context)};"
                 )
         body = "".join(f"        {line}\n" for line in lines)
         function = f"{export}_{number}"
@@ -1117,10 +1134,8 @@ def write_cpp_steps_export(
         # NB: The steps of a constructor return the new object, whose wrapper the Rust bindings create, and those of
         #     any other member the word of their result, see cpp_steps_result_word().
         out.write(
-            f"""static u64 {function}([[maybe_unused]] void* receiver, JS::Realm& this_object_realm, [[maybe_unused]] u64 const* slots, DOM::RustFFI::HookException& exception)
+            f"""static u64 {function}([[maybe_unused]] void* receiver, [[maybe_unused]] HTML::EnvironmentSettingsObject* settings_object, [[maybe_unused]] u64 const* slots, DOM::RustFFI::HookException& exception)
 {{
-    auto& vm = this_object_realm.vm();
-    [[maybe_unused]] auto& realm = *vm.current_realm();
     auto steps = [&]() -> WebIDL::ExceptionOr<u64> {{
 {body}    }};
     auto result = steps();
@@ -1139,14 +1154,16 @@ def write_cpp_steps_export(
 //     The steps of each member are a function of their own, which the export calls through a table, so that the stack
 //     frame of a call holds only the values of that member: the garbage collector scans the stack conservatively, and
 //     a frame that all members shared would keep the stale values of earlier calls, and so the cells they point to,
-//     alive. What the steps throw goes into the slot of the exception, for the Rust bindings to throw.
-extern "C" WEB_API u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception);
-u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception)
+//     alive. The steps of a member whose implementation takes the settings object of the realm of the call receive it,
+//     and those of any other member null, see Meta/Generators/libweb_bindings/realms.py. What the steps throw goes into
+//     the slot of the exception, for the Rust bindings to throw.
+extern "C" WEB_API u64 {export}(void* receiver, HTML::EnvironmentSettingsObject* settings_object, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception);
+u64 {export}(void* receiver, HTML::EnvironmentSettingsObject* settings_object, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception)
 {{
-    static constexpr u64 (*steps[])(void*, JS::Realm&, u64 const*, DOM::RustFFI::HookException&) = {{
+    static constexpr u64 (*steps[])(void*, HTML::EnvironmentSettingsObject*, u64 const*, DOM::RustFFI::HookException&) = {{
 {table}    }};
     VERIFY(member < array_size(steps));
-    return steps[member](receiver, *static_cast<JS::Realm*>(this_realm), slots, *exception);
+    return steps[member](receiver, settings_object, slots, *exception);
 }}
 
 """
@@ -1322,7 +1339,6 @@ def cpp_steps_result_word(
     value: str,
     includes: GeneratedIncludes,
     context: GenerationContext,
-    realm: str,
 ) -> str:
     """The C++ expression of the word that hands up the result of the C++ steps, see above."""
     kind = cpp_steps_result_kind(idl_type, extended_attributes, context)
@@ -1353,7 +1369,7 @@ def cpp_steps_result_word(
         includes.add("LibWeb/Bindings/Wrappable.h")
         return f"Bindings::cpp_steps_object_word({value})"
     if kind == "nullable":
-        inner_word = cpp_steps_result_word(idl_type.without_nullable(), {}, "inner_value", includes, context, realm)
+        inner_word = cpp_steps_result_word(idl_type.without_nullable(), {}, "inner_value", includes, context)
         includes.add("LibWeb/Bindings/RustInterface.h")
         return f"Bindings::cpp_steps_nullable_word({value}, [&](auto& inner_value) -> u64 {{ return {inner_word}; }})"
     if kind == "union":
@@ -1364,7 +1380,7 @@ def cpp_steps_result_word(
         visitors = []
         for index, member_type in enumerate(union_type.flattened_member_types()):
             member_type = member_type.clone_with_nullable(False)
-            member_word = cpp_steps_result_word(member_type, {}, "member", includes, context, realm)
+            member_word = cpp_steps_result_word(member_type, {}, "member", includes, context)
             visitors.append(
                 f"[&]({cpp_type_for_idl_type(member_type, context)}& member) -> u64 {{ "
                 f"return Bindings::cpp_steps_union_word({index}, {member_word}); }}"
@@ -1376,7 +1392,7 @@ def cpp_steps_result_word(
         sequence_type = idl_type.without_nullable()
         assert isinstance(sequence_type, IDLParameterizedType)
         element_type = sequence_type.parameters[0]
-        element_word = cpp_steps_result_word(element_type, {}, "element", includes, context, realm)
+        element_word = cpp_steps_result_word(element_type, {}, "element", includes, context)
         includes.add("LibWeb/Bindings/RustInterface.h")
         return f"Bindings::cpp_steps_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
     if kind == "object":
@@ -1384,7 +1400,7 @@ def cpp_steps_result_word(
     if kind == "object sequence":
         sequence_type = idl_type.without_nullable()
         assert isinstance(sequence_type, IDLParameterizedType)
-        element_word = cpp_steps_result_word(sequence_type.parameters[0], {}, "element", includes, context, realm)
+        element_word = cpp_steps_result_word(sequence_type.parameters[0], {}, "element", includes, context)
         includes.add("LibWeb/Bindings/RustInterface.h")
         return (
             f"Bindings::cpp_steps_object_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
@@ -1399,7 +1415,7 @@ def cpp_steps_result_word(
             f"u64* words = nullptr; auto* words_of_dictionary = web_bindings_create_cpp_steps_sequence({2 * len(members)}, &words);"
         ]
         for index, (_, member_exists, member_value, member_type) in enumerate(members):
-            member_word = cpp_steps_result_word(member_type, {}, member_value, includes, context, realm)
+            member_word = cpp_steps_result_word(member_type, {}, member_value, includes, context)
             if member_exists:
                 lines.append(
                     f"if ({member_exists}) {{ words[{2 * index}] = 1; words[{2 * index + 1}] = {member_word}; }}"

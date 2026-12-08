@@ -4,12 +4,12 @@
 
 from typing import Optional
 
+from Generators.libweb_bindings.attributes import leading_arguments
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import is_numeric_type
 from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
-from Generators.libweb_bindings.realms import member_passes_realm_to_implementation
 from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
@@ -48,87 +48,30 @@ def bindings_wrapper_header_for_operation(
     return bindings_glue_header_for_interface(interface, wrapper_interface_name)
 
 
-def bindings_operation_arguments(arguments: str, has_this_object: bool, realm_argument: str = "realm") -> str:
-    bindings_arguments = [realm_argument]
-    if has_this_object:
-        bindings_arguments.append("*idl_object")
-    if arguments:
-        bindings_arguments.append(arguments)
-    return ", ".join(bindings_arguments)
-
-
 def bindings_operation_call(
     operation: Operation,
     arguments: str,
     has_this_object: bool,
-    realm_argument: str = "realm",
-    receiver: str = "*idl_object",
+    settings_object: Optional[str],
 ) -> str:
+    """The call of the C++ steps of an [ImplementedInBindings] operation, which take the settings object first if they
+    take one, see realms.cpp_steps_settings_object_realm()."""
     method_name = idl_implementation_cpp_name(operation)
     if has_this_object:
-        bindings_arguments_without_realm = f"implementation, {arguments}" if arguments else "implementation"
-        bindings_arguments_with_realm = (
-            f"{realm_argument}, implementation, {arguments}" if arguments else f"{realm_argument}, implementation"
-        )
-        no_realm_call = f"Web::Bindings::{method_name}({bindings_arguments_without_realm})"
-        realm_call = f"Web::Bindings::{method_name}({bindings_arguments_with_realm})"
-        if member_passes_realm_to_implementation(operation):
-            no_realm_call, realm_call = realm_call, no_realm_call
-        return f"""Web::Bindings::invoke_first_available({receiver},
-        [&](auto& implementation) -> decltype({no_realm_call}) {{ return {no_realm_call}; }},
-        [&](auto& implementation) -> decltype({realm_call}) {{ return {realm_call}; }})"""
-
-    bindings_arguments = bindings_operation_arguments(arguments, has_this_object, realm_argument)
-    if has_this_object:
-        return f"Web::Bindings::{method_name}({bindings_arguments})"
-    # NB: The steps of a static operation take the settings object of the principal realm of the current realm, if
-    #     they need no more of it than what does not depend on the wrapper world of the call.
-    settings_arguments = (
-        f"*HTML::web_bindings_settings_object_of_realm(&call_realm), {arguments}"
-        if arguments
-        else "*HTML::web_bindings_settings_object_of_realm(&call_realm)"
-    )
-    realm_arguments = f"call_realm, {arguments}" if arguments else "call_realm"
-    settings_call = f"Web::Bindings::{method_name}({settings_arguments})"
-    realm_call = f"Web::Bindings::{method_name}({realm_arguments})"
-    return f"""Web::Bindings::invoke_first_available({realm_argument},
-        [&](auto& call_realm) -> decltype({settings_call}) {{ return {settings_call}; }},
-        [&](auto& call_realm) -> decltype({realm_call}) {{ return {realm_call}; }})"""
+        return f"Web::Bindings::{method_name}({leading_arguments(settings_object, '*idl_object', arguments)})"
+    return f"Web::Bindings::{method_name}({leading_arguments(settings_object, arguments)})"
 
 
 def implementation_operation_call(
-    interface: Interface,
     operation: Operation,
     arguments: str,
-    realm_argument: str = "realm",
+    settings_object: Optional[str],
     extra_argument: Optional[str] = None,
-    receiver: str = "*idl_object",
 ) -> str:
-    callee_arguments_with_realm = f"{realm_argument}, {arguments}" if arguments else realm_argument
-    callee_arguments_with_vm = f"vm, {arguments}" if arguments else "vm"
-    if extra_argument is not None:
-        arguments = f"{arguments}, {extra_argument}" if arguments else extra_argument
-        callee_arguments_with_realm = f"{callee_arguments_with_realm}, {extra_argument}"
-        callee_arguments_with_vm = f"{callee_arguments_with_vm}, {extra_argument}"
+    """The call of the C++ method of an operation, which takes the settings object first if it takes one, see
+    realms.cpp_steps_settings_object_realm(), and the promise last if the bindings create it."""
     method_name = idl_implementation_cpp_name(operation)
-    no_realm_call = f"implementation.{method_name}({arguments})"
-    # NB: The settings object of the principal realm of the realm, which the steps take for what does not depend on
-    #     the wrapper world of the call, such as the global object's associated Document or the origin.
-    relevant_settings_object = f"*HTML::web_bindings_settings_object_of_realm(&{realm_argument})"
-    relevant_settings_object_call = (
-        f"implementation.{method_name}({relevant_settings_object}, {arguments})"
-        if arguments
-        else f"implementation.{method_name}({relevant_settings_object})"
-    )
-    realm_call = f"implementation.{method_name}({callee_arguments_with_realm})"
-    vm_call = f"implementation.{method_name}({callee_arguments_with_vm})"
-    if member_passes_realm_to_implementation(operation):
-        no_realm_call, realm_call = realm_call, no_realm_call
-    return f"""Web::Bindings::invoke_first_available({receiver},
-        [&](auto& implementation) -> decltype({no_realm_call}) {{ return {no_realm_call}; }},
-        [&](auto& implementation) -> decltype({relevant_settings_object_call}) {{ return {relevant_settings_object_call}; }},
-        [&](auto& implementation) -> decltype({realm_call}) {{ return {realm_call}; }},
-        [&](auto& implementation) -> decltype({vm_call}) {{ return {vm_call}; }})"""
+    return f"idl_object->{method_name}({leading_arguments(settings_object, arguments, extra_argument or '')})"
 
 
 # https://webidl.spec.whatwg.org/#dfn-json-types

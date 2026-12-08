@@ -5,7 +5,7 @@
 //         names expect the alias, and otherwise take us for an old Safari (WebRTC adapter libraries, e.g.).
 [Exposed=Window, LegacyWindowAlias=webkitRTCPeerConnection, RustBindings]
 interface RTCPeerConnection : EventTarget {
-    constructor(optional RTCConfiguration configuration = {});
+    [NeedsSettingsObject] constructor(optional RTCConfiguration configuration = {});
 
     Promise<RTCSessionDescriptionInit> createOffer(optional RTCOfferOptions options = {});
     Promise<RTCSessionDescriptionInit> createAnswer(optional RTCAnswerOptions options = {});
