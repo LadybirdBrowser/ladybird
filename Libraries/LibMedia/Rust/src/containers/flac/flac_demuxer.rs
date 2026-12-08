@@ -196,11 +196,7 @@ fn start_buffered_scan_thread(
                 }
                 if cached_byte_ranges::has_flag(change, CachedRangeChange::End) || range.end.is_none() {
                     range.end = None;
-                    let search_start = scan_start.max(if range.byte_range.byte_end > SCAN_WINDOW_BYTE_COUNT {
-                        range.byte_range.byte_end.wrapping_sub(SCAN_WINDOW_BYTE_COUNT)
-                    } else {
-                        0
-                    });
+                    let search_start = scan_start.max(range.byte_range.byte_end.saturating_sub(SCAN_WINDOW_BYTE_COUNT));
                     // The last frame of a range is complete only when the stream ends with it.
                     if let Some(header) = scanner.find_last_header_before(range.byte_range.byte_end, search_start) {
                         if reaches_stream_end {
@@ -437,11 +433,7 @@ fn find_frame_position_for_sample(
             let header = &overshot_frame.header;
             let bytes_per_sample = overshot_frame.data.len() as f64 / f64::from(header.block_size);
             let step_back = (header.sample_number.wrapping_sub(aim) as f64 * bytes_per_sample) as usize;
-            guess = if header.position > step_back {
-                header.position.wrapping_sub(step_back)
-            } else {
-                0
-            };
+            guess = header.position.saturating_sub(step_back);
         } else if let Some(high) = high
             && high.sample > low.sample
         {

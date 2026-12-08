@@ -164,11 +164,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
         let mut chunk = [0u8; SCAN_CHUNK_SIZE + 1];
         let mut chunk_end = bound;
         while chunk_end > lower_bound.wrapping_add(1) {
-            let chunk_start = if chunk_end.wrapping_sub(lower_bound) > chunk.len() {
-                chunk_end.wrapping_sub(chunk.len())
-            } else {
-                lower_bound
-            };
+            let chunk_start = chunk_end.saturating_sub(chunk.len()).max(lower_bound);
             let chunk_size = chunk_end.wrapping_sub(chunk_start);
             self.cursor().seek_to_position(chunk_start)?;
             let read_count = self.cursor().read_into(&mut chunk[..chunk_size])?;
