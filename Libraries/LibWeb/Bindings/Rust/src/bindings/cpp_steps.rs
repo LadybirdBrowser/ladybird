@@ -5,8 +5,9 @@
  */
 
 //! The slots through which the generated Rust bindings of a [RustBindings] member hand the IDL values of its arguments
-//! to its C++ steps, see Meta/Generators/libweb_bindings/rust_cpp_steps.py.
+//! to its C++ steps, and the sequences that those steps return, see Meta/Generators/libweb_bindings/rust_cpp_steps.py.
 
+use core::ffi::c_void;
 use core::ops::{Deref, DerefMut};
 
 /// How many slots a SlotBuffer holds before it moves them to the heap.
@@ -81,5 +82,37 @@ impl DerefMut for SlotBuffer {
             Self::Inline { slots, length } => &mut slots[..*length],
             Self::Heap(slots) => slots,
         }
+    }
+}
+
+/// The words of the elements of a sequence that the C++ steps of a [RustBindings] member return, which they write into
+/// a buffer that these bindings create, see web_bindings_create_cpp_steps_sequence(), and whose ownership they hand back
+/// as the word of the result.
+pub(crate) struct CppStepsSequence(Vec<u64>);
+
+/// Creates the sequence of `length` zero words that the C++ steps of a member fill with the words of the elements of the
+/// sequence that they return, writes where the words start to `words`, and returns the sequence, which the C++ steps
+/// hand back as the word of their result, see Bindings::cpp_steps_sequence_word() in LibWeb/Bindings/RustInterface.h.
+///
+/// # Safety
+///
+/// `words` must be valid for a write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_create_cpp_steps_sequence(length: usize, words: *mut *mut u64) -> *mut c_void {
+    let mut sequence = Box::new(CppStepsSequence(vec![0; length]));
+    // SAFETY: Guaranteed by the caller.
+    unsafe { *words = sequence.0.as_mut_ptr() };
+    Box::into_raw(sequence).cast()
+}
+
+impl CppStepsSequence {
+    /// Takes back the sequence that the C++ steps handed back as the word of their result.
+    ///
+    /// # Safety
+    ///
+    /// `sequence` must be a sequence from web_bindings_create_cpp_steps_sequence(), whose ownership the caller takes.
+    pub(crate) unsafe fn take(sequence: *mut c_void) -> Vec<u64> {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Box::from_raw(sequence.cast::<CppStepsSequence>()) }.0
     }
 }
