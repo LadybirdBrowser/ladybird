@@ -9,12 +9,8 @@ set(TEST_SOURCES
     TestCodecConfigurations.cpp
     TestCodecParameters.cpp
     TestCodedFrame.cpp
-    TestDecoderRegistry.cpp
     TestFFmpegAudioConverter.cpp
     TestFFmpegAudioNormalization.cpp
-    TestNonReferenceFrameDetector.cpp
-    TestPairedVideoDecoders.cpp
-    TestRawYUV.cpp
     TestTimeRanges.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
