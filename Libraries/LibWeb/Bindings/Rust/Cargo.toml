@@ -27,6 +27,7 @@ libcrypto_rust = { path = "../../../LibCrypto/Rust" }
 libgc_api = { path = "../../../LibGC/RustAPI" }
 libgfx_rust = { path = "../../../LibGfx/Rust", default-features = false }
 libhttp_rust = { path = "../../../LibHTTP/Rust" }
+libcore_rust = { path = "../../../LibCore/Rust" }
 libipc_rust = { path = "../../../LibIPC/Rust" }
 libjs_rust = { path = "../../../LibJS/Rust", default-features = false }
 libtextcodec_rust = { path = "../../../LibTextCodec/Rust" }
