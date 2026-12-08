@@ -12,8 +12,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/RustFFI.h>
-#include <LibWeb/HTML/Parser/RustUtf16View.h>
-#include <LibWeb/HTMLTokenizerRustFFI.h>
 
 namespace Web::HTML {
 
@@ -73,48 +71,26 @@ ByteString extract_tld_hint(URL::URL const& url)
 }
 
 EncodingDeclarationPrescan::EncodingDeclarationPrescan(bool scripting_enabled)
-    : m_scanner(rust_html_meta_charset_scanner_create(scripting_enabled))
+    : m_prescan(Parser::rust_html_encoding_declaration_prescan_create(scripting_enabled))
 {
 }
 
 EncodingDeclarationPrescan::~EncodingDeclarationPrescan()
 {
-    rust_html_meta_charset_scanner_destroy(m_scanner);
+    Parser::rust_html_encoding_declaration_prescan_destroy(m_prescan);
 }
 
 EncodingDeclarationPrescan::Result EncodingDeclarationPrescan::scan(ReadonlyBytes bytes, bool input_complete)
 {
-    auto result = rust_html_meta_charset_scanner_scan(m_scanner, bytes, input_complete, &m_encoding,
-        [](void* context, RustFfiHtmlUtf16View value, bool is_content) {
-            auto& encoding = *static_cast<Optional<StringView>*>(context);
-            // NB: The scanner reads bytes that haven't been decoded yet, so the value is a byte per code unit unless
-            //     a character reference put something else in it. An encoding label with such a code unit in it names
-            //     no encoding, but a content attribute may still have a charset next to one.
-            auto value_view = utf16_view_from_ffi(value);
-            if (is_content) {
-                auto value_bytes = MUST(value_view.to_byte_string());
-                encoding = extract_character_encoding_from_meta_element(value_bytes);
-            } else if (value_view.has_latin1_storage()) {
-                encoding = TextCodec::get_standardized_encoding(StringView { value_view.latin1_span() });
-            } else {
-                encoding = {};
-            }
-            return encoding.has_value();
-        });
-
-    switch (result) {
-    case RustFfiMetaCharsetScanResult::NeedMoreInput:
+    u8 const* encoding_name = nullptr;
+    size_t encoding_name_length = 0;
+    switch (Parser::rust_html_encoding_declaration_prescan_scan(m_prescan, bytes, input_complete, &encoding_name, &encoding_name_length)) {
+    case Parser::RustFfiEncodingDeclarationScanResult::NeedMoreInput:
         return Result::NeedMoreInput;
-    case RustFfiMetaCharsetScanResult::Found:
-        // https://html.spec.whatwg.org/multipage/parsing.html#prescan-a-byte-stream-to-determine-its-encoding
-        // If charset is UTF-16BE/LE, then set charset to UTF-8.
-        // If charset is x-user-defined, then set charset to windows-1252.
-        if (m_encoding->is_one_of("UTF-16BE"sv, "UTF-16LE"sv))
-            m_encoding = "UTF-8"sv;
-        else if (*m_encoding == "x-user-defined"sv)
-            m_encoding = "windows-1252"sv;
+    case Parser::RustFfiEncodingDeclarationScanResult::Found:
+        m_encoding = StringView { encoding_name, encoding_name_length };
         return Result::Found;
-    case RustFfiMetaCharsetScanResult::NotFound:
+    case Parser::RustFfiEncodingDeclarationScanResult::NotFound:
         return Result::NotFound;
     }
     VERIFY_NOT_REACHED();

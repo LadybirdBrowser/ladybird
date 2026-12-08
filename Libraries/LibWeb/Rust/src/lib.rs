@@ -16,6 +16,8 @@ mod rust_panic;
 
 pub(crate) mod cow_column;
 pub(crate) mod cow_map;
+#[cfg(not(test))]
+pub mod encoding_declaration_prescan;
 pub mod encoding_detection;
 pub(crate) mod fork;
 pub(crate) mod fork_vec;

@@ -3827,13 +3827,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         "rust_html_prescan_for_utf16_xml_declaration",
         "rust_html_run_prescan_byte_stream_algorithm",
         "rust_html_run_bom_sniff",
+        "rust_html_encoding_declaration_prescan_create",
+        "rust_html_encoding_declaration_prescan_destroy",
+        "rust_html_encoding_declaration_prescan_scan",
     ]
     .map(String::from)
     .to_vec();
 
     generate_ffi_header(
         html_config,
-        &[manifest_dir.join("src/encoding_detection.rs")],
+        &[
+            manifest_dir.join("src/encoding_detection.rs"),
+            manifest_dir.join("src/encoding_declaration_prescan.rs"),
+        ],
         &out_dir,
         Path::new("HTML/Parser/RustFFI.h"),
     );
