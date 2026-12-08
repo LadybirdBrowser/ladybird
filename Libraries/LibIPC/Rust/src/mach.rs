@@ -15,7 +15,8 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 pub use crate::receive_queue::PayloadBytes;
-use crate::transport::{OwnedPayload, clock_monotonic_nanoseconds};
+use crate::transport::OwnedPayload;
+use ak::time::{Duration, MonotonicTime};
 
 pub type PortName = u32;
 pub type KernReturn = i32;
@@ -999,12 +1000,12 @@ fn receive(
         options |= MACH_RCV_TIMEOUT;
     }
     // NB: A retry for a large message keeps to the caller's timeout: something else may take that message meanwhile.
-    let deadline = timeout_in_milliseconds
-        .map(|timeout| clock_monotonic_nanoseconds().saturating_add(i64::from(timeout) * 1_000_000));
+    let deadline =
+        timeout_in_milliseconds.map(|timeout| MonotonicTime::now() + Duration::from_milliseconds(i64::from(timeout)));
     let remaining_timeout = || match deadline {
         Some(deadline) => {
-            let remaining = deadline.saturating_sub(clock_monotonic_nanoseconds()).max(0) as u64;
-            u32::try_from(remaining.div_ceil(1_000_000)).unwrap_or(u32::MAX)
+            let remaining = (deadline - MonotonicTime::now()).max(Duration::zero());
+            u32::try_from(remaining.to_ceiled_milliseconds()).unwrap_or(u32::MAX)
         }
         None => MACH_MSG_TIMEOUT_NONE,
     };

@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
+use ak::time::MonotonicTime;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Networking::WinSock::SOCKET;
 use windows_sys::Win32::System::IO::OVERLAPPED_ENTRY;
@@ -20,8 +21,8 @@ use crate::handle_broker::{self, Channel, Token};
 pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
     ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, Incoming,
-    IncomingMessageObserver, IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, SharesIoThread,
-    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, SharesIoThread, is_shared_io_thread,
+    lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
 };
 pub use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
 use crate::windows_descriptor::{handle_of, socket_of, start_winsock};
@@ -1206,7 +1207,7 @@ impl TransportWindows {
         self.shared.inbox.take_incoming()
     }
 
-    pub fn wait_until_readable(&self, deadline: Option<MonotonicDeadline>) {
+    pub fn wait_until_readable(&self, deadline: Option<MonotonicTime>) {
         self.shared.inbox.wait_until_readable(deadline);
     }
 
