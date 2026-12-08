@@ -5,16 +5,20 @@
  */
 
 pub mod aac;
+pub mod audio_packet_duration_parser;
 pub mod av1;
 pub mod bit_reader;
 pub mod codec_string;
+pub mod flac;
 pub mod h264;
 pub mod h265;
 pub mod hdr10_plus;
 pub mod mpeg4_audio;
 pub mod nal_unit;
 pub mod non_reference_frame_detector;
+pub mod opus;
 pub mod rbsp_bit_reader;
 pub mod stream_format_tracker;
+pub mod vorbis;
 pub mod vp8;
 pub mod vp9;

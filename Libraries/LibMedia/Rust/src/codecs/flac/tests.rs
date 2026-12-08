@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use super::*;
+
+#[test]
+fn flac_isobmff_configuration_is_normalized_to_native_metadata() {
+    #[rustfmt::skip]
+    let configuration: [u8; 49] = [
+        0, 0, 0, 0,
+        0x00, 0x00, 0x00, 0x22,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+        19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+        0x84, 0x00, 0x00, 0x03,
+        b'a', b'b', b'c',
+    ];
+
+    let initialization_data = codec_initialization_data_from_isobmff_configuration(&configuration).unwrap();
+    assert!(&initialization_data[0..4] == b"fLaC");
+    assert!(initialization_data[4..] == configuration[4..]);
+}
+
+#[test]
+fn flac_isobmff_configuration_rejects_invalid_wrapper() {
+    #[rustfmt::skip]
+    let configuration: [u8; 42] = [
+        0, 0, 0, 0,
+        0x80, 0x00, 0x00, 0x22,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+        19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+    ];
+
+    let mut unsupported_version = configuration;
+    unsupported_version[0] = 1;
+    assert!(codec_initialization_data_from_isobmff_configuration(&unsupported_version).is_err());
+
+    let mut unsupported_flags = configuration;
+    unsupported_flags[3] = 1;
+    assert!(codec_initialization_data_from_isobmff_configuration(&unsupported_flags).is_err());
+    assert!(codec_initialization_data_from_isobmff_configuration(&configuration[..3]).is_err());
+}
