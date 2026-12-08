@@ -15,7 +15,8 @@ use crate::ipc_types::media_client;
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
-use ak::time::{Duration, MonotonicTime};
+use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
+use ak::time::MonotonicTime;
 use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libipc_rust::cpp_connection::RawMessage;
@@ -36,29 +37,6 @@ use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use std::rc::Rc;
-
-// An AK::Duration, as its seconds and the nanoseconds past them, so that its extremes cross intact.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiDuration {
-    pub seconds: i64,
-    pub nanoseconds: u32,
-}
-
-impl FfiDuration {
-    pub fn from_duration(duration: Duration) -> Self {
-        let seconds = duration.to_floored_seconds();
-        let nanoseconds = (duration - Duration::from_seconds(seconds)).to_nanoseconds();
-        Self {
-            seconds,
-            nanoseconds: u32::try_from(nanoseconds).unwrap_or(0),
-        }
-    }
-
-    pub fn to_duration(self) -> Duration {
-        Duration::maybe_from_seconds_and_nanoseconds(self.seconds, self.nanoseconds).unwrap_or(Duration::zero())
-    }
-}
 
 // A Media::DecoderError, lent for a call.
 #[repr(C)]
@@ -196,7 +174,7 @@ pub unsafe extern "C" fn media_client_demux_video_frames(
     client: *const Client,
     media: ak::Span<'_, u8>,
     frame_sink: *mut c_void,
-    receive_frame: unsafe extern "C" fn(*mut c_void, u8, bool, FfiDuration, ak::Span<'_, u8>),
+    receive_frame: unsafe extern "C" fn(*mut c_void, u8, bool, DurationRepresentation, ak::Span<'_, u8>),
 ) -> bool {
     // SAFETY: The caller holds a reference to the client.
     let client = unsafe { borrow_rc(client) };
@@ -210,7 +188,7 @@ pub unsafe extern "C" fn media_client_demux_video_frames(
                 frame_sink,
                 demuxed.codec_id as u8,
                 frame.is_keyframe,
-                FfiDuration::from_duration(frame.duration),
+                frame.duration.to_shared_memory_representation(),
                 ak::Span::new(&frame.data),
             );
         }
@@ -402,9 +380,13 @@ pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager:
     release_playback_manager_of_facade(unsafe { adopt_rc(playback_manager) });
 }
 
+// Writes the time to the location given, since C++ cannot return its representation from an extern "C" function.
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_current_time(playback_manager: &RemotePlaybackManager) -> FfiDuration {
-    FfiDuration::from_duration(playback_manager.current_time())
+pub extern "C" fn media_client_playback_manager_current_time(
+    playback_manager: &RemotePlaybackManager,
+    current_time: &mut DurationRepresentation,
+) {
+    *current_time = playback_manager.current_time().to_shared_memory_representation();
 }
 
 #[unsafe(no_mangle)]
@@ -548,7 +530,7 @@ pub extern "C" fn media_client_playback_manager_state(playback_manager: &RemoteP
 pub unsafe extern "C" fn media_client_playback_manager_buffered_time_ranges(
     playback_manager: &RemotePlaybackManager,
     ranges_sink: *mut c_void,
-    add_range: unsafe extern "C" fn(*mut c_void, FfiDuration, FfiDuration),
+    add_range: unsafe extern "C" fn(*mut c_void, DurationRepresentation, DurationRepresentation),
 ) -> bool {
     let buffered = playback_manager.buffered_time_ranges();
     for range in &buffered.time_ranges {
@@ -556,8 +538,8 @@ pub unsafe extern "C" fn media_client_playback_manager_buffered_time_ranges(
         unsafe {
             add_range(
                 ranges_sink,
-                FfiDuration::from_duration(range.start),
-                FfiDuration::from_duration(range.end),
+                range.start.to_shared_memory_representation(),
+                range.end.to_shared_memory_representation(),
             );
         }
     }
