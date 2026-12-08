@@ -1,0 +1,72 @@
+test("numbers", () => {
+    const literals = [
+        ["0", 0],
+        ["-0", -0],
+        ["-0.0", -0],
+        ["7", 7],
+        ["-7", -7],
+        ["123456789", 123456789],
+        ["-123456789", -123456789],
+        ["1234567890", 1234567890],
+        ["999999999999999", 999999999999999],
+        ["1234567890123456", 1234567890123456],
+        ["9007199254740993", 9007199254740992],
+        ["0.1", 0.1],
+        ["-0.5", -0.5],
+        ["1.5", 1.5],
+        ["123.456", 123.456],
+        ["0.000001", 0.000001],
+        ["0.30000000000000004", 0.30000000000000004],
+        ["12345678.9012345", 12345678.9012345],
+        ["0.123456789012345", 0.123456789012345],
+        ["0.1234567890123456", 0.1234567890123456],
+        ["1.0", 1],
+        ["100000000000000.5", 100000000000000.5],
+        ["1e3", 1000],
+        ["1E-2", 0.01],
+        ["1.5e+2", 150],
+        ["0e5", 0],
+        ["5e-324", 5e-324],
+        ["1.7976931348623157e308", 1.7976931348623157e308],
+        ["1e400", Infinity],
+        ["123456789012345678901234567890", 1.2345678901234568e29],
+        ["0.00000000000000000000000000001", 1e-29],
+    ];
+    for (const [literal, value] of literals) {
+        expect(Object.is(JSON.parse(literal), value)).toBeTrue();
+        expect(Object.is(JSON.parse("[" + literal + " ,1]")[0], value)).toBeTrue();
+        expect(Object.is(JSON.parse('{"k":' + literal + "}").k, value)).toBeTrue();
+    }
+    for (const literal of ["01", "-", "1.", ".5", "1e", "1e+", "+1", "0x10", "1.e2", "--1", "00", "-01"]) {
+        expect(() => JSON.parse(literal)).toThrow(SyntaxError);
+        expect(() => JSON.parse("[" + literal + "]")).toThrow(SyntaxError);
+    }
+});
+
+test("string values of every short length", () => {
+    for (let length = 0; length <= 20; ++length) {
+        const ascii = "abcdefghijklmnopqrstuvwxyz".slice(0, length);
+        const other = "abcdefghijklmnopqrstuvwxyz".slice(1, length + 1);
+        const text = JSON.stringify([ascii, other, ascii, { k: ascii, l: other }]);
+        const parsed = JSON.parse(text);
+        expect(parsed[0]).toBe(ascii);
+        expect(parsed[1]).toBe(other);
+        expect(parsed[2]).toBe(ascii);
+        expect(parsed[3].k).toBe(ascii);
+        expect(parsed[3].l).toBe(other);
+        expect(JSON.stringify(JSON.parse(text))).toBe(text);
+    }
+    // Values that have the same length and differ in one place.
+    const similar = [];
+    for (let i = 0; i < 16; ++i) similar.push("x".repeat(i) + "y" + "x".repeat(15 - i));
+    expect(JSON.parse(JSON.stringify(similar.concat(similar)))).toEqual(similar.concat(similar));
+    // Values that are not ASCII, in a text that is.
+    expect(JSON.parse('["caf\\u00e9","caf\\u00e9","\\u2603"]')).toEqual(["caf\u00e9", "caf\u00e9", "\u2603"]);
+    expect(JSON.parse('["caf\u00e9","\u2603","on","on","caf\u00e9"]')).toEqual([
+        "caf\u00e9",
+        "\u2603",
+        "on",
+        "on",
+        "caf\u00e9",
+    ]);
+});

@@ -1945,6 +1945,7 @@ impl Vm {
         self.characters_to_atom_cache
             .borrow_mut()
             .fill_with(CharactersToAtomCacheEntry::default);
+        self.json_parse_cache.remove_dead_strings(sweep);
         for entry in self.key_concatenation_cache.iter() {
             entry.lhs.set(0);
             entry.rhs.set(0);
