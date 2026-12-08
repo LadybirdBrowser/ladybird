@@ -190,6 +190,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/dom/rooted_nodes.rs:RUST_ROOTED_NODE_LISTS": "the stack of the lists of nodes that Rust code makes in frames of its own, which only the main thread, which owns the DOM, pushes and pops, and whose heap alone reads it",
     f"{RENDER_STATE_CRATE}/src/dom/node.rs:HEAP_REGION_BASE": "the copy of the heap region base that LibGC fills in before any cell exists and never changes after; every thread reads the same value",
     f"{RENDER_STATE_CRATE}/src/render_state.rs:STACK_BASE": "per-thread cache of the thread's own stack bounds",
+    f"{RENDER_STATE_CRATE}/src/html/fragment_fast_path.rs:NEWLINE_THEN_SPACES_STRINGS": "per-thread table of the immutable strings of a newline followed by spaces that the parser shares between Text nodes; a thread without one only makes the strings again",
     f"{RENDER_STATE_CRATE}/src/layout/parallel_layout.rs:SUBTREE_LEASE_OF_THIS_THREAD": "per-thread lease of the subtree the layout task running on the thread may write, held only while LIBWEB_VERIFY_LAYOUT_FORK_SCOPE checks it and only for that task",
     f"{RENDER_STATE_CRATE}/src/layout/layout_pass.rs:WORKER_SCRATCH_OF_THIS_THREAD": "per-thread spare layout buffers and the fragment identities the thread reserved; a thread without one only allocates more and reserves another range",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:UNFINISHED_HANDED": "per-thread count of the jobs the thread made for each stage thread that have yet to run",

@@ -238,9 +238,14 @@ extern "C" void ladybird_html_parser_reinsert_last_node(size_t, size_t, size_t);
 extern "C" void ladybird_html_parser_move_all_children(size_t, size_t);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
+struct FragmentFastPathBuilder;
+
 namespace Parser {
 
 extern "C" {
+
+// Defined in Rust/src/html/fragment_fast_path.rs.
+bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document const*, FragmentFastPathBuilder*);
 
 // Defined in Rust/src/html/parser.rs.
 HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, ParserScriptingMode, bool parsing_fragment, bool script_created, bool input_stream_is_open, EncodingConfidence);
@@ -1328,278 +1333,91 @@ static constexpr bool is_fragment_whitespace(u32 code_unit)
 
 static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child);
 
-namespace {
+// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the elements and the
+// attribute names it makes, and the nodes without a parent, which it keeps.
+struct FragmentFastPathBuilder {
+    // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
+    //               numbers the tag names of the fragment, and an element is made from the interface with the number of
+    //               its tag name.
+    struct TagInterface {
+        bool looked_up { false };
+        Optional<DOM::HTMLElementInterface> interface;
+    };
 
-// OPTIMIZATION: Markup repeats some attribute values and texts that are too long for a short string, such as a type, a
-//               class or a title that is both the text of a label and the value of an input. Some such strings made
-//               from Latin-1 input are kept, and one that holds the same code units is shared instead of allocating
-//               another.
-class RecentLongStrings {
-public:
-    template<typename CodeUnit, typename MakeString>
-    Utf16String find_or_make(ReadonlySpan<CodeUnit> code_units, MakeString&& make_string)
-    {
-        if constexpr (sizeof(CodeUnit) == 1) {
-            if (code_units.size() > AK::Detail::MAX_SHORT_STRING_BYTE_COUNT) {
-                // OPTIMIZATION: The code units of each string are kept beside it, so that a string of another length
-                //               is passed over with one compare, and one of the same length is compared without
-                //               looking at how the string is stored.
-                // OPTIMIZATION: Strings that differ often have the same length and the same start, as the titles and
-                //               the identifiers of the items of a list do, so the last code units of each string are
-                //               kept beside it as one word, and a string that differs there is passed over without a
-                //               look at the rest.
-                // OPTIMIZATION: Each string has one slot, picked by a hash of its length and its last code units. So a
-                //               string that markup gives once, such as an identifier, takes the place of the string in
-                //               its own slot alone, and the strings that markup repeats mostly stay in theirs.
-                auto last_code_units = last_code_units_of(code_units);
-                auto index = slot_index(last_code_units, code_units.size());
-                if (m_last_code_units[index] == last_code_units && m_code_units[index] == code_units)
-                    return m_strings[index];
-                auto string = make_string();
-                m_strings[index] = string;
-                auto view = m_strings[index].utf16_view();
-                m_code_units[index] = view.has_latin1_storage() ? view.latin1_span() : ReadonlyBytes {};
-                // NB: A string that is not stored at one byte per code unit has no code units here, and is never found.
-                m_last_code_units[index] = last_code_units;
-                return string;
-            }
-        }
-        return make_string();
-    }
-
-private:
-    static constexpr size_t slot_count_bits = 4;
-    static constexpr size_t slot_count = 1 << slot_count_bits;
-
-    // NB: The strings looked up here are longer than a short string, which is at least a word.
-    static u64 last_code_units_of(ReadonlyBytes code_units)
-    {
-        static_assert(AK::Detail::MAX_SHORT_STRING_BYTE_COUNT + 1 >= sizeof(u64));
-        u64 last_code_units;
-        __builtin_memcpy(&last_code_units, code_units.data() + code_units.size() - sizeof(u64), sizeof(u64));
-        return last_code_units;
-    }
-
-    static size_t slot_index(u64 last_code_units, size_t length)
-    {
-        // NB: The top bits of the product depend on every bit of the word.
-        return ((last_code_units ^ length) * 0x9E3779B97F4A7C15ull) >> (64 - slot_count_bits);
-    }
-
-    Array<Utf16String, slot_count> m_strings;
-    Array<u64, slot_count> m_last_code_units {};
-    // NB: These point into the strings, which keep them alive. A slot that holds no string yet, or one that is not
-    //     stored at one byte per code unit, has no code units, which no string looked up here has.
-    Array<ReadonlyBytes, slot_count> m_code_units {};
+    GC::Ref<DOM::Document> document;
+    GC::Ptr<CustomElementRegistry> registry;
+    // OPTIMIZATION: What the registry gives each element is found once.
+    DOM::NewElementRegistry new_element_registry;
+    GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes;
+    Function<void()> did_accept;
+    Vector<TagInterface, 8> tag_interfaces {};
+    // NB: The names that Rust finds once for the markup, which live until the nodes are built, and the others, which
+    //     live until the element whose attribute they name has taken them.
+    Vector<DOM::QualifiedName, 8> attribute_names {};
+    Vector<DOM::QualifiedName, 4> uncached_attribute_names {};
 };
 
-// What the scanner of the fragment fast path made of some markup: the operations that build its nodes. The markup
-// has to stay where it is for as long as this is around, since the operations refer to ranges of it.
-class ScannedFragment {
-    AK_MAKE_NONCOPYABLE(ScannedFragment);
+extern "C" {
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&);
+DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name);
+DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder&, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached);
+void web_html_fragment_fast_path_release_uncached_attribute_names(FragmentFastPathBuilder&);
+void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder&, DOM::Node&);
+void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
+}
 
-public:
-    // Scans input, which gives nothing if it has anything in it that needs the general parser.
-    static Optional<ScannedFragment> scan(Utf16View input)
-    {
-        auto scan = rust_html_fragment_scan(utf16_view_to_ffi(input));
-        if (!scan.tape)
-            return {};
-        return ScannedFragment { input, scan };
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder)
+{
+    if (builder.did_accept)
+        builder.did_accept();
+    // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
+    return builder.document->shared_element_data_cache_for_parser();
+}
+
+DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
+{
+    if (tag_slot >= builder.tag_interfaces.size())
+        builder.tag_interfaces.resize(tag_slot + 1);
+    auto& tag_interface = builder.tag_interfaces[tag_slot];
+    if (!tag_interface.looked_up) [[unlikely]] {
+        tag_interface.looked_up = true;
+        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless would get
+        //     its definition looked up.
+        auto local_name = Utf16FlyString::from_raw(local_name_raw);
+        if (!local_name.view().contains('-'))
+            tag_interface.interface = DOM::html_element_interface_for(local_name);
     }
+    if (!tag_interface.interface.has_value()) [[unlikely]]
+        return MUST(DOM::create_element(*builder.document, Utf16FlyString::from_raw(local_name_raw), Namespace::HTML, {}, {}, false, builder.registry)).ptr();
+    return DOM::create_uncustomized_html_element(*builder.document, *tag_interface.interface, builder.new_element_registry).ptr();
+}
 
-    ScannedFragment(ScannedFragment&& other)
-        : m_input(other.m_input)
-        , m_scan(exchange(other.m_scan, {}))
-    {
-    }
+DOM::QualifiedName::Impl* web_html_fragment_fast_path_attribute_name(FragmentFastPathBuilder& builder, size_t known_name, RustFfiHtmlUtf16View name, bool is_cached)
+{
+    // NB: The scanner only takes names of lowercase ASCII letters, digits and hyphens.
+    auto local_name = known_name ? Utf16FlyString::from_raw(known_name) : Utf16FlyString::from_utf16(utf16_view_from_ffi(name));
+    DOM::QualifiedName qualified_name { move(local_name), {}, {} };
+    auto* parts = const_cast<DOM::QualifiedName::Impl*>(qualified_name.identity());
+    if (is_cached)
+        builder.attribute_names.append(move(qualified_name));
+    else
+        builder.uncached_attribute_names.append(move(qualified_name));
+    return parts;
+}
 
-    ~ScannedFragment()
-    {
-        if (m_scan.tape)
-            rust_html_fragment_tape_release(m_scan.tape);
-    }
+void web_html_fragment_fast_path_release_uncached_attribute_names(FragmentFastPathBuilder& builder)
+{
+    builder.uncached_attribute_names.clear_with_capacity();
+}
 
-    // Builds the nodes for parsing in context, and appends the ones without a parent to top_level_nodes.
-    void build_into_detached_nodes(DOM::Element& context, GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes) const
-    {
-        auto& document = context.document();
-        auto registry = look_up_a_custom_element_registry(context);
-        // OPTIMIZATION: What the registry gives each element is found once.
-        auto new_element_registry = DOM::new_element_registry(document, registry);
-        // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
-        auto* shared_element_data_cache = document.shared_element_data_cache_for_parser();
-        GC::RootVector<GC::Ref<DOM::Node>, 32> parents;
-        // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
-        //               new and has no parent or children yet, so the node is linked without checking those, and
-        //               without the steps of linking it that can do nothing for a tree no one has seen. Inserting the
-        //               top-level nodes runs the insertion steps for every node.
-        auto append = [&](GC::Ref<DOM::Node> node) {
-            if (parents.is_empty())
-                top_level_nodes.append(node);
-            else
-                DOM::RustFFI::rust_dom_append_new_child_for_parser(parents.last().ptr(), node.ptr());
-        };
+void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder& builder, DOM::Node& node)
+{
+    builder.top_level_nodes.append(node);
+}
 
-        auto& whitespace_strings = newline_then_spaces_strings();
-        RecentLongStrings recent_long_strings;
-
-        // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
-        //               numbers the tag names of the fragment, and an element is made from the interface with the
-        //               number of its tag name.
-        ReadonlySpan<size_t> tag_names { m_scan.tag_names, m_scan.tag_name_count };
-        Vector<Optional<DOM::HTMLElementInterface>, 8> tag_interfaces;
-        tag_interfaces.ensure_capacity(tag_names.size());
-        for (auto raw_name : tag_names) {
-            auto local_name = Utf16FlyString::from_raw(raw_name);
-            // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless would
-            //     get its definition looked up.
-            Optional<DOM::HTMLElementInterface> interface;
-            if (!local_name.view().contains('-'))
-                interface = DOM::html_element_interface_for(local_name);
-            tag_interfaces.unchecked_append(move(interface));
-        }
-        auto create_element = [&](u8 tag_slot) -> GC::Ref<DOM::Element> {
-            auto const& interface = tag_interfaces[tag_slot];
-            if (!interface.has_value())
-                return MUST(DOM::create_element(document, Utf16FlyString::from_raw(tag_names[tag_slot]), Namespace::HTML, {}, {}, false, registry));
-            return DOM::create_uncustomized_html_element(document, *interface, new_element_registry);
-        };
-        // OPTIMIZATION: Markup repeats a few attribute names too, so the qualified name of each one is found once.
-        struct KnownAttributeName {
-            size_t known_name;
-            u32 name_start;
-            u32 name_length;
-            DOM::QualifiedName qualified_name;
-        };
-        Vector<KnownAttributeName, 8> known_attribute_names;
-        Vector<DOM::QualifiedName, 4> unknown_attribute_names;
-        // NB: The parts of the name given back live until unknown_attribute_names is cleared.
-        auto qualified_attribute_name = [&](RustFfiHtmlFragmentAttribute const& attribute) -> DOM::QualifiedName::Impl* {
-            for (auto const& known : known_attribute_names) {
-                if (attribute.known_name != 0 ? known.known_name == attribute.known_name : (known.known_name == 0 && names_are_equal(known.name_start, known.name_length, attribute.name_start, attribute.name_length)))
-                    return const_cast<DOM::QualifiedName::Impl*>(known.qualified_name.identity());
-            }
-            DOM::QualifiedName qualified_name { attribute_name(attribute), {}, {} };
-            auto* parts = const_cast<DOM::QualifiedName::Impl*>(qualified_name.identity());
-            // NB: Markup with more names than this is rare, and its other names are found for each attribute.
-            if (known_attribute_names.size() < 16)
-                known_attribute_names.append({ attribute.known_name, attribute.name_start, attribute.name_length, move(qualified_name) });
-            else
-                unknown_attribute_names.append(move(qualified_name));
-            return parts;
-        };
-        Vector<DOM::QualifiedName::Impl*, 8> attribute_names;
-        Vector<size_t, 8> attribute_values;
-
-        ReadonlySpan<RustFfiHtmlFragmentOperation> operations { m_scan.operations, m_scan.operation_count };
-        ReadonlySpan<RustFfiHtmlFragmentAttribute> attributes { m_scan.attributes, m_scan.attribute_count };
-        for (auto const& operation : operations) {
-            switch (operation.kind) {
-            case RustFfiHtmlFragmentOperationKind::OpenElement:
-            case RustFfiHtmlFragmentOperationKind::AppendVoidElement: {
-                auto element = create_element(operation.tag_slot);
-                if (operation.length > 0) {
-                    // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
-                    //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
-                    auto* input_element = as_if<HTMLInputElement>(*element);
-                    if (input_element)
-                        input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::Yes);
-                    attribute_names.clear_with_capacity();
-                    attribute_values.clear_with_capacity();
-                    for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
-                        auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
-                        auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
-                            return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
-                        });
-                        attribute_names.append(qualified_attribute_name(attribute));
-                        attribute_values.append(move(value).into_raw());
-                    }
-                    // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
-                    //               so the steps for the change that can do nothing for it are left out. All of its
-                    //               attributes are appended in one call, which makes its list with room for them at
-                    //               once. The names are held here for the call.
-                    DOM::RustFFI::rust_dom_append_attributes_to_new_element(element.ptr(), attribute_names.data(), attribute_values.data(), attribute_values.size(), shared_element_data_cache);
-                    unknown_attribute_names.clear_with_capacity();
-                    if (input_element)
-                        input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
-                }
-                auto& html_element = as<HTMLElement>(*element);
-                // OPTIMIZATION: The element is new, not connected and not styled, so the reset skips the steps that
-                //               can do nothing for it.
-                if (html_element.is_form_associated_element() && html_element.is_resettable())
-                    DOM::RustFFI::rust_html_run_reset_algorithm_of_new_element(&html_element);
-                append(element);
-                if (operation.kind == RustFfiHtmlFragmentOperationKind::OpenElement)
-                    parents.append(element);
-                break;
-            }
-            case RustFfiHtmlFragmentOperationKind::CloseElement:
-                parents.take_last();
-                break;
-            case RustFfiHtmlFragmentOperationKind::AppendText: {
-                auto data = [&]() -> Utf16String {
-                    // NB: The scanner marks a run of a newline followed by spaces, so the text is not compared with one
-                    //     here.
-                    if (operation.is_newline_then_spaces && operation.length > 1 && operation.length < newline_then_spaces_table_size)
-                        return newline_then_spaces_string(whitespace_strings, operation.length);
-                    auto is_ascii = operation.is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
-                    return with_code_units(operation.start, operation.length, [&](auto code_units) {
-                        return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
-                    });
-                }();
-                // OPTIMIZATION: Text in an element is made and appended to it in one call.
-                if (parents.is_empty())
-                    top_level_nodes.append(DOM::Text::create(document, move(data)));
-                else
-                    DOM::RustFFI::rust_dom_append_new_text_for_parser(parents.last().ptr(), move(data).into_raw());
-                break;
-            }
-            }
-        }
-    }
-
-private:
-    ScannedFragment(Utf16View input, RustFfiHtmlFragmentScan scan)
-        : m_input(input)
-        , m_scan(scan)
-    {
-    }
-
-    template<typename Callback>
-    Utf16String with_code_units(size_t start, size_t length, Callback&& callback) const
-    {
-        if (m_input.has_latin1_storage())
-            return callback(m_input.latin1_span().slice(start, length));
-        return callback(m_input.utf16_span().slice(start, length));
-    }
-
-    bool names_are_equal(size_t first_start, size_t first_length, size_t second_start, size_t second_length) const
-    {
-        if (first_length != second_length)
-            return false;
-        if (m_input.has_latin1_storage())
-            return m_input.latin1_span().slice(first_start, first_length) == m_input.latin1_span().slice(second_start, second_length);
-        return m_input.utf16_span().slice(first_start, first_length) == m_input.utf16_span().slice(second_start, second_length);
-    }
-
-    Utf16FlyString attribute_name(RustFfiHtmlFragmentAttribute const& attribute) const
-    {
-        if (attribute.known_name)
-            return Utf16FlyString::from_raw(attribute.known_name);
-        // NB: The scanner only takes names of lowercase ASCII letters, digits and hyphens.
-        if (m_input.has_latin1_storage()) {
-            auto name = m_input.latin1_span().slice(attribute.name_start, attribute.name_length);
-            return Utf16FlyString::from_utf8_without_validation({ name.data(), name.size() });
-        }
-        auto name = m_input.utf16_span().slice(attribute.name_start, attribute.name_length);
-        return Utf16FlyString::from_utf16({ name.data(), name.size() });
-    }
-
-    Utf16View m_input;
-    RustFfiHtmlFragmentScan m_scan;
-};
-
+void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending)
+{
+    as<HTMLInputElement>(input).set_parser_is_appending_attributes(is_appending ? HTMLInputElement::ParserIsAppendingAttributes::Yes : HTMLInputElement::ParserIsAppendingAttributes::No);
 }
 
 static bool can_parse_fragment_fast_in_context(DOM::Element const& context)
@@ -1625,11 +1443,10 @@ bool HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(DOM::Element& 
     VERIFY(top_level_nodes.is_empty());
     if (!can_parse_fragment_fast_in_context(context))
         return false;
-    auto fragment = ScannedFragment::scan(input);
-    if (!fragment.has_value())
-        return false;
-    fragment->build_into_detached_nodes(context, top_level_nodes);
-    return true;
+    auto& document = context.document();
+    auto registry = look_up_a_custom_element_registry(context);
+    FragmentFastPathBuilder builder { document, registry, DOM::new_element_registry(document, registry), top_level_nodes, {} };
+    return Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(input), &document, &builder);
 }
 
 bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View input)
@@ -1652,30 +1469,34 @@ bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View inpu
         ++content_start;
     auto content = input.substring_view(content_start);
 
-    auto scanned_content = ScannedFragment::scan(content);
-    if (!scanned_content.has_value())
-        return false;
-
-    // NB: These are what creating the parser for a decoded string and running it would have set.
-    document.set_encoding("UTF-8"_utf16);
-    document.set_source(Utf16String::from_utf16(input));
-    document.set_quirks_mode(DOM::QuirksMode::Yes);
-
-    auto registry = look_up_a_custom_element_registry(document);
-    auto create_html_element = [&](Utf16FlyString const& local_name) {
-        return MUST(DOM::create_element(document, local_name, Namespace::HTML, {}, {}, false, registry));
-    };
-    auto html = create_html_element(TagNames::html);
-    insert_node_for_parser(document, html, nullptr);
-    insert_node_for_parser(html, create_html_element(TagNames::head), nullptr);
-    auto body = create_html_element(TagNames::body);
-    insert_node_for_parser(html, body, nullptr);
-    VERIFY(can_parse_fragment_fast_in_context(body));
-
+    GC::Ptr<DOM::Element> body;
     GC::RootVector<GC::Ref<DOM::Node>> body_children;
-    scanned_content->build_into_detached_nodes(*body, body_children);
+    FragmentFastPathBuilder builder { document, {}, {}, body_children, {} };
+    builder.did_accept = [&] {
+        // NB: These are what creating the parser for a decoded string and running it would have set.
+        document.set_encoding("UTF-8"_utf16);
+        document.set_source(Utf16String::from_utf16(input));
+        document.set_quirks_mode(DOM::QuirksMode::Yes);
+
+        auto registry = look_up_a_custom_element_registry(document);
+        auto create_html_element = [&](Utf16FlyString const& local_name) {
+            return MUST(DOM::create_element(document, local_name, Namespace::HTML, {}, {}, false, registry));
+        };
+        auto html = create_html_element(TagNames::html);
+        insert_node_for_parser(document, html, nullptr);
+        insert_node_for_parser(html, create_html_element(TagNames::head), nullptr);
+        body = create_html_element(TagNames::body);
+        insert_node_for_parser(html, *body, nullptr);
+        VERIFY(can_parse_fragment_fast_in_context(*body));
+
+        // NB: The content is parsed in the context of the body.
+        builder.registry = look_up_a_custom_element_registry(*body);
+        builder.new_element_registry = DOM::new_element_registry(document, builder.registry);
+    };
+    if (!Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(content), &document, &builder))
+        return false;
     for (auto child : body_children)
-        insert_node_for_parser(body, child, nullptr);
+        insert_node_for_parser(*body, child, nullptr);
 
     the_end(document, parserless_completion_token(document));
     return true;

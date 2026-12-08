@@ -485,7 +485,7 @@ enum ChangedElement {
     /// append_an_attribute_to_new_element().
     NewFromParser,
     /// An element that the fragment parser just made, which adopted a list that holds all of its attributes, and the ID
-    /// and the classes that their values give it, see rust_dom_append_attributes_to_new_element().
+    /// and the classes that their values give it, see append_attributes_to_new_element().
     NewFromParserWithSharedList,
 }
 
@@ -1351,38 +1351,27 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     release_qualified_name(&mut main_thread, name);
 }
 
-/// "Append an attribute" for each of the `count` attributes whose names are at `names` and whose values are the strings
-/// that the raw words at `values` give references to, which pass to the call, in order, and `element`, which the
+/// "Append an attribute" for each of the attributes whose names are in `names` and whose values are the strings that
+/// the raw words in `values` give references to, which pass to the call, in order, and `element`, which the
 /// fragment parser just made and has not inserted yet, for the parser.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 ///
 /// # Safety
 ///
-/// The element must be live, new, without a parent, not connected, without a style node, without attributes and not
-/// custom, `names` and `values` must each point to `count` entries, each name the parts of a live qualified name, which
-/// the caller holds a reference to for the call, and each value a reference to a string, and the call must be made on
-/// the main thread, where no script can run until the parser inserts the element. `shared_lists` must be null, or
-/// the lists that rust_dom_shared_element_data_cache_create() made for the element's node document, which no one else
-/// borrows.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
-    element: &NodeCell,
-    names: *const *mut QualifiedNameImpl,
-    values: *const usize,
-    count: usize,
+/// The element must be new, without a parent, not connected, without a style node, without attributes and not custom,
+/// `names` and `values` must have as many entries, each name the parts of a live qualified name, which the caller holds
+/// a reference to for the call, and each value a reference to a string, and no script can run until the parser inserts
+/// the element. `shared_lists` must be null, or the lists that rust_dom_shared_element_data_cache_create() made for the
+/// element's node document, which no one else borrows.
+pub(crate) unsafe fn append_attributes_to_new_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    names: &[*mut QualifiedNameImpl],
+    values: &[usize],
     shared_lists: *mut core::ffi::c_void,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The caller passes `count` names and values.
-    let (names, values) = unsafe {
-        (
-            ak::slice_from_raw_parts(names, count),
-            ak::slice_from_raw_parts(values, count),
-        )
-    };
+    let count = values.len();
+    assert_eq!(names.len(), count, "each attribute has a name and a value");
     let core = element.element_core().expect("only an element has attributes");
     // OPTIMIZATION: Markup gives many elements the same attributes, such as the elements at the same place in each
     //               item of a list. Those elements hold one attribute list between them, which also holds the ID and
@@ -1423,7 +1412,7 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
             // 3. Set attribute's node document to element's node document.
             // 4. Handle attribute changes for attribute with element, null, and attribute's value.
             handle_attribute_changes_of(
-                &mut main_thread,
+                main_thread,
                 element,
                 name,
                 None,
@@ -1443,7 +1432,7 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
         let value = unsafe { ak::Utf16String::from_raw_owned(value) };
         // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script
         //     runs that could drop the caller's.
-        append_an_attribute_to_new_element(&mut main_thread, element, name, value);
+        append_an_attribute_to_new_element(main_thread, element, name, value);
     }
 
     // NB: The element has no children yet, so its subtree name filter holds the bits of its attributes and classes
@@ -1461,7 +1450,7 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
     // NB: The references to the values that the caller passed went to the list, so a value that the steps took out of
     //     the list can be gone, and the list is compared with the words of the values alone.
     if !shared.still_holds(names, values) || !shared.inline_declarations_can_be_adopted() {
-        shared.release(&mut main_thread);
+        shared.release(main_thread);
         return;
     }
     let names_need_no_changes = names.iter().all(|&name| {
@@ -1470,7 +1459,7 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
     });
     // SAFETY: Guaranteed by the caller.
     if let Some(replaced) = unsafe { &mut *shared_lists }.keep(key, shared, filter_bits, names_need_no_changes) {
-        replaced.release(&mut main_thread);
+        replaced.release(main_thread);
     }
 }
 

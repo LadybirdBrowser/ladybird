@@ -417,6 +417,17 @@ impl Utf16String {
         Self::from_ascii_without_validation(string)
     }
 
+    /// Creates a string in AK's native representation from bytes that are known to be ASCII, without looking at them.
+    ///
+    /// # Safety
+    ///
+    /// Every byte of `string` must be ASCII.
+    #[inline]
+    pub unsafe fn from_ascii_unchecked(string: &[u8]) -> Self {
+        debug_assert!(string.is_ascii(), "an ASCII string holds ASCII bytes");
+        Self::from_ascii_without_validation(string)
+    }
+
     /// Creates a string in AK's native representation from Latin-1 bytes, one per code unit.
     pub fn from_latin1(string: &[u8]) -> Self {
         if string.is_ascii() {
