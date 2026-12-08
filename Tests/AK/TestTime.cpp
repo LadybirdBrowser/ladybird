@@ -1011,6 +1011,21 @@ TEST_CASE(time_units)
     EXPECT_EQ(Duration::from_seconds(5).to_time_units(4, 1), 1);
     EXPECT_EQ(Duration::from_seconds(6).to_time_units(4, 1), 2);
 
+    // Negative values round to the nearest unit, with ties toward positive infinity.
+    EXPECT_EQ(Duration::from_seconds(-2).to_time_units(3, 1), -1);
+    EXPECT_EQ(Duration::from_nanoseconds(-1'800'000'000).to_time_units(3, 1), -1);
+    EXPECT_EQ(Duration::from_nanoseconds(-1'500'000'000).to_time_units(3, 1), 0);
+    EXPECT_EQ(Duration::from_nanoseconds(-1'900'000'000).to_time_units(3, 2), -1);
+    EXPECT_EQ(Duration::from_seconds(-5).to_time_units(4, 1), -1);
+    EXPECT_EQ(Duration::from_seconds(-6).to_time_units(4, 1), -1);
+    EXPECT_EQ(Duration::from_seconds(-7).to_time_units(4, 1), -2);
+
+    EXPECT_EQ(Duration::max().to_time_units(1, 1), NumericLimits<i64>::max());
+    EXPECT_EQ(Duration::min().to_time_units(1, 2), NumericLimits<i64>::min());
+    EXPECT_EQ(Duration::min().to_time_units(3, 1), (NumericLimits<i64>::min() / 3) - 1);
+    // Whole seconds alone would be one unit below the minimum, and the half second brings it back in range.
+    EXPECT_EQ((Duration::from_seconds(-3'074'457'345'618'258'603) + Duration::from_milliseconds(500)).to_time_units(1, 3), NumericLimits<i64>::min() + 1);
+
     EXPECT_EQ(Duration::from_seconds(2'147'483'649).to_time_units(1, NumericLimits<u32>::max()), NumericLimits<i64>::max());
     EXPECT_EQ(Duration::from_seconds(2'147'483'648).to_time_units(1, NumericLimits<u32>::max()), NumericLimits<i64>::max() - (NumericLimits<u32>::max() / 2));
 

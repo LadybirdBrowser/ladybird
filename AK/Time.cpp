@@ -259,21 +259,29 @@ i64 Duration::to_time_units(u32 numerator, u32 denominator) const
     VERIFY(numerator != 0);
     VERIFY(denominator != 0);
 
-    auto seconds_product = saturating_mul(m_seconds, static_cast<i64>(denominator));
-    auto time_units = seconds_product / numerator;
-    auto seconds_remainder_dividend = seconds_product % numerator;
+    // Flooring the seconds keeps the fraction non-negative, so rounding it half up also rounds negative values up.
+    auto whole_numerators = m_seconds / numerator;
+    auto seconds_remainder = m_seconds % numerator;
+    if (seconds_remainder < 0) {
+        whole_numerators--;
+        seconds_remainder += numerator;
+    }
 
-    auto seconds_remainder_nanosecond_dividend = seconds_remainder_dividend * 1'000'000'000;
-    auto rounding_half_nanosecond_dividend = static_cast<i64>(numerator) * 500'000'000;
-    auto sub_seconds_nanosecond_dividend = (static_cast<i64>(m_nanoseconds) * denominator) + seconds_remainder_nanosecond_dividend;
+    auto remainder_product = static_cast<u64>(seconds_remainder) * denominator;
+    auto remainder_units = remainder_product / numerator;
+    auto fraction_nanosecond_dividend = ((remainder_product % numerator) * 1'000'000'000) + (static_cast<u64>(m_nanoseconds) * denominator);
+    auto nanosecond_divisor = static_cast<u64>(numerator) * 1'000'000'000;
+    auto rounded_fraction_units = (fraction_nanosecond_dividend + (nanosecond_divisor / 2)) / nanosecond_divisor;
+    auto fraction_units = static_cast<i64>(remainder_units + rounded_fraction_units);
 
-    auto sub_seconds_nanosecond_units = sub_seconds_nanosecond_dividend / numerator;
-    auto sub_seconds_units_remainder_nanosecond_dividend = sub_seconds_nanosecond_dividend % numerator;
-    auto rounding_adjustment_nanosecond_units = (rounding_half_nanosecond_dividend + sub_seconds_units_remainder_nanosecond_dividend) / numerator;
-
-    time_units = saturating_add(time_units, (sub_seconds_nanosecond_units + rounding_adjustment_nanosecond_units) / 1'000'000'000);
-
-    return time_units;
+    // Borrow one whole numerator's worth of units, so that a result just above the minimum does not overflow.
+    if (whole_numerators < 0) {
+        whole_numerators++;
+        fraction_units -= denominator;
+    }
+    if (Checked<i64>::multiplication_would_overflow(whole_numerators, denominator))
+        return whole_numerators < 0 ? NumericLimits<i64>::min() : NumericLimits<i64>::max();
+    return saturating_add(whole_numerators * static_cast<i64>(denominator), fraction_units);
 }
 
 Duration Duration::from_half_sanitized(i64 seconds, i32 extra_seconds, u32 nanoseconds)
