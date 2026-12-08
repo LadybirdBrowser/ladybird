@@ -711,8 +711,8 @@ void FrameActor::on_network_request_finished(DevToolsDelegate::NetworkRequestCom
     auto& actor = *it->value;
     actor.set_request_complete(data.body_size, data.timing_info, data.network_error);
 
-    // Calculate total time in milliseconds
-    auto total_time = (data.timing_info.response_end_microseconds - data.timing_info.request_start_microseconds) / 1000;
+    // NB: Every timing is an offset from the start of the request, so the total time is when the response ended.
+    auto total_time = max<i64>(data.timing_info.response_end_microseconds, 0) / 1000;
 
     // Build resource updates object with content and timing info
     JsonObject resource_updates;
