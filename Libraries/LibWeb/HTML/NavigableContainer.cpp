@@ -321,6 +321,17 @@ void NavigableContainer::destroy_the_child_navigable()
 
     if (navigable->has_been_destroyed())
         return;
+
+    // 4. Inform the navigation API about child navigable destruction given navigable.
+    // INTEROP: This runs before step 3, while the navigable's document is still fully active, since the listeners of
+    //          the navigate event's abort signal are skipped once it is not, and other engines run them.
+    if (auto* local_navigable = as_if<LocalNavigable>(*navigable)) {
+        local_navigable->inform_the_navigation_api_about_child_navigable_destruction();
+        // NB: The abort ran script, which may have destroyed the navigable already.
+        if (navigable->has_been_destroyed())
+            return;
+    }
+
     navigable->set_has_been_destroyed();
 
     // 3. Set container's content navigable to null.
@@ -340,9 +351,6 @@ void NavigableContainer::destroy_the_child_navigable()
         //         Without this, the delayer lingers until GC collects the LocalNavigable, which can
         //         block the parent document's load event indefinitely.
         local_navigable->set_delaying_load_events(false);
-
-        // 4. Inform the navigation API about child navigable destruction given navigable.
-        local_navigable->inform_the_navigation_api_about_child_navigable_destruction();
 
         // AD-HOC: The spec assumes the active document is non-null in step 5, but during an ancestor
         //         unload the child documents are unloaded (and destroyed) before the ancestor's
