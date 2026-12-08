@@ -12,6 +12,7 @@ mod connection;
 mod event_loop;
 pub mod ffi;
 pub mod ipc_types;
+pub mod media_statistics;
 pub mod promise;
 pub mod remote_live_source;
 pub mod remote_media_stream;
