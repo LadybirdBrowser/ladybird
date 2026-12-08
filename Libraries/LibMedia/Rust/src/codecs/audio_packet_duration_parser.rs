@@ -11,10 +11,8 @@ use crate::media_stream::MediaStreamCursor;
 use crate::readonly_bytes_cursor::ReadonlyBytesCursor;
 use ak::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Implementation {
-    #[default]
-    Empty,
     Opus(opus::PacketDurationParser),
     Vorbis(vorbis::PacketDurationParser),
     Flac(flac::PacketDurationParser),
@@ -23,7 +21,7 @@ enum Implementation {
 // Reads the duration of coded audio frames in decode order. Must be reset when a discontinuity occurs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AudioPacketDurationParser {
-    implementation: Implementation,
+    implementation: Option<Implementation>,
 }
 
 impl AudioPacketDurationParser {
@@ -43,16 +41,17 @@ impl AudioPacketDurationParser {
     }
 
     fn new(implementation: Implementation) -> Self {
-        Self { implementation }
+        Self {
+            implementation: Some(implementation),
+        }
     }
 
     pub fn parses_durations(&self) -> bool {
-        !matches!(self.implementation, Implementation::Empty)
+        self.implementation.is_some()
     }
 
     fn samples_per_second(&self) -> u32 {
-        match &self.implementation {
-            Implementation::Empty => unreachable!(),
+        match self.implementation.as_ref().unwrap() {
             Implementation::Opus(_) => opus::PacketDurationParser::samples_per_second(),
             Implementation::Vorbis(implementation) => implementation.samples_per_second(),
             Implementation::Flac(implementation) => implementation.samples_per_second(),
@@ -65,10 +64,12 @@ impl AudioPacketDurationParser {
         packet_size: usize,
     ) -> DecoderErrorOr<u32> {
         match &mut self.implementation {
-            Implementation::Empty => Err(DecoderError::not_implemented()),
-            Implementation::Opus(_) => opus::PacketDurationParser::parse_duration_in_samples(cursor, packet_size),
-            Implementation::Vorbis(implementation) => implementation.parse_duration_in_samples(cursor, packet_size),
-            Implementation::Flac(_) => flac::PacketDurationParser::parse_duration_in_samples(cursor, packet_size),
+            None => Err(DecoderError::not_implemented()),
+            Some(Implementation::Opus(_)) => opus::PacketDurationParser::parse_duration_in_samples(cursor, packet_size),
+            Some(Implementation::Vorbis(implementation)) => {
+                implementation.parse_duration_in_samples(cursor, packet_size)
+            }
+            Some(Implementation::Flac(_)) => flac::PacketDurationParser::parse_duration_in_samples(cursor, packet_size),
         }
     }
 
@@ -91,10 +92,10 @@ impl AudioPacketDurationParser {
 
     pub fn reset(&mut self) {
         match &mut self.implementation {
-            Implementation::Empty => {}
-            Implementation::Opus(_) => opus::PacketDurationParser::reset(),
-            Implementation::Vorbis(implementation) => implementation.reset(),
-            Implementation::Flac(_) => flac::PacketDurationParser::reset(),
+            None => {}
+            Some(Implementation::Opus(_)) => opus::PacketDurationParser::reset(),
+            Some(Implementation::Vorbis(implementation)) => implementation.reset(),
+            Some(Implementation::Flac(_)) => flac::PacketDurationParser::reset(),
         }
     }
 }

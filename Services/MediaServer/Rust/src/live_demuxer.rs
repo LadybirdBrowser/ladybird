@@ -59,10 +59,6 @@ struct PendingAudio {
     frames_taken: usize,
 }
 
-struct CodecConfiguration {
-    data: Box<[u8]>,
-}
-
 struct PendingVideoFrame {
     codec_id: CodecID,
     flags: FrameFlags,
@@ -70,7 +66,7 @@ struct PendingVideoFrame {
     duration: Duration,
     data: Box<[u8]>,
     // What the frame is decoded with, if its codec needs a configuration.
-    codec_configuration: Option<Arc<CodecConfiguration>>,
+    codec_configuration: Option<Arc<[u8]>>,
 }
 
 struct State {
@@ -103,14 +99,14 @@ struct State {
     // When the end of the media given so far was captured.
     given_media_captured_until: Option<MonotonicTime>,
     video_format_tracker: Option<Box<StreamFormatTracker>>,
-    video_codec_configuration: Option<Arc<CodecConfiguration>>,
+    video_codec_configuration: Option<Arc<[u8]>>,
     // The decoder is configured anew when a frame needs a different codec or configuration from the one read before.
     last_read_codec_id: Option<CodecID>,
-    last_read_codec_configuration: Option<Arc<CodecConfiguration>>,
+    last_read_codec_configuration: Option<Arc<[u8]>>,
     last_video_timestamp: Option<Duration>,
 }
 
-fn is_same_codec_configuration(a: Option<&Arc<CodecConfiguration>>, b: Option<&Arc<CodecConfiguration>>) -> bool {
+fn is_same_codec_configuration(a: Option<&Arc<[u8]>>, b: Option<&Arc<[u8]>>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         (None, None) => true,
@@ -566,9 +562,7 @@ impl LiveDemuxer {
             ),
         };
         state.black_frame_size = state.video_size;
-        let configuration = Arc::new(CodecConfiguration {
-            data: format.to_configuration(),
-        });
+        let configuration: Arc<[u8]> = Arc::from(format.to_configuration());
         // A raw frame without data is black, which the decoder fills in. It lasts until another frame replaces it, so
         // that a seek or a display that has fallen behind can't pass it by while nothing comes after it. It isn't media
         // that the track gave, so the track's end doesn't wait for it.
@@ -640,9 +634,9 @@ impl LiveDemuxer {
             && state
                 .video_codec_configuration
                 .as_ref()
-                .is_none_or(|configuration| *configuration.data != *record)
+                .is_none_or(|configuration| **configuration != *record)
         {
-            state.video_codec_configuration = Some(Arc::new(CodecConfiguration { data: record }));
+            state.video_codec_configuration = Some(Arc::from(record));
         }
     }
 
@@ -812,7 +806,7 @@ impl LiveDemuxer {
                     state.last_read_codec_configuration = pending.codec_configuration.clone();
                     let mut configuration: Box<[u8]> = Box::default();
                     if let Some(codec_configuration) = &pending.codec_configuration {
-                        configuration = codec_configuration.data.clone();
+                        configuration = Box::from(&**codec_configuration);
                     }
                     frame.set_new_codec_configuration(configuration);
                 }
