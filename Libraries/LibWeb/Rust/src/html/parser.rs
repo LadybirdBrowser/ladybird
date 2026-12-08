@@ -788,6 +788,7 @@ impl HtmlParser {
         self.with_tokenizer(|tokenizer| tokenizer.is_input_stream_closed())
     }
 
+    #[cfg(not(test))]
     pub(crate) fn append_to_input_stream(&self, input: Utf16View<'_>) {
         if input.is_empty() {
             return;
@@ -795,6 +796,7 @@ impl HtmlParser {
         self.with_tokenizer(|tokenizer| tokenizer.append_input(input));
     }
 
+    #[cfg(not(test))]
     pub(crate) fn close_input_stream(&self) {
         self.with_tokenizer(|tokenizer| tokenizer.set_input_stream_closed(true));
     }
@@ -1558,12 +1560,6 @@ pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: 
     parser.abort(update_readiness);
 }
 
-/// Pops all the nodes off the stack of open elements of the parser.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_pop_all_open_elements(parser: &HtmlParser) {
-    parser.pop_all_open_elements();
-}
-
 /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_is_insertion_point_defined(parser: &HtmlParser) -> bool {
@@ -1589,22 +1585,6 @@ pub unsafe extern "C" fn rust_html_parser_insert_input_at_insertion_point(
     // SAFETY: Guaranteed by the caller.
     let input = unsafe { utf16_view_from_ffi(input) };
     parser.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
-}
-
-/// Appends `input` to the input stream of the parser.
-///
-/// # Safety
-///
-/// `input` must name as many live code units as its length says.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_append_to_input_stream(parser: &HtmlParser, input: RustFfiHtmlUtf16View) {
-    // SAFETY: Guaranteed by the caller.
-    parser.append_to_input_stream(unsafe { utf16_view_from_ffi(input) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_close_input_stream(parser: &HtmlParser) {
-    parser.close_input_stream();
 }
 
 #[unsafe(no_mangle)]
