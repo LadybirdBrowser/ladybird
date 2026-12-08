@@ -178,6 +178,9 @@ pub(crate) struct AbsposEngine<'pass> {
     state: &'pass RunState,
     pass: LayoutPass<'pass>,
     fragments: Option<&'pass fragment_tree::RunFragmentBuilder>,
+    /// Whether anchor boxes are where their scroll containers have scrolled them to, rather than where they are at
+    /// their initial scroll position, as determining position fallback styles sees them.
+    sees_scrolled_anchors: core::cell::Cell<bool>,
 }
 
 impl<'pass> AbsposEngine<'pass> {
@@ -186,6 +189,7 @@ impl<'pass> AbsposEngine<'pass> {
             state: run.state,
             pass: run.pass,
             fragments: run.fragments,
+            sees_scrolled_anchors: core::cell::Cell::new(false),
         }
     }
 
@@ -560,6 +564,7 @@ impl AbsposEngine<'_> {
     fn anchor_rect(
         &self,
         anchor_box: Node,
+        positioned_box: Node,
         entry_containing_block_geometry: &ContainingBlockGeometry,
         entry_coordinate_space_box: Node,
     ) -> CssPixelRect {
@@ -569,13 +574,89 @@ impl AbsposEngine<'_> {
             .expect("an accepted anchor is placed in the draining subtree and propagated here");
         let fold_into_entry_space =
             self.translation_between_payload_resting_spaces(coordinate_space_box, entry_coordinate_space_box);
+        // NB: Placement compensates only for the scroll of the default anchor, and shifts the anchors in its scroll
+        //     container along with it, so only those are moved here, each by what moves the default anchor. The others
+        //     stay where placement sees them.
+        let compensating_default_anchor = || {
+            self.default_anchor(positioned_box).filter(|&default_anchor| {
+                anchor_box == default_anchor
+                    || self.nearest_scroll_container_ancestor(anchor_box)
+                        == self.nearest_scroll_container_ancestor(default_anchor)
+            })
+        };
+        let scroll_offset = if self.sees_scrolled_anchors.get()
+            && let Some(default_anchor) = compensating_default_anchor()
+        {
+            self.anchor_scroll_offset(default_anchor, positioned_box)
+        } else {
+            CssPixelPoint::default()
+        };
         CssPixelRect {
             x: rect.x + fold_into_entry_space.x - entry_containing_block_geometry.content_origin_in_entry_space.x
-                + entry_containing_block_geometry.padding_left,
+                + entry_containing_block_geometry.padding_left
+                - scroll_offset.x,
             y: rect.y + fold_into_entry_space.y - entry_containing_block_geometry.content_origin_in_entry_space.y
-                + entry_containing_block_geometry.padding_top,
+                + entry_containing_block_geometry.padding_top
+                - scroll_offset.y,
             width: rect.width,
             height: rect.height,
+        }
+    }
+
+    /// https://drafts.csswg.org/css-anchor-position-1/#anchor-recalculation-point
+    /// The sum of the scroll offsets of the scroll container ancestors of `anchor_box`, up to but not including the
+    /// containing block of `positioned_box`, in the axes of the frame.
+    fn anchor_scroll_offset(&self, anchor_box: Node, positioned_box: Node) -> CssPixelPoint {
+        let arena = self.pass.arena();
+        let containing_block = self.placement_containing_block(positioned_box);
+        let mut offset = CssPixelPoint::default();
+        let is_sticky = |node: Node| {
+            self.facts(node)
+                .computed_values_view_if_styled()
+                .is_some_and(|style| style.position() == crate::css::css_enums::positioning::STICKY)
+        };
+        // FIXME: Account for the offset by which sticky positioning keeps an anchor in place as it is scrolled. Until
+        //        then, such an anchor is where it is at its initial scroll position.
+        if is_sticky(anchor_box) {
+            return CssPixelPoint::default();
+        }
+        let mut contained = anchor_box;
+        let mut ancestor = self.placement_containing_block(anchor_box);
+        while !ancestor.is_invalid() && ancestor != containing_block {
+            if is_sticky(ancestor) {
+                return CssPixelPoint::default();
+            }
+            if self.facts(ancestor).is_scroll_container() {
+                let scrolled = arena.row_scroll_offset(ancestor);
+                offset.x += scrolled.x;
+                offset.y += scrolled.y;
+            }
+            if ancestor == self.state.root() {
+                break;
+            }
+            contained = ancestor;
+            ancestor = self.placement_containing_block(ancestor);
+        }
+        // NB: A fixed positioned box whose containing block is the viewport stays put as the viewport scrolls its
+        //     anchors, unless they are fixed to the viewport too.
+        if ancestor == containing_block
+            && !containing_block.is_invalid()
+            && self.facts(containing_block).is_viewport()
+            && self.facts(positioned_box).is_fixed_position()
+            && !self.facts(contained).is_fixed_position()
+        {
+            let scrolled = arena.row_scroll_offset(containing_block);
+            offset.x += scrolled.x;
+            offset.y += scrolled.y;
+        }
+        // NB: Scrolling is physical, while the axes of the anchor rect are those of the frame.
+        let offset = self.pass.frame.offset_from_physical(FfiCssPixelPoint {
+            x: offset.x,
+            y: offset.y,
+        });
+        CssPixelPoint {
+            x: offset.x,
+            y: offset.y,
         }
     }
 
@@ -1028,7 +1109,12 @@ impl AbsposEngine<'_> {
         let Some(anchor_box) = self.default_anchor(positioned_box) else {
             return;
         };
-        let anchor_rect = self.anchor_rect(anchor_box, containing_block_geometry, entry_coordinate_space_box);
+        let anchor_rect = self.anchor_rect(
+            anchor_box,
+            positioned_box,
+            containing_block_geometry,
+            entry_coordinate_space_box,
+        );
         // NB: The containing block rect is relative to the containing block's content box, while anchor_rect() is
         //     relative to its padding box.
         let anchor_centered = |anchor_start: CssPixels, anchor_size| abspos_inputs::AxisPlacement {
@@ -1136,7 +1222,12 @@ impl AbsposEngine<'_> {
         .in_frame(self.pass.frame);
 
         let anchor_box = self.default_anchor(positioned_box)?;
-        let anchor_rect = self.anchor_rect(anchor_box, containing_block_geometry, entry_coordinate_space_box);
+        let anchor_rect = self.anchor_rect(
+            anchor_box,
+            positioned_box,
+            containing_block_geometry,
+            entry_coordinate_space_box,
+        );
 
         // anchor_rect() is padding-box-relative, while containing_block_info.rect is content-box-relative. Normalize
         // them before comparing their edges.
@@ -1548,6 +1639,7 @@ unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, shel
     {
         let rect = engine.anchor_rect(
             anchor_box,
+            context.positioned_box,
             &context.containing_block_geometry,
             context.entry_coordinate_space_box,
         );
@@ -3265,7 +3357,11 @@ impl<'pass> AbsposEngine<'pass> {
                     let style = option_style(option)?;
                     let size = self.with_position_option_style(node, style, |engine| {
                         let mut child = *child;
+                        // NB: Sorting the options is part of the same anchor recalculation point as checking whether
+                        //     they fit.
+                        let sees_scrolled_anchors = engine.sees_scrolled_anchors.replace(true);
                         let (inputs, _) = engine.pending_child_layout_inputs(&mut child);
+                        engine.sees_scrolled_anchors.set(sees_scrolled_anchors);
                         let size = engine.inset_modified_containing_block_size(node, &inputs);
                         let horizontal_is_frame_inline = !engine.pass.frame.is_transposed();
                         let inline_axis_is_horizontal = writing_mode == writing_mode::HORIZONTAL_TB;
@@ -3295,21 +3391,32 @@ impl<'pass> AbsposEngine<'pass> {
 
         // 1. Let current styles be the current used styles of abspos, as derived from the computed base style (which
         //    might be the result of earlier fallback).
-        // NB: A box whose @position-try rule of its last successful position option changed has no last successful
-        //     position option.
-        let last_successful_option = arena
-            .last_successful_position_option(node)
-            .filter(|choice| {
-                entry_of(choice.option).map_or(crate::css::style::position_try::PositionTryRuleID::NONE, |(_, rule)| {
-                    rule
-                }) == choice.rule
-            })
-            .map_or(0, |choice| choice.option);
-        let current = options
-            .iter()
-            .position(|&option| option == last_successful_option && option_style(option).is_some())
-            .or_else(|| options.iter().position(|&option| option == 0))
-            .expect("the base styles are a position option");
+        // NB: A choice whose @position-try rule changed since is no longer one the box can be laid out with.
+        let index_of_choice = |choice: Option<abspos_inputs::PositionOptionChoice>| {
+            let option = choice
+                .filter(|choice| {
+                    entry_of(choice.option)
+                        .map_or(crate::css::style::position_try::PositionTryRuleID::NONE, |(_, rule)| {
+                            rule
+                        })
+                        == choice.rule
+                })
+                .map_or(0, |choice| choice.option);
+            options
+                .iter()
+                .position(|&option_in_list| option_in_list == option && option_style(option).is_some())
+                .or_else(|| options.iter().position(|&option| option == 0))
+                .expect("the base styles are a position option")
+        };
+        // NB: The current styles are those of the position option the box is laid out with, even one a layout chose
+        //     since its last successful position option was recorded. Where nothing fits, the box takes its last
+        //     successful position option, or its base styles if it has none.
+        let current = index_of_choice(
+            arena
+                .position_option_in_use(node)
+                .or_else(|| arena.last_successful_position_option(node)),
+        );
+        let last_successful = index_of_choice(arena.last_successful_position_option(node));
         let choice_of = |option: u32| abspos_inputs::PositionOptionChoice {
             option,
             rule: entry_of(option).map_or(crate::css::style::position_try::PositionTryRuleID::NONE, |(_, rule)| {
@@ -3329,7 +3436,7 @@ impl<'pass> AbsposEngine<'pass> {
         // INTEROP: Other browsers take the first option of a list that position-try-order sorted that fits, even
         //          where the base styles fit too.
         let chosen = if anchor.has_position_try_order {
-            (0..options.len()).find(|&index| fits(index)).unwrap_or(current)
+            (0..options.len()).find(|&index| fits(index)).unwrap_or(last_successful)
         } else if fits(current) {
             current
         } else {
@@ -3341,7 +3448,7 @@ impl<'pass> AbsposEngine<'pass> {
             (0..options.len())
                 .filter(|&index| index != current)
                 .find(|&index| fits(index))
-                .unwrap_or(current)
+                .unwrap_or(last_successful)
         };
         let option = options[chosen];
         styles.choice = Some(choice_of(option));
@@ -3366,6 +3473,7 @@ impl<'pass> AbsposEngine<'pass> {
                 state: self.state,
                 pass,
                 fragments: self.fragments,
+                sees_scrolled_anchors: core::cell::Cell::new(self.sees_scrolled_anchors.get()),
             })
         })
     }
@@ -3401,7 +3509,11 @@ impl<'pass> AbsposEngine<'pass> {
     ) -> bool {
         let node = child.child_box;
         let mut child = *child;
+        // NB: Determining position fallback styles is an anchor recalculation point, where the anchors are where they
+        //     are scrolled to.
+        let sees_scrolled_anchors = self.sees_scrolled_anchors.replace(true);
         let (mut inputs, _) = self.pending_child_layout_inputs(&mut child);
+        self.sees_scrolled_anchors.set(sees_scrolled_anchors);
         inputs.position_option = Some(choice);
         let inputs = std::sync::Arc::new(inputs);
         // 3. Let el rect be the size and position of abspos's margin box, and cb rect be the size and position of
