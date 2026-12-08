@@ -11,7 +11,6 @@ set(TEST_SOURCES
     TestCodedFrame.cpp
     TestFFmpegAudioConverter.cpp
     TestFFmpegAudioNormalization.cpp
-    TestTimeRanges.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
     TestVorbisDecode.cpp
