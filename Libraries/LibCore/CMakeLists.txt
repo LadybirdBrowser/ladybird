@@ -9,6 +9,7 @@ set(SOURCES
     ElapsedTimer.cpp
     Environment.cpp
     EventLoop.cpp
+    EventLoopFFI.cpp
     EventLoopImplementation.cpp
     EventReceiver.cpp
     File.cpp
