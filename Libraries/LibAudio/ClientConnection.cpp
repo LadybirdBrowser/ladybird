@@ -7,13 +7,10 @@
 #include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <LibAudio/ClientConnection.h>
-#include <LibAudio/RemotePlaybackStream.h>
 #include <LibAudio/RemoteRecordStream.h>
 
 namespace Audio {
 
-// The ring only has to cover the pump's cadence; the device's own buffer spends the rest of a stream's budget.
-static constexpr u32 MINIMUM_RING_LATENCY_MS = 30;
 // The server captures in fragments of this length, so the pump need not look more often.
 static constexpr AK::Duration CAPTURE_PUMP_PERIOD = AK::Duration::from_milliseconds(20);
 
@@ -128,26 +125,15 @@ void ClientConnection::die()
     if (*s_connection == this)
         *s_connection = nullptr;
 
-    auto pending_streams = move(m_pending_streams);
-    for (auto& [stream_id, pending] : pending_streams)
-        pending.promise->reject(Error::from_string_literal("Audio server connection died before the stream was created"));
-
-    Vector<NonnullRefPtr<RemotePlaybackStream>> live_streams;
     Vector<NonnullRefPtr<RemoteRecordStream>> live_record_streams;
     {
         MutexLocker locker(m_pump_mutex);
-        for (auto* stream : m_streams) {
-            if (stream->try_ref())
-                live_streams.append(adopt_ref(*stream));
-        }
         for (auto* stream : m_record_streams) {
             if (stream->try_ref())
                 live_record_streams.append(adopt_ref(*stream));
         }
         m_capture_rings.clear();
     }
-    for (auto& stream : live_streams)
-        stream->connection_lost();
 
     auto capture_sources = move(m_capture_sources);
     for (auto& [stream_id, source] : capture_sources) {
@@ -156,10 +142,6 @@ void ClientConnection::die()
     }
     for (auto& stream : live_record_streams)
         stream->connection_lost();
-
-    auto pending_requests = move(m_pending_requests);
-    for (auto& [request_id, request] : pending_requests)
-        request.on_complete(find_live_stream(request.stream_id).ptr());
 
     // Whatever the server knew went with it; the watcher hears so once.
     if (auto on_device_list = move(m_on_device_list))
@@ -314,137 +296,22 @@ void ClientConnection::unregister_record_stream(Badge<RemoteRecordStream>, Remot
     m_record_streams.remove_first_matching([&](auto* candidate) { return candidate == &stream; });
 }
 
-RefPtr<RemotePlaybackStream> ClientConnection::find_live_stream(u64 stream_id)
+// This connection asks for no output streams, so it lets go of any that the server says it made.
+void ClientConnection::stream_created(u64 stream_id, SampleSpecification, u32)
 {
-    MutexLocker locker(m_pump_mutex);
-    for (auto* stream : m_streams) {
-        if (stream->stream_id() == stream_id && stream->try_ref())
-            return adopt_ref(*stream);
-    }
-    return nullptr;
-}
-
-NonnullRefPtr<PlaybackStream::CreatePromise> ClientConnection::create_stream(OutputState initial_state, u32 target_latency_ms, NonnullRefPtr<OutputSession> session, PlaybackStream::AudioDataRequestCallback callback)
-{
-    auto promise = PlaybackStream::CreatePromise::construct();
-    if (m_is_dead) {
-        promise->reject(Error::from_string_literal("Audio server connection has died"));
-        return promise;
-    }
-    session->declare_on({}, *this);
-    auto stream_id = m_next_stream_id++;
-    auto session_id = session->id();
-    m_pending_streams.set(stream_id, PendingStream { .promise = promise, .session = move(session), .callback = move(callback), .initial_state = initial_state, .target_latency_ms = target_latency_ms });
-    async_create_stream(stream_id, session_id);
-    return promise;
-}
-
-void ClientConnection::session_rebound(Badge<OutputSession>, u64 session_id, PlaybackGroupId group)
-{
-    if (m_is_dead)
-        return;
-    async_rebind_session(session_id, group);
-}
-
-void ClientConnection::session_destroyed(Badge<OutputSession>, u64 session_id)
-{
-    if (m_is_dead)
-        return;
-    async_destroy_session(session_id);
-}
-
-void ClientConnection::stream_created(u64 stream_id, SampleSpecification sample_specification, u32 device_latency_ms)
-{
-    auto pending = m_pending_streams.take(stream_id);
-    if (!pending.has_value()) {
-        async_destroy_stream(stream_id);
-        return;
-    }
-    if (!sample_specification.is_valid()) {
-        async_destroy_stream(stream_id);
-        pending->promise->reject(Error::from_string_literal("Audio server reported an invalid device format"));
-        return;
-    }
-    u32 ring_latency_ms = MINIMUM_RING_LATENCY_MS;
-    if (pending->target_latency_ms > device_latency_ms + MINIMUM_RING_LATENCY_MS)
-        ring_latency_ms = pending->target_latency_ms - device_latency_ms;
-    {
-        MutexLocker locker(m_pump_mutex);
-        m_pump_period = min(m_pump_period, AK::Duration::from_milliseconds(max<u32>(1, ring_latency_ms / 4)));
-    }
-    auto stream = adopt_ref(*new RemotePlaybackStream(*this, stream_id, move(pending->session), sample_specification, ring_latency_ms, pending->initial_state, move(pending->callback)));
-    pending->promise->resolve(stream);
-}
-
-void ClientConnection::stream_creation_failed(u64 stream_id)
-{
-    auto pending = m_pending_streams.take(stream_id);
-    if (!pending.has_value())
-        return;
-    pending->promise->reject(Error::from_string_literal("Audio server could not open an output device"));
-}
-
-void ClientConnection::stream_lost(u64 stream_id)
-{
-    if (auto stream = find_live_stream(stream_id))
-        stream->connection_lost();
-}
-
-void ClientConnection::stream_request_completed(u64 stream_id, u64 request_id)
-{
-    auto request = m_pending_requests.take(request_id);
-    if (!request.has_value() || request->stream_id != stream_id)
-        return;
-    request->on_complete(find_live_stream(stream_id).ptr());
-}
-
-void ClientConnection::send_request(Badge<RemotePlaybackStream>, u64 stream_id, StreamRequest request, RequestCompletion on_complete)
-{
-    if (m_is_dead) {
-        on_complete(find_live_stream(stream_id).ptr());
-        return;
-    }
-    auto request_id = m_next_request_id++;
-    m_pending_requests.set(request_id, PendingRequest { .stream_id = stream_id, .on_complete = move(on_complete) });
-    switch (request) {
-    case StreamRequest::Resume:
-        async_resume_stream(stream_id, request_id);
-        break;
-    case StreamRequest::Drain:
-        async_drain_stream(stream_id, request_id);
-        break;
-    case StreamRequest::Discard:
-        async_discard_stream(stream_id, request_id);
-        break;
-    }
-}
-
-void ClientConnection::stream_destroyed(Badge<RemotePlaybackStream>, u64 stream_id)
-{
-    if (m_is_dead)
-        return;
     async_destroy_stream(stream_id);
 }
 
-void ClientConnection::register_stream(Badge<RemotePlaybackStream>, RemotePlaybackStream& stream)
+void ClientConnection::stream_creation_failed(u64)
 {
-    MutexLocker locker(m_pump_mutex);
-    m_streams.append(&stream);
-    m_pump_woken = true;
-    m_pump_condition.signal();
 }
 
-void ClientConnection::unregister_stream(Badge<RemotePlaybackStream>, RemotePlaybackStream& stream)
+void ClientConnection::stream_lost(u64)
 {
-    MutexLocker locker(m_pump_mutex);
-    m_streams.remove_first_matching([&](auto* candidate) { return candidate == &stream; });
 }
 
-void ClientConnection::wake_pump()
+void ClientConnection::stream_request_completed(u64, u64)
 {
-    MutexLocker locker(m_pump_mutex);
-    m_pump_woken = true;
-    m_pump_condition.signal();
 }
 
 void ClientConnection::pump_thread_main()
@@ -455,30 +322,22 @@ void ClientConnection::pump_thread_main()
     };
 
     Vector<float> scratch;
-    Vector<NonnullRefPtr<RemotePlaybackStream>> streams;
     Vector<NonnullRefPtr<RemoteRecordStream>> record_streams;
     Vector<CaptureRing> capture_rings;
     MutexLocker locker(m_pump_mutex);
     while (!m_pump_should_exit) {
-        streams.clear_with_capacity();
         capture_rings.clear_with_capacity();
-        for (auto* stream : m_streams) {
-            if (stream->try_ref())
-                streams.append(adopt_ref(*stream));
-        }
         for (auto& [stream_id, ring] : m_capture_rings)
             capture_rings.append({ .stream_id = stream_id, .ring = ring });
         m_pump_woken = false;
 
-        if (streams.is_empty() && m_record_streams.is_empty()) {
+        if (m_record_streams.is_empty()) {
             m_pump_condition.wait();
             continue;
         }
 
         auto period = m_pump_period;
         locker.unlock();
-        for (auto& stream : streams)
-            stream->fill(scratch);
         for (auto& [stream_id, ring] : capture_rings) {
             // Frames captured while these are delivered wait for the next pass, so that a slow delivery can't keep the
             // pump from the other streams.
@@ -508,8 +367,6 @@ void ClientConnection::pump_thread_main()
                 record_streams.clear_with_capacity();
             }
         }
-        // Drop the references before sleeping, so a stream's last reference does not idle here.
-        streams.clear_with_capacity();
         capture_rings.clear_with_capacity();
         locker.lock();
 
