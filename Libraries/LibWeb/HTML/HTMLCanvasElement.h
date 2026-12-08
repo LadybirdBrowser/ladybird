@@ -57,7 +57,10 @@ public:
 
     bool is_placeholder() const { return m_is_placeholder; }
 
-    WebIDL::ExceptionOr<GC::Ref<OffscreenCanvas>> transfer_control_to_offscreen();
+    // Sets the canvas context mode to placeholder, and links the canvas element to a new canvas in the Compositor that
+    // its OffscreenCanvas commits frames to, if its page has a Compositor. Returns whether it did, and writes the id of
+    // that canvas and the secret that commits to it.
+    bool become_placeholder(u64& out_canvas_id, u64& out_secret);
     WEB_API static void placeholder_frame_committed(Compositing::CanvasId, Gfx::IntSize, bool origin_clean);
     virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 

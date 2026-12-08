@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Numbers.h>
-#include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
@@ -437,36 +436,21 @@ void HTMLCanvasElement::ensure_backing_storage()
         context->ensure_backing_storage();
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-transfercontroltooffscreen
-WebIDL::ExceptionOr<GC::Ref<OffscreenCanvas>> HTMLCanvasElement::transfer_control_to_offscreen()
+bool HTMLCanvasElement::become_placeholder(u64& out_canvas_id, u64& out_secret)
 {
-    // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
-    if (m_is_placeholder || !m_context.has<Empty>())
-        return WebIDL::InvalidStateError::create("Canvas already has a rendering context"_utf16);
-
-    // NB: The placeholder canvas element of offscreenCanvas is linked to it through a canvas in the Compositor, which
-    //     is allocated first so that offscreenCanvas is created with the link.
-    Optional<Compositor::PlaceholderCanvasLink> placeholder_link;
-    if (document().page().has_compositor_host()) {
-        placeholder_link = document().page().compositor_host().allocate_placeholder_canvas();
-        if (placeholder_link.has_value()) {
-            m_placeholder_canvas_id = placeholder_link->canvas_id;
-            placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
-        }
-    }
-
-    // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
-    //    width and height content attributes of this canvas element.
-    // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
-    auto offscreen_canvas = OffscreenCanvas::create(width(), height(), placeholder_link);
-
-    // 4. Set this canvas element's context mode to placeholder.
+    VERIFY(!m_is_placeholder);
+    VERIFY(m_context.has<Empty>());
     m_is_placeholder = true;
-
-    // FIXME: 5. Set offscreenCanvas's inherited language and direction to the language and direction of this canvas element.
-
-    // 6. Return offscreenCanvas.
-    return offscreen_canvas;
+    if (!document().page().has_compositor_host())
+        return false;
+    auto placeholder_link = document().page().compositor_host().allocate_placeholder_canvas();
+    if (!placeholder_link.has_value())
+        return false;
+    m_placeholder_canvas_id = placeholder_link->canvas_id;
+    placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
+    out_canvas_id = placeholder_link->canvas_id.value();
+    out_secret = placeholder_link->secret;
+    return true;
 }
 
 void HTMLCanvasElement::placeholder_frame_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
@@ -569,6 +553,12 @@ enum class CanvasContextMode : u8 {
     Placeholder,
 };
 
+// NB: This has the layout of PlaceholderLink in Libraries/LibWeb/Bindings/Rust/src/html/offscreen_canvas.rs.
+struct PlaceholderLink {
+    u64 canvas_id;
+    u64 secret;
+};
+
 // NB: This has the layout of CanvasElementContext in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 struct CanvasElementContext {
     CanvasContextMode mode;
@@ -581,6 +571,7 @@ struct CanvasElementContext {
 extern "C" {
 void web_html_canvas_element_context(Web::DOM::Node*, CanvasElementContext* out_context);
 void web_html_canvas_element_set_context(Web::DOM::Node*, CanvasContextMode, Web::Bindings::RustInterfaceCell* context);
+bool web_html_canvas_element_become_placeholder(Web::DOM::Node*, u32* out_width, u32* out_height, PlaceholderLink* out_link);
 }
 
 void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext* out_context)
@@ -640,4 +631,12 @@ void web_html_canvas_element_set_context(Web::DOM::Node* node, CanvasContextMode
         break;
     }
     VERIFY_NOT_REACHED();
+}
+
+bool web_html_canvas_element_become_placeholder(Web::DOM::Node* node, u32* out_width, u32* out_height, PlaceholderLink* out_link)
+{
+    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
+    *out_width = canvas.width();
+    *out_height = canvas.height();
+    return canvas.become_placeholder(out_link->canvas_id, out_link->secret);
 }

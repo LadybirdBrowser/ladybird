@@ -17,7 +17,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{
@@ -179,6 +179,10 @@ enum Context {
 pub(crate) struct OffscreenCanvas {
     event_target: CppEventTarget,
     realm: Gc<Realm>,
+    /// The realm whose settings object the OffscreenCanvas renders with: it finds the page, the fonts of the global
+    /// object and the task queue. This is the realm of the document of the placeholder canvas element of an
+    /// OffscreenCanvas that transferControlToOffscreen() returns, and the realm of the OffscreenCanvas otherwise.
+    environment_realm: Gc<Realm>,
     /// The rendering context, which is the context mode of the OffscreenCanvas unless it is none or detached.
     context: Cell<Option<Context>>,
     /// The dimensions of the bitmap.
@@ -217,11 +221,19 @@ fn invalid_state_error(message: &str) -> Exception {
 }
 
 impl OffscreenCanvas {
-    /// A new OffscreenCanvas of the realm with a bitmap of the dimensions.
-    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, width: u64, height: u64) -> Ref<Self> {
+    /// A new OffscreenCanvas of the realm with a bitmap of the dimensions, which renders with the settings object of
+    /// the environment realm.
+    pub(crate) fn create(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        environment_realm: Gc<Realm>,
+        width: u64,
+        height: u64,
+    ) -> Ref<Self> {
         let object = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             realm,
+            environment_realm,
             context: Cell::new(None),
             width: Cell::new(width),
             height: Cell::new(height),
@@ -246,11 +258,17 @@ impl OffscreenCanvas {
         // FIXME: 6. Let global be the relevant global object of this.
         // FIXME: 7. If global is a Window object, set this's inherited language and inherited direction to those of
         //           the document element of global's associated Document, if it has one.
-        Ok(Self::create(cx.vm(), cx.realm(), width, height))
+        Ok(Self::create(cx.vm(), cx.realm(), cx.realm(), width, height))
     }
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
         self.realm
+    }
+
+    /// The settings object that the OffscreenCanvas renders with, which only finds its page, the fonts of its global
+    /// object and its task queue.
+    pub(crate) fn environment_settings_object(&self) -> CppEnvironmentSettingsObject {
+        settings_object_of_realm(Vm::of_this_thread(), self.environment_realm)
     }
 
     pub(crate) fn event_target(&self) -> CppEventTarget {
@@ -621,8 +639,7 @@ impl OffscreenCanvas {
         }
 
         // FIXME: Commit frames of OffscreenCanvases in shared and service workers.
-        // NB: The settings object only finds the page and the global object of the realm, which every world shares.
-        let settings_object = settings_object_of_realm(Vm::of_this_thread(), this.realm);
+        let settings_object = this.environment_settings_object();
         // SAFETY: The settings object and the cell are live.
         if unsafe { web_offscreen_canvas_enqueue_placeholder_commit(settings_object.as_ptr(), cell_into_abi(this)) } {
             this.placeholder_commit_is_pending.set(true);
@@ -656,8 +673,7 @@ impl OffscreenCanvas {
         };
 
         let clamp_dimension = |dimension: u64| i32::try_from(dimension).unwrap_or(i32::MAX);
-        // NB: The settings object only finds the page of the realm, which every world shares.
-        let settings_object = settings_object_of_realm(Vm::of_this_thread(), self.realm);
+        let settings_object = self.environment_settings_object();
         // SAFETY: The settings object is live.
         unsafe {
             web_offscreen_canvas_commit_to_placeholder_canvas(
@@ -780,7 +796,7 @@ impl Transferable for OffscreenCanvas {
         //    dataHolder.[[Width]] and height given by dataHolder.[[Height]].
         let width = data_holder.read()?;
         let height = data_holder.read()?;
-        let value = Self::create(cx.vm(), cx.realm(), width, height);
+        let value = Self::create(cx.vm(), cx.realm(), cx.realm(), width, height);
 
         // FIXME: 2. Set value's inherited language to dataHolder.[[Language]] and its inherited direction to
         //           dataHolder.[[Direction]].
@@ -802,51 +818,4 @@ impl Transferable for OffscreenCanvas {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_offscreen_canvas_commit_to_placeholder(offscreen_canvas: &InterfaceCell) {
     offscreen_canvas.object::<OffscreenCanvas>().commit_to_placeholder();
-}
-
-/// A new OffscreenCanvas of the current realm, the realm of the call to transferControlToOffscreen(), whose placeholder
-/// canvas element the link names, if it has one.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_offscreen_canvas_create(
-    width: u64,
-    height: u64,
-    has_placeholder_link: bool,
-    placeholder_link: PlaceholderLink,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = vm
-        .current_realm()
-        .expect("transferControlToOffscreen() runs in a realm");
-    let offscreen_canvas = OffscreenCanvas::create(vm, realm, width, height);
-    if has_placeholder_link {
-        offscreen_canvas.set_placeholder_link(placeholder_link);
-    }
-    cell_into_abi(offscreen_canvas)
-}
-
-/// The dimensions of the bitmap of the OffscreenCanvas.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_offscreen_canvas_dimensions(
-    offscreen_canvas: &InterfaceCell,
-    out_width: &mut u64,
-    out_height: &mut u64,
-) {
-    let offscreen_canvas = offscreen_canvas.object::<OffscreenCanvas>();
-    *out_width = offscreen_canvas.width.get();
-    *out_height = offscreen_canvas.height.get();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_offscreen_canvas_is_origin_clean(offscreen_canvas: &InterfaceCell) -> bool {
-    offscreen_canvas.object::<OffscreenCanvas>().is_origin_clean()
-}
-
-/// The bitmap of the OffscreenCanvas, as a Gfx::DecodedImageFrame allocated with new that the caller takes over, or
-/// null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_offscreen_canvas_frame_from_surface(offscreen_canvas: &InterfaceCell) -> *mut c_void {
-    offscreen_canvas
-        .object::<OffscreenCanvas>()
-        .get_frame_from_surface()
-        .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }
