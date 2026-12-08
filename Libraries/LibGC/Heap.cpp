@@ -2332,15 +2332,12 @@ bool Heap::sweep_next_block()
 
     // Find the next allocator that has blocks pending sweep.
     while (auto* allocator = m_allocators_to_sweep.first()) {
-        auto start_ns = MonotonicTime::now().nanoseconds();
         FFI::SweepStats stats {};
         if (FFI::rust_gc_allocator_sweep_next_block(allocator->rust_allocator({}), true, &stats)) {
-            did_sweep(stats.swept_blocks, MonotonicTime::now().nanoseconds() - start_ns);
-            if (!allocator->has_blocks_pending_sweep())
-                allocator->m_sweep_list_node.remove();
+            m_blocks_swept += stats.swept_blocks;
             return false;
         }
-        // Allocator was drained by allocation-directed sweeping.
+        // Allocator has no more blocks pending sweep (either finished here or drained by allocation-directed sweeping).
         allocator->m_sweep_list_node.remove();
     }
 
@@ -2419,6 +2416,7 @@ void Heap::finish_pending_incremental_sweep()
     while (m_incremental_sweep_active) {
         if (sweep_next_block()) {
             auto elapsed = MonotonicTime::now() - start_time;
+            did_sweep(0, elapsed.to_nanoseconds());
             record_incremental_sweep_batch(blocks_swept, elapsed.to_microseconds(), true);
             finish_incremental_sweep();
             break;
@@ -2449,13 +2447,17 @@ void Heap::sweep_in_step_with_allocation()
     auto start_time = MonotonicTime::now();
     while (!is_ahead()) {
         if (sweep_next_block()) {
-            record_incremental_sweep_batch(blocks_swept, (MonotonicTime::now() - start_time).to_microseconds(), false);
+            auto elapsed = MonotonicTime::now() - start_time;
+            did_sweep(0, elapsed.to_nanoseconds());
+            record_incremental_sweep_batch(blocks_swept, elapsed.to_microseconds(), false);
             finish_incremental_sweep();
             return;
         }
         ++blocks_swept;
     }
-    record_incremental_sweep_batch(blocks_swept, (MonotonicTime::now() - start_time).to_microseconds(), false);
+    auto elapsed = MonotonicTime::now() - start_time;
+    did_sweep(0, elapsed.to_nanoseconds());
+    record_incremental_sweep_batch(blocks_swept, elapsed.to_microseconds(), false);
 }
 
 void Heap::start_incremental_sweep_timer()
@@ -2486,9 +2488,10 @@ void Heap::sweep_on_timer()
     bool finished_sweep = false;
     auto start_time = MonotonicTime::now();
     auto deadline = start_time + AK::Duration::from_milliseconds(GC_INCREMENTAL_SWEEP_SLICE_MS);
-    while (MonotonicTime::now() < deadline) {
+    while ((blocks_swept & 15) != 0 || MonotonicTime::now() < deadline) {
         if (sweep_next_block()) {
             auto elapsed = MonotonicTime::now() - start_time;
+            did_sweep(0, elapsed.to_nanoseconds());
             record_incremental_sweep_batch(blocks_swept, elapsed.to_microseconds(), false);
             finish_incremental_sweep();
             finished_sweep = true;
@@ -2499,6 +2502,7 @@ void Heap::sweep_on_timer()
 
     if (blocks_swept > 0 && !finished_sweep) {
         auto elapsed = MonotonicTime::now() - start_time;
+        did_sweep(0, elapsed.to_nanoseconds());
         record_incremental_sweep_batch(blocks_swept, elapsed.to_microseconds(), false);
         dbgln_if(INCREMENTAL_SWEEP_DEBUG, "[sweep] Timer slice: {} blocks in {}ms",
             blocks_swept, elapsed.to_milliseconds());
