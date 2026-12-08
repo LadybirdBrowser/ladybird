@@ -1,5 +1,6 @@
 const showAllTabsButton = document.querySelector("#show-all-tabs-button");
 const showSidebarButton = document.querySelector("#show-sidebar-button");
+const showHomeButton = document.querySelector("#show-home-button");
 const showMenuBar = document.querySelector("#show-menu-bar");
 const alwaysShowScrollbars = document.querySelector("#always-show-scrollbars");
 const showMenuBarGroup = document.querySelector("#show-menu-bar-group");
@@ -43,6 +44,7 @@ const loadSettings = settings => {
 
     showAllTabsButton.checked = !!APPEARANCE.showAllTabsButton;
     showSidebarButton.checked = !!APPEARANCE.showSidebarButton;
+    showHomeButton.checked = !!APPEARANCE.showHomeButton;
     showMenuBar.checked = !!APPEARANCE.showMenuBar;
     alwaysShowScrollbars.checked = !!APPEARANCE.alwaysShowScrollbars;
     showBookmarksBar.value = APPEARANCE.showBookmarksBar || "never";
@@ -62,6 +64,11 @@ showAllTabsButton.addEventListener("change", () => {
 
 showSidebarButton.addEventListener("change", () => {
     APPEARANCE.showSidebarButton = showSidebarButton.checked;
+    saveAppearance();
+});
+
+showHomeButton.addEventListener("change", () => {
+    APPEARANCE.showHomeButton = showHomeButton.checked;
     saveAppearance();
 });
 
