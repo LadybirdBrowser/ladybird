@@ -463,6 +463,15 @@ impl<'a> OBUIterator<'a> {
         }
     }
 
+    fn fail(&mut self) -> Option<OBU<'a>> {
+        self.has_error = true;
+        None
+    }
+}
+
+impl<'a> Iterator for OBUIterator<'a> {
+    type Item = OBU<'a>;
+
     fn next(&mut self) -> Option<OBU<'a>> {
         if self.has_error || self.remaining_data.is_empty() {
             return None;
@@ -498,18 +507,12 @@ impl<'a> OBUIterator<'a> {
         self.remaining_data = &self.remaining_data[header_size.wrapping_add(payload.len())..];
         Some(OBU { obu_type, payload })
     }
-
-    fn fail(&mut self) -> Option<OBU<'a>> {
-        self.has_error = true;
-        None
-    }
 }
 
 // Reads the sequence header out of a series of OBUs, whether they are a coded frame or a configuration record's
 // own OBUs. Only the coded frames that begin a coded video sequence carry one.
 pub fn parse_sequence_header(obus: &[u8]) -> Option<SequenceHeader> {
-    let mut iterator = OBUIterator::new(obus);
-    while let Some(obu) = iterator.next() {
+    for obu in OBUIterator::new(obus) {
         if obu.obu_type == OBU_SEQUENCE_HEADER {
             return parse_sequence_header_obu(obu.payload);
         }

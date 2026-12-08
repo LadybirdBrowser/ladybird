@@ -355,7 +355,7 @@ fn h264_access_unit(is_keyframe: bool) -> Box<[u8]> {
 fn length_prefixed_nal_units(frame: &CodedFrame) -> Vec<&[u8]> {
     let mut nal_units = Vec::new();
     let mut iterator = NALUnitIterator::new(frame.data(), 4);
-    while let Some(nal_unit) = iterator.next() {
+    for nal_unit in iterator.by_ref() {
         nal_units.push(nal_unit);
     }
     assert!(!iterator.has_error());
