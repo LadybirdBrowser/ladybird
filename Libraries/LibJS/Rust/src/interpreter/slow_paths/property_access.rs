@@ -41,7 +41,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::object::{IndexedStorageKind, Object};
+use crate::runtime::object::{IndexedStorageKind, Object, WantedAccessorParts};
 use crate::runtime::private_environment::{PrivateEnvironment, PrivateName};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -1371,7 +1371,9 @@ fn object_property_iterator_next_step(
                 }
                 visited.set(current);
             }
-            if let Some(descriptor) = current.internal_get_own_property(vm, &entry)? {
+            if let Some(descriptor) =
+                current.internal_get_own_property_with_parts(vm, &entry, WantedAccessorParts::Neither)?
+            {
                 break descriptor.enumerable == Some(true);
             }
             object = current.internal_get_prototype_of(vm)?;

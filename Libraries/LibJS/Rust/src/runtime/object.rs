@@ -427,6 +427,15 @@ impl IntrinsicAccessor {
     }
 }
 
+/// The functions of an accessor property that the caller of a [[GetOwnProperty]] reads from the descriptor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WantedAccessorParts {
+    Both,
+    Getter,
+    Setter,
+    Neither,
+}
+
 /// Takes the intrinsic accessor of a property that has not been read yet, which is used at most once.
 fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<IntrinsicAccessor> {
     if !property_key.is_string() {
@@ -1383,7 +1392,8 @@ impl Object {
                     return Ok(());
                 }
             } else {
-                let descriptor = self.internal_get_own_property(vm, property_key)?;
+                let descriptor =
+                    self.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?;
                 if descriptor.is_none_or(|descriptor| {
                     !descriptor
                         .enumerable
@@ -1705,7 +1715,7 @@ impl Object {
             // c. If excluded is false, then
 
             // i. Let desc be ? from.[[GetOwnProperty]](nextKey).
-            let descriptor = from.internal_get_own_property(vm, &next_key)?;
+            let descriptor = from.internal_get_own_property_with_parts(vm, &next_key, WantedAccessorParts::Neither)?;
 
             // ii. If desc is not undefined and desc.[[Enumerable]] is true, then
             if let Some(descriptor) = descriptor
@@ -2254,6 +2264,33 @@ impl Object {
         vm: &Vm,
         property_key: &PropertyKey,
     ) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
+        Ok(self.ordinary_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Both))
+    }
+
+    /// O.[[GetOwnProperty]](P) for a caller that only reads `parts` of [[Get]] and [[Set]] of the descriptor, so that
+    /// the other functions of a native accessor need not be made for it: the descriptor of an ordinary
+    /// [[GetOwnProperty]] holds those only if they were made already.
+    pub fn internal_get_own_property_with_parts(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        parts: WantedAccessorParts,
+    ) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
+        if core::ptr::fn_addr_eq(
+            self.methods().internal_get_own_property,
+            ORDINARY_OBJECT_METHODS.internal_get_own_property,
+        ) {
+            return Ok(self.ordinary_get_own_property_with_parts(vm, property_key, parts));
+        }
+        self.internal_get_own_property(vm, property_key)
+    }
+
+    fn ordinary_get_own_property_with_parts(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        parts: WantedAccessorParts,
+    ) -> Option<PropertyDescriptor> {
         // 1. If O does not have an own property with key P, return undefined.
         let Some(storage_entry) = self.storage_get(vm, property_key) else {
             // AD-HOC: Report accesses to unimplemented IDL properties without making them observable to JavaScript.
@@ -2262,7 +2299,7 @@ impl Object {
             {
                 on_unimplemented_property_access(vm, self, property_key);
             }
-            return Ok(None);
+            return None;
         };
 
         // 2. Let D be a newly created Property Descriptor with no fields.
@@ -2288,10 +2325,17 @@ impl Object {
             // a. Assert: X is an accessor property.
 
             // b. Set D.[[Get]] to the value of X's [[Get]] attribute.
-            descriptor.get = Some(value.as_accessor().getter(vm));
+            let accessor = value.as_accessor();
+            descriptor.get = Some(match parts {
+                WantedAccessorParts::Both | WantedAccessorParts::Getter => accessor.getter(vm),
+                WantedAccessorParts::Setter | WantedAccessorParts::Neither => accessor.getter_if_made(),
+            });
 
             // c. Set D.[[Set]] to the value of X's [[Set]] attribute.
-            descriptor.set = Some(value.as_accessor().setter(vm));
+            descriptor.set = Some(match parts {
+                WantedAccessorParts::Both | WantedAccessorParts::Setter => accessor.setter(vm),
+                WantedAccessorParts::Getter | WantedAccessorParts::Neither => accessor.setter_if_made(),
+            });
         }
 
         // 6. Set D.[[Enumerable]] to the value of X's [[Enumerable]] attribute.
@@ -2304,7 +2348,7 @@ impl Object {
         descriptor.property_offset = property_offset;
 
         // 8. Return D.
-        Ok(Some(descriptor))
+        Some(descriptor)
     }
 
     // 10.1.6 [[DefineOwnProperty]] ( P, Desc ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-defineownproperty-p-desc
@@ -2342,7 +2386,8 @@ impl Object {
         let mut object = self.as_gc();
         loop {
             // 1. Let hasOwn be ? O.[[GetOwnProperty]](P).
-            let has_own = object.internal_get_own_property(vm, property_key)?;
+            let has_own =
+                object.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?;
 
             // 2. If hasOwn is not undefined, return true.
             if has_own.is_some() {
@@ -2388,7 +2433,7 @@ impl Object {
         assert!(!receiver.is_empty());
 
         // 1. Let desc be ? O.[[GetOwnProperty]](P).
-        let descriptor = self.internal_get_own_property(vm, property_key)?;
+        let descriptor = self.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Getter)?;
 
         // 2. If desc is undefined, then
         let Some(descriptor) = descriptor else {
@@ -2553,7 +2598,8 @@ impl Object {
         assert!(!receiver.is_empty());
 
         // 2. Let ownDesc be ? O.[[GetOwnProperty]](P).
-        let own_descriptor = self.internal_get_own_property(vm, property_key)?;
+        let own_descriptor =
+            self.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Setter)?;
 
         // OPTIMIZATION: Walk the prototype chain without recursing through [[Set]], so a property new to O is added without
         //               asking O for P again.
@@ -2594,7 +2640,8 @@ impl Object {
                 );
             }
 
-            let prototype_descriptor = current.internal_get_own_property(vm, property_key)?;
+            let prototype_descriptor =
+                current.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Setter)?;
             if prototype_descriptor.is_some() {
                 return current.ordinary_set_with_own_descriptor(
                     vm,
@@ -2812,7 +2859,7 @@ impl Object {
     // 10.1.10.1 OrdinaryDelete ( O, P ), https://tc39.es/ecma262/#sec-ordinarydelete
     pub fn ordinary_delete(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         // 1. Let desc be ? O.[[GetOwnProperty]](P).
-        let descriptor = self.internal_get_own_property(vm, property_key)?;
+        let descriptor = self.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?;
 
         // 2. If desc is undefined, return true.
         let Some(descriptor) = descriptor else {
@@ -3141,7 +3188,8 @@ impl Object {
                 if property_key.is_symbol() {
                     continue;
                 }
-                let descriptor = self.internal_get_own_property(vm, &property_key)?;
+                let descriptor =
+                    self.internal_get_own_property_with_parts(vm, &property_key, WantedAccessorParts::Neither)?;
                 let mut enumerable = false;
                 if let Some(descriptor) = descriptor {
                     enumerable = descriptor
