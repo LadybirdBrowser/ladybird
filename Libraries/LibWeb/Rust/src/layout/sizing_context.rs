@@ -4420,6 +4420,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                         .calculate_min_content_block_size(sized, inline_size, constraints)
                         .max(stretch);
                 }
+                // When sizing under a min-content constraint, equal to the min-content size.
+                if available_space.block_size == AvailableSize::MinContent {
+                    return self.calculate_min_content_block_size(sized, inline_size, constraints);
+                }
                 // Otherwise, equal to the max-content size in that axis.
                 self.calculate_max_content_block_size(sized, inline_size, constraints)
             }
