@@ -10,6 +10,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
 #include <LibIPC/TransportHandle.h>
+#include <LibIPC/TransportHandleFFI.h>
 
 #if defined(AK_OS_WINDOWS)
 #    include <LibIPC/HandleBroker.h>
@@ -60,6 +61,17 @@ ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
     VERIFY(MACH_PORT_VALID(m_receive_right.port()));
     VERIFY(m_send_right.port() != MACH_PORT_NULL);
     return Transport::create(move(m_receive_right), move(m_send_right));
+}
+
+ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over) const
+{
+    VERIFY(MACH_PORT_VALID(m_receive_right.port()));
+    VERIFY(m_send_right.port() != MACH_PORT_NULL);
+    // Nothing has been read from a connection whose rights are still in a handle.
+    if (!m_unprocessed_bytes.is_empty() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("TransportHandle: A Mach transport hands over nothing it read");
+    hand_over({ .receive_right = m_receive_right.release(), .send_right = m_send_right.release() });
+    return {};
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
@@ -144,6 +156,35 @@ ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
 #    else
     return Transport::adopt_fd(m_file.take_fd(), move(m_unprocessed_bytes), move(m_unprocessed_attachments));
 #    endif
+}
+
+ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over) const
+{
+#    if defined(AK_OS_WINDOWS)
+    auto attachment = m_file.take_attachment();
+    if (attachment.is_socket() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("TransportHandle: Rust takes over only a pipe that hands over no attachments");
+    hand_over({
+        .pipe = attachment.release_handle().release(),
+        .unprocessed_bytes = m_unprocessed_bytes.data(),
+        .unprocessed_bytes_size = m_unprocessed_bytes.size(),
+    });
+#    else
+    Vector<int> unprocessed_attachments;
+    unprocessed_attachments.ensure_capacity(m_unprocessed_attachments.size());
+    for (auto& attachment : m_unprocessed_attachments)
+        unprocessed_attachments.unchecked_append(attachment.to_fd());
+    m_unprocessed_attachments.clear();
+    hand_over({
+        .socket = m_file.take_fd(),
+        .unprocessed_bytes = m_unprocessed_bytes.data(),
+        .unprocessed_bytes_size = m_unprocessed_bytes.size(),
+        .unprocessed_attachments = unprocessed_attachments.data(),
+        .unprocessed_attachment_count = unprocessed_attachments.size(),
+    });
+#    endif
+    m_unprocessed_bytes.clear();
+    return {};
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
