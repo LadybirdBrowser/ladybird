@@ -56,11 +56,11 @@ pub extern "C" fn rust_detect_encoding(
     *out_encoding_name_len = name.len();
 }
 
-fn standardized_encoding(label: &[u8]) -> Option<&'static str> {
+pub(crate) fn standardized_encoding(label: &[u8]) -> Option<&'static str> {
     Encoding::for_label(label).map(Encoding::name)
 }
 
-fn write_encoding_name(
+pub(crate) fn write_encoding_name(
     name: Option<&'static str>,
     out_encoding_name: &mut *const u8,
     out_encoding_name_len: &mut usize,

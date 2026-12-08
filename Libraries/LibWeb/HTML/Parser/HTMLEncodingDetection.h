@@ -15,7 +15,11 @@
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
-struct MetaCharsetScanner;
+namespace Web::HTML::Parser {
+
+struct RustEncodingDeclarationPrescan;
+
+}
 
 namespace Web::HTML {
 
@@ -65,7 +69,7 @@ public:
     StringView encoding() const { return m_encoding.value(); }
 
 private:
-    MetaCharsetScanner* m_scanner { nullptr };
+    Parser::RustEncodingDeclarationPrescan* m_prescan { nullptr };
     Optional<StringView> m_encoding;
 };
 

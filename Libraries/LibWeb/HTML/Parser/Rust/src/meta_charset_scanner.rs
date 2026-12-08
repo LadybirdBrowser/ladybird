@@ -7,7 +7,6 @@
 //! Finds a document's encoding declaration before the HTML parser starts, by tokenizing the document's first bytes as
 //! the parser will: the prescan proposed in https://github.com/whatwg/html/issues/6962.
 
-use crate::code_units::RustFfiHtmlUtf16View;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
 use crate::preload_scanner::tokenizer_state_after_start_tag;
@@ -18,17 +17,15 @@ use crate::token::TokenPayload;
 use crate::token::TokenType;
 use crate::tokenizer::HtmlTokenizer;
 use ak::Utf16View;
-use std::ffi::c_void;
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RustFfiMetaCharsetScanResult {
+pub enum MetaCharsetScanResult {
     /// The bytes so far hold no declaration, but the bytes still to come may.
-    NeedMoreInput = 0,
+    NeedMoreInput,
     /// A declaration names an encoding.
-    Found = 1,
+    Found,
     /// No declaration can still come.
-    NotFound = 2,
+    NotFound,
 }
 
 /// How many bytes the scan covers even once the head has ended: It looks at every token that ends in them.
@@ -79,9 +76,9 @@ impl MetaCharsetScanner {
         bytes: &[u8],
         input_complete: bool,
         mut is_encoding: impl FnMut(Utf16View<'_>, bool) -> bool,
-    ) -> RustFfiMetaCharsetScanResult {
+    ) -> MetaCharsetScanResult {
         if self.finished {
-            return RustFfiMetaCharsetScanResult::NotFound;
+            return MetaCharsetScanResult::NotFound;
         }
         // Bytes before a declaration only ever matter as ASCII, which every encoding a declaration can name reads the
         // same way, so reading them as Latin-1 tokenizes them as the parser will.
@@ -106,7 +103,7 @@ impl MetaCharsetScanner {
                         && declares_encoding(attributes, &mut is_encoding)
                     {
                         self.finished = true;
-                        return RustFfiMetaCharsetScanResult::Found;
+                        return MetaCharsetScanResult::Found;
                     }
                     if *name == tag_name!("frameset") {
                         self.in_frameset = true;
@@ -156,7 +153,7 @@ impl MetaCharsetScanner {
 
         if input_complete || self.past_the_scan() {
             self.finished = true;
-            return RustFfiMetaCharsetScanResult::NotFound;
+            return MetaCharsetScanResult::NotFound;
         }
 
         // Drop the input the tokenizer has consumed, which it does only once it has consumed all of it.
@@ -165,7 +162,7 @@ impl MetaCharsetScanner {
         if self.tokenizer.current_offset == 0 {
             self.input_offset += consumed;
         }
-        RustFfiMetaCharsetScanResult::NeedMoreInput
+        MetaCharsetScanResult::NeedMoreInput
     }
 
     // Whether the tokenizer has gone past the first 1024 bytes once the head has ended.
@@ -241,43 +238,6 @@ fn is_html_whitespace(code_point: u32) -> bool {
     matches!(code_point, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
-/// Creates a scanner, for rust_html_meta_charset_scanner_scan().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_meta_charset_scanner_create(scripting_enabled: bool) -> *mut MetaCharsetScanner {
-    Box::into_raw(Box::new(MetaCharsetScanner::new(scripting_enabled)))
-}
-
-/// Destroys a scanner.
-///
-/// # Safety
-/// `scanner` must be a valid pointer from `rust_html_meta_charset_scanner_create`, and must not be used after this
-/// call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_meta_charset_scanner_destroy(scanner: *mut MetaCharsetScanner) {
-    if !scanner.is_null() {
-        drop(unsafe { Box::from_raw(scanner) });
-    }
-}
-
-/// Scans the document bytes that arrived since the last call.
-///
-/// # Safety
-/// `scanner` must be a valid pointer from `rust_html_meta_charset_scanner_create`. `is_encoding` must not retain the
-/// value pointer beyond the callback invocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_meta_charset_scanner_scan(
-    scanner: *mut MetaCharsetScanner,
-    input: ak::Span<'_, u8>,
-    input_complete: bool,
-    ctx: *mut c_void,
-    is_encoding: unsafe extern "C" fn(ctx: *mut c_void, value: RustFfiHtmlUtf16View, is_content: bool) -> bool,
-) -> RustFfiMetaCharsetScanResult {
-    let scanner = unsafe { &mut *scanner };
-    scanner.scan(input.as_slice(), input_complete, |value, is_content| unsafe {
-        is_encoding(ctx, value.into(), is_content)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,7 +248,7 @@ mod tests {
             .contains("utf-8")
     }
 
-    fn scan_all(input: &[u8]) -> RustFfiMetaCharsetScanResult {
+    fn scan_all(input: &[u8]) -> MetaCharsetScanResult {
         MetaCharsetScanner::new(true).scan(input, true, is_utf8)
     }
 
@@ -304,21 +264,21 @@ mod tests {
         let mut input = b"<!DOCTYPE html><head>".to_vec();
         input.extend(padding());
         input.extend(b"<title>caf\xe9</title><meta charset=\"utf-8\"></head>");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
     fn finds_an_http_equiv_declaration() {
         let mut input = padding();
         input.extend(b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
     fn ignores_a_declaration_after_the_head_ended() {
         let mut input = padding();
         input.extend(b"<p>text</p><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -330,7 +290,7 @@ mod tests {
         ] {
             let mut input = padding();
             input.extend(format!("{open}'<meta charset=\"utf-8\">'{close}</head><body>").bytes());
-            assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound, "{open}");
+            assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound, "{open}");
         }
     }
 
@@ -338,11 +298,11 @@ mod tests {
     fn text_ends_the_head_but_text_in_the_head_does_not() {
         let mut input = padding();
         input.extend(b"text<meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
 
         let mut input = padding();
         input.extend(b" \n<title>text</title><script>text</script><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
@@ -350,11 +310,11 @@ mod tests {
         let head_tags = "<basefont><bgsound><noframes>'<p>'</noframes><link><base>";
         let mut input = padding();
         input.extend(format!("{head_tags}<meta charset=\"utf-8\">").bytes());
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
 
         let mut input = padding();
         input.extend(b"<object></object><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -363,23 +323,23 @@ mod tests {
 
         let mut input = padding();
         input.extend(b"<noscript><link></head></body></html></noscript><meta charset=\"utf-8\">");
-        assert_eq!(scan_without_scripting(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
 
         let mut input = padding();
         input.extend(b"<noscript><meta charset=\"utf-8\"></noscript>");
-        assert_eq!(scan_without_scripting(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
 
         // A start tag the noscript can't hold ends it, but not the head, if the head can hold it.
         let mut input = padding();
         input.extend(b"<noscript><title>title</title><meta charset=\"utf-8\">");
-        assert_eq!(scan_without_scripting(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
 
         for leaves_head in ["<noscript></br>", "<noscript><p>", "<noscript>text"] {
             let mut input = padding();
             input.extend(format!("{leaves_head}<meta charset=\"utf-8\">").bytes());
             assert_eq!(
                 scan_without_scripting(&input),
-                RustFfiMetaCharsetScanResult::NotFound,
+                MetaCharsetScanResult::NotFound,
                 "{leaves_head}"
             );
         }
@@ -389,12 +349,12 @@ mod tests {
     fn only_some_end_tags_end_the_head() {
         let mut input = padding();
         input.extend(b"</bogus></p><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
 
         for end_tag in ["</head>", "</body>", "</html>", "</br>"] {
             let mut input = padding();
             input.extend(format!("{end_tag}<meta charset=\"utf-8\">").bytes());
-            assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound, "{end_tag}");
+            assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound, "{end_tag}");
         }
     }
 
@@ -402,11 +362,11 @@ mod tests {
     fn counts_a_declaration_anywhere_in_the_first_kilobyte() {
         assert_eq!(
             scan_all(b"<p>text</p><meta charset=\"utf-8\">"),
-            RustFfiMetaCharsetScanResult::Found
+            MetaCharsetScanResult::Found
         );
         assert_eq!(
             scan_all(b"<template><meta charset=\"utf-8\"></template>"),
-            RustFfiMetaCharsetScanResult::Found
+            MetaCharsetScanResult::Found
         );
     }
 
@@ -415,7 +375,7 @@ mod tests {
         let mut input = b"<body><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -424,7 +384,7 @@ mod tests {
         input.extend(std::iter::repeat_n(b'a', 1500));
         assert_eq!(
             MetaCharsetScanner::new(true).scan(&input, false, is_utf8),
-            RustFfiMetaCharsetScanResult::NotFound
+            MetaCharsetScanResult::NotFound
         );
     }
 
@@ -432,7 +392,7 @@ mod tests {
     fn a_template_ends_the_scan_past_the_first_kilobyte() {
         let mut input = padding();
         input.extend(b"<template></template><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -441,7 +401,7 @@ mod tests {
         input.extend(b"<p>");
         assert_eq!(
             MetaCharsetScanner::new(true).scan(&input, false, is_utf8),
-            RustFfiMetaCharsetScanResult::NotFound
+            MetaCharsetScanResult::NotFound
         );
     }
 
@@ -455,13 +415,10 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(
                 scanner.scan(&comment, false, is_utf8),
-                RustFfiMetaCharsetScanResult::NeedMoreInput
+                MetaCharsetScanResult::NeedMoreInput
             );
         }
-        assert_eq!(
-            scanner.scan(b"<p>", false, is_utf8),
-            RustFfiMetaCharsetScanResult::NotFound
-        );
+        assert_eq!(scanner.scan(b"<p>", false, is_utf8), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -469,14 +426,14 @@ mod tests {
         let mut input = b"<!DOCTYPE html><frameset><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\"></frameset>");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
     fn ignores_a_declaration_that_names_no_encoding() {
         let mut input = padding();
         input.extend(b"<meta charset=\"bogus\"></head><body>");
-        assert_eq!(scan_all(&input), RustFfiMetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
     }
 
     #[test]
@@ -484,14 +441,14 @@ mod tests {
         let mut scanner = MetaCharsetScanner::new(true);
         assert_eq!(
             scanner.scan(&padding(), false, is_utf8),
-            RustFfiMetaCharsetScanResult::NeedMoreInput
+            MetaCharsetScanResult::NeedMoreInput
         );
         // A tag that hasn't ended yet doesn't count, until it does.
         assert_eq!(
             scanner.scan(b"<meta charset=\"utf-8\"", false, is_utf8),
-            RustFfiMetaCharsetScanResult::NeedMoreInput
+            MetaCharsetScanResult::NeedMoreInput
         );
-        assert_eq!(scanner.scan(b">", false, is_utf8), RustFfiMetaCharsetScanResult::Found);
+        assert_eq!(scanner.scan(b">", false, is_utf8), MetaCharsetScanResult::Found);
     }
 
     #[test]
@@ -499,15 +456,12 @@ mod tests {
         for (after_comment, expected) in [
             (
                 "<title>title</title><meta charset=\"utf-8\">",
-                RustFfiMetaCharsetScanResult::Found,
+                MetaCharsetScanResult::Found,
             ),
-            (
-                "<p>text</p><meta charset=\"utf-8\">",
-                RustFfiMetaCharsetScanResult::NotFound,
-            ),
+            ("<p>text</p><meta charset=\"utf-8\">", MetaCharsetScanResult::NotFound),
             (
                 "<script>var markup = '<meta charset=\"utf-8\">';</script><p>",
-                RustFfiMetaCharsetScanResult::NotFound,
+                MetaCharsetScanResult::NotFound,
             ),
         ] {
             let mut input = b"<!DOCTYPE html><!-- ".to_vec();
@@ -520,7 +474,7 @@ mod tests {
             let mut scanner = MetaCharsetScanner::new(true);
             assert_eq!(
                 scanner.scan(&input[..split], false, is_utf8),
-                RustFfiMetaCharsetScanResult::NeedMoreInput
+                MetaCharsetScanResult::NeedMoreInput
             );
             assert_eq!(
                 scanner.scan(&input[split..], true, is_utf8),
@@ -535,11 +489,11 @@ mod tests {
         let mut scanner = MetaCharsetScanner::new(true);
         assert_eq!(
             scanner.scan(&padding(), false, is_utf8),
-            RustFfiMetaCharsetScanResult::NeedMoreInput
+            MetaCharsetScanResult::NeedMoreInput
         );
         assert_eq!(
             scanner.scan(b"<meta charset=\"utf-8\"", true, is_utf8),
-            RustFfiMetaCharsetScanResult::NotFound
+            MetaCharsetScanResult::NotFound
         );
     }
 }
