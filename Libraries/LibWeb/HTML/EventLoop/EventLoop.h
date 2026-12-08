@@ -183,6 +183,9 @@ public:
     void unregister_document(Badge<DOM::Document>, DOM::Document&);
     void document_navigable_did_change(Badge<DOM::Document>);
 
+    // An SVG image document with animations asked for a frame, so the next rendering update updates its animations.
+    void decoded_svg_document_with_animations_did_request_frame(DOM::Document&);
+
     [[nodiscard]] Vector<GC::Root<DOM::Document>> documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const;
     void add_stats(JsonObject&) const;
 
@@ -322,6 +325,9 @@ private:
     mutable Vector<GC::Weak<DOM::Document>> m_documents;
     mutable bool m_documents_sort_dirty { false };
     void ensure_documents_sorted() const;
+
+    // NB: A document removes itself from this through unregister_document() when it is finalized.
+    OrderedHashTable<RawPtr<DOM::Document>> m_decoded_svg_documents_that_requested_frames;
 
     // Used to implement step 4 of "perform a microtask checkpoint".
     // NOTE: These are weak references! ESO registers and unregisters itself from the event loop manually.

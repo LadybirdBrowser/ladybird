@@ -22,6 +22,7 @@
 #include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/XMLDocument.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -523,18 +524,34 @@ void SVGDecodedImageData::SVGPageClient::request_frame()
 
 void SVGDecodedImageData::SVGPageClient::request_frame_for(DOM::Document const& document)
 {
-    if (m_frame_request_suppression_count > 0)
+    // NB: Even a suppressed frame request may come from an animation, which the next rendering update of the host page
+    //     must update.
+    bool has_animations = document.is_decoded_svg() && document.has_associated_animations();
+    if (!has_animations && m_frame_request_suppression_count > 0)
         return;
 
     // Only the image of the document asking for the frame changes. A document that's still being decoded has no image
     // yet, and so nothing to invalidate. Invalidating every image instead would make loading n images take O(n^3)
     // time, since each invalidation prunes the cached resources of every image.
+    GC::Ptr<SVGDecodedImageData> image_data_of_document;
     for (auto& svg_image_data : m_svg_image_data) {
         if (&svg_image_data.svg_document() == &document) {
-            svg_image_data.did_request_frame();
-            return;
+            image_data_of_document = svg_image_data;
+            break;
         }
     }
+
+    // NB: The animations of an image that nothing displays pause until the image gets a client again.
+    if (has_animations && (!image_data_of_document || image_data_of_document->has_clients())) {
+        HTML::main_thread_event_loop().decoded_svg_document_with_animations_did_request_frame(const_cast<DOM::Document&>(document));
+        m_host_page->client().request_frame();
+    }
+
+    if (m_frame_request_suppression_count > 0)
+        return;
+
+    if (image_data_of_document)
+        image_data_of_document->did_request_frame();
 }
 
 NonnullRefPtr<Media::AudioOutputFactory> SVGDecodedImageData::SVGPageClient::create_audio_output_factory()
@@ -555,6 +572,13 @@ void SVGDecodedImageData::SVGPageClient::rebind_media_playback_manager(MediaClie
 NonnullRefPtr<Audio::RecordStream::CreatePromise> SVGDecodedImageData::SVGPageClient::create_audio_record_stream(StringView device_id, Audio::RecordStream::RecordCallback callback)
 {
     return m_host_page->client().create_audio_record_stream(device_id, move(callback));
+}
+
+void SVGDecodedImageData::on_client_registered()
+{
+    // NB: Animations pause while the image has no clients, so continue them.
+    if (m_document->has_associated_animations())
+        m_page_client->request_frame_for(m_document);
 }
 
 void SVGDecodedImageData::did_request_frame()
