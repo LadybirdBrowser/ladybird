@@ -205,7 +205,60 @@ impl PrimitiveString {
     }
 
     pub fn create_from_utf16_view(vm: &Vm, string: Utf16View<'_>) -> Gc<PrimitiveString> {
+        if let Utf16View::Ascii(characters) = string {
+            return Self::create_from_ascii(vm, characters);
+        }
         Self::create(vm, string.to_utf16_string())
+    }
+
+    /// Creates a string directly from concatenated views without intermediate `Utf16StringBuilder` allocations,
+    /// using inline ASCII storage whenever the concatenated result is short ASCII.
+    pub fn create_from_views(vm: &Vm, views: &[Utf16View<'_>]) -> Gc<PrimitiveString> {
+        let mut total_length = 0usize;
+        let mut all_ascii = true;
+        for view in views {
+            total_length += view.length_in_code_units();
+            if !matches!(view, Utf16View::Ascii(_)) {
+                all_ascii = false;
+            }
+        }
+        if total_length == 0 {
+            return vm.empty_string();
+        }
+        if all_ascii && total_length <= INLINE_STRING_CAPACITY {
+            if total_length == 1 {
+                let byte = views
+                    .iter()
+                    .find_map(|view| match view {
+                        Utf16View::Ascii([byte, ..]) => Some(*byte),
+                        _ => None,
+                    })
+                    .expect("total_length is 1");
+                return vm.single_ascii_character_string(byte);
+            }
+            let mut inline_characters = [0u8; INLINE_STRING_CAPACITY];
+            let mut offset = 0usize;
+            for view in views {
+                let Utf16View::Ascii(bytes) = view else {
+                    unreachable!("all_ascii was checked");
+                };
+                inline_characters[offset..offset + bytes.len()].copy_from_slice(bytes);
+                offset += bytes.len();
+            }
+            return Self::create_from_inline_characters(vm, inline_characters, total_length);
+        }
+        if all_ascii {
+            let string = Utf16String::from_latin1_concatenation(
+                total_length,
+                true,
+                views.iter().map(|view| match view {
+                    Utf16View::Ascii(bytes) => *bytes,
+                    _ => unreachable!("all_ascii was checked"),
+                }),
+            );
+            return vm.heap().allocate(|_| Self::new(string));
+        }
+        Self::create(vm, concatenate(views))
     }
 
     pub fn create_from_utf8(vm: &Vm, string: &str) -> Gc<PrimitiveString> {
