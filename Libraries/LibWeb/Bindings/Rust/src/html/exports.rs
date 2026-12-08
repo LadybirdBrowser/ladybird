@@ -34,11 +34,10 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi, wrap};
+use crate::bindings::interface::{InterfaceCell, cell_from_abi, cell_into_abi, wrap};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::canvas_2d::canvas::Canvas;
 use crate::dom::event::EventInit;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
@@ -501,28 +500,6 @@ pub unsafe extern "C" fn web_window_queue_posted_message(
         };
         queue_posted_message(vm, posted_message);
     }
-}
-
-/// Creates the ImageBitmapRenderingContext of the HTMLCanvasElement whose cell is `canvas` and whose
-/// Web::HTML::CanvasHost is `canvas_host`, and returns its cell.
-///
-/// # Safety
-///
-/// `canvas` must be the live cell of the canvas, and `canvas_host` the same object as a Web::HTML::CanvasHost.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_image_bitmap_rendering_context_create(
-    canvas: *mut c_void,
-    canvas_host: *mut c_void,
-    alpha: bool,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let canvas = Canvas::Element {
-        cell: NonNull::new(canvas).expect("C++ passes the canvas"),
-        host: NonNull::new(canvas_host).expect("C++ passes the canvas"),
-    };
-    cell_into_abi(allocate(vm, |defer_gc| {
-        ImageBitmapRenderingContext::new(defer_gc, canvas, alpha)
-    }))
 }
 
 /// The Gfx::DecodedImageFrame of the output bitmap of the context, which stays valid until the output bitmap changes,

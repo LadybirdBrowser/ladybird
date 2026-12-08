@@ -16,9 +16,6 @@ namespace Web::HTML {
 // https://html.spec.whatwg.org/multipage/canvas.html#canvasrenderingcontext2d
 class WEB_API CanvasRenderingContext2D final : public Canvas2DContextBase {
     WEB_RUST_INTERFACE(CanvasRenderingContext2D, canvas_rendering_context2d)
-
-public:
-    static GC::Ref<CanvasRenderingContext2D> create(HTMLCanvasElement&, CanvasRenderingContext2DSettings const&);
 };
 
 }

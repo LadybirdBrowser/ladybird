@@ -19,29 +19,12 @@ use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, Rende
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, allocate};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_pattern::read_back_current_video_frame;
-use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
+use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap::ImageBitmap;
-use crate::html::predefined_color_space::PredefinedColorSpace;
-
-/// Mirrors `Web::HTML::ContextCreationArguments`.
-#[repr(C)]
-pub struct ContextCreationArguments {
-    canvas: *mut c_void,
-    canvas_host: *mut c_void,
-    width: i32,
-    height: i32,
-    alpha: bool,
-    desynchronized: bool,
-    /// The underlying value of a Web::Bindings::PredefinedColorSpace.
-    color_space: u8,
-    /// The underlying value of a Web::Bindings::CanvasColorType.
-    color_type: u8,
-    will_read_frequently: bool,
-}
 
 fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState) -> R) -> R {
     if let Some(context) = context.object_if::<RenderingContext2D<OnScreen>>() {
@@ -50,35 +33,21 @@ fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState)
     function(&context.object::<RenderingContext2D<Offscreen>>())
 }
 
-/// Creates the CanvasRenderingContext2D of the canvas element that the arguments name, and returns its cell.
-///
-/// # Safety
-///
-/// The pointers of the arguments are what [`ContextCreationArguments`] describes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_canvas_2d_context_create(arguments: &ContextCreationArguments) -> *mut c_void {
-    let vm = libjs_rust::api::Vm::of_this_thread();
-    let canvas = Canvas::Element {
-        cell: NonNull::new(arguments.canvas).expect("C++ passes the canvas"),
-        host: NonNull::new(arguments.canvas_host).expect("C++ passes the canvas"),
-    };
+/// Creates the CanvasRenderingContext2D of a canvas element, whose bitmap has the size.
+pub(crate) fn create_on_screen_context(
+    vm: &Vm,
+    canvas: Canvas,
+    context_attributes: CanvasRenderingContext2DSettings,
+    size: IntSize,
+) -> Ref<RenderingContext2D<OnScreen>> {
     let parameters = ContextParameters {
         canvas,
-        context_attributes: CanvasRenderingContext2DSettings {
-            alpha: arguments.alpha,
-            desynchronized: arguments.desynchronized,
-            color_space: PredefinedColorSpace::from_u8(arguments.color_space).expect("C++ passes a color space"),
-            color_type: CanvasColorType::from_u8(arguments.color_type).expect("C++ passes a color type"),
-            will_read_frequently: arguments.will_read_frequently,
-        },
-        size: IntSize {
-            width: arguments.width,
-            height: arguments.height,
-        },
+        context_attributes,
+        size,
     };
-    cell_into_abi(allocate(vm, |defer_gc| {
+    allocate(vm, |defer_gc| {
         RenderingContext2D::<OnScreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
-    }))
+    })
 }
 
 /// Creates the OffscreenCanvasRenderingContext2D of an OffscreenCanvas, whose bitmap has the size.

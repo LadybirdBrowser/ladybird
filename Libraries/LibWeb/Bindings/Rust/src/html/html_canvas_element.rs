@@ -8,31 +8,35 @@
 //! https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
+use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::dom_node::{DomNode, hook_exception};
-use crate::bindings::interface::{Ref, allocate, cell_if_abi, wrap};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi, wrap};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::canvas_2d::canvas::Canvas as Canvas2D;
+use crate::canvas_2d::exports::create_on_screen_context;
 use crate::file_api::blob::Blob;
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
-#[cfg(web_idl_bindings)]
-use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
+use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
-#[cfg(web_idl_bindings)]
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
 use crate::html::offscreen_canvas::serialize_bitmap;
-use crate::web_gl::exports::ContextAttributes;
+use crate::html::predefined_color_space::PredefinedColorSpace;
+use crate::web_gl::canvas::Canvas as WebGLCanvas;
+use crate::web_gl::exports::create_context;
+use crate::web_gl::state::{ContextRef, WebGLVersion};
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
-#[cfg(web_idl_bindings)]
 use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
 
@@ -54,16 +58,13 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// The steps of getContext() in Libraries/LibWeb/HTML/HTMLCanvasElement.cpp after the conversion of its options,
-    /// given the settings. Writes the cell of the context, or null for none, or returns false with what the steps threw
-    /// in the slot of the exception.
-    fn web_html_canvas_element_get_context(
-        exception: *mut HookException,
-        canvas: *mut c_void,
-        r#type: usize,
-        settings: &RenderingContextSettings,
-        context: &mut *mut c_void,
-    ) -> bool;
+    /// The canvas context mode of the canvas element, and its Web::HTML::CanvasHost, its context if it has one, and
+    /// the size of its bitmap.
+    fn web_html_canvas_element_context(canvas: *mut c_void, out_context: *mut CanvasElementContext);
+
+    /// Binds the context, which is of the canvas context mode, to the canvas element, whose canvas context mode is
+    /// none.
+    fn web_html_canvas_element_set_context(canvas: *mut c_void, mode: CanvasContextMode, context: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#renderingcontext
@@ -75,6 +76,31 @@ pub(crate) enum RenderingContext {
     WebGL2RenderingContext(Ref<WebGL2RenderingContext>),
 }
 
+/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode, in the order of the C++ enum of
+/// the same name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum CanvasContextMode {
+    None,
+    TwoD,
+    BitmapRenderer,
+    WebGL,
+    WebGL2,
+    Placeholder,
+}
+
+/// What the canvas element tells of its context, in the layout of Web::HTML::CanvasElementContext.
+#[repr(C)]
+struct CanvasElementContext {
+    mode: CanvasContextMode,
+    /// The canvas element as a Web::HTML::CanvasHost.
+    host: *mut c_void,
+    /// The cell of the context, or null if the canvas context mode is none or placeholder.
+    context: *mut c_void,
+    width: i32,
+    height: i32,
+}
+
 /// The dictionary type that the options of getContext() are converted to, which its context id selects.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RenderingContextSettingsType {
@@ -84,50 +110,38 @@ pub(crate) enum RenderingContextSettingsType {
     None,
 }
 
-/// The result of converting rendering context options, in the layout of Web::HTML::RenderingContextSettingsFromRust,
-/// which the C++ steps of getContext() take. `kind` says which dictionary it is, numbered as
-/// RenderingContextSettingsType is, with 0 for null; the members of the other dictionaries are unused.
-#[repr(C)]
-pub(crate) struct RenderingContextSettings {
-    kind: u8,
-    alpha: bool,
-    desynchronized: bool,
-    color_space: u8,
-    color_type: u8,
-    will_read_frequently: bool,
-    context_attributes: ContextAttributes,
+/// The result of converting rendering context options.
+pub(crate) enum RenderingContextSettings {
+    CanvasRenderingContext2DSettings(CanvasRenderingContext2DSettings),
+    ImageBitmapRenderingContextSettings(ImageBitmapRenderingContextSettings),
+    WebGLContextAttributes(WebGLContextAttributes),
+    Null,
 }
 
 impl RenderingContextSettings {
     /// The settings, which are a CanvasRenderingContext2DSettings.
-    pub(crate) fn canvas_2d_settings(
-        &self,
-    ) -> crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings {
-        use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
-        use crate::html::predefined_color_space::PredefinedColorSpace;
-        CanvasRenderingContext2DSettings {
-            alpha: self.alpha,
-            desynchronized: self.desynchronized,
-            color_space: PredefinedColorSpace::from_u8(self.color_space).expect("the conversion writes a color space"),
-            color_type: CanvasColorType::from_u8(self.color_type).expect("the conversion writes a color type"),
-            will_read_frequently: self.will_read_frequently,
+    pub(crate) fn canvas_2d_settings(&self) -> CanvasRenderingContext2DSettings {
+        match self {
+            Self::CanvasRenderingContext2DSettings(settings) => *settings,
+            _ => {
+                unreachable!("the context id of a 2D context converts its options to CanvasRenderingContext2DSettings")
+            }
         }
     }
 
     /// The settings, which are a WebGLContextAttributes.
-    pub(crate) fn webgl_attributes(&self) -> crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes {
-        self.context_attributes.into()
+    pub(crate) fn webgl_attributes(&self) -> WebGLContextAttributes {
+        match self {
+            Self::WebGLContextAttributes(attributes) => *attributes,
+            _ => unreachable!("the context id of a WebGL context converts its options to WebGLContextAttributes"),
+        }
     }
 
-    fn null() -> Self {
-        Self {
-            kind: 0,
-            alpha: false,
-            desynchronized: false,
-            color_space: 0,
-            color_type: 0,
-            will_read_frequently: false,
-            context_attributes: ContextAttributes::default(),
+    /// The settings, which are an ImageBitmapRenderingContextSettings.
+    fn bitmap_renderer_settings(&self) -> ImageBitmapRenderingContextSettings {
+        match self {
+            Self::ImageBitmapRenderingContextSettings(settings) => *settings,
+            _ => unreachable!("the context id of a bitmap renderer converts its options to its settings"),
         }
     }
 }
@@ -150,38 +164,29 @@ pub(crate) fn convert_rendering_context_options(
         unreachable!("converting rendering context options requires the generated bindings")
     }
     #[cfg(web_idl_bindings)]
-    let mut settings = RenderingContextSettings::null();
-    #[cfg(web_idl_bindings)]
-    match settings_type {
+    Ok(match settings_type {
         // 3. If contextId is "2d", then return the result of converting options to the dictionary type
         //    CanvasRenderingContext2DSettings.
         RenderingContextSettingsType::CanvasRenderingContext2DSettings => {
-            let converted = CanvasRenderingContext2DSettings::from_js(vm, options)?;
-            settings.kind = 1;
-            settings.alpha = converted.alpha;
-            settings.desynchronized = converted.desynchronized;
-            settings.color_space = converted.color_space as u8;
-            settings.color_type = converted.color_type as u8;
-            settings.will_read_frequently = converted.will_read_frequently;
+            RenderingContextSettings::CanvasRenderingContext2DSettings(CanvasRenderingContext2DSettings::from_js(
+                vm, options,
+            )?)
         }
         // 4. If contextId is "bitmaprenderer", then return the result of converting options to the dictionary type
         //    ImageBitmapRenderingContextSettings.
         RenderingContextSettingsType::ImageBitmapRenderingContextSettings => {
-            let converted = ImageBitmapRenderingContextSettings::from_js(vm, options)?;
-            settings.kind = 2;
-            settings.alpha = converted.alpha;
+            RenderingContextSettings::ImageBitmapRenderingContextSettings(ImageBitmapRenderingContextSettings::from_js(
+                vm, options,
+            )?)
         }
         // 5. If contextId is "webgl" or "webgl2", then return the result of converting options to the dictionary type
         //    WebGLContextAttributes.
         RenderingContextSettingsType::WebGLContextAttributes => {
-            settings.kind = 3;
-            settings.context_attributes = WebGLContextAttributes::from_js(vm, options)?.into();
+            RenderingContextSettings::WebGLContextAttributes(WebGLContextAttributes::from_js(vm, options)?)
         }
         // 6. Return null.
-        RenderingContextSettingsType::None => {}
-    }
-    #[cfg(web_idl_bindings)]
-    Ok(settings)
+        RenderingContextSettingsType::None => RenderingContextSettings::Null,
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
@@ -198,14 +203,28 @@ pub(crate) fn get_context(
     } else {
         context_id
     };
-    let settings_type = if context_id == "2d" {
-        RenderingContextSettingsType::CanvasRenderingContext2DSettings
+    let (settings_type, requested_mode) = if context_id == "2d" {
+        (
+            RenderingContextSettingsType::CanvasRenderingContext2DSettings,
+            CanvasContextMode::TwoD,
+        )
     } else if context_id == "bitmaprenderer" {
-        RenderingContextSettingsType::ImageBitmapRenderingContextSettings
-    } else if context_id == "webgl" || context_id == "webgl2" {
-        RenderingContextSettingsType::WebGLContextAttributes
+        (
+            RenderingContextSettingsType::ImageBitmapRenderingContextSettings,
+            CanvasContextMode::BitmapRenderer,
+        )
+    } else if context_id == "webgl" {
+        (
+            RenderingContextSettingsType::WebGLContextAttributes,
+            CanvasContextMode::WebGL,
+        )
+    } else if context_id == "webgl2" {
+        (
+            RenderingContextSettingsType::WebGLContextAttributes,
+            CanvasContextMode::WebGL2,
+        )
     } else {
-        RenderingContextSettingsType::None
+        (RenderingContextSettingsType::None, CanvasContextMode::None)
     };
 
     // 1. Let settings be the result of converting rendering context options given contextId and options.
@@ -213,44 +232,148 @@ pub(crate) fn get_context(
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
-    // NB: The C++ steps run the table.
-    let mut exception = HookException::new();
-    let mut context = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live canvas element, and the call borrows the context id and
-    //         the settings.
-    if !unsafe {
-        web_html_canvas_element_get_context(
-            &raw mut exception,
-            this.as_ptr(),
-            context_id.raw_identity(),
-            &settings,
-            &mut context,
-        )
-    } {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    // NB: See the spec for the full table.
+    let mut state = CanvasElementContext {
+        mode: CanvasContextMode::None,
+        host: core::ptr::null_mut(),
+        context: core::ptr::null_mut(),
+        width: 0,
+        height: 0,
+    };
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    if state.mode == CanvasContextMode::Placeholder {
+        return Err(Exception::Dom(
+            "InvalidStateError",
+            Utf16String::from_ascii(b"Canvas has transferred control to an OffscreenCanvas"),
+        ));
     }
-    if context.is_null() {
+    if requested_mode == CanvasContextMode::None {
         return Ok(None);
     }
-    // NB: The steps return a context of the type that the context id names.
-    // SAFETY: The steps return a live context.
-    Ok(Some(unsafe {
-        match settings_type {
-            RenderingContextSettingsType::CanvasRenderingContext2DSettings => {
-                RenderingContext::CanvasRenderingContext2D(cell_if_abi(context).expect("a 2D context"))
+
+    let context = if state.mode == CanvasContextMode::None {
+        let vm = cx.vm();
+        let cell = NonNull::new(this.as_ptr()).expect("a node is not null");
+        let host = NonNull::new(state.host).expect("LibWeb passes the canvas host");
+        let context = match requested_mode {
+            CanvasContextMode::TwoD => {
+                // 1. Let context be the result of running the 2D context creation algorithm given this and options.
+                let size = IntSize {
+                    width: state.width,
+                    height: state.height,
+                };
+                RenderingContext::CanvasRenderingContext2D(create_on_screen_context(
+                    vm,
+                    Canvas2D::Element { cell, host },
+                    settings.canvas_2d_settings(),
+                    size,
+                ))
             }
-            RenderingContextSettingsType::ImageBitmapRenderingContextSettings => {
-                RenderingContext::ImageBitmapRenderingContext(cell_if_abi(context).expect("a bitmap renderer context"))
+            CanvasContextMode::BitmapRenderer => {
+                // 1. Let context be the result of running the ImageBitmapRenderingContext creation algorithm given
+                //    this and options.
+                let alpha = settings.bitmap_renderer_settings().alpha;
+                RenderingContext::ImageBitmapRenderingContext(allocate(vm, |defer_gc| {
+                    ImageBitmapRenderingContext::new(defer_gc, Canvas2D::Element { cell, host }, alpha)
+                }))
             }
-            RenderingContextSettingsType::WebGLContextAttributes if context_id == "webgl" => {
-                RenderingContext::WebGLRenderingContext(cell_if_abi(context).expect("a WebGL context"))
+            _ => {
+                // 1. Let context be the result of following the instructions given in the WebGL specifications'
+                //    Context Creation sections. [WEBGL]
+                let version = if requested_mode == CanvasContextMode::WebGL {
+                    WebGLVersion::WebGL1
+                } else {
+                    WebGLVersion::WebGL2
+                };
+                // 2. If context is null, then return null; otherwise set this's context mode to webgl or webgl2.
+                match create_context(
+                    vm,
+                    WebGLCanvas::Element { cell, host },
+                    version,
+                    settings.webgl_attributes(),
+                ) {
+                    Some(ContextRef::WebGL1(context)) => RenderingContext::WebGLRenderingContext(context),
+                    Some(ContextRef::WebGL2(context)) => RenderingContext::WebGL2RenderingContext(context),
+                    None => return Ok(None),
+                }
             }
-            RenderingContextSettingsType::WebGLContextAttributes => {
-                RenderingContext::WebGL2RenderingContext(cell_if_abi(context).expect("a WebGL 2 context"))
+        };
+        // 2. Set this's context mode to the mode of the context.
+        let context_cell = match context {
+            RenderingContext::CanvasRenderingContext2D(context) => cell_into_abi(context),
+            RenderingContext::ImageBitmapRenderingContext(context) => cell_into_abi(context),
+            RenderingContext::WebGLRenderingContext(context) => cell_into_abi(context),
+            RenderingContext::WebGL2RenderingContext(context) => cell_into_abi(context),
+        };
+        // SAFETY: The node is a live canvas element whose canvas context mode is none, and the context is live.
+        unsafe { web_html_canvas_element_set_context(this.as_ptr(), requested_mode, context_cell) };
+        // 3. Return context.
+        context
+    } else if state.mode == requested_mode {
+        // Return the same object as was returned the last time the method was invoked with this same first argument.
+        // SAFETY: The canvas element holds a live context of its canvas context mode.
+        unsafe {
+            match requested_mode {
+                CanvasContextMode::TwoD => {
+                    RenderingContext::CanvasRenderingContext2D(cell_if_abi(state.context).expect("a 2D context"))
+                }
+                CanvasContextMode::BitmapRenderer => RenderingContext::ImageBitmapRenderingContext(
+                    cell_if_abi(state.context).expect("a bitmap renderer context"),
+                ),
+                CanvasContextMode::WebGL => {
+                    RenderingContext::WebGLRenderingContext(cell_if_abi(state.context).expect("a WebGL context"))
+                }
+                _ => RenderingContext::WebGL2RenderingContext(cell_if_abi(state.context).expect("a WebGL 2 context")),
             }
-            RenderingContextSettingsType::None => unreachable!("the steps return null for an unknown context id"),
         }
-    }))
+    } else {
+        // Return null.
+        return Ok(None);
+    };
+    Ok(Some(context))
+}
+
+/// Binds a new CanvasRenderingContext2D with the default settings to the canvas element, whose canvas context mode
+/// is none, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_create_2d_context(canvas: &NodeCell) {
+    // SAFETY: C++ lends a live canvas element.
+    let this = unsafe { DomNode::from_cell(canvas) };
+    let mut state = CanvasElementContext {
+        mode: CanvasContextMode::None,
+        host: core::ptr::null_mut(),
+        context: core::ptr::null_mut(),
+        width: 0,
+        height: 0,
+    };
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    assert!(
+        state.mode == CanvasContextMode::None,
+        "C++ creates the context of a canvas element without one"
+    );
+    let context = create_on_screen_context(
+        Vm::of_this_thread(),
+        Canvas2D::Element {
+            cell: NonNull::new(this.as_ptr()).expect("a node is not null"),
+            host: NonNull::new(state.host).expect("LibWeb passes the canvas host"),
+        },
+        // NB: These are the defaults of the members of CanvasRenderingContext2DSettings.
+        CanvasRenderingContext2DSettings {
+            alpha: true,
+            desynchronized: false,
+            color_space: PredefinedColorSpace::Srgb,
+            color_type: CanvasColorType::Unorm8,
+            will_read_frequently: false,
+        },
+        IntSize {
+            width: state.width,
+            height: state.height,
+        },
+    );
+    // SAFETY: The node is a live canvas element whose canvas context mode is none, and the context is live.
+    unsafe { web_html_canvas_element_set_context(this.as_ptr(), CanvasContextMode::TwoD, cell_into_abi(context)) };
 }
 
 /// The quality that the serialization of the bitmap as a file is passed.

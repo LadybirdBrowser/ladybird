@@ -25,21 +25,6 @@ namespace Web::WebGL {
 
 using Compositing::WebGL::WebGLVersion;
 
-// https://registry.khronos.org/webgl/specs/latest/1.0/#WEBGLCONTEXTATTRIBUTES
-// `ContextAttributes` of Bindings/Rust/src/web_gl/exports.rs.
-struct ContextAttributes {
-    bool alpha { true };
-    bool depth { true };
-    bool stencil { false };
-    bool antialias { true };
-    bool premultiplied_alpha { true };
-    bool preserve_drawing_buffer { false };
-    // 0 is "default", 1 is "low-power" and 2 is "high-performance".
-    u8 power_preference { 0 };
-    bool fail_if_major_performance_caveat { false };
-    bool desynchronized { false };
-};
-
 // The C++ side of a WebGLRenderingContext or a WebGL2RenderingContext, which are implemented in Rust
 // (Libraries/LibWeb/Bindings/Rust/src/web_gl): what the rest of LibWeb calls, and what the Rust code calls back.
 class WEB_API WebGLRenderingContextBase : public Bindings::RustInterfaceCell {
@@ -52,9 +37,6 @@ public:
     void prepare_for_compositing();
     void clear_drawing_buffer();
     Optional<Gfx::DecodedImageFrame> read_back_drawing_buffer(Gfx::IntRect const&);
-
-protected:
-    static WebGLRenderingContextBase* create(HTML::HTMLCanvasElement&, ContextAttributes const&, WebGLVersion);
 };
 
 }

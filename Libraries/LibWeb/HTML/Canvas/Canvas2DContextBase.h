@@ -19,7 +19,6 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/Canvas/CanvasSettings.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 
 namespace Web::HTML {
@@ -54,9 +53,6 @@ public:
 
     // Draws the ImageBitmap at the point as drawImage() does, and returns whether that threw nothing.
     bool draw_image(ImageBitmap&, float x, float y);
-
-protected:
-    static Canvas2DContextBase& create(CanvasHost&, GC::Cell& canvas, CanvasRenderingContext2DSettings const&);
 };
 
 }
