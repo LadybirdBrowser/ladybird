@@ -31,9 +31,6 @@
 #include <LibGfx/ExportFormat.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
-#include <LibMedia/Sinks/DisplayingVideoSink.h>
-#include <LibMediaCodecs/VideoFrame.h>
-#include <LibMediaCodecs/VideoSurface.h>
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
@@ -421,11 +418,11 @@ CompositorState::VideoSinkState* CompositorState::video_sink_state(ConnectionFro
     return &sink_state.value();
 }
 
-RefPtr<Media::VideoFrame> CompositorState::current_video_frame(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
+Optional<RetainedVideoFrame> CompositorState::current_video_frame(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
 {
     auto* sink_state = video_sink_state(client, handle);
     if (!sink_state || !sink_state->sink)
-        return nullptr;
+        return {};
     return sink_state->sink->current_frame();
 }
 
@@ -507,27 +504,39 @@ bool CompositorState::video_sink_updates_are_needed(VideoSinkState const& sink_s
     return sink_state.sink != nullptr && sink_state.sink->is_ticking();
 }
 
-void CompositorState::on_video_sink_ready(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, NonnullRefPtr<Media::DisplayingVideoSink> const& sink)
+void CompositorState::on_video_sink_ready(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, NonnullOwnPtr<VideoPresentationSink> sink)
 {
     auto* sink_state = video_sink_state(client, handle);
     if (!sink_state)
         return;
-    sink_state->sink = sink;
-    sink->set_on_present_needed([this, &client, handle] {
-        auto* sink_state = video_sink_state(client, handle);
-        if (sink_state && sink_state->sink)
-            client.video_sink_presented_frame(handle, sink_state->sink->current_frame(), sink_state->sink->take_frame_counts());
-        present_contexts_drawing_video_sink(client, handle);
-        update_unpainted_video_update_scheduling();
-        if (sink_state)
-            publish_video_sink_freshness(client, handle, *sink_state);
-    });
-    sink->set_on_freshness_changed([this, &client, handle] {
-        video_sink_freshness_changed(client, handle);
-    });
+    sink_state->sink = move(sink);
     present_contexts_drawing_video_sink(client, handle);
     update_unpainted_video_update_scheduling();
     publish_video_sink_freshness(client, handle, *sink_state);
+}
+
+void CompositorState::apply_video_sink_effect(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, VideoSinkEffect effect)
+{
+    switch (effect) {
+    case VideoSinkEffect::PresentNeeded:
+        video_sink_present_needed(client, handle);
+        return;
+    case VideoSinkEffect::FreshnessChanged:
+        video_sink_freshness_changed(client, handle);
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void CompositorState::video_sink_present_needed(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
+{
+    auto* sink_state = video_sink_state(client, handle);
+    if (sink_state && sink_state->sink)
+        client.video_sink_presented_frame(handle, sink_state->sink->current_frame(), sink_state->sink->take_frame_counts());
+    present_contexts_drawing_video_sink(client, handle);
+    update_unpainted_video_update_scheduling();
+    if (sink_state)
+        publish_video_sink_freshness(client, handle, *sink_state);
 }
 
 void CompositorState::update_unpainted_video_update_scheduling()
@@ -762,8 +771,8 @@ CompositorState::VideoSinkUpdateResult CompositorState::update_all_video_sinks()
             auto& sink_state = sink_entry.value;
             auto is_painted = video_sink_is_painted_by_any_context(client_entry.key, sink_entry.key);
             sink_state.requires_updates = video_sink_updates_are_needed(sink_state)
-                && sink_state.sink->update(now).may_require_updates;
-            Media::DisplayingVideoSinkFrameCounts frame_counts;
+                && sink_state.sink->update(now, [&](VideoSinkEffect effect) { apply_video_sink_effect(*client_entry.key, sink_entry.key, effect); }).may_require_updates;
+            VideoSinkFrameCounts frame_counts;
             if (sink_state.sink)
                 frame_counts = sink_state.sink->take_frame_counts();
             if (!frame_counts.is_zero())
@@ -909,8 +918,11 @@ void CompositorState::catch_up_newly_drawn_screenshot_sinks(PendingScreenshot& s
             if (screenshot_sink.was_asked_to_catch_up || !sink_state->sink || !sink_state->sink->ticking_is_decided())
                 continue;
             screenshot_sink.was_asked_to_catch_up = true;
-            if (!sink_state->sink->frame_is_up_to_date())
-                sink_state->sink->catch_up_to_clock();
+            if (!sink_state->sink->frame_is_up_to_date()) {
+                sink_state->sink->catch_up_to_clock([&](VideoSinkEffect effect) {
+                    apply_video_sink_effect(context->web_content_client, handle, effect);
+                });
+            }
         }
         if (auto child_ids = children.find(id); child_ids != children.end())
             to_visit.extend(child_ids->value);
@@ -1360,44 +1372,6 @@ void CompositorState::finish_staged_rasterization(WebContentClientId client, u64
     }
 }
 
-namespace {
-
-struct VideoFrameForRust {
-    AK_ALLOC_WITH_KMALLOC;
-
-    NonnullRefPtr<Media::VideoFrame> frame;
-};
-
-}
-
-static RustFFI::FfiVideoColorMetadata ffi_video_color_metadata_of(Media::ColorMetadata const& color_metadata)
-{
-    auto const& cicp = color_metadata.cicp;
-    RustFFI::FfiVideoColorMetadata metadata {};
-    metadata.color_primaries = to_underlying(cicp.color_primaries());
-    metadata.transfer_characteristics = to_underlying(cicp.transfer_characteristics());
-    metadata.matrix_coefficients = to_underlying(cicp.matrix_coefficients());
-    if (auto const& volume = color_metadata.mastering_display_color_volume; volume.has_value()) {
-        metadata.has_mastering_display_color_volume = true;
-        metadata.mastering_display_color_volume = {
-            .red = { volume->red.x, volume->red.y },
-            .green = { volume->green.x, volume->green.y },
-            .blue = { volume->blue.x, volume->blue.y },
-            .white_point = { volume->white_point.x, volume->white_point.y },
-            .maximum_luminance = volume->maximum_luminance,
-            .minimum_luminance = volume->minimum_luminance,
-        };
-    }
-    if (auto const& information = color_metadata.content_light_level_information; information.has_value()) {
-        metadata.has_content_light_level_information = true;
-        metadata.content_light_level_information = {
-            .maximum_content_light_level = information->maximum_content_light_level,
-            .maximum_frame_average_light_level = information->maximum_frame_average_light_level,
-        };
-    }
-    return metadata;
-}
-
 void CompositorState::report_live_content(Web::CompositorContextId context_id, ReadonlySpan<u64> canvas_ids, ReadonlySpan<u64> video_sink_handles, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*))
 {
     auto& context = presented_context(context_id);
@@ -1424,33 +1398,9 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
     for (auto id : video_sink_handles) {
         Media::VideoSinkHandle handle { id };
         auto frame = current_video_frame(context.web_content_client, handle);
-        RustFFI::FfiCppObject frame_object {};
-        void* frame_surface = nullptr;
-        RustFFI::FfiVideoColorMetadata frame_color {};
-        Optional<Gfx::AlphaType> frame_alpha_type;
-        // The window server shows one surface, so it cannot show a frame whose alpha is in another.
-        auto frame_has_surface = frame && frame->surface() && !frame->attached_alpha().has_value();
-        if (frame) {
-            frame_object.object = make<VideoFrameForRust>(*frame).leak_ptr();
-            frame_object.destroy = [](void* object) { delete static_cast<VideoFrameForRust*>(object); };
-#ifdef AK_OS_MACOS
-            // The frame holds its surface, so the IOSurface lives as long as the frame.
-            if (frame_has_surface)
-                frame_surface = frame->surface()->io_surface().core_foundation_pointer();
-#endif
-            frame_color = ffi_video_color_metadata_of(frame->color_metadata());
-            frame_alpha_type = frame->alpha_type();
-        }
         video_sinks.unchecked_append({
             .handle = handle.value(),
-            .frame_id = frame ? frame->id() : 0,
-            .frame_has_surface = frame_has_surface,
-            .frame = frame_object,
-            .frame_surface = frame_surface,
-            .frame_visible_size = frame ? frame->size().to_type<int>() : Gfx::IntSize {},
-            .frame_color = frame_color,
-            .frame_has_alpha = frame_alpha_type.has_value(),
-            .frame_alpha_is_premultiplied = frame_alpha_type == Gfx::AlphaType::Premultiplied,
+            .frame = frame.has_value() ? frame.value().retained_for_rust() : nullptr,
         });
     }
     Vector<RustFFI::FfiImageFrameContent> image_frames;
@@ -1888,13 +1838,12 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             *size = *read_size;
             return true; },
         .webgl_can_copy_images_into_textures = [](void* host, u64 client, Compositing::CanvasId canvas_id) { return state_of(host).canvas_host_of(WebContentClientId { client }).webgl_context(canvas_id).can_copy_images_into_textures(); },
-        .held_video_frame = [](void* host, u64 client, u64 sink_handle, u64 generation, RustFFI::FfiCppObject* frame, Gfx::IntSize* size) {
+        .held_video_frame = [](void* host, u64 client, u64 sink_handle, u64 generation, LadybirdMediaRustVideoFrame const** frame, Gfx::IntSize* size) {
             auto held_frame = state_of(host).canvas_host_of(WebContentClientId { client }).held_video_frame(Media::VideoSinkHandle { sink_handle }, generation);
-            if (!held_frame)
+            if (!held_frame.has_value())
                 return false;
-            *size = held_frame->size().to_type<int>();
-            frame->object = make<VideoFrameForRust>(held_frame.release_nonnull()).leak_ptr();
-            frame->destroy = [](void* object) { delete static_cast<VideoFrameForRust*>(object); };
+            *size = size_of(held_frame.value().view());
+            *frame = held_frame.value().retained_for_rust();
             return true; },
         .canvas_2d_image = [](void* host, u64 client, Compositing::CanvasId canvas_id, RustFFI::FfiCppObject* image, Gfx::IntSize* size) {
             auto surface = state_of(host).canvas_host_of(WebContentClientId { client }).canvas_2d_surface(canvas_id);
@@ -1907,8 +1856,10 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             image->object = make<ImageForRust>(move(sk_image)).leak_ptr();
             image->destroy = [](void* object) { delete static_cast<ImageForRust*>(object); };
             return true; },
-        .video_frame_image = [](void* host, void* frame, RustFFI::FfiCppObject* image) {
-            auto sk_image = sk_image_from_video_frame(*static_cast<VideoFrameForRust*>(frame)->frame, state_of(host).m_skia_backend_context);
+        .video_frame_image = [](void* host, LadybirdMediaRustVideoFrame const* frame, RustFFI::FfiCppObject* image) {
+            VideoFrameView view;
+            ladybird_media_rust_video_frame_view(frame, &view);
+            auto sk_image = sk_image_from_video_frame(view, state_of(host).m_skia_backend_context);
             if (!sk_image)
                 return;
             image->object = make<ImageForRust>(move(sk_image)).leak_ptr();

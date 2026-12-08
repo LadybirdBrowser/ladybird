@@ -13,13 +13,13 @@
 #include <AK/RefPtr.h>
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
+#include <Compositor/VideoFrameView.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Rect.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/VideoFrame.h>
 
 class GrDirectContext;
 class SkCanvas;
@@ -50,7 +50,7 @@ struct PainterResources {
     DrawnImageFrames const* image_frames { nullptr };
     OwnedCanvasSurfaces const* canvas_surfaces { nullptr };
     // Answers the frame that a video sink shows now, which is null for a sink that shows none.
-    Function<RefPtr<Media::VideoFrame>(Media::VideoSinkHandle)> current_video_frame;
+    Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame;
 };
 
 struct PainterOptions {

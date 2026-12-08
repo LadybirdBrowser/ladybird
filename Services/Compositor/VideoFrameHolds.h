@@ -10,10 +10,9 @@
 #include <AK/HashMap.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/RefPtr.h>
+#include <Compositor/VideoPresentationClient.h>
 #include <LibCompositing/Video/VideoFramePresentationPage.h>
-#include <LibMedia/Sinks/DisplayingVideoSink.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/Forward.h>
 
 namespace Compositor {
 
@@ -25,22 +24,22 @@ public:
     void add_sink(Media::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
     void remove_sink(Media::VideoSinkHandle);
 
-    void present_frame(Media::VideoSinkHandle, RefPtr<Media::VideoFrame>, Media::DisplayingVideoSinkFrameCounts new_frame_counts);
-    void add_frame_counts(Media::VideoSinkHandle, Media::DisplayingVideoSinkFrameCounts new_frame_counts);
+    void present_frame(Media::VideoSinkHandle, Optional<RetainedVideoFrame>, VideoSinkFrameCounts new_frame_counts);
+    void add_frame_counts(Media::VideoSinkHandle, VideoSinkFrameCounts new_frame_counts);
     void set_frame_is_up_to_date(Media::VideoSinkHandle, bool);
 
     ErrorOr<void> release_hold(Media::VideoSinkHandle, u64 generation);
-    RefPtr<Media::VideoFrame> held_frame(Media::VideoSinkHandle, u64 generation) const;
+    Optional<RetainedVideoFrame> held_frame(Media::VideoSinkHandle, u64 generation) const;
 
 private:
     struct Sink {
         NonnullRefPtr<Compositing::VideoFramePresentationPage> page;
         u64 generation { 0 };
-        RefPtr<Media::VideoFrame> frame;
+        Optional<RetainedVideoFrame> frame;
         Compositing::VideoFramePresentationPage::PresentedFrame presented_frame;
     };
     struct RetainedFrame {
-        RefPtr<Media::VideoFrame> frame;
+        Optional<RetainedVideoFrame> frame;
         u64 hold_count { 0 };
     };
 

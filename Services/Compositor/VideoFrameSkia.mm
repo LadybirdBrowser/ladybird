@@ -8,10 +8,10 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
+#include <LibCore/IOSurface.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/MetalContext.h>
 #include <LibGfx/VideoSurfaceImage.h>
-#include <LibMediaCodecs/VideoSurface.h>
 
 #include <core/SkColorSpace.h>
 #include <core/SkImage.h>
@@ -26,13 +26,13 @@
 
 namespace Compositor {
 
-sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, Media::CodingIndependentCodePoints cicp, Gfx::SkiaBackendContext& skia_backend_context, Media::VideoSurface const* attached_alpha_surface)
+sk_sp<SkImage> sk_image_from_video_surface(VideoFramePixelsView const& surface, Media::CodingIndependentCodePoints cicp, Gfx::SkiaBackendContext& skia_backend_context, VideoFramePixelsView const* attached_alpha_surface)
 {
     auto* gr_context = skia_backend_context.sk_context();
     if (!gr_context)
         return nullptr;
 
-    auto const& io_surface = surface.io_surface();
+    auto io_surface = Core::IOSurfaceHandle::from_ref(surface.io_surface);
 
     auto format = Gfx::video_surface_pixel_format(io_surface.pixel_format());
     if (!format.has_value() || io_surface.plane_count() != format->plane_count())
@@ -67,7 +67,7 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     auto has_alpha = format->has_alpha;
     if (attached_alpha_surface != nullptr) {
         // The luma plane of the second surface stands where a third plane of the first would be.
-        auto const& alpha_io_surface = attached_alpha_surface->io_surface();
+        auto alpha_io_surface = Core::IOSurfaceHandle::from_ref(attached_alpha_surface->io_surface);
         auto alpha_format = Gfx::video_surface_pixel_format(alpha_io_surface.pixel_format());
         if (has_alpha || !alpha_format.has_value())
             return nullptr;
@@ -89,7 +89,7 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     return sk_image_from_plane_textures(*gr_context, plane_textures[0], plane_textures[1], alpha_texture, size, subsampling, cicp);
 }
 
-sk_sp<SkImage> sk_image_of_video_surface_luma(Media::VideoSurface const&, Gfx::SkiaBackendContext&)
+sk_sp<SkImage> sk_image_of_video_surface_luma(VideoFramePixelsView const&, Gfx::SkiaBackendContext&)
 {
     return nullptr;
 }

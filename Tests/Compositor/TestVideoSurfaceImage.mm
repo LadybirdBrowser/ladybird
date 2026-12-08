@@ -42,6 +42,55 @@ RefPtr<Gfx::SkiaBackendContext> gpu_context()
     return Gfx::SkiaBackendContext::create_metal_context(metal_context.release_nonnull());
 }
 
+// The Compositor draws frames through views that borrow their pixels. These helpers view surfaces and frames that the
+// test keeps alive for as long as it uses the views.
+Compositor::VideoFramePixelsView pixels_view_of(Core::IOSurfaceHandle const& io_surface)
+{
+    Compositor::VideoFramePixelsView view;
+    view.surface_id = io_surface.id();
+    view.surface_width = static_cast<i32>(io_surface.width());
+    view.surface_height = static_cast<i32>(io_surface.height());
+    view.io_surface = static_cast<IOSurfaceRef>(io_surface.core_foundation_pointer());
+    return view;
+}
+
+Compositor::VideoFramePixelsView pixels_view_of(Media::VideoFrameStorage const& storage)
+{
+    if (auto surface = storage.surface())
+        return pixels_view_of(surface->io_surface());
+    auto buffer = storage.pixel_buffer();
+    Compositor::VideoFramePixelsView view;
+    view.shared_memory = buffer.fd();
+    view.shared_memory_size = buffer.size();
+    view.mapping = buffer.data<u8>();
+    view.mapping_size = buffer.size();
+    return view;
+}
+
+Compositor::VideoFrameView view_of(Media::VideoFrame const& frame)
+{
+    Compositor::VideoFrameView view;
+    view.id = frame.id();
+    view.sender_id = frame.storage()->sender_id();
+    view.timestamp = AK::SharedMemoryCodec<AK::Duration>::encode(frame.timestamp());
+    view.duration = AK::SharedMemoryCodec<AK::Duration>::encode(frame.duration());
+    view.width = frame.width();
+    view.height = frame.height();
+    view.color_metadata = Media::color_metadata_to_ffi(frame.color_metadata());
+    view.bit_depth = frame.bit_depth();
+    view.subsampling_x = frame.subsampling().x();
+    view.subsampling_y = frame.subsampling().y();
+    view.has_alpha_type = frame.alpha_type().has_value();
+    view.alpha_type = frame.alpha_type().value_or(Gfx::AlphaType::Premultiplied);
+    view.pixels = pixels_view_of(*frame.storage());
+    if (auto const& attached_alpha = frame.attached_alpha(); attached_alpha.has_value()) {
+        view.has_attached_alpha = true;
+        view.attached_alpha_bit_depth = attached_alpha->bit_depth;
+        view.attached_alpha_pixels = pixels_view_of(*attached_alpha->storage);
+    }
+    return view;
+}
+
 // A surface laid out the way a hardware decoder hands one back, rather than the single RGBA plane
 // Core::IOSurfaceHandle::create() allocates.
 Optional<Core::IOSurfaceHandle> create_decoder_shaped_surface(int width, int height, OSType pixel_format)
@@ -205,7 +254,7 @@ TEST_CASE(imports_an_eight_bit_surface_as_a_gpu_image)
     auto surface = create_decoder_shaped_surface(64, 48, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     VERIFY(surface.has_value());
 
-    auto image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), {}, *context);
+    auto image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), {}, *context);
     EXPECT(image != nullptr);
     EXPECT_EQ(image->width(), 64);
     EXPECT_EQ(image->height(), 48);
@@ -222,7 +271,7 @@ TEST_CASE(imports_a_ten_bit_surface_as_a_gpu_image)
     auto surface = create_decoder_shaped_surface(64, 48, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
     VERIFY(surface.has_value());
 
-    auto image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), {}, *context);
+    auto image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), {}, *context);
     EXPECT(image != nullptr);
     EXPECT_EQ(image->width(), 64);
     EXPECT_EQ(image->height(), 48);
@@ -236,8 +285,8 @@ TEST_CASE(refuses_a_surface_that_holds_no_video_planes)
         return;
     }
 
-    auto surface = MUST(Media::VideoSurface::create(Core::IOSurfaceHandle::create(16, 16)));
-    EXPECT(Compositor::sk_image_from_video_surface(surface, {}, *context) == nullptr);
+    auto surface = Core::IOSurfaceHandle::create(16, 16);
+    EXPECT(Compositor::sk_image_from_video_surface(pixels_view_of(surface), {}, *context) == nullptr);
 }
 
 TEST_CASE(a_surface_and_separate_planes_of_the_same_samples_render_alike)
@@ -253,7 +302,7 @@ TEST_CASE(a_surface_and_separate_planes_of_the_same_samples_render_alike)
     VERIFY(surface.has_value());
     fill_biplanar_surface(*surface, TEST_SAMPLE);
 
-    auto surface_image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), {}, *context);
+    auto surface_image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), {}, *context);
     VERIFY(surface_image != nullptr);
     auto surface_color = center_pixel_of(surface_image, gr_context);
     VERIFY(surface_color.has_value());
@@ -544,7 +593,7 @@ void expect_surface_renders_as_its_pattern(OSType pixel_format, Gfx::SkiaBackend
     fill_biplanar_surface_with_pattern(*surface);
     auto format = Gfx::video_surface_pixel_format(pixel_format).value();
 
-    auto surface_image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), {}, context);
+    auto surface_image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), {}, context);
     VERIFY(surface_image != nullptr);
     auto surface_pixels = pixels_of(surface_image, gr_context);
     VERIFY(surface_pixels.has_value());
@@ -633,7 +682,7 @@ TEST_CASE(an_rgb_surface_renders_as_its_green_blue_and_red_planes)
     auto surface = create_decoder_shaped_surface(TEST_WIDTH, TEST_HEIGHT, kCVPixelFormatType_444YpCbCr8BiPlanarFullRange);
     VERIFY(surface.has_value());
     fill_biplanar_surface(*surface, RGB_TEST_SAMPLE);
-    auto image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), RGB_CICP, *context);
+    auto image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), RGB_CICP, *context);
     VERIFY(image != nullptr);
     auto color = center_pixel_of(image, gr_context);
     VERIFY(color.has_value());
@@ -653,7 +702,7 @@ TEST_CASE(a_ten_bit_rgb_surface_renders_as_its_green_blue_and_red_planes)
     auto surface = create_decoder_shaped_surface(TEST_WIDTH, TEST_HEIGHT, kCVPixelFormatType_444YpCbCr10BiPlanarFullRange);
     VERIFY(surface.has_value());
     fill_ten_bit_biplanar_surface(*surface, TEN_BIT_RGB_TEST_SAMPLE);
-    auto image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), RGB_CICP, *context);
+    auto image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), RGB_CICP, *context);
     VERIFY(image != nullptr);
     auto color = center_pixel_of(image, gr_context);
     VERIFY(color.has_value());
@@ -752,7 +801,7 @@ TEST_CASE(studio_range_rgb_is_stretched_to_full_range)
     }
     auto* gr_context = context->sk_context();
 
-    auto surface_image = Compositor::sk_image_from_video_surface(MUST(Media::VideoSurface::create(surface.release_value())), studio_cicp, *context);
+    auto surface_image = Compositor::sk_image_from_video_surface(pixels_view_of(*surface), studio_cicp, *context);
     VERIFY(surface_image != nullptr);
     auto surface_color = center_pixel_of(surface_image, gr_context);
     VERIFY(surface_color.has_value());
@@ -780,9 +829,10 @@ bool pixels_are_close(PremultipliedPixel const& a, PremultipliedPixel const& b)
 }
 
 // Checks the frame's center pixel as the CPU converts it and as the GPU draws it, when there is one.
-void expect_frame_holds_premultiplied_pixel(Media::VideoFrame const& frame, PremultipliedPixel const& expected)
+void expect_frame_holds_premultiplied_pixel(Media::VideoFrame const& held_frame, PremultipliedPixel const& expected)
 {
-    auto bitmap = MUST(frame.to_bitmap());
+    auto frame = view_of(held_frame);
+    auto bitmap = MUST(Compositor::bitmap_of(frame));
     EXPECT_EQ(bitmap->alpha_type(), Gfx::AlphaType::Premultiplied);
     auto const* converted = bitmap->scanline_u8(TEST_HEIGHT / 2) + ((TEST_WIDTH / 2) * 4);
     PremultipliedPixel converted_pixel { converted[0], converted[1], converted[2], converted[3] };
@@ -797,9 +847,9 @@ void expect_frame_holds_premultiplied_pixel(Media::VideoFrame const& frame, Prem
     }
     // A surface must be sampled where it is, which drawing the frame falls back from without saying so.
     Compositor::allow_video_surface_import();
-    if (auto surface = frame.surface()) {
-        auto attached_alpha_surface = frame.attached_alpha().has_value() ? frame.attached_alpha()->storage->surface() : nullptr;
-        EXPECT(Compositor::sk_image_from_video_surface(*surface, frame.cicp(), *context, attached_alpha_surface.ptr()) != nullptr);
+    if (Compositor::pixels_are_in_surface(frame.pixels)) {
+        auto const* attached_alpha_surface = frame.has_attached_alpha && Compositor::pixels_are_in_surface(frame.attached_alpha_pixels) ? &frame.attached_alpha_pixels : nullptr;
+        EXPECT(Compositor::sk_image_from_video_surface(frame.pixels, Compositor::cicp_of(frame), *context, attached_alpha_surface) != nullptr);
     }
     auto image = Compositor::sk_image_from_video_frame(frame, context);
     VERIFY(image != nullptr);

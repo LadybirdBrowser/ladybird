@@ -13,6 +13,7 @@
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/DecoderFFI.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
@@ -115,9 +116,61 @@ Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_vulkan_decoder(
     return Media::FFmpeg::FFmpegVulkanVideoDecoder::try_create(codec.codec_id(), first_sample.new_codec_configuration().value());
 }
 
+// The Compositor draws frames through views that borrow their pixels. These helpers view surfaces and frames that the
+// test keeps alive for as long as it uses the views.
+Compositor::VideoFramePixelsView pixels_view_of(Media::VideoFrameStorage const& storage)
+{
+    Compositor::VideoFramePixelsView view;
+    if (auto surface = storage.surface()) {
+        auto const& dma_buf = surface->dma_buf();
+        view.surface_id = surface->id();
+        view.surface_width = surface->size().width();
+        view.surface_height = surface->size().height();
+        view.drm_format = dma_buf.drm_format;
+        view.drm_modifier = dma_buf.modifier;
+        view.dma_buf_object_count = dma_buf.objects.size();
+        for (size_t i = 0; i < dma_buf.objects.size(); i++)
+            view.dma_buf_objects[i] = dma_buf.objects[i].fd();
+        view.dma_buf_plane_count = dma_buf.planes.size();
+        for (size_t i = 0; i < dma_buf.planes.size(); i++)
+            view.dma_buf_planes[i] = { .object_index = dma_buf.planes[i].object_index, .offset = dma_buf.planes[i].offset, .pitch = dma_buf.planes[i].pitch };
+        return view;
+    }
+    auto buffer = storage.pixel_buffer();
+    view.shared_memory = buffer.fd();
+    view.shared_memory_size = buffer.size();
+    view.mapping = buffer.data<u8>();
+    view.mapping_size = buffer.size();
+    return view;
+}
+
+Compositor::VideoFrameView view_of(Media::VideoFrame const& frame)
+{
+    Compositor::VideoFrameView view;
+    view.id = frame.id();
+    view.sender_id = frame.storage()->sender_id();
+    view.timestamp = AK::SharedMemoryCodec<AK::Duration>::encode(frame.timestamp());
+    view.duration = AK::SharedMemoryCodec<AK::Duration>::encode(frame.duration());
+    view.width = frame.width();
+    view.height = frame.height();
+    view.color_metadata = Media::color_metadata_to_ffi(frame.color_metadata());
+    view.bit_depth = frame.bit_depth();
+    view.subsampling_x = frame.subsampling().x();
+    view.subsampling_y = frame.subsampling().y();
+    view.has_alpha_type = frame.alpha_type().has_value();
+    view.alpha_type = frame.alpha_type().value_or(Gfx::AlphaType::Premultiplied);
+    view.pixels = pixels_view_of(*frame.storage());
+    if (auto const& attached_alpha = frame.attached_alpha(); attached_alpha.has_value()) {
+        view.has_attached_alpha = true;
+        view.attached_alpha_bit_depth = attached_alpha->bit_depth;
+        view.attached_alpha_pixels = pixels_view_of(*attached_alpha->storage);
+    }
+    return view;
+}
+
 void expect_frame_drawn_as_premultiplied_pixel(Media::VideoFrame const& frame, Gfx::IntPoint position, Array<u8, 4> expected_rgba)
 {
-    auto bitmap = MUST(Compositor::bitmap_from_video_frame(frame, skia_backend_context())).bitmap;
+    auto bitmap = MUST(Compositor::bitmap_from_video_frame(view_of(frame), skia_backend_context())).bitmap;
     auto const* pixel = bitmap->scanline_u8(position.y()) + (static_cast<size_t>(position.x()) * 4);
     Array<u8, 4> rgba { pixel[2], pixel[1], pixel[0], pixel[3] };
     for (size_t i = 0; i < 4; i++) {
