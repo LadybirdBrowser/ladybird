@@ -542,6 +542,11 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
         if (type_state() == TypeAttributeState::RadioButton && has_text_control_flag(DOM::RustFFI::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR))
             return {};
 
+        // INTEROP: The spec doesn't set user validity here, but other engines count a user's click on a checkbox or radio
+        //          button as interaction with it.
+        if (event.is_trusted())
+            set_user_validity(true);
+
         // 2. Fire an event named input at the element with the bubbles and composed attributes initialized to true.
         auto input_event = create_event_for_element(*this, HTML::EventNames::input);
         input_event->set_bubbles(true);
