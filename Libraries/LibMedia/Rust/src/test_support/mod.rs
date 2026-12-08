@@ -20,6 +20,7 @@ use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 pub use libcore_rust::test_support::{TEST_TIME_LIMIT, TimeLimit};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -102,7 +103,7 @@ pub fn create_test_frame(timestamp: Duration, duration: Duration) -> Arc<VideoFr
 
 #[derive(Default)]
 struct ScriptedVideoProducerState {
-    outputs: Vec<VideoProducerOutput>,
+    outputs: VecDeque<VideoProducerOutput>,
     seek_count: usize,
     last_seek_timestamp: Option<Duration>,
     start_count: usize,
@@ -141,7 +142,7 @@ impl ScriptedVideoProducer {
         checkpoint: PipelineCheckpoint,
     ) {
         let mut state = self.mutex.lock().unwrap();
-        state.outputs.push(VideoProducerOutput {
+        state.outputs.push_back(VideoProducerOutput {
             frame,
             status,
             checkpoint,
@@ -216,19 +217,19 @@ impl VideoProducer for ScriptedVideoProducer {
 
     fn peek(&self) -> VideoProducerOutput {
         let state = self.mutex.lock().unwrap();
-        if state.outputs.is_empty() {
+        let Some(output) = state.outputs.front() else {
             return VideoProducerOutput {
                 frame: None,
                 status: PipelineStatus::Pending,
                 checkpoint: 0,
             };
-        }
-        state.outputs[0].clone()
+        };
+        output.clone()
     }
 
     fn consume(&self) {
         let mut state = self.mutex.lock().unwrap();
-        state.outputs.remove(0);
+        state.outputs.pop_front().unwrap();
     }
 
     fn set_wake_handler(&self, handler: Option<PipelineWakeHandler>) {

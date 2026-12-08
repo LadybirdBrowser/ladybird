@@ -12,6 +12,7 @@ use crate::synchronized_wake_handler::SynchronizedWakeHandler;
 use crate::video_frame::VideoFrame;
 use ak::format::write_debug_line;
 use ak::time::Duration;
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 pub struct Delegates {
@@ -33,7 +34,7 @@ struct State {
     expected_seek_id: u32,
     newest_received_lend_id: u64,
     // Received under the expected seek, oldest first.
-    queued_frames: Vec<Arc<VideoFrame>>,
+    queued_frames: VecDeque<Arc<VideoFrame>>,
     status: Option<ReceivedStatus>,
     // Checkpoints are independent of seeks, so the newest one received under any seek is passed on.
     checkpoint: PipelineCheckpoint,
@@ -86,13 +87,13 @@ impl RemoteVideoProducer {
                 drop(frame);
                 return;
             }
-            state.queued_frames.push(frame);
+            state.queued_frames.push_back(frame);
         }
         self.wake_handler.dispatch();
     }
 
     pub fn receive_status(&self, status: PipelineStatus, seek_id: u32, checkpoint: PipelineCheckpoint) {
-        let mut stale_frames = Vec::new();
+        let mut stale_frames = VecDeque::new();
         {
             let mut state = self.state.lock().unwrap();
             if state.has_stopped_consuming {
@@ -124,7 +125,7 @@ impl RemoteVideoProducer {
     }
 
     fn can_satisfy_seek_locally(state: &State, timestamp: Duration) -> bool {
-        let (Some(first), Some(last)) = (state.queued_frames.first(), state.queued_frames.last()) else {
+        let (Some(first), Some(last)) = (state.queued_frames.front(), state.queued_frames.back()) else {
             return false;
         };
         if timestamp < first.timestamp() {
@@ -157,7 +158,7 @@ impl VideoProducer for RemoteVideoProducer {
                 checkpoint: state.checkpoint,
             };
         }
-        if let Some(frame) = state.queued_frames.first() {
+        if let Some(frame) = state.queued_frames.front() {
             return VideoProducerOutput {
                 frame: Some(frame.clone()),
                 status: PipelineStatus::HaveData,
@@ -184,7 +185,7 @@ impl VideoProducer for RemoteVideoProducer {
             if state.has_stopped_consuming || state.queued_frames.is_empty() {
                 return;
             }
-            state.queued_frames.remove(0)
+            state.queued_frames.pop_front().unwrap()
         };
         drop(consumed_frame);
     }
