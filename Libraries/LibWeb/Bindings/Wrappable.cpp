@@ -62,9 +62,4 @@ Wrappable* wrappable_impl_from(JS::Object* object)
     return object ? web_bindings_wrappable_of_object(JS::HostABI::object_to_abi(object)) : nullptr;
 }
 
-Wrappable const* wrappable_impl_from(JS::Object const* object)
-{
-    return wrappable_impl_from(const_cast<JS::Object*>(object));
-}
-
 }

@@ -237,7 +237,6 @@ extern "C" JS::Object* web_bindings_wrap(void* realm, Wrappable* wrappable);
 extern "C" JSCompletion web_bindings_set_prototype_from_new_target(JSObject* wrapper, JSObject* new_target, u16 interface_name);
 
 WEB_API Wrappable* wrappable_impl_from(JS::Object*);
-WEB_API Wrappable const* wrappable_impl_from(JS::Object const*);
 
 template<typename Impl, typename Object>
 requires(IsBaseOf<Wrappable, Impl>)
