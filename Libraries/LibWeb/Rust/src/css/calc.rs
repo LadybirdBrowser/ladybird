@@ -1604,8 +1604,27 @@ impl CalcNode {
             CalcNode::Log { value, base } => {
                 let number = value.try_number()?;
                 let base_number = base.try_number()?;
+                // In log(A, B), if B is 1 or negative, the result is NaN. If A is negative, the result is NaN. If A is
+                // 0⁺ or 0⁻, the result is −∞. If A is 1, the result is 0⁺. If A is +∞, the result is +∞.
+                // NB: A base of 0⁺ or 0⁻, which has no finite logarithm, is NaN as well, as WPT expects.
+                let result = if number.is_nan()
+                    || base_number.is_nan()
+                    || base_number == 1.0
+                    || base_number <= 0.0
+                    || number < 0.0
+                {
+                    f64::NAN
+                } else if number == 0.0 {
+                    f64::NEG_INFINITY
+                } else if number == 1.0 {
+                    0.0
+                } else if number == f64::INFINITY {
+                    f64::INFINITY
+                } else {
+                    math::log(number) / math::log(base_number)
+                };
                 Some(CalcResult {
-                    value: math::log(number) / math::log(base_number),
+                    value: result,
                     numeric_type: CalcNumericType::default().made_consistent_with(&value.numeric_type(leaf_type)?),
                 })
             }
