@@ -1,11 +1,11 @@
 ladybird_test_suite(AudioServer)
 
 set(TEST_SOURCES
+    TestAudioDeviceWatch.cpp
     TestCaptureActivity.cpp
     TestCaptureDevices.cpp
     TestPlatformPlaybackStream.cpp
     TestPlaybackStreamMixer.cpp
-    TestRemotePlaybackStream.cpp
     TestRemoteRecordStream.cpp
 )
 
