@@ -1,11 +1,7 @@
-set(SOURCES
-    DemuxerScanState.cpp
-    PlaybackDebugInfo.cpp
-    TimeRanges.cpp
-    Track.cpp
-)
+add_library(LibMedia INTERFACE)
+target_link_libraries(LibMedia INTERFACE LibMediaCodecs)
+set_target_properties(LibMedia PROPERTIES EXPORT_NAME Media)
+ladybird_install_library_headers(LibMedia Media)
+add_lagom_library_install_rules(LibMedia ALIAS_NAME Media)
 
-ladybird_lib(LibMedia media EXPLICIT_SYMBOL_EXPORT)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmedia_rust)
-target_link_libraries(LibMedia PRIVATE LibAudio LibIPC)
-target_link_libraries(LibMedia PUBLIC LibMediaCodecs)

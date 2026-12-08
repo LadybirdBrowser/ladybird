@@ -31,7 +31,7 @@ public:
 
     u64 identifier() const;
     TrackType type() const;
-    // A Media::Track::Kind.
+    // A libmedia_rust::track::Kind.
     u8 kind() const;
     Utf16String label() const;
     Utf16String language() const;
