@@ -21,6 +21,7 @@ use crate::decoder_try_alloc;
 use crate::limits::MAX_CODEC_CONFIGURATION_SIZE;
 use ak::dbgln;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 const ISOBMFF_DEBUG: bool = false;
@@ -49,12 +50,6 @@ const DATA_REFERENCE_IS_SELF_CONTAINED: u32 = 0x1;
 const COMPOSITION_OFFSET_BOX: FourCC = FourCC::from_characters(b"ctts");
 const COMPACT_SAMPLE_SIZE_BOX: FourCC = FourCC::from_characters(b"stz2");
 const SYNC_SAMPLE_BOX: FourCC = FourCC::from_characters(b"stss");
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IterationDecision {
-    Continue,
-    Break,
-}
 
 // A box may only extend to the end of the file if it is in a top-level container (ISO/IEC 14496-12 § 4.2), which
 // only the caller that read its header knows.
@@ -305,7 +300,7 @@ impl Reader {
         streamer: &mut Streamer<'_>,
         parent: &BoxHeader,
         is_top_level: IsTopLevel,
-        mut child_consumer: impl FnMut(&mut Streamer<'_>, &BoxHeader) -> DecoderErrorOr<IterationDecision>,
+        mut child_consumer: impl FnMut(&mut Streamer<'_>, &BoxHeader) -> DecoderErrorOr<ControlFlow<()>>,
     ) -> DecoderErrorOr<()> {
         let parent_end = parent.end_position();
         if parent_end.is_none() && is_top_level == IsTopLevel::No {
@@ -373,7 +368,7 @@ impl Reader {
                 ));
             }
             streamer.seek_to_position(child_end)?;
-            if decision == IterationDecision::Break {
+            if decision == ControlFlow::Break(()) {
                 break;
             }
         }
@@ -477,10 +472,10 @@ impl Reader {
                         decoder_try_alloc!(track_extends_defaults.try_reserve(1));
                         track_extends_defaults.insert(track_id, defaults);
                     }
-                    Ok(IterationDecision::Continue)
+                    Ok(ControlFlow::Continue(()))
                 })?;
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })?;
 
         for (track_id, track) in movie.tracks.iter_mut() {
@@ -530,12 +525,12 @@ impl Reader {
                     if edit_child.r#type == EDIT_LIST_BOX {
                         track.composition_to_presentation_offset = Self::parse_edit_list_box(streamer, edit_child)?;
                     }
-                    Ok(IterationDecision::Continue)
+                    Ok(ControlFlow::Continue(()))
                 })?;
             } else if child.r#type == MEDIA_BOX {
                 Self::parse_media_box(streamer, child, &mut track)?;
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })?;
 
         if !found_track_header {
@@ -661,17 +656,17 @@ impl Reader {
                     } else if information_child.r#type == SAMPLE_TABLE_BOX {
                         Self::parse_sample_table_box(streamer, information_child, track)?;
                     }
-                    Ok(IterationDecision::Continue)
+                    Ok(ControlFlow::Continue(()))
                 })?;
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })
     }
 
     fn parse_data_information_box(streamer: &mut Streamer<'_>, header: &BoxHeader) -> DecoderErrorOr<()> {
         Self::parse_child_boxes(streamer, header, IsTopLevel::No, |streamer, child| {
             if child.r#type != DATA_REFERENCE_BOX {
-                return Ok(IterationDecision::Continue);
+                return Ok(ControlFlow::Continue(()));
             }
 
             Self::read_full_box_header(streamer)?;
@@ -698,7 +693,7 @@ impl Reader {
                 }
                 streamer.seek_to_position(entry_end)?;
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })
     }
 
@@ -710,7 +705,7 @@ impl Reader {
         Self::parse_child_boxes(streamer, header, IsTopLevel::No, |streamer, child| {
             if child.r#type == SAMPLE_DESCRIPTION_BOX {
                 track.sample_entries = Self::parse_sample_description_box(streamer, child, track.handler_type)?;
-                return Ok(IterationDecision::Continue);
+                return Ok(ControlFlow::Continue(()));
             }
             if !matches!(
                 child.r#type,
@@ -723,7 +718,7 @@ impl Reader {
                     | CHUNK_LARGE_OFFSET_BOX
                     | SYNC_SAMPLE_BOX
             ) {
-                return Ok(IterationDecision::Continue);
+                return Ok(ControlFlow::Continue(()));
             }
 
             let is_size_table = matches!(child.r#type, SAMPLE_SIZE_BOX | COMPACT_SAMPLE_SIZE_BOX);
@@ -780,7 +775,7 @@ impl Reader {
                     }
                 }
                 tables.sample_sizes = Some(sizes);
-                return Ok(IterationDecision::Continue);
+                return Ok(ControlFlow::Continue(()));
             }
 
             let count = streamer.read_u32()?;
@@ -845,7 +840,7 @@ impl Reader {
             ) {
                 track.sample_table_entry_count = track.sample_table_entry_count.wrapping_add(u64::from(count));
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })
     }
 
@@ -1067,7 +1062,7 @@ impl Reader {
                 // cd/m².
                 const MASTERING_DISPLAY_COLOUR_VOLUME_BOX_SIZE: usize = 24;
                 if content_size < MASTERING_DISPLAY_COLOUR_VOLUME_BOX_SIZE {
-                    return Ok(IterationDecision::Continue);
+                    return Ok(ControlFlow::Continue(()));
                 }
                 let read_chromaticity = |streamer: &mut Streamer<'_>| -> DecoderErrorOr<Chromaticity> {
                     let x = streamer.read_u16()?;
@@ -1091,7 +1086,7 @@ impl Reader {
             {
                 const CONTENT_LIGHT_LEVEL_BOX_SIZE: usize = 4;
                 if content_size < CONTENT_LIGHT_LEVEL_BOX_SIZE {
-                    return Ok(IterationDecision::Continue);
+                    return Ok(ControlFlow::Continue(()));
                 }
                 video.content_light_level_information = Some(ContentLightLevelInformation {
                     maximum_content_light_level: streamer.read_u16()?,
@@ -1116,7 +1111,7 @@ impl Reader {
                     },
                 ));
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })?;
 
         if let Some(video) = &mut entry.video {
@@ -1233,7 +1228,7 @@ impl Reader {
                 }
                 Self::parse_track_fragment_box(streamer, child, &mut addressing, contexts, &mut fragment)?;
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })?;
 
         if !found_movie_fragment_header {
@@ -1527,7 +1522,7 @@ impl Reader {
                 decoder_try_alloc!(fragment.track_runs.try_reserve(1));
                 fragment.track_runs.push(run);
             }
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         })?;
 
         if !found_track_fragment_header {

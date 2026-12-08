@@ -16,13 +16,14 @@ use libmedia_rust::containers::isobmff::boxes::{
     track_from_track_entry,
 };
 use libmedia_rust::containers::isobmff::fragment_sample_iterator::FragmentSampleIterator;
-use libmedia_rust::containers::isobmff::reader::{IterationDecision, Reader};
+use libmedia_rust::containers::isobmff::reader::Reader;
 use libmedia_rust::containers::isobmff::streamer::Streamer;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_stream::MediaStreamCursor;
 use libmedia_rust::track::Track;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 // https://w3c.github.io/mse-byte-stream-format-isobmff/#iso-media-segments
@@ -329,10 +330,10 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
             return Ok(());
         }
 
-        let skip_box = |streamer: &mut Streamer<'_>| -> DecoderErrorOr<IterationDecision> {
+        let skip_box = |streamer: &mut Streamer<'_>| -> DecoderErrorOr<ControlFlow<()>> {
             let header = read_top_level_box_header(streamer)?;
             if box_begins_a_segment(header.r#type) {
-                return Ok(IterationDecision::Break);
+                return Ok(ControlFlow::Break(()));
             }
             if !is_top_level_box(header.r#type) {
                 return Err(DecoderError::format(
@@ -344,7 +345,7 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
             // These boxes MUST be accepted and ignored by the user agent and are not considered part of the
             // media segment in this specification.
             streamer.seek_to_position(header.end_position().unwrap())?;
-            Ok(IterationDecision::Continue)
+            Ok(ControlFlow::Continue(()))
         };
 
         loop {
@@ -353,10 +354,9 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
             let skip_result = skip_box(&mut Streamer::new(&mut *cursor));
             // NB: Restore the cursor to the start of the box so that an incomplete box is not dropped from the
             //     input buffer before it can be skipped.
-            if skip_result.is_err() || skip_result == Ok(IterationDecision::Break) {
+            if skip_result.is_err() || skip_result == Ok(ControlFlow::Break(())) {
                 cursor.seek_to_position(position_before)?;
-                skip_result?;
-                return Ok(());
+                return skip_result.map(|_| ());
             }
         }
     }
