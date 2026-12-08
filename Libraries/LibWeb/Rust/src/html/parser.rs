@@ -216,10 +216,10 @@ unsafe extern "C" {
         has_disabled_attribute: bool,
     ) -> NonNull<NodeCell>;
     /// Sets up the C++ state of `element`, a media or script element or one whose token had a duplicate attribute, that
-    /// the parser that made it for `document` sets up.
+    /// the parser that made it sets up, where `parser_document` is the parser's Document.
     fn web_html_parser_finish_creating_element(
         element: &NodeCell,
-        document: &NodeCell,
+        parser_document: &NodeCell,
         scripting_mode: ParserScriptingMode,
         parsing_fragment: bool,
         had_duplicate_attribute: bool,
@@ -585,7 +585,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
         unsafe {
             web_html_parser_finish_creating_element(
                 element.cell(),
-                document.cell(),
+                parser.document(),
                 parser.scripting_mode,
                 parser.parsing_fragment,
                 had_duplicate_attribute,

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    let ran = false;
+    document.write("<template id=t><script>ran = true;");
+    document.body.appendChild(document.getElementById("t").content.lastChild);
+    const ranAfterMove = ran;
+    document.write("<\/script></template>");
+    const ranAfterEndTag = ran;
+</script>
+<script>
+    test(() => {
+        println(`Script ran when moved out of the template: ${ranAfterMove}`);
+        println(`Script moved out of the template before its end tag ran: ${ranAfterEndTag}`);
+    });
+</script>

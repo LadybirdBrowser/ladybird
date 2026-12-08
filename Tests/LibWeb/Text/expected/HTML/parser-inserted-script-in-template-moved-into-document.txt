@@ -1,0 +1,2 @@
+Script ran when moved out of the template: false
+Script moved out of the template before its end tag ran: true

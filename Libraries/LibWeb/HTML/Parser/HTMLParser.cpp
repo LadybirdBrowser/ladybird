@@ -761,12 +761,12 @@ DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node*
     return element.ptr();
 }
 
-void web_html_parser_finish_creating_element(DOM::Element& element, DOM::Document& document, ParserScriptingMode scripting_mode, bool parsing_fragment, bool had_duplicate_attribute)
+void web_html_parser_finish_creating_element(DOM::Element& element, DOM::Document& parser_document, ParserScriptingMode scripting_mode, bool parsing_fragment, bool had_duplicate_attribute)
 {
     // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
     if (auto* script_element = as_if<HTMLOrSVGScriptElement>(element)) {
         if (!parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_parser_document(HTMLParser::badge(), document);
+            script_element->set_parser_document(HTMLParser::badge(), parser_document);
         if (scripting_mode != ParserScriptingMode::Fragment)
             script_element->set_force_async(HTMLParser::badge(), false);
         if (parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
