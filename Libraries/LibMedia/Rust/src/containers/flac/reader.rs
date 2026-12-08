@@ -282,8 +282,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
                 let Some(candidate) = candidate else {
                     continue;
                 };
-                let frame_crc =
-                    (u16::from(frame_bytes[i.wrapping_sub(2)]) << 8) | u16::from(frame_bytes[i.wrapping_sub(1)]);
+                let frame_crc = u16::from_be_bytes([frame_bytes[i.wrapping_sub(2)], frame_bytes[i.wrapping_sub(1)]]);
                 let frame_is_intact = flac::compute_frame_crc(&frame_bytes[..i.wrapping_sub(2)]) == frame_crc;
                 if !frame_is_intact && !self.frame_follows(header, &candidate)? {
                     continue;

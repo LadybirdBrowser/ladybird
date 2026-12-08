@@ -73,13 +73,7 @@ impl PacketDurationParser {
             return Err(DecoderError::corrupted("Vorbis identification header is invalid"));
         }
 
-        let read_u32 = |offset: usize| {
-            let mut value: u32 = 0;
-            for i in 0..size_of::<u32>() {
-                value |= u32::from(identification_header[offset.wrapping_add(i)]) << 8usize.wrapping_mul(i);
-            }
-            value
-        };
+        let read_u32 = |offset: usize| u32::from_le_bytes(*identification_header[offset..].first_chunk().unwrap());
         let version = read_u32(7);
         let mut parser = PacketDurationParser {
             samples_per_second: read_u32(12),

@@ -39,8 +39,7 @@ pub fn codec_initialization_data_from_isobmff_configuration(configuration: &[u8]
 
     let version = configuration[0];
     if version == 0 {
-        let flags =
-            (u32::from(configuration[1]) << 16) | (u32::from(configuration[2]) << 8) | u32::from(configuration[3]);
+        let flags = u32::from_be_bytes([0, configuration[1], configuration[2], configuration[3]]);
         if flags != 0 {
             return Err(DecoderError::corrupted("FLAC configuration has unsupported flags"));
         }

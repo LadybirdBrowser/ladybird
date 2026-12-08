@@ -14,10 +14,7 @@ pub struct FourCC {
 impl FourCC {
     pub const fn from_characters(characters: &[u8; 4]) -> Self {
         Self {
-            value: ((characters[0] as u32) << 24)
-                | ((characters[1] as u32) << 16)
-                | ((characters[2] as u32) << 8)
-                | (characters[3] as u32),
+            value: u32::from_be_bytes(*characters),
         }
     }
 
