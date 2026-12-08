@@ -23,9 +23,6 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Message.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/TypedArray.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/CryptoKey.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
@@ -39,9 +36,14 @@
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/Blob.h>
+#include <LibWeb/FileAPI/File.h>
+#include <LibWeb/FileAPI/FileList.h>
+#include <LibWeb/Geometry/DOMMatrix.h>
 #include <LibWeb/Geometry/DOMPoint.h>
+#include <LibWeb/Geometry/DOMRect.h>
+#include <LibWeb/HTML/ImageBitmap.h>
+#include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/FontPlugin.h>
@@ -114,37 +116,38 @@ inline void append_storage_ascii_utf16(Vector<u8>& bytes, StringView ascii)
     bytes.append(ascii.bytes().data(), ascii.length());
 }
 
-// A window for the tests, whose realm stays the current realm. CryptoKey needs the principal realm below because it
-// is [SecureContext].
+// A window for the tests. CryptoKey needs the principal realm below because it is [SecureContext].
 inline TestWindow& test_window()
 {
     static auto& test_window = *new TestWindow { create_test_window() };
     return test_window;
 }
 
-inline JS::Realm& test_realm()
-{
-    return *test_window().realm;
-}
-
 inline Web::HTML::EnvironmentSettingsObject& test_settings()
 {
-    return test_window().window->relevant_settings_object();
+    return test_window().settings();
 }
 
-// The wrapper of the object in the realm of the settings object, which the realm keeps.
-template<typename T>
-inline JS::Object& wrap_for_testing(Web::HTML::EnvironmentSettingsObject& settings_object, JS::Realm& realm, T& object)
+// A new test value of what the source text completes with in the realm of the test window.
+inline TestValue create_test_value(StringView source)
 {
-    auto name = "wrapperForTesting"_utf16_fly_string;
-    Web::Bindings::define_global_for_testing(settings_object, name, object);
-    return MUST(realm.global_object().get(name)).as_object();
+    return create_test_value(test_settings(), source);
+}
+
+// A new test value of the wrapper of the object in the realm of the settings object.
+template<typename T>
+inline TestValue wrap_for_testing(Web::HTML::EnvironmentSettingsObject& settings_object, T& object)
+{
+    auto name = next_test_value_name();
+    Web::Bindings::define_global_for_testing(settings_object, Utf16FlyString { name }, object);
+    auto result = evaluate_for_testing(settings_object, name.to_byte_string());
+    return { &settings_object, move(name), move(result) };
 }
 
 template<typename T>
-inline JS::Object& wrap_for_testing(T& object)
+inline TestValue wrap_for_testing(T& object)
 {
-    return wrap_for_testing(test_settings(), test_realm(), object);
+    return wrap_for_testing(test_settings(), object);
 }
 
 // A data holder as C++ carries it: the bytes and attachments that its writers added, then its channel ends, of which
@@ -175,12 +178,11 @@ inline ByteBuffer transfer_data_holder_bytes(IPC::MessageBuffer const& carried)
 // bytes: nothing, or the exception, which only says that receiving failed, as a pending JavaScript exception is let go.
 inline Web::WebIDL::ExceptionOr<void> receive_transfer_data_holder(IPC::MessageBuffer data_holder, Vector<Core::AnonymousBuffer> shared_buffers = {})
 {
-    auto& realm = test_realm();
     Web::HTML::SerializedTransferRecord record;
-    record.serialized = MUST(structured_serialize(JS::js_undefined()));
+    record.serialized = MUST(structured_serialize(test_settings(), "undefined"sv));
     record.transfer_data_holders.append(Web::HTML::TransferDataEncoder { carried_transfer_data_holder(move(data_holder)) });
     record.shared_buffers = move(shared_buffers);
-    auto deserialized = Web::Bindings::structured_deserialize_with_transfer_for_testing(test_settings_of(realm), record, "receivedForTesting"_utf16_fly_string);
+    auto deserialized = Web::Bindings::structured_deserialize_with_transfer_for_testing(test_settings(), record, "receivedForTesting"_utf16_fly_string);
     if (deserialized.is_error()) {
         auto exception = deserialized.release_error();
         Web::WebIDL::discard_exception(exception);
@@ -208,72 +210,40 @@ struct TransferDataHolderReader {
     IPC::Decoder decoder { stream, attachments };
 };
 
-template<typename T>
-requires(IsBaseOf<Web::Bindings::Wrappable, T> || Web::Bindings::RustInterfaceHandle<T>)
-inline T& unwrap_wrappable(JS::Value value)
+inline Web::HTML::StorageSerializationRecord storage_serialize(TestValue const& value)
 {
-    VERIFY(value.is_object());
-    auto* object = Web::Bindings::impl_from<T>(&value.as_object());
-    VERIFY(object);
-    return *object;
-}
-
-inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<JS::Object> object)
-{
-    return MUST(structured_serialize_for_storage(object));
+    return MUST(structured_serialize_for_storage(value));
 }
 
 template<typename T>
 requires(IsConvertible<T*, Web::Bindings::Wrappable*>)
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object)
 {
-    auto& wrapper = wrap_for_testing(static_cast<Web::Bindings::Wrappable&>(*object));
-    return MUST(structured_serialize_for_storage(JS::Value(&wrapper)));
+    return storage_serialize(wrap_for_testing(static_cast<Web::Bindings::Wrappable&>(*object)));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object)
 {
-    auto& wrapper = wrap_for_testing(*object);
-    return MUST(structured_serialize_for_storage(JS::Value(&wrapper)));
+    return storage_serialize(wrap_for_testing(*object));
 }
 
 template<typename T>
 requires(IsConvertible<T*, Web::Bindings::Wrappable*>)
 inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
-    auto& wrapper = wrap_for_testing(static_cast<Web::Bindings::Wrappable&>(*object));
-    return MUST(structured_serialize(JS::Value(&wrapper)));
+    return MUST(structured_serialize(wrap_for_testing(static_cast<Web::Bindings::Wrappable&>(*object))));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
 inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
-    auto& wrapper = wrap_for_testing(*object);
-    return MUST(structured_serialize(JS::Value(&wrapper)));
+    return MUST(structured_serialize(wrap_for_testing(*object)));
 }
 
-// The value of the property of the object, which is a wrapper that the test reads as script would.
-inline JS::Value property_of(JS::Value object, StringView name)
+inline ErrorOr<TestValue, ScriptResultForTesting> storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
-    VERIFY(object.is_object());
-    return MUST(object.as_object().get(Utf16FlyString::from_utf8(name)));
-}
-
-inline double number_property(JS::Value object, StringView name)
-{
-    return property_of(object, name).as_double();
-}
-
-inline Utf16String string_property(JS::Value object, StringView name)
-{
-    return property_of(object, name).as_string().utf16_string();
-}
-
-inline JS::ThrowCompletionOr<JS::Value> storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
-{
-    auto& realm = test_realm();
-    return structured_deserialize(record, realm);
+    return structured_deserialize(record, test_settings());
 }
 
 inline void append_little_endian_double(Vector<u8>& bytes, double value)
@@ -337,7 +307,7 @@ inline void frozen_serializable_value(Vector<u8>& bytes, StringView identifier, 
 }
 
 // Strip the variable-width "LBSC" header so the value can be embedded in another record.
-inline ByteBuffer serialized_object_body(GC::Ref<JS::Object> object)
+inline ByteBuffer serialized_object_body(TestValue const& object)
 {
     Vector<u8> header;
     append_storage_record_header(header);
@@ -405,7 +375,7 @@ inline Web::HTML::StorageSerializationRecord image_bitmap_record(i32 width, i32 
 }
 
 // Encodes ImageData fields independently so tests can make the dimensions disagree with the array.
-inline Web::HTML::StorageSerializationRecord image_data_record(GC::Ref<JS::Object> data_array, i32 width, i32 height, StringView color_space)
+inline Web::HTML::StorageSerializationRecord image_data_record(TestValue const& data_array, i32 width, i32 height, StringView color_space)
 {
     Vector<u8> body;
     auto data_bytes = serialized_object_body(data_array);
@@ -432,11 +402,8 @@ inline TestWindow& principal_test_window()
 {
     static TestWindow* principal_test_window;
     if (!principal_test_window) {
-        auto& vm = test_realm().vm();
-        auto depth = vm.execution_context_stack().size();
+        (void)test_window();
         principal_test_window = new TestWindow { create_test_window() };
-        while (vm.execution_context_stack().size() > depth)
-            vm.pop_execution_context();
 
         // The Content Security Policy requires a document.
         static Web::Platform::FontPlugin font_plugin { false };
@@ -454,14 +421,9 @@ inline TestWindow& principal_test_window()
     return *principal_test_window;
 }
 
-inline JS::Realm& principal_test_realm()
-{
-    return *principal_test_window().realm;
-}
-
 inline Web::HTML::EnvironmentSettingsObject& principal_test_settings()
 {
-    return principal_test_window().window->relevant_settings_object();
+    return principal_test_window().settings();
 }
 
 // The origin of the principal realm, serialized.
@@ -503,10 +465,9 @@ inline Vector<FileSystemHandleGolden> file_system_handle_goldens()
     return goldens;
 }
 
-inline JS::ThrowCompletionOr<JS::Value> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
+inline ErrorOr<TestValue, ScriptResultForTesting> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
-    Web::HTML::TemporaryExecutionContext execution_context { principal_test_settings() };
-    return structured_deserialize(record, principal_test_realm());
+    return structured_deserialize(record, principal_test_settings());
 }
 
 // `declared_handle_size` lets tests overstate the raw ByteBuffer handle length.
@@ -855,14 +816,13 @@ inline Vector<CryptoHandleGolden> crypto_handle_goldens()
 }
 
 // Deserialize first so encode goldens use slot-consistent CryptoKeys.
-inline GC::Ref<JS::Object> build_live_crypto_key(StringView type, StringView usage, Vector<u8> const& algorithm, Vector<u8> const& handle)
+inline TestValue build_live_crypto_key(StringView type, StringView usage, Vector<u8> const& algorithm, Vector<u8> const& handle)
 {
-    auto value = MUST(principal_storage_deserialize(crypto_key_full_record(type, usage, algorithm, handle)));
-    return value.as_object();
+    return MUST(principal_storage_deserialize(crypto_key_full_record(type, usage, algorithm, handle)));
 }
 
 // Fabricate RsaKeyAlgorithm directly to pin the encode-only tag-1 branch.
-inline GC::Ref<JS::Object> build_live_crypto_key_with_rsa_key_algorithm(StringView type, StringView usage, StringView name, u32 modulus_length, ReadonlyBytes public_exponent, ReadonlyBytes modulus)
+inline TestValue build_live_crypto_key_with_rsa_key_algorithm(StringView type, StringView usage, StringView name, u32 modulus_length, ReadonlyBytes public_exponent, ReadonlyBytes modulus)
 {
     // NB: A stored record cannot hold an RsaKeyAlgorithm, so the key is decoded with an RsaHashedKeyAlgorithm and given
     //     the RsaKeyAlgorithm afterwards.
@@ -870,3 +830,28 @@ inline GC::Ref<JS::Object> build_live_crypto_key_with_rsa_key_algorithm(StringVi
     unwrap_wrappable<Web::Crypto::CryptoKey>(key).remove_algorithm_hash_for_testing();
     return key;
 }
+
+template<>
+constexpr StringView interface_name_for_testing<Web::Crypto::CryptoKey>() { return "CryptoKey"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::FileAPI::Blob>() { return "Blob"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::FileAPI::File>() { return "File"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::FileAPI::FileList>() { return "FileList"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMMatrix>() { return "DOMMatrix"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMMatrixReadOnly>() { return "DOMMatrixReadOnly"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMPoint>() { return "DOMPoint"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMPointReadOnly>() { return "DOMPointReadOnly"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMRect>() { return "DOMRect"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::Geometry::DOMRectReadOnly>() { return "DOMRectReadOnly"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::HTML::ImageBitmap>() { return "ImageBitmap"sv; }
+template<>
+constexpr StringView interface_name_for_testing<Web::HTML::ImageData>() { return "ImageData"sv; }
