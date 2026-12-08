@@ -929,6 +929,17 @@ pub(crate) fn root_paint_covers_canvas(arena: &impl PaintRead, root: NodeSlotId)
     })
 }
 
+/// Whether the root element's clip path clips the root background, which it then paints alone, inside that clip.
+/// https://drafts.fxtf.org/compositing/#pagebackdrop
+/// The root element group includes the root background, so the clip of the root element applies to it, and the
+/// canvas outside shows only the root group's backdrop.
+pub(crate) fn root_clip_path_clips_root_background(arena: &impl PaintRead, root: NodeSlotId) -> bool {
+    root_paint_covers_canvas(arena, root)
+        && arena
+            .node_style_if_live(root)
+            .is_some_and(|style| style_queries::clip_path_has_value(style.mask()))
+}
+
 /// The root background covers the viewport and everything it can scroll to. Moving the viewport
 /// inside that area does not change the recorded background; growing it does.
 pub(crate) fn root_background_canvas_rect(
