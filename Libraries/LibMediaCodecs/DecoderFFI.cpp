@@ -64,40 +64,6 @@ bool write_capabilities(Optional<DecoderCapabilities> const& capabilities, Ladyb
     return true;
 }
 
-ColorMetadata color_metadata_from_ffi(LadybirdMediaColorMetadata const& ffi_metadata)
-{
-    ColorMetadata metadata;
-    metadata.cicp = {
-        color_primaries_from_code_point(ffi_metadata.color_primaries),
-        transfer_characteristics_from_code_point(ffi_metadata.transfer_characteristics),
-        matrix_coefficients_from_code_point(ffi_metadata.matrix_coefficients),
-        video_full_range_flag_from_code_point(ffi_metadata.video_full_range_flag),
-    };
-    if (ffi_metadata.has_mastering_display_color_volume)
-        metadata.mastering_display_color_volume = ffi_metadata.mastering_display_color_volume;
-    if (ffi_metadata.has_content_light_level_information)
-        metadata.content_light_level_information = ffi_metadata.content_light_level_information;
-    if (ffi_metadata.has_maximum_scene_luminance)
-        metadata.maximum_scene_luminance = ffi_metadata.maximum_scene_luminance;
-    return metadata;
-}
-
-LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const& metadata)
-{
-    return {
-        .color_primaries = to_underlying(metadata.cicp.color_primaries()),
-        .transfer_characteristics = to_underlying(metadata.cicp.transfer_characteristics()),
-        .matrix_coefficients = to_underlying(metadata.cicp.matrix_coefficients()),
-        .video_full_range_flag = to_underlying(metadata.cicp.video_full_range_flag()),
-        .has_mastering_display_color_volume = metadata.mastering_display_color_volume.has_value(),
-        .has_content_light_level_information = metadata.content_light_level_information.has_value(),
-        .has_maximum_scene_luminance = metadata.maximum_scene_luminance.has_value(),
-        .mastering_display_color_volume = metadata.mastering_display_color_volume.value_or({}),
-        .content_light_level_information = metadata.content_light_level_information.value_or({}),
-        .maximum_scene_luminance = metadata.maximum_scene_luminance.value_or(0),
-    };
-}
-
 intptr_t shared_memory_of(Core::AnonymousBuffer const& buffer)
 {
 #if defined(AK_OS_WINDOWS)
@@ -158,6 +124,40 @@ void give_name(Decoder const& decoder, void* context, LadybirdMediaReceiveBytes 
     receive_name(context, bytes.data(), bytes.size());
 }
 
+}
+
+ColorMetadata color_metadata_from_ffi(LadybirdMediaColorMetadata const& ffi_metadata)
+{
+    ColorMetadata metadata;
+    metadata.cicp = {
+        color_primaries_from_code_point(ffi_metadata.color_primaries),
+        transfer_characteristics_from_code_point(ffi_metadata.transfer_characteristics),
+        matrix_coefficients_from_code_point(ffi_metadata.matrix_coefficients),
+        video_full_range_flag_from_code_point(ffi_metadata.video_full_range_flag),
+    };
+    if (ffi_metadata.has_mastering_display_color_volume)
+        metadata.mastering_display_color_volume = ffi_metadata.mastering_display_color_volume;
+    if (ffi_metadata.has_content_light_level_information)
+        metadata.content_light_level_information = ffi_metadata.content_light_level_information;
+    if (ffi_metadata.has_maximum_scene_luminance)
+        metadata.maximum_scene_luminance = ffi_metadata.maximum_scene_luminance;
+    return metadata;
+}
+
+LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const& metadata)
+{
+    return {
+        .color_primaries = to_underlying(metadata.cicp.color_primaries()),
+        .transfer_characteristics = to_underlying(metadata.cicp.transfer_characteristics()),
+        .matrix_coefficients = to_underlying(metadata.cicp.matrix_coefficients()),
+        .video_full_range_flag = to_underlying(metadata.cicp.video_full_range_flag()),
+        .has_mastering_display_color_volume = metadata.mastering_display_color_volume.has_value(),
+        .has_content_light_level_information = metadata.content_light_level_information.has_value(),
+        .has_maximum_scene_luminance = metadata.maximum_scene_luminance.has_value(),
+        .mastering_display_color_volume = metadata.mastering_display_color_volume.value_or({}),
+        .content_light_level_information = metadata.content_light_level_information.value_or({}),
+        .maximum_scene_luminance = metadata.maximum_scene_luminance.value_or(0),
+    };
 }
 
 LadybirdMediaError to_ffi_error(Error const& error)
