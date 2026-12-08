@@ -562,17 +562,8 @@ impl SourceBufferDemuxer {
     }
 
     fn first_run_starting_at_or_after(data: &TrackData, presentation_start: Duration) -> usize {
-        let mut low: usize = 0;
-        let mut high = data.runs.len();
-        while low < high {
-            let middle = low.wrapping_add(high.wrapping_sub(low) / 2);
-            if data.runs[middle].presentation_start < presentation_start {
-                low = middle.wrapping_add(1);
-            } else {
-                high = middle;
-            }
-        }
-        low
+        data.runs
+            .partition_point(|run| run.presentation_start < presentation_start)
     }
 
     fn note_run_start_changed(data: &mut TrackData, run_index: usize) {
