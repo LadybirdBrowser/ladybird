@@ -362,9 +362,11 @@ impl VideoDecoderClientConnection {
                 (requesting_broker.transport_requester.as_ref().unwrap())(Box::new(Self::transport_answered));
             });
         }
-        while transport_request.requests_answered == requests_answered {
-            transport_request = TRANSPORT_REQUEST_CONDITION.wait(transport_request).unwrap();
-        }
+        let _transport_request = TRANSPORT_REQUEST_CONDITION
+            .wait_while(transport_request, |transport_request| {
+                transport_request.requests_answered == requests_answered
+            })
+            .unwrap();
 
         if let Some(connection) = Self::current() {
             return Ok(connection);

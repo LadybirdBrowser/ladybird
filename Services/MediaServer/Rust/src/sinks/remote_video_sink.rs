@@ -449,10 +449,12 @@ impl ThreadData {
 
     fn stop(&self) {
         self.request_exit();
-        let mut state = self.mutex.lock().unwrap();
-        while !state.pump_thread_exited {
-            state = self.wait_condition.wait(state).unwrap();
-        }
+        let state = self.mutex.lock().unwrap();
+        drop(
+            self.wait_condition
+                .wait_while(state, |state| !state.pump_thread_exited)
+                .unwrap(),
+        );
     }
 
     fn has_lent_frames(&self) -> bool {
@@ -460,10 +462,11 @@ impl ThreadData {
         !lent_frames.lent_frames.is_empty()
     }
 
-    fn wait_on_pump_thread<'a>(&self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
-        while !state.wake_pending && !state.exit_requested {
-            state = self.wait_condition.wait(state).unwrap();
-        }
+    fn wait_on_pump_thread<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        let mut state = self
+            .wait_condition
+            .wait_while(state, |state| !state.wake_pending && !state.exit_requested)
+            .unwrap();
         state.wake_pending = false;
         state
     }
