@@ -1,0 +1,8 @@
+With cursor: auto, Ladybird now shows the text cursor anywhere over a
+text field, number field, or textarea, and the arrow over a checkbox or
+a button input. Blink’s EventHandler::SelectAutoCursor() shows an
+I-beam where ShouldShowIBeamForNode() finds the node editable, and in a
+text field the node under the pointer is its inner editor, which fills
+the field, so every part of the field gets the I-beam. That comes from
+reading Blink’s source; the cursor itself can’t be read back from a
+headless run.
