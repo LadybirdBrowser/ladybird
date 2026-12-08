@@ -777,6 +777,9 @@ pub struct Vm {
     intrinsic_accessors: RefCell<IntrinsicAccessorMap>,
     /// What the native accessors of the VM make their functions from (see NativeAccessor).
     native_accessor_records: NativeAccessorRecords,
+    /// The fly strings of the string literals that static_property_key() made keys of, by the address and length of
+    /// each literal.
+    static_property_names: RefCell<HashMap<(usize, usize), Utf16FlyString, foldhash::fast::RandomState>>,
     /// The debugger, which the head points to while it is attached.
     debugger: RefCell<Option<Box<Debugger>>>,
     /// The last exception thrown, and where. A thrown value that is not an Error carries no location of its own, and
@@ -955,6 +958,7 @@ impl Vm {
             module_async_evaluation_count: Cell::new(0),
             intrinsic_accessors: RefCell::new(HashMap::default()),
             native_accessor_records: NativeAccessorRecords::default(),
+            static_property_names: RefCell::default(),
             debugger: RefCell::new(None),
             last_throw: RefCell::new(None),
             unimplemented_properties: RefCell::new(HashMap::default()),
@@ -1639,6 +1643,22 @@ impl Vm {
 
     pub fn native_accessor_records(&self) -> &NativeAccessorRecords {
         &self.native_accessor_records
+    }
+
+    /// The property key of the string literal `name`. The fly string of each literal is made once per VM and found by
+    /// the address of the literal after that, which takes no look at the characters.
+    ///
+    /// NB: Finding the string by the address and the length of `name` is sound, as a `&'static str` never goes away
+    ///     and never changes: an address and length that are found again hold the same characters. A literal with the
+    ///     characters of another at an address of its own only gets an entry of its own.
+    pub fn static_property_key(&self, name: &'static str) -> PropertyKey {
+        let name = self
+            .static_property_names
+            .borrow_mut()
+            .entry((name.as_ptr() as usize, name.len()))
+            .or_insert_with(|| Utf16FlyString::from_utf8(name))
+            .clone();
+        PropertyKey::from(name)
     }
 
     pub fn unimplemented_properties(&self) -> &RefCell<UnimplementedPropertyMap> {
