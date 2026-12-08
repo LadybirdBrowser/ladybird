@@ -45,6 +45,10 @@ pub enum LinkAttribute {
     /// sheet types.
     /// https://html.spec.whatwg.org/multipage/semantics.html#processing-the-type-attribute
     TypeOfOtherStyleSheet,
+    /// The media attribute in no namespace, where it was changed or removed while the linked resource was not obtained
+    /// due to the media attribute not matching the environment.
+    /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:attr-link-media
+    MediaOfResourceNotObtained,
     Other,
 }
 
@@ -143,10 +147,12 @@ fn attribute_change_fetches(attribute: LinkAttribute, relationship: u8, old_rela
     // FIXME: - When the type attribute of the link element of an external resource link that is already
     //          browsing-context connected, but was previously not obtained due to the type attribute specifying an
     //          unsupported type for the request destination, is set, removed, or changed.
-    // FIXME: - When the media attribute of the link element of an external resource link that is already
-    //          browsing-context connected, but was previously not obtained due to the media attribute not matching the
-    //          environment, is changed or removed.
-    if relationship & LINK_TYPE_PRELOAD != 0 && attribute == LinkAttribute::As {
+    // - When the media attribute of the link element of an external resource link that is already browsing-context
+    //   connected, but was previously not obtained due to the media attribute not matching the environment, is
+    //   changed or removed.
+    if relationship & LINK_TYPE_PRELOAD != 0
+        && matches!(attribute, LinkAttribute::As | LinkAttribute::MediaOfResourceNotObtained)
+    {
         return true;
     }
 

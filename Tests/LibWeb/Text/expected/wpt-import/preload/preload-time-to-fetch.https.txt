@@ -1,0 +1,16 @@
+Harness status: OK
+
+Found 10 tests
+
+8 Pass
+2 Fail
+Pass	Changing a preload href should trigger a fetch
+Pass	Changing a preload "as" from a previously non-matching destination should trigger a fetch
+Fail	Changing a preload "type" (non-matching->matching) should trigger a fetch
+Fail	Removing a preload non-matching "type" should trigger a fetch
+Pass	Removing a preload matching "type" should not trigger a fetch
+Pass	Changing a preload media attribute (non matching->matching) should trigger a fetch
+Pass	Changing a preload media attribute (non matching->non matching) should not trigger a fetch
+Pass	Changing a preload media attribute (matching->matching) should not trigger a new fetch
+Pass	Removing a matching preload media attribute should not trigger a new fetch
+Pass	Removing a non-matching preload media attribute should trigger a new fetch
