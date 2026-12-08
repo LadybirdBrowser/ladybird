@@ -16,8 +16,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/Scripting/DevToolsLoggedObjects.h>
-#include <LibWeb/HTML/Scripting/DevToolsObjectTable.h>
 #include <LibWeb/Internals/InternalAnimationTimeline.h>
 #include <LibWeb/Internals/InternalsBase.h>
 #include <LibWeb/Painting/Forward.h>
@@ -154,12 +152,9 @@ public:
 
     Utf16String selected_text_for_clipboard();
     Optional<Utf16String> generate_text_fragment_url(DOM::Range&, Utf16String const& current_url);
-    // NB: The Rust bindings give the values as JS values of the embedding ABI.
-    Utf16String devtools_grip(JSValue);
-    Utf16String devtools_properties(JSValue);
-    Utf16String devtools_log(ReadonlySpan<JSValue> arguments);
-    Utf16String devtools_logged_properties(u64 object_id);
-    Utf16String devtools_log_table(JSValue table_data);
+    // NB: The objects that the DevTools methods of the Rust bindings keep, in a cell of the Rust bindings.
+    GC::Ptr<GC::ForeignCell> devtools_objects() const { return m_devtools_objects; }
+    void set_devtools_objects(GC::Ref<GC::ForeignCell> devtools_objects) { m_devtools_objects = devtools_objects; }
     Optional<Vector<String>> complete_console_input(Utf16String const& input);
 
     void find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page);
@@ -446,8 +441,7 @@ private:
     };
     Optional<DisplayListDumpForChanges> m_display_list_dump_for_changes;
     Vector<GC::Ref<InternalGamepad>> m_gamepads;
-    Optional<HTML::DevToolsObjectTable> m_devtools_object_table;
-    HTML::DevToolsLoggedObjects m_devtools_logged_objects;
+    GC::Ptr<GC::ForeignCell> m_devtools_objects;
     // The accessibility tree as accessibility_change_tracking_mismatches() last left it, built up from changes alone.
     DOM::AccessibilityChangeTracker m_accessibility_change_tracker;
     HashMap<i64, WebView::AccessibilityNodeData> m_accessibility_tracked_tree;

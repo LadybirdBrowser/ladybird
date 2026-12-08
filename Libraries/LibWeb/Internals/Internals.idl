@@ -181,7 +181,7 @@ interface Internals {
     [ImplementedIn=Rust] DOMString devtoolsGrip(any value);
     [ImplementedIn=Rust] DOMString devtoolsProperties(any value);
     [ImplementedIn=Rust] DOMString devtoolsLog(sequence<any> arguments);
-    DOMString devtoolsLoggedProperties(unsigned long long objectId);
+    [ImplementedIn=Rust] DOMString devtoolsLoggedProperties(unsigned long long objectId);
     [ImplementedIn=Rust] DOMString devtoolsLogTable(object tableData);
     // Whether errors keep long stack traces, as they do while a DevTools client or a WebDriver BiDi session is attached.
     [ImplementedIn=Rust] undefined setLongStackTracesEnabled(boolean enabled);

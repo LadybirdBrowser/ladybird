@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The values that DevTools shows, and the previews of the objects it refers to by ID, which this serializes for a
-//! DevToolsObjectTable of C++ in Libraries/LibWeb/HTML/Scripting/DevToolsObjectTable.cpp. The table keeps the objects.
+//! The values that DevTools shows, and the previews of the objects it refers to by ID, which this serializes. A table of
+//! the objects keeps them.
 
 use core::cell::{Cell, RefCell, UnsafeCell};
 use core::ffi::c_void;
 use core::marker::{PhantomData, PhantomPinned};
-use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::{Span, Utf16String};
@@ -35,13 +34,6 @@ const MAX_PREVIEW_DEPTH: u8 = 1;
 
 /// How many rows of a console.table() message a client is given.
 const MAX_CONSOLE_TABLE_ROWS: u32 = 1000;
-
-/// A DevToolsObjectTable of C++, which C++ lends for the call.
-#[repr(C)]
-pub(crate) struct DevToolsObjectTable {
-    _opaque: UnsafeCell<[u8; 0]>,
-    _not_send_sync_or_unpin: PhantomData<(*const (), PhantomPinned)>,
-}
 
 /// A WebView::DebuggerValue of C++, which C++ lends for the call.
 #[repr(C)]
@@ -100,9 +92,6 @@ pub(crate) enum PropertiesError {
 }
 
 unsafe extern "C" {
-    /// The ID of the object in the table, which the table keeps from then on.
-    fn web_devtools_id_for_object(table: &DevToolsObjectTable, object: *mut c_void) -> u64;
-
     /// Sets the value to the given parts, of which the text is a string that the call references if has_text is true,
     /// and whose grip fields the steps append, if they are given.
     fn web_devtools_set_value(
@@ -631,13 +620,6 @@ trait ObjectTable {
     }
 }
 
-impl ObjectTable for DevToolsObjectTable {
-    fn id_for_object(&self, object: Gc<Object>) -> u64 {
-        // SAFETY: The table is live, and so is the object.
-        unsafe { web_devtools_id_for_object(self, object.as_ptr().cast()) }
-    }
-}
-
 fn set_value(result: &DebuggerValue, serialized: Serialized) {
     let set = |value_type: DebuggerValueType,
                boolean_value: bool,
@@ -694,71 +676,6 @@ fn set_value(result: &DebuggerValue, serialized: Serialized) {
             grip_fields,
         ),
     }
-}
-
-/// Serializes the value as DevTools shows it into the result.
-///
-/// # Safety
-///
-/// `value` must be a live value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_devtools_serialize_value(table: &DevToolsObjectTable, value: u64, result: &DebuggerValue) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { Value::from_raw(value) };
-    set_value(result, table.serialize_value(vm, value, 0));
-}
-
-/// Appends the grip of the value to the builder.
-///
-/// # Safety
-///
-/// `value` must be a live value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_devtools_serialize_value_as_grip(
-    table: &DevToolsObjectTable,
-    value: u64,
-    builder: &JsonBuilder,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { Value::from_raw(value) };
-    table.grip_value(vm, value, 0).append_to(builder);
-}
-
-/// Appends the arguments of a console.table() message to the builder, as an array, given the data that the console
-/// made of the table.
-///
-/// # Safety
-///
-/// `table_data` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_devtools_serialize_console_table_arguments(
-    table: &DevToolsObjectTable,
-    table_data: u64,
-    builder: &JsonBuilder,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let table_data = unsafe { Value::from_raw(table_data) }.as_object();
-    Json::Array(table.console_table_arguments(vm, table_data)).append_to(builder);
-}
-
-/// Lists the prototype and the own properties of the object, which the table keeps, into the result.
-///
-/// # Safety
-///
-/// `object` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_devtools_properties_for_object(
-    table: &DevToolsObjectTable,
-    object: NonNull<Object>,
-    result: &DebuggerObjectProperties,
-) -> PropertiesError {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let object = unsafe { Gc::from_non_null(object) };
-    properties_for_object(table, vm, object, result)
 }
 
 /// Lists the prototype and the own properties of the object, which the table keeps, into the result.
@@ -882,6 +799,22 @@ impl OwnedObjectTable {
     pub(crate) fn clear(&self) {
         self.objects.borrow_mut(Vm::of_this_thread()).clear();
         self.object_ids.borrow_mut().clear();
+    }
+
+    /// The grip of the value, as a DevTools console shows it.
+    pub(crate) fn grip(&self, vm: &Vm, value: Value) -> Json {
+        self.grip_value(vm, value, 0)
+    }
+
+    /// Lists the prototype and the own properties of the object into the result, which the table keeps from then on.
+    pub(crate) fn properties_for_new_object(
+        &self,
+        vm: &Vm,
+        object: Gc<Object>,
+        result: &DebuggerObjectProperties,
+    ) -> PropertiesError {
+        self.id_for_object(object);
+        properties_for_object(self, vm, object, result)
     }
 
     /// Serializes the value as DevTools shows it into the result.
