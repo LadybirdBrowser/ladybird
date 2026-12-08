@@ -1259,12 +1259,9 @@ impl PlaybackManagerCore {
 
     // Handles are never reused, so a superseded or released handle simply finds no track data.
     fn find_video_data_for_handle(&self, handle: VideoSinkHandle) -> Option<usize> {
-        for (index, track_data) in self.video_track_datas.iter().enumerate() {
-            if track_data.handle == Some(handle) {
-                return Some(index);
-            }
-        }
-        None
+        self.video_track_datas
+            .iter()
+            .position(|track_data| track_data.handle == Some(handle))
     }
 
     fn get_video_data_for_handle(&self, handle: VideoSinkHandle) -> usize {
@@ -1830,10 +1827,11 @@ impl PlaybackManagerCore {
     }
 
     fn update_duration_from_scan_states(&mut self) {
-        let mut duration = Duration::zero();
-        for demuxer in &self.demuxers {
-            duration = max(duration, demuxer.scan_state().duration);
-        }
+        let duration = self
+            .demuxers
+            .iter()
+            .map(|demuxer| demuxer.scan_state().duration)
+            .fold(Duration::zero(), max);
         self.check_for_demuxed_duration_change(duration);
     }
 

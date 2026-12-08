@@ -444,13 +444,10 @@ impl SourceBufferDemuxer {
     // past to find one.
     fn codec_configuration_after_frame_prefix(run: &FrameRun, frame_count: usize) -> Option<&[u8]> {
         assert!(frame_count <= run.frames.len());
-        for index in (0..frame_count).rev() {
-            let configuration = run.frames[index].new_codec_configuration();
-            if configuration.is_some() {
-                return configuration;
-            }
-        }
-        None
+        run.frames[..frame_count]
+            .iter()
+            .rev()
+            .find_map(|frame| frame.new_codec_configuration())
     }
 
     pub fn highest_presentation_timestamp(&self, track: &Track) -> Duration {
@@ -585,10 +582,7 @@ impl SourceBufferDemuxer {
         }
         data.runs_need_reordering = false;
 
-        let mut old_indices = Vec::with_capacity(data.runs.len());
-        for index in 0..data.runs.len() {
-            old_indices.push(index);
-        }
+        let mut old_indices: Vec<usize> = (0..data.runs.len()).collect();
         old_indices.sort_by(|&a, &b| data.runs[a].presentation_start.cmp(&data.runs[b].presentation_start));
 
         let mut runs = Vec::with_capacity(data.runs.len());

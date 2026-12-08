@@ -293,15 +293,12 @@ impl AudioMixer {
     }
 
     fn oldest_input_checkpoint_while_locked(state: &State) -> PipelineCheckpoint {
-        let mut checkpoint: Option<PipelineCheckpoint> = None;
-        for input in &state.inputs {
-            checkpoint = Some(
-                checkpoint
-                    .unwrap_or(input.input_data.last_checkpoint)
-                    .min(input.input_data.last_checkpoint),
-            );
-        }
-        checkpoint.unwrap_or(0)
+        state
+            .inputs
+            .iter()
+            .map(|input| input.input_data.last_checkpoint)
+            .min()
+            .unwrap_or(0)
     }
 
     fn drop_buffered_data_while_locked(state: &mut State) {
@@ -340,18 +337,12 @@ impl AudioMixer {
         }
 
         loop {
-            let mix_target = {
-                let mut result: Option<(usize, i64)> = None;
-                for (index, input) in state.inputs.iter().enumerate() {
-                    if input.input_data.next_frame >= frames_end_cap {
-                        continue;
-                    }
-                    if result.is_none_or(|(_, next_frame)| input.input_data.next_frame < next_frame) {
-                        result = Some((index, input.input_data.next_frame));
-                    }
-                }
-                result
-            };
+            let mix_target = state
+                .inputs
+                .iter()
+                .enumerate()
+                .filter(|(_, input)| input.input_data.next_frame < frames_end_cap)
+                .min_by_key(|(_, input)| input.input_data.next_frame);
             let Some((mix_target_index, _)) = mix_target else {
                 break;
             };

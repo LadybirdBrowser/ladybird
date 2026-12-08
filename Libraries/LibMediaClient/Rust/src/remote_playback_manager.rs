@@ -306,9 +306,10 @@ impl RemotePlaybackManager {
 
     pub fn set_duration(&self, duration: Duration) {
         self.duration_is_set_by_owner.set(true);
-        let mut timeline = self.timeline.get();
-        timeline.duration = duration;
-        self.timeline.set(timeline);
+        self.timeline.set(MediaTimeline {
+            duration,
+            ..self.timeline.get()
+        });
         if self.can_send() {
             self.send(media_server::messages::SetDuration {
                 session_id: self.session_id,
@@ -727,9 +728,10 @@ impl RemotePlaybackManager {
 
     // The range a live stream's player says can be sought to, besides the buffered ranges.
     pub fn set_live_seekable_range(&self, range: Option<Range>) {
-        let mut timeline = self.timeline.get();
-        timeline.live_seekable_range = range;
-        self.timeline.set(timeline);
+        self.timeline.set(MediaTimeline {
+            live_seekable_range: range,
+            ..self.timeline.get()
+        });
         if self.can_send() {
             self.send(media_server::messages::SetLiveSeekableRange {
                 session_id: self.session_id,
@@ -867,9 +869,10 @@ impl RemotePlaybackManager {
             *self.preferred_video_track.borrow_mut() = preferred_video_track;
         }
         self.start_time_realtime.set(start_time_realtime);
-        let mut timeline = self.timeline.get();
-        timeline.earliest_possible_position = earliest_possible_position;
-        self.timeline.set(timeline);
+        self.timeline.set(MediaTimeline {
+            earliest_possible_position,
+            ..self.timeline.get()
+        });
     }
 
     pub(crate) fn media_source_added(&self, message: media_client::messages::PlaybackSessionMediaSourceAdded) {
@@ -1019,9 +1022,10 @@ impl RemotePlaybackManager {
         if self.duration_is_set_by_owner.get() {
             return;
         }
-        let mut timeline = self.timeline.get();
-        timeline.duration = duration;
-        self.timeline.set(timeline);
+        self.timeline.set(MediaTimeline {
+            duration,
+            ..self.timeline.get()
+        });
         if let Some(on_duration_change) = self.on_duration_change.get() {
             on_duration_change(duration);
         }
