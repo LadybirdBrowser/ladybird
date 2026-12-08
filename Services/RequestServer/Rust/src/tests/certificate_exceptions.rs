@@ -7,7 +7,7 @@
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 
-use ak::time::UnixDateTime as HttpTime;
+use ak::time::UnixDateTime;
 use libhttp_rust::cache::CacheMode;
 use libipc_rust::wire::ByteString;
 
@@ -17,8 +17,8 @@ use super::harness::{
 use super::tls_server::{ApplicationProtocol, TlsServer, enabled_cipher_suites, read_certificate};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    RequestServer_SiteBinding, Requests_CertificateError, Requests_NetworkError, UnixDateTime, request_client,
-    request_server, request_server_control, request_server_control_client,
+    RequestServer_SiteBinding, Requests_CertificateError, Requests_NetworkError, request_client, request_server,
+    request_server_control, request_server_control_client,
 };
 use crate::server::Options;
 
@@ -281,7 +281,7 @@ async fn fetch_from(service: &mut TestService, server: &TlsServer, hostname: &st
     const CACHE_SIZE_ESTIMATION_ID: u64 = 1;
     service.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
         cache_size_estimation_id: CACHE_SIZE_ESTIMATION_ID,
-        since: UnixDateTime(HttpTime::epoch()),
+        since: UnixDateTime::epoch(),
     });
     let mut rejected_certificate = None;
     service

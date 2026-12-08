@@ -1722,8 +1722,9 @@ RUST_BUILTIN_TYPES = {
     "ByteBuffer": "::std::vec::Vec<u8>",
     "Empty": "()",
     "IPC::File": "::libipc_rust::wire::File",
-    # NB: The crate supplies this type, as it does the namespaced ones.
-    "UnixDateTime": "crate::ipc_types::UnixDateTime",
+    "AK::Duration": "::ak::time::Duration",
+    "MonotonicTime": "::ak::time::MonotonicTime",
+    "UnixDateTime": "::ak::time::UnixDateTime",
 }
 
 RUST_KEYWORDS = {
