@@ -307,11 +307,11 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
 
         auto run_text_parser = GC::create_function(GC::Heap::the(), GC::captures(document, move(decoded), url, response_header_list, move(encoding)), [](auto& document, auto& decoded, auto& url, auto& response_header_list, auto& encoding) {
             auto parser = HTML::HTMLParser::create_with_open_input_stream(document);
-            parser->tokenizer().update_insertion_point();
+            parser->update_insertion_point();
 
             // NB: The meta element goes to the head, which step 5 below allows, so the text follows the user's color
             //     scheme.
-            parser->tokenizer().insert_input_at_insertion_point(u"<meta name=\"color-scheme\" content=\"light dark\"><pre>\n"sv);
+            parser->insert_input_at_insertion_point(u"<meta name=\"color-scheme\" content=\"light dark\"><pre>\n"sv);
             parser->run();
 
             // AD-HOC: The spec acts as if the tokenizer had emitted a bare "pre" start tag. We give the pre element a
@@ -324,9 +324,9 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
                 pre->set_inline_style(style);
             }
 
-            parser->tokenizer().switch_to(HTML::HTMLTokenizer::State::PLAINTEXT);
-            parser->tokenizer().insert_input_at_insertion_point(decoded);
-            parser->tokenizer().insert_eof();
+            parser->switch_the_tokenizer_to_the_plaintext_state();
+            parser->insert_input_at_insertion_point(decoded);
+            parser->insert_eof();
             parser->run(url);
 
             document->set_encoding(Utf16String::from_ascii_without_validation(encoding.bytes()));

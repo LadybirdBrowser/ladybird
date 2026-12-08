@@ -339,6 +339,18 @@ impl HtmlName {
         }
     }
 
+    /// The code units of the name.
+    pub fn to_utf16(&self) -> Vec<u16> {
+        #[cfg(not(test))]
+        {
+            self.0.to_utf16().into_owned()
+        }
+        #[cfg(test)]
+        {
+            self.0.encode_utf16().collect()
+        }
+    }
+
     pub fn is_one_of(&self, names: &[KnownName]) -> bool {
         #[cfg(not(test))]
         {

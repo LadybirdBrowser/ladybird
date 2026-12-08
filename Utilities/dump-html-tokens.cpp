@@ -5,75 +5,12 @@
  */
 
 #include <AK/ByteString.h>
+#include <AK/Utf16String.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/File.h>
 #include <LibMain/Main.h>
-#include <LibWeb/HTML/Parser/HTMLToken.h>
-#include <LibWeb/HTML/Parser/HTMLTokenizer.h>
-
-using Web::HTML::HTMLToken;
-using Web::HTML::HTMLTokenizer;
-
-static String format_position(HTMLToken::Position const& pos)
-{
-    return MUST(String::formatted("{}:{}", pos.line, pos.column));
-}
-
-static void dump_token(HTMLToken const& token)
-{
-    switch (token.type()) {
-    case HTMLToken::Type::DOCTYPE: {
-        auto const& doctype = token.doctype_data();
-        out("DOCTYPE");
-        if (!doctype.missing_name)
-            out(" name=\"{}\"", doctype.name);
-        if (!doctype.missing_public_identifier)
-            out(" public_id=\"{}\"", doctype.public_identifier);
-        if (!doctype.missing_system_identifier)
-            out(" system_id=\"{}\"", doctype.system_identifier);
-        if (doctype.force_quirks)
-            out(" force_quirks");
-        outln(" @{}-{}", format_position(token.start_position()), format_position(token.end_position()));
-        break;
-    }
-    case HTMLToken::Type::StartTag: {
-        if (token.is_self_closing())
-            out("StartTag <{}/> [", token.tag_name());
-        else
-            out("StartTag <{}> [", token.tag_name());
-        bool first = true;
-        token.for_each_attribute([&](auto& attribute) {
-            if (!first)
-                out(" ");
-            first = false;
-            out("{}=\"{}\"", attribute.local_name, attribute.value);
-            return IterationDecision::Continue;
-        });
-        outln("] @{}-{}", format_position(token.start_position()), format_position(token.end_position()));
-        break;
-    }
-    case HTMLToken::Type::EndTag:
-        outln("EndTag </{}> @{}-{}", token.tag_name(), format_position(token.start_position()), format_position(token.end_position()));
-        break;
-    case HTMLToken::Type::Comment:
-        outln("Comment \"{}\" @{}-{}", token.comment(), format_position(token.start_position()), format_position(token.end_position()));
-        break;
-    case HTMLToken::Type::Character: {
-        auto code_point = token.code_point();
-        if (code_point >= 0x20 && code_point < 0x7F)
-            outln("Character U+{:04X} '{:c}' @{}", code_point, static_cast<char>(code_point), format_position(token.start_position()));
-        else
-            outln("Character U+{:04X} @{}", code_point, format_position(token.start_position()));
-        break;
-    }
-    case HTMLToken::Type::EndOfFile:
-        outln("EndOfFile @{}", format_position(token.start_position()));
-        break;
-    case HTMLToken::Type::Invalid:
-        VERIFY_NOT_REACHED();
-    }
-}
+#include <LibWeb/HTML/Parser/TokenDump.h>
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -97,19 +34,6 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return 1;
     }
 
-    Optional<HTMLTokenizer::State> initial_state;
-    if (!initial_state_name.is_empty()) {
-#define __ENUMERATE_TOKENIZER_STATE(s) \
-    if (initial_state_name == #s##sv)  \
-        initial_state = HTMLTokenizer::State::s;
-        ENUMERATE_TOKENIZER_STATES
-#undef __ENUMERATE_TOKENIZER_STATE
-        if (!initial_state.has_value()) {
-            warnln("Unknown tokenizer state: '{}'", initial_state_name);
-            return 1;
-        }
-    }
-
     ByteBuffer input_data;
     if (file_path.is_empty() || file_path == "-"sv) {
         auto stdin_file = TRY(Core::File::standard_input());
@@ -124,21 +48,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto timer = Core::ElapsedTimer::start_new();
     u64 total_tokens = 0;
 
+    Function<void(StringView)> write_output = [](StringView output) { out("{}", output); };
     for (int i = 0; i < iterations; i++) {
-        HTMLTokenizer tokenizer { Utf16String::from_utf8_with_replacement_character(input) };
-        if (initial_state.has_value())
-            tokenizer.switch_to(initial_state.value());
-
-        while (true) {
-            auto maybe_token = tokenizer.next_token();
-            if (!maybe_token.has_value())
-                break;
-            ++total_tokens;
-            if (!silent && i == 0)
-                dump_token(maybe_token.value());
-            if (maybe_token->is_end_of_file())
-                break;
+        auto token_count = Web::HTML::dump_html_tokens(Utf16String::from_utf8_with_replacement_character(input), initial_state_name, !silent && i == 0 ? &write_output : nullptr);
+        if (!token_count.has_value()) {
+            warnln("Unknown tokenizer state: '{}'", initial_state_name);
+            return 1;
         }
+        total_tokens += *token_count;
     }
 
     if (iterations > 1 || silent) {
