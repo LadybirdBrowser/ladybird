@@ -18,7 +18,7 @@ class AudioTrack final : public MediaTrackBase {
     WEB_RUST_INTERFACE(AudioTrack, audio_track)
 
 public:
-    [[nodiscard]] static GC::Ref<AudioTrack> create(GC::Ref<HTMLMediaElement>, Media::Track const&);
+    [[nodiscard]] static GC::Ref<AudioTrack> create(GC::Ref<HTMLMediaElement>, MediaClient::Track const&);
 
     bool enabled() const;
     void set_enabled(bool);

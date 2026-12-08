@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#![allow(non_camel_case_types)]
+
+pub use libaudio_rust::playback_group_id::PlaybackGroupId as Audio_PlaybackGroupId;
+pub use libmedia_rust::ipc_types::*;
+
+include!(concat!(env!("OUT_DIR"), "/MediaClientEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/MediaServerEndpoint.rs"));

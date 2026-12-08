@@ -18,7 +18,7 @@ class VideoTrack final : public MediaTrackBase {
     WEB_RUST_INTERFACE(VideoTrack, video_track)
 
 public:
-    [[nodiscard]] static GC::Ref<VideoTrack> create(GC::Ref<HTMLMediaElement>, Media::Track const&);
+    [[nodiscard]] static GC::Ref<VideoTrack> create(GC::Ref<HTMLMediaElement>, MediaClient::Track const&);
 
     bool selected() const;
     void set_selected(bool);

@@ -408,6 +408,12 @@ set(SOURCES
     MathML/MathMLElement.cpp
     MathML/TagNames.cpp
     MediaCapabilitiesAPI/MediaCapabilities.cpp
+    MediaClient/Client.cpp
+    MediaClient/ClientConnection.cpp
+    MediaClient/RemoteLiveSource.cpp
+    MediaClient/RemoteMediaStream.cpp
+    MediaClient/RemotePlaybackManager.cpp
+    MediaClient/Track.cpp
     MediaCapture/CameraVideoSource.cpp
     MediaCapture/CanvasCaptureMediaStreamTrack.cpp
     MediaCapture/EncodedVideoSource.cpp
@@ -420,7 +426,6 @@ set(SOURCES
     MediaSession/ActiveMediaSessionTracker.cpp
     MediaSession/MediaSession.cpp
     MediaSourceExtensions/MediaSource.cpp
-    MediaSourceExtensions/SourceBuffer.cpp
     MixedContent/SettingsObject.cpp
     Namespace.cpp
     NavigationTiming/PerformanceNavigationTiming.cpp
@@ -764,6 +769,14 @@ sync_rust_crate_ffi_headers(
         SVG/SVGTitleElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)
+# The header of the media client's C ABI, which the build script of libmediaclient_rust, in the archive, writes.
+sync_rust_crate_ffi_headers(
+    CRATE_NAME libmediaclient_rust
+    PRODUCED_BY libweb_bindings_rust
+    FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}"
+    FFI_HEADERS MediaClient/RustFFI.h
+)
+add_dependencies(LibWeb libmediaclient_rust-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
 # The copy of libgfx_rust in the archive calls HarfBuzz, which it leaves to its users to link.
 target_link_libraries(libweb_bindings_rust INTERFACE $<LINK_ONLY:harfbuzz>)

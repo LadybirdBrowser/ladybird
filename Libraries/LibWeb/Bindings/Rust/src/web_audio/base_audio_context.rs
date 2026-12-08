@@ -16,11 +16,13 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
+use libjs_rust::api::CellRoot;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::{ArrayBuffer, EmbedderClass, EmbedderValue, detach_array_buffer};
 use libjs_rust::api::{
     EmbedderCell, ErrorKind, ErrorType, Gc, GcRefCell, GcWeak, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
+use libmediaclient_rust::client::{Client, DecodedAudioData};
 use libweb_rust::web_audio::control_message::ControlMessage;
 use libweb_rust::web_audio::control_message_queue::ControlMessageQueue;
 use libweb_rust::web_audio::rendering::audio_worklet_pipe::{AudioWorkletPipe, WorkletPipeState};
@@ -771,14 +773,6 @@ pub(crate) extern "C" fn web_rust_audio_context_document_inactive(cell: &Interfa
     }
 }
 
-struct DecodedAudioData(NonNull<c_void>);
-
-impl Drop for DecodedAudioData {
-    fn drop(&mut self) {
-        unsafe { web_audio_context_decoded_destroy(self.0.as_ptr()) };
-    }
-}
-
 #[derive(Trace)]
 struct DecodingOperation {
     context: AnyBaseAudioContext,
@@ -806,18 +800,6 @@ static DETACHED_AUDIO_DATA_ERROR_CLASS: EmbedderClass<DetachedAudioDataError> =
     EmbedderClass::new("DetachedAudioDataError");
 impl EmbedderValue for DetachedAudioDataError {
     const CLASS: &'static EmbedderClass<Self> = &DETACHED_AUDIO_DATA_ERROR_CLASS;
-}
-
-unsafe extern "C" {
-    fn web_audio_context_decode(data: ak::Span<'_, u8>, sample_rate: u32, operation: *mut c_void);
-    fn web_audio_context_decoded_destroy(decoded: *mut c_void);
-    fn web_audio_context_decoded_metadata(
-        decoded: *mut c_void,
-        channels: *mut u32,
-        frames: *mut u64,
-        sample_rate: *mut u32,
-    );
-    fn web_audio_context_decoded_channel(decoded: *mut c_void, channel: u32, samples: *mut ak::Span<'_, f32>);
 }
 
 impl BaseAudioContext {
@@ -896,14 +878,17 @@ impl BaseAudioContext {
             return;
         }
 
-        // The answer arrives outside any task, so the context and callbacks are rooted until it does.
-        unsafe {
-            web_audio_context_decode(
-                ak::Span::new(audio_data),
-                self.sample_rate_value() as u32,
-                operation.as_ptr().cast(),
-            );
+        let Ok(media_client) = Client::acquire() else {
+            audio_context_decoded(operation, None);
+            return;
         };
+        // The answer arrives outside any task, so the context and callbacks are rooted until it does.
+        let operation = CellRoot::new(operation);
+        media_client.decode_audio_data(
+            audio_data,
+            self.sample_rate_value() as u32,
+            Box::new(move |result| audio_context_decoded(operation.cell(), result.ok())),
+        );
     }
 }
 
@@ -934,27 +919,15 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
         });
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c_void, decoded: *mut c_void) {
+fn audio_context_decoded(operation: Gc<EmbedderCell<DecodingOperation>>, decoded: Option<DecodedAudioData>) {
     let vm = Vm::of_this_thread();
-    let operation: Gc<EmbedderCell<DecodingOperation>> =
-        unsafe { Gc::from_non_null(NonNull::new(operation.cast()).unwrap()) };
-    let Some(decoded) = NonNull::new(decoded) else {
+    let Some(decoded) = decoded else {
         queue_decode_error(vm, operation);
         return;
     };
-    let decoded = DecodedAudioData(decoded);
-    let mut channel_count = 0;
-    let mut frame_count = 0;
-    let mut sample_rate = 0;
-    unsafe {
-        web_audio_context_decoded_metadata(
-            decoded.0.as_ptr(),
-            &raw mut channel_count,
-            &raw mut frame_count,
-            &raw mut sample_rate,
-        );
-    };
+    let channel_count = decoded.channel_count;
+    let frame_count = decoded.frame_count;
+    let sample_rate = decoded.sample_rate;
     if frame_count > u64::from(u32::MAX) {
         queue_decode_error(vm, operation);
         return;
@@ -974,16 +947,18 @@ pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c
                 let (channel_data, length) = buffer
                     .channel_data(channel)
                     .unwrap_or_else(|_| panic!("the decoded channel exists"));
-                let mut samples = ak::Span::default();
-                unsafe { web_audio_context_decoded_channel(decoded.0.as_ptr(), channel, &raw mut samples) };
-                let samples = samples.as_slice();
-                let byte_length = size_of_val(samples);
+                let byte_length = frame_count as usize * size_of::<f32>();
                 assert!(byte_length <= length);
 
                 // SAFETY: The new buffer's channel has no views yet.
                 let destination = unsafe { ak::slice_from_raw_parts_mut(channel_data, length) };
-                let source = unsafe { ak::slice_from_raw_parts(samples.as_ptr().cast::<u8>(), byte_length) };
-                destination[..byte_length].copy_from_slice(source);
+                if decoded
+                    .copy_channel_to(channel, &mut destination[..byte_length])
+                    .is_err()
+                {
+                    queue_decode_error(vm, operation);
+                    return;
+                }
             }
             let realm = operation.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {

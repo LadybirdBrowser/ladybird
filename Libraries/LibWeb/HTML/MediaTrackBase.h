@@ -9,9 +9,9 @@
 
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
-#include <LibMedia/Track.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/MediaClient/Track.h>
 
 namespace Web::HTML {
 
@@ -19,7 +19,7 @@ namespace Web::HTML {
 class MediaTrackBase : public Bindings::RustInterfaceCell {
 public:
     HTMLMediaElement& media_element() const;
-    Media::Track const& track_in_playback_manager() const;
+    MediaClient::Track track_in_playback_manager() const;
 
     void set_id(Utf16View);
 };

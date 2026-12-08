@@ -8,8 +8,6 @@
 #include <LibGC/Heap.h>
 #include <LibMedia/MediaSourceExtensions/ISOBMFFByteStreamParser.h>
 #include <LibMedia/MediaSourceExtensions/WebMByteStreamParser.h>
-#include <LibMediaClient/Client.h>
-#include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/AudioTrackList.h>
@@ -40,10 +38,10 @@ void web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(Med
 void web_rust_media_source_detach_from_media_element(MediaSource*);
 
 // Declared in Bindings/Rust/src/media_source_extensions/media_source.rs.
-bool web_media_source_is_type_supported(FlatPtr type);
+bool web_media_source_type_is_supported_in_a_byte_stream(FlatPtr type, FlatPtr* codecs);
+bool web_media_source_mime_type_is_supported_in_a_byte_stream(FlatPtr type);
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement*, GC::Cell*, void (*steps)(void*));
-void web_media_source_set_live_seekable_range(HTML::HTMLMediaElement&, bool has_range, double start, double end);
-void web_media_source_run_media_element_duration_change(HTML::HTMLMediaElement&, double new_duration);
+void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement&, double new_duration, double playback_position_before_the_change);
 bool web_media_source_media_element_has_error(HTML::HTMLMediaElement&);
 void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement&);
 void web_media_source_media_element_metadata_available(HTML::HTMLMediaElement&);
@@ -91,23 +89,9 @@ void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement* media_el
     }));
 }
 
-void web_media_source_set_live_seekable_range(HTML::HTMLMediaElement& media_element, bool has_range, double start, double end)
+void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement& media_element, double new_duration, double playback_position_before_the_change)
 {
-    Optional<Media::TimeRanges::Range> range;
-    if (has_range)
-        range = Media::TimeRanges::Range { AK::Duration::from_seconds_f64(start), AK::Duration::from_seconds_f64(end) };
-    media_element.playback_manager().set_live_seekable_range(range);
-}
-
-void web_media_source_run_media_element_duration_change(HTML::HTMLMediaElement& media_element, double new_duration)
-{
-    // NB: The element seeks if its playback position is past the new duration, and that seek reads the seekable ranges,
-    //     which the playback manager computes from the duration. So the playback manager gets the new duration first,
-    //     but the element compares the position from before the change: The playback manager caps a pending seek's
-    //     target at its duration. An infinite duration, a live stream's, is unbounded for the playback manager.
-    auto playback_position = media_element.current_playback_position();
-    media_element.playback_manager().set_duration(isinf(new_duration) ? AK::Duration::max() : AK::Duration::from_seconds_f64(new_duration));
-    media_element.media_source_duration_changed(new_duration, playback_position);
+    media_element.media_source_duration_changed(new_duration, playback_position_before_the_change);
 }
 
 bool web_media_source_media_element_has_error(HTML::HTMLMediaElement& media_element)
@@ -248,7 +232,7 @@ bool MediaSource::mime_type_is_supported_in_a_byte_stream(MimeSniff::MimeType co
 }
 
 // https://w3c.github.io/media-source/#dom-mediasource-istypesupported
-bool web_media_source_is_type_supported(FlatPtr raw_type)
+bool web_media_source_type_is_supported_in_a_byte_stream(FlatPtr raw_type, FlatPtr* codecs)
 {
     auto type = Utf16String::from_raw(raw_type);
 
@@ -268,14 +252,16 @@ bool web_media_source_is_type_supported(FlatPtr raw_type)
     if (!MediaSource::mime_type_is_supported_in_a_byte_stream(*mime_type))
         return false;
 
-    auto media_client = MediaClient::Client::acquire();
-    if (media_client.is_error())
-        return false;
-    if (!media_client.value()->query_decoder_capabilities(mime_type->parameters().get("codecs"sv)->bytes_as_string_view()).has_value())
-        return false;
-
-    // 6. Return true.
+    // NB: Rust asks the media server whether it can decode the codecs, and runs step 6.
+    *codecs = Utf16String::from_utf8(mime_type.value().parameters().get("codecs"sv).value()).into_raw();
     return true;
+}
+
+bool web_media_source_mime_type_is_supported_in_a_byte_stream(FlatPtr raw_type)
+{
+    auto type = Utf16String::from_raw(raw_type);
+    auto mime_type = MimeSniff::MimeType::parse(type.utf16_view());
+    return mime_type.has_value() && MediaSource::mime_type_is_supported_in_a_byte_stream(mime_type.value());
 }
 
 }
