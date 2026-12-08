@@ -267,6 +267,12 @@ pub extern "C" fn web_rust_message_port_disentangle_ports_of_environment(
     MessagePort::disentangle_ports_of_realm(vm, realm);
 }
 
+/// The size of the stack that the thread of an agent should have at least, which its JavaScript engine needs.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_agent_thread_stack_size() -> usize {
+    libjs_rust::api::MINIMUM_THREAD_STACK_SIZE
+}
+
 /// Releases what the thread's agent keeps outside its heap, for an agent that goes away.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_shut_down_agent() {

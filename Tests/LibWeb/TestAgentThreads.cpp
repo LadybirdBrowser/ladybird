@@ -17,7 +17,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/Palette.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
@@ -596,7 +595,7 @@ static Vector<NonnullRefPtr<Threading::Thread>> start_agent_threads(size_t threa
             callback(i);
             return static_cast<intptr_t>(0);
         });
-        thread->set_stack_size(JS::VM::MINIMUM_THREAD_STACK_SIZE);
+        thread->set_stack_size(Web::Bindings::agent_thread_stack_size());
         thread->start();
         threads.append(move(thread));
     }

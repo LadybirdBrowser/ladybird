@@ -558,6 +558,10 @@ pub(crate) fn default_host_enqueue_finalization_registry_cleanup_job(
     vm.enqueue_finalization_registry_cleanup_job(finalization_registry);
 }
 
+/// A thread that runs a VM should have a stack of at least this size, as JS::VM::MINIMUM_THREAD_STACK_SIZE in
+/// LibJS/Runtime/VM.h says.
+pub const MINIMUM_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
+
 pub const STRING_TO_ATOM_CACHE_SIZE: usize = 256;
 pub const CHARACTERS_TO_ATOM_CACHE_SIZE: usize = 256;
 pub const KEY_CONCATENATION_CACHE_SIZE: usize = 256;
