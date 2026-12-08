@@ -106,10 +106,11 @@ impl DemuxerScanThread {
         let mut last_dispatched_state = DemuxerScanState::default();
         loop {
             {
-                let mut state = self.mutex.lock().unwrap();
-                while !state.rescan_requested && !state.exit_requested {
-                    state = self.condition.wait(state).unwrap();
-                }
+                let state = self.mutex.lock().unwrap();
+                let mut state = self
+                    .condition
+                    .wait_while(state, |state| !state.rescan_requested && !state.exit_requested)
+                    .unwrap();
                 if state.exit_requested {
                     return;
                 }

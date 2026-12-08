@@ -611,10 +611,14 @@ impl ThreadData {
     }
 
     fn wait_for_another_seek_or_exit(&self, seek_id: u32) {
-        let mut state = self.take_lock();
-        while self.seek_id.load(Ordering::SeqCst) == seek_id && !Self::should_thread_exit_while_locked(&state) {
-            state = self.wait_condition.wait(state).unwrap();
-        }
+        let state = self.take_lock();
+        drop(
+            self.wait_condition
+                .wait_while(state, |state| {
+                    self.seek_id.load(Ordering::SeqCst) == seek_id && !Self::should_thread_exit_while_locked(state)
+                })
+                .unwrap(),
+        );
     }
 
     fn check_if_seek_is_needed_or_allow_demuxer_reads(&self, seek_id: u32) -> bool {
@@ -744,10 +748,12 @@ impl ThreadData {
     }
 
     fn wait_for_start(&self) {
-        let mut state = self.take_lock();
-        while state.requested_state == RequestedState::None {
-            state = self.wait_condition.wait(state).unwrap();
-        }
+        let state = self.take_lock();
+        drop(
+            self.wait_condition
+                .wait_while(state, |state| state.requested_state == RequestedState::None)
+                .unwrap(),
+        );
     }
 
     fn should_thread_exit_while_locked(state: &State) -> bool {
@@ -1121,11 +1127,14 @@ impl ThreadData {
         let mut state = self.take_lock();
         self.enter_halting_state(&mut state, decode_thread, status, error);
 
-        while self.seek_id.load(Ordering::SeqCst) == self.last_processed_seek_id.load(Ordering::Relaxed)
-            && !Self::should_thread_exit_while_locked(&state)
-        {
-            state = self.wait_condition.wait(state).unwrap();
-        }
+        drop(
+            self.wait_condition
+                .wait_while(state, |state| {
+                    self.seek_id.load(Ordering::SeqCst) == self.last_processed_seek_id.load(Ordering::Relaxed)
+                        && !Self::should_thread_exit_while_locked(state)
+                })
+                .unwrap(),
+        );
     }
 
     fn push_data_and_decode_a_block(self: &Arc<Self>, decode_thread: &mut DecodeThreadState) {

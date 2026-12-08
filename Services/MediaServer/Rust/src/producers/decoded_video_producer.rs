@@ -740,10 +740,16 @@ impl ThreadData {
     }
 
     fn wait_for_another_seek_or_exit(&self, seek_id: u32) {
-        let mut locker = self.take_lock();
-        while self.seek_id.load(Ordering::SeqCst) == seek_id && !Self::should_break_out_of_loop_while_locked(&locker) {
-            locker = self.wait_state.condition.wait(locker).unwrap();
-        }
+        let locker = self.take_lock();
+        drop(
+            self.wait_state
+                .condition
+                .wait_while(locker, |locker| {
+                    self.seek_id.load(Ordering::SeqCst) == seek_id
+                        && !Self::should_break_out_of_loop_while_locked(locker)
+                })
+                .unwrap(),
+        );
     }
 
     fn check_if_seek_is_needed_or_allow_demuxer_reads(&self, seek_id: u32) -> bool {
@@ -957,10 +963,13 @@ impl ThreadData {
     }
 
     fn wait_for_start(&self) {
-        let mut locker = self.take_lock();
-        while locker.requested_state == RequestedState::None {
-            locker = self.wait_state.condition.wait(locker).unwrap();
-        }
+        let locker = self.take_lock();
+        drop(
+            self.wait_state
+                .condition
+                .wait_while(locker, |locker| locker.requested_state == RequestedState::None)
+                .unwrap(),
+        );
     }
 
     fn should_break_out_of_loop_while_locked(state: &State) -> bool {
@@ -1473,9 +1482,14 @@ impl ThreadData {
         let mut locker = self.take_lock();
         self.enter_halting_state(&mut locker, decode_thread, status, error);
 
-        while !self.seek_is_pending(pass_seek_id) && !Self::should_break_out_of_loop_while_locked(&locker) {
-            locker = self.wait_state.condition.wait(locker).unwrap();
-        }
+        drop(
+            self.wait_state
+                .condition
+                .wait_while(locker, |locker| {
+                    !self.seek_is_pending(pass_seek_id) && !Self::should_break_out_of_loop_while_locked(locker)
+                })
+                .unwrap(),
+        );
     }
 
     fn push_data_and_decode_some_frames(self: &Arc<Self>, decode_thread: &mut DecodeThreadState) {

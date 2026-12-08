@@ -352,10 +352,12 @@ impl IncrementallyPopulatedStream {
     }
 
     pub fn size(&self) -> u64 {
-        let mut state = self.lock();
-        while state.expected_size.is_none() && !state.missing_data_is_permanently_unavailable {
-            state = self.state_changed.wait(state).unwrap();
-        }
+        let state = self
+            .state_changed
+            .wait_while(self.lock(), |state| {
+                state.expected_size.is_none() && !state.missing_data_is_permanently_unavailable
+            })
+            .unwrap();
         if let Some(expected_size) = state.expected_size {
             return expected_size;
         }
