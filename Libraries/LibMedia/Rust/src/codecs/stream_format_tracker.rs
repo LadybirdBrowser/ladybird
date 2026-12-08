@@ -219,14 +219,13 @@ fn apply_nal_units(
     mut apply_nal_unit: impl FnMut(&[u8]) -> DecoderErrorOr<()>,
 ) -> DecoderErrorOr<()> {
     if framing == NALUnitFraming::AnnexB {
-        let mut iterator = AnnexBNALUnitIterator::new(data);
-        while let Some(nal_unit) = iterator.next() {
+        for nal_unit in AnnexBNALUnitIterator::new(data) {
             apply_nal_unit(nal_unit)?;
         }
         return Ok(());
     }
     let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
-    while let Some(nal_unit) = iterator.next() {
+    for nal_unit in iterator.by_ref() {
         apply_nal_unit(nal_unit)?;
     }
     if iterator.has_error() {

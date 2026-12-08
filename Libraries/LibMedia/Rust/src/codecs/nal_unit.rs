@@ -34,8 +34,23 @@ impl<'a> NALUnitIterator<'a> {
         }
     }
 
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&mut self) -> Option<&'a [u8]> {
+    pub fn has_error(&self) -> bool {
+        self.has_error
+    }
+
+    // Empty once a walk has failed, so that a caller cannot resume from an offset the walk never reached.
+    pub fn remaining_data(&self) -> &'a [u8] {
+        if self.has_error {
+            return &[];
+        }
+        self.remaining_data
+    }
+}
+
+impl<'a> Iterator for NALUnitIterator<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<&'a [u8]> {
         if self.has_error || self.remaining_data.is_empty() {
             return None;
         }
@@ -57,18 +72,6 @@ impl<'a> NALUnitIterator<'a> {
         self.remaining_data = &self.remaining_data[length..];
         Some(nal_unit)
     }
-
-    pub fn has_error(&self) -> bool {
-        self.has_error
-    }
-
-    // Empty once a walk has failed, so that a caller cannot resume from an offset the walk never reached.
-    pub fn remaining_data(&self) -> &'a [u8] {
-        if self.has_error {
-            return &[];
-        }
-        self.remaining_data
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,8 +91,20 @@ impl<'a> AnnexBNALUnitIterator<'a> {
         Self { remaining_data: data }
     }
 
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&mut self) -> Option<&'a [u8]> {
+    // The position of the first 0x000001, or with StartCodeOnly::No, of the first 0x000000 or 0x000001.
+    fn find_zero_zero_then(data: &[u8], start_code_only: StartCodeOnly) -> Option<usize> {
+        data.windows(3).position(|window| {
+            window[0] == 0
+                && window[1] == 0
+                && (window[2] == 1 || (window[2] == 0 && start_code_only == StartCodeOnly::No))
+        })
+    }
+}
+
+impl<'a> Iterator for AnnexBNALUnitIterator<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<&'a [u8]> {
         // H.264 (08/2024), B.2: Each NAL unit follows the three bytes 0x000001, and ends where the next three bytes
         // are 0x000000 or 0x000001. Anything else between NAL units is zero bytes.
         loop {
@@ -105,29 +120,13 @@ impl<'a> AnnexBNALUnitIterator<'a> {
             }
         }
     }
-
-    // The position of the first 0x000001, or with StartCodeOnly::No, of the first 0x000000 or 0x000001.
-    fn find_zero_zero_then(data: &[u8], start_code_only: StartCodeOnly) -> Option<usize> {
-        for index in 0..data.len().saturating_sub(2) {
-            if data[index] != 0 || data[index.wrapping_add(1)] != 0 {
-                continue;
-            }
-            if data[index.wrapping_add(2)] == 1
-                || (data[index.wrapping_add(2)] == 0 && start_code_only == StartCodeOnly::No)
-            {
-                return Some(index);
-            }
-        }
-        None
-    }
 }
 
 // The frame's NAL units, each following a four-byte length in place of a start code.
 pub fn length_prefixed_frame_from_annex_b(annex_b_frame: &[u8]) -> Box<[u8]> {
     const NAL_UNIT_LENGTH_SIZE: usize = 4;
     let mut frame: Vec<u8> = Vec::with_capacity(annex_b_frame.len().wrapping_add(NAL_UNIT_LENGTH_SIZE));
-    let mut iterator = AnnexBNALUnitIterator::new(annex_b_frame);
-    while let Some(nal_unit) = iterator.next() {
+    for nal_unit in AnnexBNALUnitIterator::new(annex_b_frame) {
         let size = (nal_unit.len() as u32).to_be_bytes();
         frame.extend_from_slice(&size);
         frame.extend_from_slice(nal_unit);

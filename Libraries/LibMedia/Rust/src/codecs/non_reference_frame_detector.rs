@@ -82,7 +82,7 @@ impl NonReferenceFrameDetector {
         // A parameter set must reach the decoder, whichever picture it travels with.
         let mut saw_coded_slice = false;
         let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
-        while let Some(nal_unit) = iterator.next() {
+        for nal_unit in iterator.by_ref() {
             let header = nal_unit[0];
             if h264::is_parameter_set(header) {
                 return false;
@@ -110,7 +110,7 @@ impl NonReferenceFrameDetector {
         let mut every_coded_slice_is_sub_layer_non_reference = true;
         let mut slice_temporal_id: u8 = 0;
         let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
-        while let Some(nal_unit) = iterator.next() {
+        for nal_unit in iterator.by_ref() {
             let Some(header) = h265::parse_nal_unit_header(nal_unit) else {
                 continue;
             };
