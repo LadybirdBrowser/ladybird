@@ -18,6 +18,8 @@
 #    include <CoreGraphics/CoreGraphics.h>
 #    include <CoreVideo/CoreVideo.h>
 #    include <LibCore/EventLoop.h>
+#    include <dispatch/dispatch.h>
+#    include <mach/mach_time.h>
 #elif defined(AK_OS_WINDOWS)
 #    include <AK/Atomic.h>
 #    include <AK/AtomicRefCounted.h>
@@ -126,6 +128,57 @@ private:
 
 static constexpr int display_link_idle_stop_delay_ms = 250;
 
+// When a frame starts decides how long it has and which input it shows. Below is one 8.3 ms refresh of a 120 Hz
+// display. The times were measured on one machine and differ between displays; the code does not depend on them.
+//
+//     time, ms                0         2         4         6         8
+//     vsync                   V0                                        V1
+//     frames are taken         ^                                         ^
+//     input arrives               *
+//     display link callback                             *
+//     frame from callback                               [---- 3.5 ms ----]
+//     frame from input             [-------------- 7.6 ms ---------------]
+//
+// The window server takes finished frames just after each vsync. A frame that is not there by then is shown a refresh
+// later. If the frame after it is on time, the late one is never shown: the screen repeats a picture, then skips one.
+//
+// A frame that starts with the display link's callback has less than half a refresh to get there, and frames that
+// take about that long make it only some of the time. The input it shows has been waiting since shortly after the
+// vsync. A frame that starts when that input arrives shows it at the same vsync, and has about twice the time.
+//
+// So while input keeps arriving, as it does during a scroll, a frame waits for the input of its refresh before it
+// starts, but for no longer than half a refresh. Input that arrives later than that goes into the next frame, which
+// starts without waiting. Without input, a frame starts as early in the refresh as it may.
+static constexpr i64 refreshes_without_input_until_frames_stop_waiting_for_it = 3;
+
+struct Refresh {
+    MonotonicTime vsync;
+    i64 period_in_nanoseconds { 0 };
+
+    // The window server takes the frames for a vsync during the first fraction of a millisecond after it. A frame
+    // that reaches it right then is shown at one refresh or the next, and which one differs from frame to frame, so
+    // no frame starts until that is over.
+    MonotonicTime earliest_frame_start() const { return vsync + AK::Duration::from_nanoseconds(period_in_nanoseconds / 8); }
+    MonotonicTime latest_frame_start_that_waits_for_input() const { return vsync + AK::Duration::from_nanoseconds(period_in_nanoseconds / 2); }
+};
+
+static Refresh refresh_one_period_ahead_of_display_link_output(CVTimeStamp const& output_time)
+{
+    // NB: Without an output time to go by, frames start with the display link's callbacks.
+    if (!(output_time.flags & kCVTimeStampHostTimeValid) || output_time.videoRefreshPeriod <= 0 || output_time.videoTimeScale <= 0)
+        return { MonotonicTime::now() };
+
+    static mach_timebase_info_data_t const timebase = [] {
+        mach_timebase_info_data_t timebase;
+        mach_timebase_info(&timebase);
+        return timebase;
+    }();
+    auto host_ticks_until_output = static_cast<i64>(output_time.hostTime) - static_cast<i64>(mach_absolute_time());
+    auto nanoseconds_until_output = host_ticks_until_output * timebase.numer / timebase.denom;
+    auto period_in_nanoseconds = 1'000'000'000 * output_time.videoRefreshPeriod / output_time.videoTimeScale;
+    return { MonotonicTime::now() + AK::Duration::from_nanoseconds(nanoseconds_until_output - period_in_nanoseconds), period_in_nanoseconds };
+}
+
 static CVReturn display_link_callback(CVDisplayLinkRef, CVTimeStamp const*, CVTimeStamp const*, CVOptionFlags, CVOptionFlags*, void* context);
 
 class DisplayLinkState final : public AtomicRefCounted<DisplayLinkState> {
@@ -162,6 +215,11 @@ public:
     }
 
     bool request_tick();
+    void did_reach_display_link_callback(CVTimeStamp const& output_time);
+    void run_on_event_loop_at(MonotonicTime, Function<void()>);
+    void did_reach_earliest_frame_start_of(Refresh const&);
+    void did_receive_input_that_next_frame_shows();
+    void start_frame(MonotonicTime frame_time);
     void stop_display_link();
     void schedule_display_link_stop_if_idle();
     void stop_display_link_if_idle();
@@ -173,9 +231,13 @@ public:
     Function<void(MonotonicTime)> tick_callback;
     Atomic<bool> invalidated { false };
     Atomic<bool> tick_requested { false };
+    Atomic<bool> display_link_starts_from_idle { false };
     Atomic<i64> most_recent_tick_time_nanoseconds { 0 };
     CVDisplayLinkRef display_link { nullptr };
     NonnullRefPtr<Core::Timer> idle_stop_timer;
+    Optional<Refresh> refresh_whose_frame_has_not_started;
+    Optional<MonotonicTime> time_input_last_arrived;
+    bool input_arrived_since_last_frame_started { false };
 
 private:
     DisplayLinkState(Core::EventLoop& event_loop, CVDisplayLinkRef display_link)
@@ -204,16 +266,123 @@ bool DisplayLinkState::request_tick()
     if (is_running)
         return true;
 
+    display_link_starts_from_idle.store(true);
 #    pragma clang diagnostic push
 #    pragma clang diagnostic ignored "-Wdeprecated-declarations"
     auto result = CVDisplayLinkStart(display_link);
 #    pragma clang diagnostic pop
 
-    if (result == kCVReturnSuccess || result == kCVReturnDisplayLinkAlreadyRunning)
+    if (result == kCVReturnSuccess)
+        return true;
+
+    display_link_starts_from_idle.store(false);
+    if (result == kCVReturnDisplayLinkAlreadyRunning)
         return true;
 
     tick_requested.store(false);
     return false;
+}
+
+void DisplayLinkState::did_reach_display_link_callback(CVTimeStamp const& output_time)
+{
+    auto refresh = refresh_one_period_ahead_of_display_link_output(output_time);
+
+    // The frame asked for while the display link was idle follows no recent frame that it could come too late after,
+    // so it starts right away. If it is quick, it is on screen a refresh sooner.
+    if (display_link_starts_from_idle.exchange(false)) {
+        auto vsync_before = refresh.vsync - AK::Duration::from_nanoseconds(refresh.period_in_nanoseconds);
+        run_on_event_loop_at(MonotonicTime::now(), [this, vsync_before] { start_frame(vsync_before); });
+    }
+    run_on_event_loop_at(refresh.earliest_frame_start(), [this, refresh] { did_reach_earliest_frame_start_of(refresh); });
+}
+
+struct CallbackForEventLoop {
+    AK_ALLOC_WITH_KMALLOC;
+
+    NonnullRefPtr<DisplayLinkState> state;
+    Function<void()> callback;
+    dispatch_source_t timer { nullptr };
+};
+
+void DisplayLinkState::run_on_event_loop_at(MonotonicTime time, Function<void()> callback)
+{
+    auto run_on_event_loop = [](void* context) {
+        auto callback_for_event_loop = adopt_own(*static_cast<CallbackForEventLoop*>(context));
+        if (auto timer = callback_for_event_loop->timer) {
+            dispatch_source_cancel(timer);
+            dispatch_release(timer);
+        }
+        // NB: The event loop's thread drops the last reference to the state, which holds a timer of that loop.
+        auto& event_loop = callback_for_event_loop->state->event_loop;
+        event_loop.deferred_invoke([state = move(callback_for_event_loop->state), callback = move(callback_for_event_loop->callback)] {
+            if (state->is_valid())
+                callback();
+        });
+    };
+
+    auto* callback_for_event_loop = new CallbackForEventLoop { *this, move(callback) };
+    auto nanoseconds_until_time = (time - MonotonicTime::now()).to_nanoseconds();
+    // NB: A timer of its own for each callback, as one may be due after the display link's next callback. The timer
+    //     is strict because a frame that starts late has less time to reach the window server.
+    auto timer = nanoseconds_until_time > 0
+        ? dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0))
+        : nullptr;
+    if (!timer) {
+        run_on_event_loop(callback_for_event_loop);
+        return;
+    }
+
+    callback_for_event_loop->timer = timer;
+    dispatch_set_context(timer, callback_for_event_loop);
+    dispatch_source_set_event_handler_f(timer, run_on_event_loop);
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, nanoseconds_until_time), DISPATCH_TIME_FOREVER, 0);
+    dispatch_resume(timer);
+}
+
+void DisplayLinkState::did_reach_earliest_frame_start_of(Refresh const& refresh)
+{
+    most_recent_tick_time_nanoseconds.store(refresh.vsync.nanoseconds());
+    refresh_whose_frame_has_not_started = refresh;
+    if (!tick_requested.load())
+        return;
+
+    auto input_keeps_arriving = time_input_last_arrived.has_value()
+        && (refresh.vsync - *time_input_last_arrived).to_nanoseconds() < refreshes_without_input_until_frames_stop_waiting_for_it * refresh.period_in_nanoseconds;
+    if (!input_keeps_arriving || input_arrived_since_last_frame_started) {
+        start_frame(refresh.vsync);
+        return;
+    }
+
+    run_on_event_loop_at(refresh.latest_frame_start_that_waits_for_input(), [this, vsync = refresh.vsync] {
+        if (refresh_whose_frame_has_not_started.has_value() && refresh_whose_frame_has_not_started->vsync == vsync)
+            start_frame(vsync);
+    });
+}
+
+void DisplayLinkState::did_receive_input_that_next_frame_shows()
+{
+    auto now = MonotonicTime::now();
+    time_input_last_arrived = now;
+    input_arrived_since_last_frame_started = true;
+    if (!refresh_whose_frame_has_not_started.has_value() || now >= refresh_whose_frame_has_not_started->latest_frame_start_that_waits_for_input())
+        return;
+
+    // NB: The Compositor is still taking the input, and a frame must not start inside of that.
+    event_loop.deferred_invoke([state = NonnullRefPtr { *this }] {
+        if (auto refresh = state->refresh_whose_frame_has_not_started; refresh.has_value())
+            state->start_frame(refresh->vsync);
+    });
+}
+
+void DisplayLinkState::start_frame(MonotonicTime frame_time)
+{
+    refresh_whose_frame_has_not_started.clear();
+    input_arrived_since_last_frame_started = false;
+    if (!consume_tick_request())
+        return;
+
+    tick_callback(frame_time);
+    schedule_display_link_stop_if_idle();
 }
 
 void DisplayLinkState::stop_display_link()
@@ -308,6 +477,11 @@ public:
         m_state->request_tick();
     }
 
+    virtual void did_receive_input_that_next_frame_shows() override
+    {
+        m_state->did_receive_input_that_next_frame_shows();
+    }
+
     virtual Optional<MonotonicTime> most_recent_tick_time(MonotonicTime now, double refresh_rate) override
     {
         if (!m_state->is_running())
@@ -328,22 +502,9 @@ private:
     NonnullRefPtr<DisplayLinkState> m_state;
 };
 
-static CVReturn display_link_callback(CVDisplayLinkRef, CVTimeStamp const*, CVTimeStamp const*, CVOptionFlags, CVOptionFlags*, void* context)
+static CVReturn display_link_callback(CVDisplayLinkRef, CVTimeStamp const*, CVTimeStamp const* output_time, CVOptionFlags, CVOptionFlags*, void* context)
 {
-    auto state = NonnullRefPtr { *static_cast<DisplayLinkState*>(context) };
-    auto frame_time = MonotonicTime::now();
-    state->most_recent_tick_time_nanoseconds.store(frame_time.nanoseconds());
-    if (!state->consume_tick_request())
-        return kCVReturnSuccess;
-
-    // NB: Sample the shared monotonic clock on the display-link thread so deferred delivery does not shift the
-    //     frame timestamp to the Compositor event-loop wakeup time.
-    state->event_loop.deferred_invoke([state = move(state), frame_time] {
-        if (!state->is_valid())
-            return;
-        state->tick_callback(frame_time);
-        state->schedule_display_link_stop_if_idle();
-    });
+    static_cast<DisplayLinkState*>(context)->did_reach_display_link_callback(*output_time);
     return kCVReturnSuccess;
 }
 

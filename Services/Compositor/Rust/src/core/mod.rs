@@ -998,6 +998,8 @@ impl CompositorCore {
     ) -> bool {
         if let Some(frame) = result.frame_to_present {
             self.request_present(context_id, &frame);
+            self.raster
+                .did_receive_input_that_next_frame_shows(self.display_of(context_id).0);
         }
         self.publish_pending_async_scroll_updates(context);
         if result.should_request_rendering_update {

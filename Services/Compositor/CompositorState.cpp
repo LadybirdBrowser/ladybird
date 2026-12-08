@@ -1625,6 +1625,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
                 return false;
             *tick_time_nanoseconds = tick_time->nanoseconds();
             return true; },
+        .did_receive_input_that_next_frame_shows = [](void* host, bool has_display_id, u64 display_id) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).did_receive_input_that_next_frame_shows(); },
         .update_video_sinks = [](void* host, void* receiver, void (*receive)(void*, ReadonlySpan<u64>)) {
             auto& state = state_of(host);
             Vector<u64> contexts_with_new_video_frames;
