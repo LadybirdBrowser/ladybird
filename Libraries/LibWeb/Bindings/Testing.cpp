@@ -28,6 +28,7 @@ bool web_bindings_has_wrapper_for_testing(HTML::EnvironmentSettingsObject&, Wrap
 bool web_bindings_has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context, Wrappable*);
 void web_bindings_define_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, Wrappable*);
 void web_bindings_define_rust_interface_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, u16 interface_name, RustInterfaceCell*);
+void web_bindings_define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
 }
 
 static ScriptResultForTesting script_result_from_abi(ScriptResultForTestingABI const& abi)
@@ -80,6 +81,11 @@ void define_global_for_testing(HTML::EnvironmentSettingsObject& settings_object,
 void define_global_for_testing(HTML::EnvironmentSettingsObject& settings_object, Utf16FlyString const& name, InterfaceName interface_name, RustInterfaceCell& cell)
 {
     web_bindings_define_rust_interface_global_for_testing(settings_object, name.raw_identity(), to_underlying(interface_name), &cell);
+}
+
+void define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject& settings_object, Utf16FlyString const& name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number)
+{
+    web_bindings_define_rtc_encoded_audio_frame_global_for_testing(settings_object, name.raw_identity(), payload, ssrc, payload_type, rtp_timestamp, sequence_number);
 }
 
 }

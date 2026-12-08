@@ -4,24 +4,31 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
+#include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
+#include <LibWeb/WebRTC/RTCEncodedVideoFrame.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 
 namespace Web::WebRTC {
 
+// What script wrote to [[writable]], as Bindings/Rust/src/web_rtc/rtc_rtp_script_transformer.rs has it.
+enum class WrittenFrameKind : u8 {
+    None = 0,
+    Audio = 1,
+    Video = 2,
+};
+
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_rtp_script_transformer.rs.
-RTCRtpScriptTransformer* web_rust_rtc_rtp_script_transformer_create(HTML::EnvironmentSettingsObject&, JSValue options);
+RTCRtpScriptTransformer* web_rust_rtc_rtp_script_transformer_create(HTML::EnvironmentSettingsObject&, HTML::SerializedTransferRecord* serialized_options);
 void web_rust_rtc_rtp_script_transformer_set_write_encoded_data_algorithm(RTCRtpScriptTransformer*, RTCRtpScriptTransformer::WriteEncodedDataAlgorithm*);
-bool web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(RTCRtpScriptTransformer*, JSValue frame);
 
 // Called by Bindings/Rust/src/web_rtc/rtc_rtp_script_transformer.rs.
-void web_rtc_rtp_script_transformer_write_encoded_data(RTCRtpScriptTransformer::WriteEncodedDataAlgorithm*, JSValue frame);
+void web_rtc_rtp_script_transformer_write_encoded_data(RTCRtpScriptTransformer::WriteEncodedDataAlgorithm*, WrittenFrameKind, Bindings::RustInterfaceCell* frame);
 }
 
-GC::Ref<RTCRtpScriptTransformer> RTCRtpScriptTransformer::create(HTML::EnvironmentSettingsObject& settings_object, JS::Value options)
+GC::Ptr<RTCRtpScriptTransformer> RTCRtpScriptTransformer::create(HTML::EnvironmentSettingsObject& settings_object, HTML::SerializedTransferRecord& serialized_options)
 {
-    return *web_rust_rtc_rtp_script_transformer_create(settings_object, JS::HostABI::value_to_abi(options));
+    return web_rust_rtc_rtp_script_transformer_create(settings_object, &serialized_options);
 }
 
 void RTCRtpScriptTransformer::set_write_encoded_data_algorithm(GC::Ptr<WriteEncodedDataAlgorithm> algorithm)
@@ -29,14 +36,27 @@ void RTCRtpScriptTransformer::set_write_encoded_data_algorithm(GC::Ptr<WriteEnco
     web_rust_rtc_rtp_script_transformer_set_write_encoded_data_algorithm(this, algorithm.ptr());
 }
 
-bool RTCRtpScriptTransformer::enqueue_encoded_frame(JS::Value frame)
+bool RTCRtpScriptTransformer::enqueue_encoded_frame(EncodedFrame const& frame)
 {
-    return web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(this, JS::HostABI::value_to_abi(frame));
+    if (frame.video.has_value())
+        return RTCEncodedVideoFrame::enqueue_encoded_frame(*this, frame);
+    return RTCEncodedAudioFrame::enqueue_encoded_frame(*this, frame);
 }
 
-void web_rtc_rtp_script_transformer_write_encoded_data(RTCRtpScriptTransformer::WriteEncodedDataAlgorithm* algorithm, JSValue frame)
+void web_rtc_rtp_script_transformer_write_encoded_data(RTCRtpScriptTransformer::WriteEncodedDataAlgorithm* algorithm, WrittenFrameKind kind, Bindings::RustInterfaceCell* frame)
 {
-    algorithm->function()(JS::HostABI::value_from_abi(frame));
+    switch (kind) {
+    case WrittenFrameKind::Audio:
+        algorithm->function()(static_cast<RTCEncodedAudioFrame&>(*frame).to_encoded_frame());
+        return;
+    case WrittenFrameKind::Video:
+        algorithm->function()(static_cast<RTCEncodedVideoFrame&>(*frame).to_encoded_frame());
+        return;
+    case WrittenFrameKind::None:
+        algorithm->function()(Error::from_string_literal("What was written is not an encoded frame"));
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 }

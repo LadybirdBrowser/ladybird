@@ -22,8 +22,9 @@ class WEB_API RTCEncodedAudioFrame final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(RTCEncodedAudioFrame, rtc_encoded_audio_frame)
 
 public:
-    // The wrapper of a frame as it enters a script transform, and the frame as it leaves one.
-    static GC::Ref<JS::Object> create_from_encoded_frame(JS::Realm&, EncodedFrame);
+    // Enqueues a new frame of the encoded frame into the readable of the transformer, as the frame enters a script
+    // transform, returning whether that succeeded, and the encoded frame of a frame as it leaves one.
+    static bool enqueue_encoded_frame(RTCRtpScriptTransformer&, EncodedFrame const&);
     ErrorOr<EncodedFrame> to_encoded_frame() const;
 };
 

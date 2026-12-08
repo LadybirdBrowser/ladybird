@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibWeb/WebRTC/RTCEncodedVideoFrame.h>
+#include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 
 namespace Web::WebRTC {
 
@@ -29,8 +28,8 @@ struct RTCEncodedVideoFramePacket {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs.
-JSObject* web_rust_rtc_encoded_video_frame_create(JS::Realm*, JSObject* data, RTCEncodedVideoFramePacket const*, size_t mime_type);
-JSObject* web_rust_rtc_encoded_video_frame_packet(RTCEncodedVideoFrame const*, RTCEncodedVideoFramePacket*);
+bool web_rust_rtc_encoded_video_frame_enqueue(RTCRtpScriptTransformer*, ReadonlyBytes payload, RTCEncodedVideoFramePacket const*, size_t mime_type);
+void web_rust_rtc_encoded_video_frame_packet(RTCEncodedVideoFrame const*, RTCEncodedVideoFramePacket*, ReadonlyBytes* data);
 }
 
 static Utf16String mime_type_of(Media::CodecID codec)
@@ -47,7 +46,7 @@ static Utf16String mime_type_of(Media::CodecID codec)
     }
 }
 
-GC::Ref<JS::Object> RTCEncodedVideoFrame::create_from_encoded_frame(JS::Realm& realm, EncodedFrame encoded_frame)
+bool RTCEncodedVideoFrame::enqueue_encoded_frame(RTCRtpScriptTransformer& transformer, EncodedFrame const& encoded_frame)
 {
     auto const& video = encoded_frame.video.value();
     auto mime_type = mime_type_of(video.codec);
@@ -63,16 +62,16 @@ GC::Ref<JS::Object> RTCEncodedVideoFrame::create_from_encoded_frame(JS::Realm& r
             .receiver_id = video.receiver_id,
         },
     };
-    auto data = JS::ArrayBuffer::create(realm, move(encoded_frame.payload));
-    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_video_frame_create(&realm, JS::HostABI::object_to_abi(data.ptr()), &packet, mime_type.raw_identity()));
+    return web_rust_rtc_encoded_video_frame_enqueue(&transformer, encoded_frame.payload.bytes(), &packet, mime_type.raw_identity());
 }
 
 ErrorOr<EncodedFrame> RTCEncodedVideoFrame::to_encoded_frame() const
 {
-    RTCEncodedVideoFramePacket packet;
-    auto& data = as<JS::ArrayBuffer>(*JS::HostABI::object_from_abi(web_rust_rtc_encoded_video_frame_packet(this, &packet)));
+    RTCEncodedVideoFramePacket packet {};
+    ReadonlyBytes data;
+    web_rust_rtc_encoded_video_frame_packet(this, &packet, &data);
     return EncodedFrame {
-        .payload = TRY(data.copy_to_byte_buffer(0, data.byte_length())),
+        .payload = TRY(ByteBuffer::copy(data)),
         .ssrc = packet.ssrc,
         .payload_type = packet.payload_type,
         .rtp_timestamp = packet.rtp_timestamp,

@@ -70,6 +70,11 @@ WEB_API bool has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context,
 // The same as define_global_for_testing(), for an object of an interface implemented in Rust.
 WEB_API void define_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16FlyString const& name, InterfaceName, RustInterfaceCell&);
 
+// Defines a property of the name on the global object of the realm of the settings object, whose value is the wrapper
+// in that realm of a new RTCEncodedAudioFrame of the payload and the fields of an RTP packet, as a frame enters a
+// script transform.
+WEB_API void define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16FlyString const& name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
+
 template<typename T>
 requires(IsBaseOf<RustInterfaceCell, T>)
 void define_global_for_testing(HTML::EnvironmentSettingsObject& settings_object, Utf16FlyString const& name, T& object)

@@ -17,8 +17,10 @@ use libjs_rust::api::{
     host_data_of, is_host_instance_of, wrappable_of,
 };
 
+use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::interface::wrap;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::wrapper::{
@@ -27,6 +29,7 @@ use crate::bindings::wrapper::{
 use crate::html::environments::{
     clean_up_after_running_script, prepare_to_run_script, realm_execution_context_of_cell,
 };
+use crate::web_rtc::rtc_encoded_audio_frame::{RTCEncodedAudioFramePacket, create_frame};
 
 /// Bindings::ScriptResultForTesting::Type.
 #[repr(u8)]
@@ -217,6 +220,32 @@ pub unsafe extern "C" fn web_bindings_define_global_for_testing(
     let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, wrappable) };
+    define_global(vm, realm, &name, wrapper);
+}
+
+/// Defines a property of the name on the global object of the realm of the settings object, whose value is the wrapper
+/// in that realm of a new RTCEncodedAudioFrame of the payload and the fields of an RTP packet, as a frame enters a
+/// script transform.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_define_rtc_encoded_audio_frame_global_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    name: LentUtf16FlyString<'_>,
+    payload: ak::Span<'_, u8>,
+    ssrc: u32,
+    payload_type: u8,
+    rtp_timestamp: u32,
+    sequence_number: u16,
+) {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    let packet = RTCEncodedAudioFramePacket {
+        ssrc,
+        payload_type,
+        rtp_timestamp,
+        sequence_number,
+    };
+    let frame = create_frame(vm, realm, payload, &packet);
+    let wrapper = wrap(&CallContext::new(vm, realm), frame);
     define_global(vm, realm, &name, wrapper);
 }
 

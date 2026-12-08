@@ -15,9 +15,14 @@ use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace,
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{
+    Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper, wrap,
+};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::structured_serialize::cpp::SerializedTransferRecord;
+use crate::html::structured_serialize::structured_deserialize_with_transfer;
+use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, WriteAlgorithm};
 use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
 use crate::streams::readable_stream::ReadableStream;
@@ -25,9 +30,26 @@ use crate::streams::readable_stream_default_controller::readable_stream_default_
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::underlying_source::ReadableStreamController;
 use crate::streams::writable_stream::WritableStream;
+use crate::web_rtc::rtc_encoded_audio_frame::RTCEncodedAudioFrame;
+use crate::web_rtc::rtc_encoded_video_frame::RTCEncodedVideoFrame;
 
 unsafe extern "C" {
-    fn web_rtc_rtp_script_transformer_write_encoded_data(algorithm: *mut c_void, frame: Value);
+    /// Hands the frame that was written to [[writable]], an RTCEncodedAudioFrame or an RTCEncodedVideoFrame as the kind
+    /// of frame says, or what else was written if the kind is none, to the WriteEncodedDataAlgorithm.
+    fn web_rtc_rtp_script_transformer_write_encoded_data(
+        algorithm: *mut c_void,
+        kind: WrittenFrameKind,
+        frame: *mut c_void,
+    );
+}
+
+/// The kinds of what script writes to [[writable]], as RTCRtpScriptTransformer.cpp has them.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum WrittenFrameKind {
+    None = 0,
+    Audio = 1,
+    Video = 2,
 }
 
 /// The steps of the TransformStream whose readable side is [[readable]], which nothing writes to.
@@ -145,14 +167,35 @@ impl RTCRtpScriptTransformer {
         // continued pipeline processing (decode, playback, or send-out for senders).
         let write_encoded_data = self.write_encoded_data.borrow().clone();
         if let Some(write_encoded_data) = write_encoded_data {
-            // SAFETY: The algorithm is a live GC::Function<void(JS::Value)>.
-            unsafe { web_rtc_rtp_script_transformer_write_encoded_data(write_encoded_data.as_ptr(), frame) };
+            let (kind, cell) = if !frame.is_object() {
+                (WrittenFrameKind::None, core::ptr::null_mut())
+            } else if let Some(audio) = implementation_if_wrapper::<RTCEncodedAudioFrame>(frame.as_object()) {
+                (WrittenFrameKind::Audio, cell_into_abi(audio))
+            } else if let Some(video) = implementation_if_wrapper::<RTCEncodedVideoFrame>(frame.as_object()) {
+                (WrittenFrameKind::Video, cell_into_abi(video))
+            } else {
+                (WrittenFrameKind::None, core::ptr::null_mut())
+            };
+            // SAFETY: The algorithm is a live WriteEncodedDataAlgorithm, and the frame is null or live.
+            unsafe { web_rtc_rtp_script_transformer_write_encoded_data(write_encoded_data.as_ptr(), kind, cell) };
         }
         create_resolved_promise(cx.vm(), self.realm, Value::UNDEFINED)
     }
 
+    /// The realm of the transformer, in which the frames that enter its script transform are created.
+    pub(crate) fn realm(&self) -> Gc<Realm> {
+        self.realm
+    }
+
+    /// Enqueues a frame from [[frameSource]], whose wrapper is created in the realm of the transformer, into
+    /// [[readable]], returning whether that did not throw.
+    pub(crate) fn enqueue_encoded_frame<T: Interface>(&self, vm: &Vm, frame: Ref<T>) -> bool {
+        let wrapper = wrap(&CallContext::new(vm, self.realm), frame);
+        self.enqueue_frame(vm, Value::from_object(wrapper)).is_ok()
+    }
+
     /// Enqueues a frame from [[frameSource]] into [[readable]].
-    fn enqueue_encoded_frame(&self, vm: &Vm, frame: Value) -> WebIdlResult<()> {
+    fn enqueue_frame(&self, vm: &Vm, frame: Value) -> WebIdlResult<()> {
         if !self.readable.is_readable() {
             return Ok(());
         }
@@ -185,22 +228,35 @@ impl RTCRtpScriptTransformer {
     }
 }
 
-/// A new RTCRtpScriptTransformer in the realm of the settings object, with the options.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_script_transformer_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    options: Value,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    cell_into_abi(RTCRtpScriptTransformer::create(&CallContext::new(vm, realm), options))
-}
-
-/// Sets [[frameSource]] to the GC::Function<void(JS::Value)>, or to nothing if it is null.
+/// A new RTCRtpScriptTransformer in the realm of the settings object, whose options are the result of deserializing
+/// the serialized options, which C++ lends, in that realm, or null if that throws.
 ///
 /// # Safety
 ///
-/// `algorithm` must be null or a live GC::Function<void(JS::Value)>.
+/// `serialized_options` must be a record that C++ lends.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_rtc_rtp_script_transformer_create(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    serialized_options: *mut c_void,
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
+    let cx = CallContext::new(vm, realm);
+    // SAFETY: The caller lends the record.
+    let record = TransferRecord::from_cpp(vm, unsafe { SerializedTransferRecord::from_raw(serialized_options) });
+    let deserialized = structured_deserialize_with_transfer(&cx, record).map(|record| record.deserialized);
+    TransferRecord::discard(record);
+    match deserialized {
+        Ok(options) => cell_into_abi(RTCRtpScriptTransformer::create(&cx, options)),
+        Err(_) => core::ptr::null_mut(),
+    }
+}
+
+/// Sets [[frameSource]] to the WriteEncodedDataAlgorithm, or to nothing if it is null.
+///
+/// # Safety
+///
+/// `algorithm` must be null or a live WriteEncodedDataAlgorithm.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_rtp_script_transformer_set_write_encoded_data_algorithm(
     transformer: &InterfaceCell,
@@ -213,17 +269,4 @@ pub unsafe extern "C" fn web_rust_rtc_rtp_script_transformer_set_write_encoded_d
         .implementation::<RTCRtpScriptTransformer>()
         .write_encoded_data
         .borrow_mut(vm) = algorithm;
-}
-
-/// Enqueues the frame into [[readable]], returning whether that did not throw.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(
-    transformer: &InterfaceCell,
-    frame: Value,
-) -> bool {
-    let vm = Vm::of_this_thread();
-    transformer
-        .implementation::<RTCRtpScriptTransformer>()
-        .enqueue_encoded_frame(vm, frame)
-        .is_ok()
 }
