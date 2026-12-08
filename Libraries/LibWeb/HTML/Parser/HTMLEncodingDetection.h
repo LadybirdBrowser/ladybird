@@ -8,18 +8,12 @@
 #pragma once
 
 #include <AK/ByteString.h>
-#include <AK/Noncopyable.h>
 #include <AK/Optional.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/Parser/RustFFI.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
-
-namespace Web::HTML::Parser {
-
-struct EncodingDeclarationPrescan;
-
-}
 
 namespace Web::HTML {
 
@@ -39,46 +33,27 @@ Optional<StringView> run_prescan_byte_stream_algorithm(ReadonlyBytes input);
 Optional<StringView> run_bom_sniff(ReadonlyBytes input);
 Optional<StringView> get_an_xml_encoding(ReadonlyBytes input);
 
-// Finds a document's encoding declaration by tokenizing its bytes as the HTML parser will: the prescan proposed in
-// https://github.com/whatwg/html/issues/6962. It looks through the first 1024 bytes, and past them for as long as the
-// document's head can still hold a declaration.
-class EncodingDeclarationPrescan {
-    AK_MAKE_NONCOPYABLE(EncodingDeclarationPrescan);
-    AK_MAKE_NONMOVABLE(EncodingDeclarationPrescan);
-    AK_ALLOC_WITH_KMALLOC;
-
-public:
-    explicit EncodingDeclarationPrescan(bool scripting_enabled);
-    ~EncodingDeclarationPrescan();
-
-    enum class Result : u8 {
-        NeedMoreInput,
-        Found,
-        NotFound,
-    };
-
-    // Scans the bytes that arrived since the last call.
-    Result scan(ReadonlyBytes, bool input_complete);
-
-    // The encoding the declaration names, once scan() has found one.
-    StringView encoding() const { return m_encoding.value(); }
-
-private:
-    Parser::EncodingDeclarationPrescan* m_prescan { nullptr };
-    Optional<StringView> m_encoding;
-};
-
+// What the encoding sniffing algorithm needs to know of a document and its response, for the Rust code that runs it.
 // NB: A document that is being loaded by a navigation has no node navigable until it is activated, which can happen
 //     after its parser starts. Pass the container document of the navigable that the document is being loaded into as
 //     loading_container_document in that case.
+class EncodingSniffingFacts {
+public:
+    EncodingSniffingFacts(DOM::Document&, Optional<MimeSniff::MimeType> const&, GC::Ptr<DOM::Document> loading_container_document);
+
+    // The facts, and the bytes to sniff, as the Rust code takes them. They point into this.
+    Parser::RustFfiEncodingSniffingInput for_input(ReadonlyBytes) const;
+
+private:
+    bool m_scripting_enabled { false };
+    bool m_is_file_url { false };
+    ByteString m_transport_layer_charset;
+    ByteString m_container_document_encoding;
+    ByteString m_domain;
+};
+
+// NB: See EncodingSniffingFacts for loading_container_document.
 EncodingSniffingResult run_encoding_sniffing_algorithm(DOM::Document&, ReadonlyBytes input,
     Optional<MimeSniff::MimeType> maybe_mime_type = {}, GC::Ptr<DOM::Document> loading_container_document = {});
-
-// The steps of the encoding sniffing algorithm before its prescan looks for a declaration: the BOM, the transport layer,
-// and the prescan's check for a UTF-16 XML declaration.
-Optional<EncodingSniffingResult> sniff_encoding_before_prescan(ReadonlyBytes input, Optional<MimeSniff::MimeType> const&);
-
-// The steps of the encoding sniffing algorithm after its prescan, for when the prescan finds no declaration.
-EncodingSniffingResult sniff_encoding_after_prescan(DOM::Document&, ReadonlyBytes input, GC::Ptr<DOM::Document> loading_container_document);
 
 }

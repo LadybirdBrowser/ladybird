@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
-#include <AK/StringView.h>
-#include <AK/Time.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
@@ -16,18 +13,32 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/IncrementalDocumentParser.h>
+#include <LibWeb/HTML/Parser/RustUtf16View.h>
 
 namespace Web::HTML {
 
-GC_DEFINE_ALLOCATOR(IncrementalDocumentParser);
+namespace Parser {
 
-static Utf16String utf16_string_from_standardized_encoding_label(StringView label)
-{
-    return Utf16String::from_ascii_without_validation(label.bytes());
+extern "C" {
+
+// Defined in Rust/src/incremental_document_parser.rs.
+IncrementalDocumentParser* rust_html_incremental_document_parser_create(HTML::IncrementalDocumentParser*);
+void rust_html_incremental_document_parser_destroy(IncrementalDocumentParser*);
+void rust_html_incremental_document_parser_process_sniff_bytes(IncrementalDocumentParser*, ReadonlyBytes);
+void rust_html_incremental_document_parser_process_body_chunk(IncrementalDocumentParser*, ReadonlyBytes);
+void rust_html_incremental_document_parser_process_end_of_body(IncrementalDocumentParser*);
+void rust_html_incremental_document_parser_process_body_error(IncrementalDocumentParser*, ReadonlyBytes sniff_bytes);
+void rust_html_incremental_document_parser_run_task_to_feed_parser(IncrementalDocumentParser*);
+void rust_html_incremental_document_parser_feed_parser(IncrementalDocumentParser*);
+void rust_html_incremental_document_parser_run_deferred_start(IncrementalDocumentParser*);
+bool rust_html_incremental_document_parser_change_encoding(IncrementalDocumentParser*, ReadonlyBytes encoding_name);
+void rust_html_incremental_document_parser_parsing_complete(IncrementalDocumentParser*);
 }
+
+}
+
+GC_DEFINE_ALLOCATOR(IncrementalDocumentParser);
 
 GC::Ref<IncrementalDocumentParser> IncrementalDocumentParser::create(GC::Ref<DOM::Document> document, Fetch::Infrastructure::ResponseView const& response, GC::Ptr<DOM::Document> container_document)
 {
@@ -39,9 +50,17 @@ IncrementalDocumentParser::IncrementalDocumentParser(GC::Ref<DOM::Document> docu
     , m_container_document(container_document)
     , m_body(response.body())
     , m_url(response.url().value())
-    , m_mime_type(Fetch::Infrastructure::extract_mime_type(response.header_list()))
     , m_response_header_list(response.header_list())
+    , m_mime_type(Fetch::Infrastructure::extract_mime_type(response.header_list()))
+    , m_rust_parser(Parser::rust_html_incremental_document_parser_create(this))
 {
+}
+
+void IncrementalDocumentParser::finalize()
+{
+    Base::finalize();
+    Parser::rust_html_incremental_document_parser_destroy(m_rust_parser);
+    m_rust_parser = nullptr;
 }
 
 void IncrementalDocumentParser::visit_edges(Cell::Visitor& visitor)
@@ -62,10 +81,10 @@ void IncrementalDocumentParser::start()
     //
     // FIXME: The spec allows starting the parse after 500 ms or 1024 bytes, whichever comes first.
     // We only honor the byte threshold.
-    auto parser = GC::Ref { *this };
-    m_body->wait_for_sniff_bytes(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, Web::Fetch::Infrastructure::Body::SniffBytes sniff_bytes) {
+    m_body->wait_for_sniff_bytes(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& parser, Fetch::Infrastructure::Body::SniffBytes sniff_bytes) {
         // A failed response initializes the parser too.
-        parser->initialize_parser(sniff_bytes.bytes);
+        if (!parser->m_parser)
+            Parser::rust_html_incremental_document_parser_process_sniff_bytes(parser->m_rust_parser, sniff_bytes.bytes);
     }));
 }
 
@@ -76,79 +95,26 @@ void IncrementalDocumentParser::set_allow_declarative_shadow_roots(HTMLParser::A
         m_parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots);
 }
 
-void IncrementalDocumentParser::initialize_parser(ReadonlyBytes sniff_bytes)
+void IncrementalDocumentParser::create_html_parser()
 {
-    if (m_parser)
-        return;
-
     m_document->set_url(m_url);
-
-    // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence is
-    // set along with its encoding.
     m_parser = HTMLParser::create_with_open_input_stream(m_document, EncodingConfidence::Tentative);
-    m_parser->set_change_encoding_callback(GC::create_function(GC::Heap::the(), GC::captures(*this), [](IncrementalDocumentParser& self, StringView encoding) {
-        auto result = self.change_encoding(encoding);
-        if (result.is_error()) {
-            self.release_encoding_change_buffers();
-            return false;
-        }
-        return result.release_value();
+    m_parser->set_change_encoding_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self, StringView encoding) {
+        return Parser::rust_html_incremental_document_parser_change_encoding(self->m_rust_parser, encoding.bytes());
     }));
-    m_parser->set_parsing_complete_callback(GC::create_function(GC::Heap::the(), GC::captures(*this), [](IncrementalDocumentParser& self) {
-        self.release_encoding_change_buffers();
+    m_parser->set_parsing_complete_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self) {
+        Parser::rust_html_incremental_document_parser_parsing_complete(self->m_rust_parser);
     }));
-    m_parser->set_ready_for_more_input_callback(GC::create_function(GC::Heap::the(), GC::captures(*this), [](IncrementalDocumentParser& self) {
-        self.feed_parser();
+    m_parser->set_ready_for_more_input_callback(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& self) {
+        Parser::rust_html_incremental_document_parser_feed_parser(self->m_rust_parser);
     }));
     m_parser->set_allow_declarative_shadow_roots(m_allow_declarative_shadow_roots);
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#parsing-with-a-known-character-encoding
-    // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
-    if (m_document->has_encoding()) {
-        set_encoding(m_document->encoding()->to_byte_string(), EncodingConfidence::Certain);
-    } else if (auto result = sniff_encoding_before_prescan(sniff_bytes, m_mime_type); result.has_value()) {
-        set_encoding(result->encoding, result->confidence);
-    } else {
-        // The prescan can need bytes past the ones for sniffing, as far as the end of the head, so it reads them as
-        // they arrive, and the parser gets them once it's done.
-        m_sniff_bytes = MUST(ByteBuffer::copy(sniff_bytes));
-        m_prescan = make<EncodingDeclarationPrescan>(m_document->is_scripting_enabled());
-    }
-
-    start_incremental_read();
 }
 
-void IncrementalDocumentParser::continue_prescan(bool input_complete)
+Parser::RustFfiEncodingSniffingInput IncrementalDocumentParser::document_facts()
 {
-    auto new_bytes = m_input_bytes.span().slice(m_prescanned_byte_count);
-    m_prescanned_byte_count = m_input_bytes.size();
-
-    auto result = m_prescan->scan(new_bytes, input_complete);
-    if (result == EncodingDeclarationPrescan::Result::NeedMoreInput)
-        return;
-
-    auto [encoding, confidence] = result == EncodingDeclarationPrescan::Result::Found
-        ? EncodingSniffingResult { ByteString { m_prescan->encoding() }, EncodingConfidence::Tentative }
-        : sniff_encoding_after_prescan(m_document, m_sniff_bytes, m_container_document);
-    m_prescan = nullptr;
-    m_sniff_bytes = {};
-    set_encoding(encoding, confidence);
-}
-
-void IncrementalDocumentParser::set_encoding(StringView encoding, EncodingConfidence encoding_confidence)
-{
-    auto standardized_encoding = TextCodec::get_standardized_encoding(encoding);
-    VERIFY(standardized_encoding.has_value());
-    dbgln_if(HTML_PARSER_DEBUG, "The incremental HTML parser selected encoding '{}'", standardized_encoding.value());
-
-    m_decoder = make<TextCodec::StreamingDecoder>(standardized_encoding.value(), TextCodec::IgnoreBOM::No, TextCodec::ErrorMode::Replacement);
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
-    // The document's character encoding must immediately be set to the value returned from this
-    // algorithm, at the same time as the user agent uses the returned value to select the decoder
-    // to use for the input byte stream.
-    m_document->set_encoding(utf16_string_from_standardized_encoding_label(standardized_encoding.value()));
-    m_parser->set_encoding_confidence({}, encoding_confidence);
+    m_document_facts = EncodingSniffingFacts { m_document, m_mime_type, m_container_document };
+    return m_document_facts->for_input({});
 }
 
 void IncrementalDocumentParser::start_incremental_read()
@@ -157,336 +123,179 @@ void IncrementalDocumentParser::start_incremental_read()
     m_body->incrementally_read(
         m_document->relevant_settings_object(),
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, ByteBuffer bytes) {
-            parser->process_body_chunk(move(bytes));
+            Parser::rust_html_incremental_document_parser_process_body_chunk(parser->m_rust_parser, bytes);
         }),
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
-            parser->process_end_of_body();
+            Parser::rust_html_incremental_document_parser_process_end_of_body(parser->m_rust_parser);
         }),
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, Streams::StreamError) {
-            parser->process_body_error();
+            ReadonlyBytes sniff_bytes;
+            if (parser->m_body)
+                sniff_bytes = parser->m_body->sniff_bytes_if_available()->bytes;
+            Parser::rust_html_incremental_document_parser_process_body_error(parser->m_rust_parser, sniff_bytes);
         }),
         GC::Ref { m_document->relevant_settings_object() });
 }
 
-bool IncrementalDocumentParser::should_continue() const
-{
-    return m_parser && !m_parser->aborted();
-}
-
-ReadonlyBytes IncrementalDocumentParser::decoded_input_bytes() const
-{
-    return m_input_bytes.span().slice(0, m_decoded_byte_count);
-}
-
-ReadonlyBytes IncrementalDocumentParser::undecoded_input_bytes() const
-{
-    return m_input_bytes.span().slice(m_decoded_byte_count);
-}
-
-// pump() runs the tokenizer to the end of its input, so the only reasons decoded characters can be left unconsumed
-// are the parser waiting for scripts to be allowed to run and the parser being paused on a parser-blocking script.
-bool IncrementalDocumentParser::tokenizer_will_consume_input_immediately() const
-{
-    return m_document->ready_to_run_scripts() && !m_parser->is_paused();
-}
-
-void IncrementalDocumentParser::append_decoded(Utf16View decoded)
-{
-    m_source.append(decoded);
-    m_parser->append_to_input_stream(decoded);
-}
-
-void IncrementalDocumentParser::process_body_chunk(ByteBuffer bytes)
-{
-    if (!should_continue()) {
-        discard_input_bytes();
-        return;
-    }
-
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-html
-    // Each task that the networking task source places on the task queue while fetching runs must
-    // fill the parser's input byte stream with the fetched bytes and cause the HTML parser to
-    // perform the appropriate processing of the input stream.
-    if (m_input_bytes.is_empty())
-        m_input_bytes = move(bytes);
-    else
-        m_input_bytes.append(bytes);
-
-    if (m_prescan)
-        continue_prescan(false);
-    if (!m_has_queued_task_to_feed_parser)
-        feed_parser();
-    process_link_headers_after_first_task();
-}
-
-void IncrementalDocumentParser::process_link_headers_after_first_task()
-{
-    if (!m_response_header_list)
-        return;
-
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-html
-    // The first task that the networking task source places on the task queue while fetching runs must process link
-    // headers given document, navigationParams's response, and "media", after the task has been processed by the HTML
-    // parser.
-    auto response_header_list = m_response_header_list.release_nonnull();
-    HTMLLinkElement::process_link_headers(m_document, response_header_list, m_url, HTMLLinkElement::LinkHeaderPhase::Media);
-}
-
-static size_t encoding_independent_prefix_length(ReadonlyBytes bytes)
-{
-    size_t length = 0;
-    while (length < bytes.size()) {
-        // Non-ASCII bytes may have different Unicode interpretations in different encodings. ESC is also
-        // encoding-sensitive because it can change the state of an ISO-2022-JP decoder, affecting how
-        // subsequent ASCII-range bytes are interpreted.
-        auto byte = bytes[length];
-        if (!is_ascii(byte) || byte == 0x1B)
-            break;
-
-        ++length;
-    }
-    return length;
-}
-
 void IncrementalDocumentParser::queue_task_to_feed_parser()
 {
-    // NB: A parser that was blocked may ask for more input while this task is queued, and that task goes on from there.
-    if (m_has_queued_task_to_feed_parser)
-        return;
-    ++m_times_yielded_to_event_loop;
-    m_has_queued_task_to_feed_parser = true;
     queue_global_task(Task::Source::Networking, m_document->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& parser) {
-        parser->m_has_queued_task_to_feed_parser = false;
-        parser->feed_parser();
+        Parser::rust_html_incremental_document_parser_run_task_to_feed_parser(parser->m_rust_parser);
     }));
-}
-
-void IncrementalDocumentParser::feed_parser()
-{
-    // The parser gets no bytes until the prescan has found their encoding.
-    if (m_prescan)
-        return;
-
-    // NB: A document that arrives faster than we can parse it would otherwise keep the event loop for as long as that
-    //     takes. The first slices are short, so that the first rendering update has little to lay out. After those,
-    //     longer slices spare us laying out a document over and over while it is still growing.
-    static constexpr size_t maximum_bytes_to_process_at_once = 16 * KiB;
-    static constexpr auto first_slices_time_budget = AK::Duration::from_milliseconds(10);
-    static constexpr auto later_slices_time_budget = AK::Duration::from_milliseconds(500);
-    static constexpr u32 number_of_first_slices = 6;
-    auto const deadline = MonotonicTime::now() + (m_times_yielded_to_event_loop < number_of_first_slices ? first_slices_time_budget : later_slices_time_budget);
-
-    while (!undecoded_input_bytes().is_empty()) {
-        if (!should_continue()) {
-            discard_input_bytes();
-            return;
-        }
-
-        auto undecoded_bytes = undecoded_input_bytes();
-        auto length_to_decode = undecoded_bytes.size();
-
-        if (m_parser->encoding_confidence() == EncodingConfidence::Tentative) {
-            auto current_encoding = TextCodec::get_standardized_encoding(m_document->encoding().value());
-            VERIFY(current_encoding.has_value());
-
-            // Every byte of a UTF-16 stream is encoding-sensitive, and step 1 of the change-the-encoding algorithm
-            // refuses to move away from UTF-16BE/LE anyway, so there is no declaration left to hold bytes for.
-            if (!current_encoding->is_one_of_ignoring_ascii_case("UTF-16BE"sv, "UTF-16LE"sv)) {
-                // Only the bytes this round can decode need checking, so a large body isn't checked again from the
-                // start of what's left each round.
-                auto prefix_length = encoding_independent_prefix_length(undecoded_bytes.trim(maximum_bytes_to_process_at_once));
-
-                // Step 5 of the change-the-encoding algorithm only swaps the decoder for bytes that read the same
-                // in both encodings, so converting an encoding-sensitive byte commits any declaration behind it to
-                // the step 6 restart we do not implement. Holding them until the tokenizer catches up rules one out.
-                if (prefix_length == 0 && !tokenizer_will_consume_input_immediately()) {
-                    // Nothing is decoded this round, so pump() cannot arm the wake-up that brings us back. A parser
-                    // paused on a script has the resume hook; one that cannot run scripts yet needs this.
-                    if (!m_document->ready_to_run_scripts())
-                        register_deferred_start();
-                    return;
-                }
-
-                if (prefix_length > 0)
-                    length_to_decode = prefix_length;
-            }
-        }
-
-        decode_and_process(min(length_to_decode, maximum_bytes_to_process_at_once));
-
-        if (!undecoded_input_bytes().is_empty() && MonotonicTime::now() >= deadline) {
-            queue_task_to_feed_parser();
-            return;
-        }
-    }
-
-    if (!should_continue() || m_parser->encoding_confidence() != EncodingConfidence::Tentative)
-        release_encoding_change_buffers();
-
-    if (m_body_is_exhausted)
-        finish_body();
-}
-
-void IncrementalDocumentParser::process_end_of_body()
-{
-    // The body's stream lives in the realm of the document that started this navigation, and this parser stays attached
-    // to the new document until its load event. So, drop the body as soon as it's exhausted — rather than keeping the
-    // previous document alive until the new one has finished loading. Blink, WebKit, and Gecko all do this too.
-    m_body = nullptr;
-    m_body_is_exhausted = true;
-    if (m_parser)
-        m_parser->did_exhaust_streaming_body({});
-
-    if (!should_continue()) {
-        discard_input_bytes();
-        return;
-    }
-
-    if (m_prescan)
-        continue_prescan(true);
-
-    // Bytes held back for a still-possible encoding declaration are fed first; the implied EOF character waits for
-    // them in finish_body().
-    if (!m_has_queued_task_to_feed_parser)
-        feed_parser();
-    process_link_headers_after_first_task();
-}
-
-void IncrementalDocumentParser::finish_body()
-{
-    if (m_processed_implied_eof)
-        return;
-    if (!should_continue())
-        return;
-
-    VERIFY(m_body_is_exhausted);
-    VERIFY(undecoded_input_bytes().is_empty());
-
-    auto decoded = m_decoder->decode({}, TextCodec::Flush::Yes).release_value_but_fixme_should_propagate_errors();
-    append_decoded(decoded);
-
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-html
-    // When no more bytes are available, have the parser process the implied EOF character.
-    m_document->set_source(m_source.to_string());
-    m_processed_implied_eof = true;
-    m_parser->close_input_stream();
-    pump();
-
-    if (!should_continue())
-        release_encoding_change_buffers();
-}
-
-ErrorOr<bool> IncrementalDocumentParser::change_encoding(StringView new_encoding)
-{
-    // If all bytes converted so far have the same interpretation in the new encoding, retain the replacement
-    // streaming decoder after feeding it those bytes. Feeding the prefix both performs the required comparison and
-    // restores any decoder state needed to continue at the current byte position.
-    auto decoder = make<TextCodec::StreamingDecoder>(new_encoding, TextCodec::IgnoreBOM::No, TextCodec::ErrorMode::Replacement);
-
-    Utf16StringBuilder builder;
-    builder.append(TRY(decoder->decode(decoded_input_bytes())));
-    if (m_processed_implied_eof)
-        builder.append(TRY(decoder->decode({}, TextCodec::Flush::Yes)));
-    auto redecoded_source = builder.to_string();
-
-    auto document_source = m_processed_implied_eof ? m_document->source() : Utf16String {};
-    auto current_source = m_processed_implied_eof ? document_source.utf16_view() : m_source.view();
-    if (!redecoded_source.starts_with(current_source)
-        || (m_processed_implied_eof && redecoded_source.length_in_code_units() != current_source.length_in_code_units())) {
-        // FIXME: A mismatch requires restarting the navigation with the new encoding, as described by step 6 of the
-        //        change-the-encoding algorithm.
-        release_encoding_change_buffers();
-        return false;
-    }
-
-    auto additionally_decoded_source = redecoded_source.utf16_view().substring_view(current_source.length_in_code_units());
-    if (!additionally_decoded_source.is_empty()) {
-        VERIFY(!m_processed_implied_eof);
-        append_decoded(additionally_decoded_source);
-    }
-
-    m_decoder = move(decoder);
-    release_encoding_change_buffers();
-    return true;
-}
-
-void IncrementalDocumentParser::decode_and_process(size_t length)
-{
-    auto undecoded_bytes = undecoded_input_bytes();
-    VERIFY(length <= undecoded_bytes.size());
-
-    auto decoded = m_decoder->decode(undecoded_bytes.trim(length)).release_value_but_fixme_should_propagate_errors();
-
-    // Count the bytes as converted before running the parser: a script it runs can deliver another body chunk, and
-    // feed_parser() would otherwise convert these a second time.
-    m_decoded_byte_count += length;
-
-    append_decoded(decoded);
-    pump();
-}
-
-void IncrementalDocumentParser::release_encoding_change_buffers()
-{
-    // Only bytes the decoder has yet to convert are still needed; the rest were kept solely to compare decoders.
-    auto undecoded_bytes = undecoded_input_bytes();
-    auto undecoded_size = undecoded_bytes.size();
-    undecoded_bytes.copy_to(m_input_bytes.span());
-    m_input_bytes.resize(undecoded_size);
-    m_decoded_byte_count = 0;
-}
-
-void IncrementalDocumentParser::discard_input_bytes()
-{
-    m_input_bytes.clear();
-    m_decoded_byte_count = 0;
-}
-
-void IncrementalDocumentParser::process_body_error()
-{
-    // An errored stream drops the bytes nobody has read, so a parser that got none has only the resource header.
-    if (should_continue() && m_input_bytes.is_empty() && m_source.is_empty())
-        m_input_bytes = MUST(ByteBuffer::copy(m_body->sniff_bytes_if_available()->bytes));
-
-    dbgln("FIXME: Load html page with an error if incremental read of body failed.");
-    process_end_of_body();
 }
 
 void IncrementalDocumentParser::register_deferred_start()
 {
     if (m_document->has_deferred_parser_start())
         return;
-
-    auto parser = GC::Ref { *this };
-    m_document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
-        parser->pump();
-
-        // The tokenizer can consume input again, so hand over any bytes withheld while it could not.
-        parser->feed_parser();
+    m_document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& parser) {
+        Parser::rust_html_incremental_document_parser_run_deferred_start(parser->m_rust_parser);
     }));
 }
 
-void IncrementalDocumentParser::pump()
+void IncrementalDocumentParser::set_encoding(StringView encoding, EncodingConfidence confidence)
 {
-    if (!should_continue())
-        return;
+    m_document->set_encoding(Utf16String::from_ascii_without_validation(encoding.bytes()));
+    m_parser->set_encoding_confidence({}, confidence);
+}
 
-    if (!m_document->ready_to_run_scripts()) {
-        register_deferred_start();
-        return;
-    }
+void IncrementalDocumentParser::did_exhaust_body()
+{
+    m_body = nullptr;
+    if (m_parser)
+        m_parser->did_exhaust_streaming_body({});
+}
 
-    if (m_parser->stopped())
-        return;
+void IncrementalDocumentParser::process_link_headers()
+{
+    if (auto response_header_list = move(m_response_header_list))
+        HTMLLinkElement::process_link_headers(m_document, *response_header_list, m_url, HTMLLinkElement::LinkHeaderPhase::Media);
+}
 
-    if (m_parser->is_input_stream_closed()) {
-        m_parser->run_until_completion();
-        return;
-    }
+extern "C" {
 
-    if (m_parser->is_paused())
-        return;
+// Called by Rust/src/incremental_document_parser.rs.
+void web_html_incremental_document_parser_create_html_parser(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_document_encoding(IncrementalDocumentParser&, ReadonlyBytes*);
+void web_html_incremental_document_parser_document_facts(IncrementalDocumentParser&, Parser::RustFfiEncodingSniffingInput*);
+void web_html_incremental_document_parser_set_encoding(IncrementalDocumentParser&, u8 const*, size_t, bool);
+void web_html_incremental_document_parser_start_incremental_read(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_parser_is_active(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_encoding_is_tentative(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_ready_to_run_scripts(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_parser_is_paused(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_parser_is_stopped(IncrementalDocumentParser&);
+bool web_html_incremental_document_parser_input_stream_is_closed(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_append_to_input_stream(IncrementalDocumentParser&, RustFfiHtmlUtf16View);
+void web_html_incremental_document_parser_close_input_stream(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_run_parser(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_run_parser_until_completion(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_set_document_source(IncrementalDocumentParser&, RustFfiHtmlUtf16View);
+void web_html_incremental_document_parser_queue_task_to_feed_parser(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_register_deferred_start(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_did_exhaust_body(IncrementalDocumentParser&);
+void web_html_incremental_document_parser_process_link_headers(IncrementalDocumentParser&);
 
-    m_parser->run();
+void web_html_incremental_document_parser_create_html_parser(IncrementalDocumentParser& parser)
+{
+    parser.create_html_parser();
+}
+
+void web_html_incremental_document_parser_document_encoding(IncrementalDocumentParser& parser, ReadonlyBytes* encoding)
+{
+    auto& document = parser.document();
+    *encoding = document.has_encoding() ? TextCodec::get_standardized_encoding(document.encoding().value()).value().bytes() : ReadonlyBytes {};
+}
+
+void web_html_incremental_document_parser_document_facts(IncrementalDocumentParser& parser, Parser::RustFfiEncodingSniffingInput* facts)
+{
+    *facts = parser.document_facts();
+}
+
+void web_html_incremental_document_parser_set_encoding(IncrementalDocumentParser& parser, u8 const* encoding_name, size_t encoding_name_length, bool certain)
+{
+    parser.set_encoding({ encoding_name, encoding_name_length }, certain ? EncodingConfidence::Certain : EncodingConfidence::Tentative);
+}
+
+void web_html_incremental_document_parser_start_incremental_read(IncrementalDocumentParser& parser)
+{
+    parser.start_incremental_read();
+}
+
+bool web_html_incremental_document_parser_parser_is_active(IncrementalDocumentParser& parser)
+{
+    return parser.parser() && !parser.parser()->aborted();
+}
+
+bool web_html_incremental_document_parser_encoding_is_tentative(IncrementalDocumentParser& parser)
+{
+    return parser.parser()->encoding_confidence() == EncodingConfidence::Tentative;
+}
+
+bool web_html_incremental_document_parser_ready_to_run_scripts(IncrementalDocumentParser& parser)
+{
+    return parser.document().ready_to_run_scripts();
+}
+
+bool web_html_incremental_document_parser_parser_is_paused(IncrementalDocumentParser& parser)
+{
+    return parser.parser()->is_paused();
+}
+
+bool web_html_incremental_document_parser_parser_is_stopped(IncrementalDocumentParser& parser)
+{
+    return parser.parser()->stopped();
+}
+
+bool web_html_incremental_document_parser_input_stream_is_closed(IncrementalDocumentParser& parser)
+{
+    return parser.parser()->is_input_stream_closed();
+}
+
+void web_html_incremental_document_parser_append_to_input_stream(IncrementalDocumentParser& parser, RustFfiHtmlUtf16View input)
+{
+    parser.parser()->append_to_input_stream(utf16_view_from_ffi(input));
+}
+
+void web_html_incremental_document_parser_close_input_stream(IncrementalDocumentParser& parser)
+{
+    parser.parser()->close_input_stream();
+}
+
+void web_html_incremental_document_parser_run_parser(IncrementalDocumentParser& parser)
+{
+    parser.parser()->run();
+}
+
+void web_html_incremental_document_parser_run_parser_until_completion(IncrementalDocumentParser& parser)
+{
+    parser.parser()->run_until_completion();
+}
+
+void web_html_incremental_document_parser_set_document_source(IncrementalDocumentParser& parser, RustFfiHtmlUtf16View source)
+{
+    parser.document().set_source(Utf16String::from_utf16(utf16_view_from_ffi(source)));
+}
+
+void web_html_incremental_document_parser_queue_task_to_feed_parser(IncrementalDocumentParser& parser)
+{
+    parser.queue_task_to_feed_parser();
+}
+
+void web_html_incremental_document_parser_register_deferred_start(IncrementalDocumentParser& parser)
+{
+    parser.register_deferred_start();
+}
+
+void web_html_incremental_document_parser_did_exhaust_body(IncrementalDocumentParser& parser)
+{
+    parser.did_exhaust_body();
+}
+
+void web_html_incremental_document_parser_process_link_headers(IncrementalDocumentParser& parser)
+{
+    parser.process_link_headers();
+}
 }
 
 }

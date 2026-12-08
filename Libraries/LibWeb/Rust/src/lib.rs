@@ -28,6 +28,8 @@ mod gc_test_stubs;
 #[cfg(test)]
 mod gfx_test_stubs;
 pub(crate) mod heap_size;
+#[cfg(not(test))]
+pub mod incremental_document_parser;
 #[cfg(test)]
 mod url_test_stubs;
 pub(crate) use libcompositing_rust::fast_hash;
