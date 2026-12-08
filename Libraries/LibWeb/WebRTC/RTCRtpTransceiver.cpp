@@ -36,7 +36,7 @@ RTCRtpTransceiver::RTCRtpTransceiver(RTCPeerConnection& connection, GC::Ref<RTCR
 
 RTCRtpTransceiver::~RTCRtpTransceiver() = default;
 
-void RTCRtpTransceiver::visit_edges(JS::Cell::Visitor& visitor)
+void RTCRtpTransceiver::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_connection);

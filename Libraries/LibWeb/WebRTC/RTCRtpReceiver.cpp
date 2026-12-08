@@ -111,7 +111,7 @@ void RTCRtpReceiver::set_associated_remote_streams(Vector<GC::Ref<MediaCapture::
     m_associated_remote_streams = move(streams);
 }
 
-void RTCRtpReceiver::visit_edges(JS::Cell::Visitor& visitor)
+void RTCRtpReceiver::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_track);

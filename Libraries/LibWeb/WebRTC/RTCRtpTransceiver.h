@@ -54,7 +54,7 @@ public:
 
 private:
     explicit RTCRtpTransceiver(RTCPeerConnection&, GC::Ref<RTCRtpSender>, GC::Ref<RTCRtpReceiver>, Bindings::RTCRtpTransceiverDirection, Bindings::MediaStreamTrackKind);
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(Cell::Visitor&) override;
 
     // [[Connection]]
     GC::Ref<RTCPeerConnection> m_connection;

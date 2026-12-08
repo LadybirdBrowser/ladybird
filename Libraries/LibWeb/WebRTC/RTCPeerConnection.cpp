@@ -230,7 +230,7 @@ HTML::EnvironmentSettingsObject& RTCPeerConnection::relevant_settings_object() c
     return HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
 }
 
-void RTCPeerConnection::visit_edges(JS::Cell::Visitor& visitor)
+void RTCPeerConnection::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_global_object);
