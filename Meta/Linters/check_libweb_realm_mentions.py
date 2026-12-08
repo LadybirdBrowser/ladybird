@@ -40,11 +40,6 @@ ALLOWED_REALM_MENTIONS = {
         0,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
-    "HTML": (
-        2,
-        4,
-        "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm",
-    ),
 }
 
 

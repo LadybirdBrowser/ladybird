@@ -480,11 +480,6 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
     }
 }
 
-static GC::Ref<JS::Object> wrap_image_bitmap(JS::Realm& realm, GC::Ref<Web::HTML::ImageBitmap> image_bitmap)
-{
-    return wrap_for_testing(test_settings_of(realm), realm, *image_bitmap);
-}
-
 static GC::Ref<Web::HTML::ImageBitmap> create_image_bitmap(NonnullRefPtr<Gfx::Bitmap> bitmap)
 {
     return Web::HTML::ImageBitmap::create(move(bitmap));
@@ -494,24 +489,45 @@ static GC::Ref<Web::HTML::ImageBitmap> create_image_bitmap(NonnullRefPtr<Gfx::Bi
 static constexpr u8 message_port_transfer_type = 1;
 static constexpr u8 image_bitmap_transfer_type = 7;
 
-static GC::RootVector<JS::Value> deserialize_transferred_values(JS::Realm& realm, Web::HTML::SerializedTransferRecord& record)
+// StructuredDeserializeWithTransfer of the record in the realm, whose [[TransferredValues]] the global
+// "transferredForTesting" holds, and transferred_image_bitmap() reads. Returns how many there are.
+static size_t deserialize_transferred_values(JS::Realm& realm, Web::HTML::SerializedTransferRecord& record)
 {
-    GC::RootVector<JS::Value> values;
-    for (auto& value : MUST(Web::HTML::structured_deserialize_with_transfer(record, realm)).transferred_values)
-        values.append(value.ptr());
-    return values;
+    return MUST(Web::Bindings::structured_deserialize_with_transfer_for_testing(test_settings_of(realm), record, "transferredForTesting"_utf16_fly_string));
+}
+
+// The image bitmap that the transferred value at the index is.
+static Web::HTML::ImageBitmap& transferred_image_bitmap(JS::Realm& realm, size_t index)
+{
+    auto result = Web::Bindings::evaluate_script_for_testing(test_settings_of(realm), Utf16String::formatted("transferredForTesting[{}]", index));
+    VERIFY(result.type == Web::Bindings::ScriptResultForTesting::Type::Object && result.string == "[object ImageBitmap]"sv);
+    return static_cast<Web::HTML::ImageBitmap&>(*result.rust_interface_cell);
+}
+
+// Defines the global of the name, whose value is the wrapper of the image bitmap in the realm.
+static void define_image_bitmap_global(JS::Realm& realm, Utf16FlyString const& name, GC::Ref<Web::HTML::ImageBitmap> image_bitmap)
+{
+    Web::Bindings::define_global_for_testing(test_settings_of(realm), name, *image_bitmap);
+}
+
+// StructuredSerializeWithTransfer in the realm of what the source text completes with, with the transfer list of the
+// elements of the array that the other source text completes with.
+static Web::WebIDL::ExceptionOr<Web::HTML::SerializedTransferRecord> serialize_with_transfer(JS::Realm& realm, Utf16String const& value_source, Utf16String const& transfer_source)
+{
+    return Web::Bindings::structured_serialize_with_transfer_for_testing(test_settings_of(realm), value_source, transfer_source);
 }
 
 struct TransferredThroughIPC {
     size_t payload_size { 0 };
     size_t attachment_count { 0 };
-    GC::RootVector<JS::Value> transferred_values;
+    size_t transferred_value_count { 0 };
 };
 
-// Sends a transfer record through IPC encoding the way postMessage() does, and deserializes what arrives.
-static TransferredThroughIPC transfer_through_ipc(JS::Realm& realm, JS::Value value, ReadonlySpan<GC::Ref<JS::Object>> transfer)
+// Sends a transfer record through IPC encoding the way postMessage() does, and deserializes what arrives, see
+// deserialize_transferred_values().
+static TransferredThroughIPC transfer_through_ipc(JS::Realm& realm, Utf16String const& value_source, Utf16String const& transfer_source)
 {
-    auto record = MUST(Web::HTML::structured_serialize_with_transfer(realm, value, transfer));
+    auto record = MUST(serialize_with_transfer(realm, value_source, transfer_source));
     IPC::MessageBuffer message;
     IPC::Encoder encoder { message };
     MUST(encoder.encode(record));
@@ -526,11 +542,9 @@ static TransferredThroughIPC transfer_through_ipc(JS::Realm& realm, JS::Value va
         attachments.enqueue(move(attachment));
     IPC::Decoder decoder { stream, attachments };
     auto received_record = MUST(decoder.decode<Web::HTML::SerializedTransferRecord>());
-    auto deserialized = MUST(Web::HTML::structured_deserialize_with_transfer(received_record, realm));
+    result.transferred_value_count = deserialize_transferred_values(realm, received_record);
     // The record can outlive its delivery, so it must not keep shared memory alive for the values.
     EXPECT(received_record.shared_buffers.is_empty());
-    for (auto& value : deserialized.transferred_values)
-        result.transferred_values.append(value.ptr());
     return result;
 }
 
@@ -541,16 +555,15 @@ TEST_CASE(image_bitmap_transfer_keeps_pixels_out_of_the_message_payload)
     bitmap->set_pixel(0, 0, Gfx::Color::Red);
     bitmap->set_pixel(1023, 767, Gfx::Color::Blue);
     auto source = create_image_bitmap(bitmap);
-    auto wrapper = wrap_image_bitmap(realm, source);
-    Array<GC::Ref<JS::Object>, 1> transfer { wrapper };
+    define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, source);
 
-    auto result = transfer_through_ipc(realm, wrapper, transfer);
+    auto result = transfer_through_ipc(realm, "bitmap"_utf16, "[bitmap]"_utf16);
     EXPECT(source->is_detached());
     EXPECT_EQ(source->frame(), nullptr);
     EXPECT(result.payload_size < 4096);
     EXPECT_EQ(result.attachment_count, 1u);
 
-    auto& received = unwrap_wrappable<Web::HTML::ImageBitmap>(result.transferred_values[0]);
+    auto& received = transferred_image_bitmap(realm, 0);
     EXPECT_EQ(received.width(), 1024u);
     EXPECT_EQ(received.height(), 768u);
     EXPECT_EQ(received.frame()->format(), Gfx::BitmapFormat::RGBA8888);
@@ -565,20 +578,17 @@ TEST_CASE(any_number_of_transferred_image_bitmaps_share_one_attachment)
 {
     auto& realm = test_realm();
     static constexpr size_t count = IPC::MAX_MESSAGE_FD_COUNT + 1;
-    GC::RootVector<GC::Ref<JS::Object>> transfer;
-    GC::RootVector<JS::Value> values;
+    auto& settings = test_settings_of(realm);
+    (void)Web::Bindings::evaluate_script_for_testing(settings, "var values = [];"_utf16);
     auto shared_memory_of_every_source_frame = MUST(Core::AnonymousBuffer::create_with_size(count * sizeof(Gfx::RawPixel)));
     for (size_t i = 0; i < count; ++i) {
         shared_memory_of_every_source_frame.data<Gfx::RawPixel>()[i] = Gfx::Color(i % 256, i / 256, 0).value();
         auto frame = MUST(Gfx::DecodedImageFrame::create_over_shared_memory(shared_memory_of_every_source_frame, i * sizeof(Gfx::RawPixel), { 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied));
-        auto wrapper = wrap_image_bitmap(realm, Web::HTML::ImageBitmap::create(move(frame)));
-        transfer.append(wrapper);
-        values.append(wrapper);
+        define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, Web::HTML::ImageBitmap::create(move(frame)));
+        (void)Web::Bindings::evaluate_script_for_testing(settings, "values.push(bitmap);"_utf16);
     }
-    auto buffer = MUST(JS::ArrayBuffer::create(realm, 1));
-    auto port = Web::HTML::MessagePort::create(test_settings_of(realm));
-    transfer.append(buffer);
-    transfer.append(wrap_for_testing(test_settings_of(realm), realm, *port));
+    auto port = Web::HTML::MessagePort::create(settings);
+    Web::Bindings::define_global_for_testing(settings, "port"_utf16_fly_string, *port);
 
 #if !defined(AK_OS_WINDOWS)
     // Receiving the batch must not retain one descriptor per bitmap, even with a small descriptor limit.
@@ -590,11 +600,11 @@ TEST_CASE(any_number_of_transferred_image_bitmaps_share_one_attachment)
     ScopeGuard restore_limit = [&] { VERIFY(setrlimit(RLIMIT_NOFILE, &original_limit) == 0); };
 #endif
 
-    auto result = transfer_through_ipc(realm, JS::Array::create_from(realm, values), transfer);
+    auto result = transfer_through_ipc(realm, "values"_utf16, "[...values, new ArrayBuffer(1), port]"_utf16);
     EXPECT_EQ(result.attachment_count, 1u);
-    EXPECT_EQ(result.transferred_values.size(), count + 2);
+    EXPECT_EQ(result.transferred_value_count, count + 2);
     for (size_t i = 0; i < count; ++i) {
-        auto& received = unwrap_wrappable<Web::HTML::ImageBitmap>(result.transferred_values[i]);
+        auto& received = transferred_image_bitmap(realm, i);
         EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(0, 0), Gfx::Color(i % 256, i / 256, 0));
         received.close();
     }
@@ -605,11 +615,11 @@ TEST_CASE(image_bitmap_with_padded_rows_transfers_its_pixels)
     auto& realm = test_realm();
     Array<u32, 6> pixels { 0xffff0000, 0xff00ff00, 0, 0xff0000ff, 0xffffffff, 0 };
     auto bitmap = MUST(Gfx::Bitmap::create_wrapper(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 2, 2 }, 3 * sizeof(u32), pixels.data()));
-    auto wrapper = wrap_image_bitmap(realm, create_image_bitmap(bitmap));
-    Array<GC::Ref<JS::Object>, 1> transfer { wrapper };
+    define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, create_image_bitmap(bitmap));
 
-    auto result = transfer_through_ipc(realm, wrapper, transfer);
-    auto& received = unwrap_wrappable<Web::HTML::ImageBitmap>(result.transferred_values[0]);
+    auto result = transfer_through_ipc(realm, "bitmap"_utf16, "[bitmap]"_utf16);
+    EXPECT_EQ(result.transferred_value_count, 1u);
+    auto& received = transferred_image_bitmap(realm, 0);
     EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(0, 0), Gfx::Color::Red);
     EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(1, 0), Gfx::Color::Green);
     EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(0, 1), Gfx::Color::Blue);
@@ -644,17 +654,19 @@ TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
     static constexpr size_t count = IPC::MAX_MESSAGE_FD_COUNT + 1;
     auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Blue);
-    GC::RootVector<JS::Value> values;
-    for (size_t i = 0; i < count; ++i)
-        values.append(wrap_image_bitmap(realm, create_image_bitmap(bitmap)));
-    auto& port_wrapper = wrap_for_testing(test_settings_of(realm), realm, *port);
-    auto post_message = MUST(port_wrapper.get(JS::PropertyKey { "postMessage"_utf16_fly_string }));
-    MUST(JS::call(realm.vm(), post_message.as_function(), &port_wrapper, JS::Array::create_from(realm, values), JS::Array::create_from(realm, values)));
+    auto& settings = test_settings_of(realm);
+    (void)Web::Bindings::evaluate_script_for_testing(settings, "var values = [];"_utf16);
+    for (size_t i = 0; i < count; ++i) {
+        define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, create_image_bitmap(bitmap));
+        (void)Web::Bindings::evaluate_script_for_testing(settings, "values.push(bitmap);"_utf16);
+    }
+    Web::Bindings::define_global_for_testing(settings, "port"_utf16_fly_string, *port);
+    auto post_message = Web::Bindings::evaluate_script_for_testing(settings, "port.postMessage(values, values);"_utf16);
+    EXPECT(post_message.type != Web::Bindings::ScriptResultForTesting::Type::Throw);
     EXPECT_EQ(port->pending_outgoing_message_count(), 1u);
 
-    Array<GC::Ref<JS::Object>, 1> port_transfer { port_wrapper };
-    auto record = MUST(Web::HTML::structured_serialize_with_transfer(realm, &port_wrapper, port_transfer));
-    auto second_record = Web::HTML::structured_serialize_with_transfer(realm, &port_wrapper, port_transfer);
+    auto record = MUST(serialize_with_transfer(realm, "port"_utf16, "[port]"_utf16));
+    auto second_record = serialize_with_transfer(realm, "port"_utf16, "[port]"_utf16);
     EXPECT(second_record.is_error());
     if (second_record.is_error())
         Web::WebIDL::discard_exception(second_record.exception());
@@ -665,10 +677,10 @@ TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
     EXPECT_EQ(MUST(port_holder.decoder.decode_size()), 0u);
     EXPECT_EQ(MUST(port_holder.decoder.decode_size()), 1u);
     auto queued_message = decode_queued_message(port_holder.decoder);
-    auto received_values = deserialize_transferred_values(realm, queued_message);
-    EXPECT_EQ(received_values.size(), count);
-    for (auto value : received_values) {
-        auto& received = unwrap_wrappable<Web::HTML::ImageBitmap>(value);
+    auto received_value_count = deserialize_transferred_values(realm, queued_message);
+    EXPECT_EQ(received_value_count, count);
+    for (size_t i = 0; i < received_value_count; ++i) {
+        auto& received = transferred_image_bitmap(realm, i);
         EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(0, 0), Gfx::Color::Blue);
         received.close();
     }
@@ -680,8 +692,7 @@ TEST_CASE(image_bitmap_transfer_inlines_pixels_without_shared_memory)
     auto& realm = test_realm();
     auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Green);
-    auto wrapper = wrap_image_bitmap(realm, create_image_bitmap(bitmap));
-    Array<GC::Ref<JS::Object>, 1> transfer { wrapper };
+    define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, create_image_bitmap(bitmap));
 
     // Use up every descriptor, so that no shared memory can be created.
     rlimit original_limit {};
@@ -704,7 +715,7 @@ TEST_CASE(image_bitmap_transfer_inlines_pixels_without_shared_memory)
         descriptors.append(descriptor);
     }
     VERIFY(errno == EMFILE);
-    auto record = Web::HTML::structured_serialize_with_transfer(realm, wrapper, transfer);
+    auto record = serialize_with_transfer(realm, "bitmap"_utf16, "[bitmap]"_utf16);
     restore_guard.disarm();
     restore_descriptors_and_limit();
 
@@ -712,8 +723,8 @@ TEST_CASE(image_bitmap_transfer_inlines_pixels_without_shared_memory)
     auto& transfer_record = record.value();
     EXPECT(transfer_record.shared_buffers.is_empty());
     EXPECT(transfer_record.transfer_data_holders[0].buffer().attachments().is_empty());
-    auto received_values = deserialize_transferred_values(realm, transfer_record);
-    auto& received = unwrap_wrappable<Web::HTML::ImageBitmap>(received_values[0]);
+    EXPECT_EQ(deserialize_transferred_values(realm, transfer_record), 1u);
+    auto& received = transferred_image_bitmap(realm, 0);
     EXPECT_EQ(received.frame()->bitmap_sharing_pixels()->get_pixel(0, 0), Gfx::Color::Green);
     received.close();
 }
@@ -754,9 +765,8 @@ TEST_CASE(image_bitmap_transfer_protects_against_backing_truncation)
     auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 16, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Red);
     auto source = create_image_bitmap(bitmap);
-    auto wrapper = wrap_image_bitmap(realm, source);
-    Array<GC::Ref<JS::Object>, 1> transfer { wrapper };
-    auto record = MUST(Web::HTML::structured_serialize_with_transfer(realm, wrapper, transfer));
+    define_image_bitmap_global(realm, "bitmap"_utf16_fly_string, source);
+    auto record = MUST(serialize_with_transfer(realm, "bitmap"_utf16, "[bitmap]"_utf16));
     EXPECT_EQ(record.shared_buffers.size(), 1u);
 #    if !defined(AK_OS_LINUX)
     // Use a resizable file to model a hostile sender rather than relying on platform shm resize behavior.
@@ -770,8 +780,8 @@ TEST_CASE(image_bitmap_transfer_protects_against_backing_truncation)
 #    endif
     auto buffer = record.shared_buffers[0];
     EXPECT_EQ(transfer_data_holder_bytes(record.transfer_data_holders[0].buffer())[0], image_bitmap_transfer_type);
-    auto received_values = deserialize_transferred_values(realm, record);
-    auto& receiver = unwrap_wrappable<Web::HTML::ImageBitmap>(received_values[0]);
+    EXPECT_EQ(deserialize_transferred_values(realm, record), 1u);
+    auto& receiver = transferred_image_bitmap(realm, 0);
 #    if defined(AK_OS_LINUX)
     auto const seals = fcntl(buffer.fd(), F_GET_SEALS);
     EXPECT(seals >= 0);

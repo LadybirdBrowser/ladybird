@@ -56,11 +56,6 @@ unsafe extern "C" {
         count: usize,
     ) -> *mut c_void;
     fn web_structured_serialize_shared_pixels_destroy(buffers: *mut c_void);
-    fn web_structured_serialize_transferred_values_append(transferred_values: *mut c_void, value: *mut c_void);
-}
-
-fn object_into_abi<T>(object: Gc<T>) -> *mut c_void {
-    object.as_ptr().cast()
 }
 
 /// The same-agent side table of an HTML::IPCSerializationRecord: the SharedArrayBuffers that the record aliases instead
@@ -328,25 +323,6 @@ impl Drop for OwnedSerializedTransferRecord {
         // SAFETY: This owns the record.
         unsafe { web_structured_serialize_transfer_record_destroy(self.0.0.as_ptr()) };
         release_stores_of_lost_messages();
-    }
-}
-
-/// The list of transferred values of a structured deserialization with transfer: a Vector<GC::Root<JS::Object>> that
-/// C++ lends.
-#[derive(Clone, Copy)]
-pub(crate) struct TransferredValues(NonNull<c_void>);
-
-impl TransferredValues {
-    /// # Safety
-    ///
-    /// `transferred_values` must be a list that C++ lends while this is used.
-    pub(crate) unsafe fn from_raw(transferred_values: *mut c_void) -> Self {
-        Self(NonNull::new(transferred_values).expect("C++ lends a list"))
-    }
-
-    pub(crate) fn append(self, value: Gc<Object>) {
-        // SAFETY: The list is lent, and the value is live.
-        unsafe { web_structured_serialize_transferred_values_append(self.0.as_ptr(), object_into_abi(value)) };
     }
 }
 

@@ -8,24 +8,19 @@
 //! Libraries/LibWeb/HTML/StructuredSerialize.h, which keep their C++ signatures for the C++ code that calls them.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
 use libwebcommon_rust::html::serialization_records::SerializationType;
 
-use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::cpp::{
-    IPCSerializationRecord, ReceivedIPCSerializationRecord, SerializedTransferRecord, StorageSerializationRecord,
-    TransferredValues,
+    IPCSerializationRecord, ReceivedIPCSerializationRecord, StorageSerializationRecord,
 };
 use crate::html::structured_serialize::memory::{DeserializationMemory, SerializationMemory};
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
-use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 use crate::html::structured_serialize::{
-    AllowSharedArrayBuffers, structured_deserialize_internal, structured_deserialize_with_transfer,
-    structured_serialize_internal, structured_serialize_with_transfer,
+    AllowSharedArrayBuffers, structured_deserialize_internal, structured_serialize_internal,
 };
 
 /// The completion of an algorithm, as the entry points return it to C++.
@@ -188,73 +183,6 @@ pub extern "C" fn web_rust_structured_deserialize_for_storage(
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(target_realm.as_ptr().cast()) };
     let cx = CallContext::new(vm, target_realm);
     completion(&cx, structured_deserialize_storage_bytes(&cx, data.as_slice()))
-}
-
-/// StructuredSerializeWithTransfer in the realm, whose record the caller owns.
-///
-/// # Safety
-///
-/// The pointers must be a live realm and `count` live objects. The value must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_structured_serialize_with_transfer(
-    realm: Gc<Realm>,
-    value: Value,
-    transfer_list: *const *mut c_void,
-    count: usize,
-    out_record: &mut *mut c_void,
-) -> bool {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let cx = CallContext::new(vm, realm);
-    let transfer_list_values = MarkedVec::with_capacity(vm, count);
-    for index in 0..count {
-        // SAFETY: The caller passes `count` live objects.
-        transfer_list_values.push(unsafe {
-            Gc::from_non_null(NonNull::new((*transfer_list.add(index)).cast::<Object>()).expect("C++ passes objects"))
-        });
-    }
-    let result = structured_serialize_with_transfer(&cx, value, &transfer_list_values.values());
-    completed_normally(
-        &cx,
-        result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
-    )
-}
-
-/// StructuredDeserializeWithTransfer in the realm, which writes [[Deserialized]] to `out_deserialized`, and appends
-/// [[TransferredValues]] to the list.
-///
-/// # Safety
-///
-/// The pointers must be a live realm, and a record and a list that C++ lends.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_structured_deserialize_with_transfer(
-    target_realm: Gc<Realm>,
-    record: *mut c_void,
-    transferred_values: *mut c_void,
-    out_deserialized: &mut u64,
-) -> bool {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(target_realm.as_ptr().cast()) };
-    let cx = CallContext::new(vm, target_realm);
-    // SAFETY: The caller lends the record and the list.
-    let (record, transferred_values) = unsafe {
-        (
-            SerializedTransferRecord::from_raw(record),
-            TransferredValues::from_raw(transferred_values),
-        )
-    };
-    let record = TransferRecord::from_cpp(vm, record);
-    let result = structured_deserialize_with_transfer(&cx, record);
-    TransferRecord::discard(record);
-    completed_normally(
-        &cx,
-        result.map(|deserialize_record| {
-            for value in deserialize_record.transferred_values.values().iter() {
-                transferred_values.append(*value);
-            }
-            *out_deserialized = deserialize_record.deserialized.to_raw();
-        }),
-    )
 }
 
 /// # Safety
