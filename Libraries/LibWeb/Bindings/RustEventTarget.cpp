@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/HTML/RemoteWindow.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -172,8 +171,7 @@ void web_bindings_set_event_listener_list_changed_steps(RustEventTarget*, RustEv
 bool web_bindings_has_event_listener(DOM::EventTarget*, ReadonlyBytes type);
 bool web_bindings_has_event_listeners(DOM::EventTarget*);
 WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, DOM::UncompiledEventHandler*);
-void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, JSObject* value);
-WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, HTML::EnvironmentSettingsObject* callback_context, bool returns_promise);
+void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, WebIDL::CallbackType* callback);
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
@@ -234,13 +232,9 @@ WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget* even
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-// NB: The Rust bindings pass the value converted to an EventHandler as its object, or null. EventHandler is
-//     [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, JSObject* value)
+// NB: The Rust bindings pass the value converted to an EventHandler, or null.
+void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, WebIDL::CallbackType* callback)
 {
-    GC::Ptr<WebIDL::CallbackType> callback;
-    if (value)
-        callback = web_bindings_create_callback_with_context(value, &HTML::incumbent_settings_object(), false);
     event_target->set_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), callback);
 }
 

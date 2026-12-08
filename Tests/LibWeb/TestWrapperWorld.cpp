@@ -226,5 +226,5 @@ TEST_CASE(extension_world_event_listener_has_principal_settings_object_as_callba
     // principal realm as its callback context.
     auto listeners = event_target->event_listener_list_matching("world-callback-test"_utf16_fly_string);
     EXPECT_EQ(listeners.size(), 1u);
-    EXPECT(listeners[0]->callback->callback().callback_context.ptr() == &worlds.principal_settings());
+    EXPECT(&listeners[0]->callback->callback().callback_context() == &worlds.principal_settings());
 }

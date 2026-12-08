@@ -8,36 +8,19 @@
 #pragma once
 
 #include <LibGC/Cell.h>
-#include <LibGC/CellAllocator.h>
 #include <LibGC/Function.h>
+#include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::WebIDL {
 
-enum class OperationReturnsPromise : u8 {
-    Yes,
-    No,
-};
-
 // https://webidl.spec.whatwg.org/#idl-callback-interface
-class CallbackType final : public GC::Cell {
-    GC_CELL(CallbackType, GC::Cell);
-    GC_DECLARE_ALLOCATOR(CallbackType);
-
+// NB: A callback function value or a callback interface value, which the Rust bindings create and invoke, see
+//     Bindings/Rust/src/bindings/callback.rs. It holds the object and the callback context.
+class CallbackType final : public GC::ForeignCell {
 public:
-    CallbackType(JS::Object& callback, HTML::EnvironmentSettingsObject& callback_context, OperationReturnsPromise = OperationReturnsPromise::No);
-
-    GC::NonnullMember<JS::Object> callback;
-
     // https://webidl.spec.whatwg.org/#dfn-callback-context
-    GC::NonnullMember<HTML::EnvironmentSettingsObject> callback_context;
-
-    // Non-standard property used to distinguish Promise-returning callbacks in callback-related AOs
-    // NB: Kept in the embedder flags of the cell, so that the two members above fill the cell after its header.
-    OperationReturnsPromise operation_returns_promise() const { return static_cast<OperationReturnsPromise>(embedder_flags()); }
-
-private:
-    virtual void visit_edges(Cell::Visitor&) override;
+    WEB_API HTML::EnvironmentSettingsObject& callback_context() const;
 };
 
 // NB: A callback for the event listeners and the observers that LibWeb creates for itself, whose object is a built-in

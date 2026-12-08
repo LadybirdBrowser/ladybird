@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libweb_rust::dom::bindings::{self as dom_bindings, DispatchEventError, EventTargetCell};
 
-use crate::bindings::callback::CallbackInterfaceObject;
+use crate::bindings::callback::{CallbackInterfaceObject, create_callback_type};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_event::DomEvent;
 use crate::bindings::dom_event_target::DomEventTarget;
@@ -21,7 +21,6 @@ use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::html::environments::incumbent_settings_object;
-use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 unsafe extern "C" {
     fn web_dom_event_target_create_for_constructor() -> *mut c_void;
@@ -147,7 +146,8 @@ pub(crate) fn add_event_listener(
     //    callback is listener’s callback, and capture is listener’s capture, then append listener to eventTarget’s
     //    event listener list.
     let event_type = Utf16FlyString::from_utf16_string(&type_);
-    let callback = callback.object().as_non_null().cast::<c_void>();
+    let callback_object = callback.object();
+    let callback = callback_object.as_non_null().cast::<c_void>();
     // SAFETY: The target and the callback are live, and the bindings run on the main thread.
     let Some(passive) =
         (unsafe { dom_bindings::event_listener_to_append(this.cell(), &event_type, callback, capture, passive) })
@@ -166,11 +166,7 @@ pub(crate) fn add_event_listener(
     // SAFETY: The target, the callback and the signal are live, the type is an interned string that the call borrows,
     //         and LibWeb returns a live callback, which the listener keeps alive.
     unsafe {
-        let callback = web_bindings_create_callback_with_context(
-            callback.as_ptr(),
-            incumbent_settings_object(cx.vm()).as_ptr(),
-            false,
-        );
+        let callback = create_callback_type(cx.vm(), callback_object, &incumbent_settings_object(cx.vm()));
         web_bindings_append_event_listener(
             this.cell(),
             event_type.raw_identity(),

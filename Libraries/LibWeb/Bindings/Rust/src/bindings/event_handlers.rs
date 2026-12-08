@@ -22,6 +22,7 @@ use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, JSHostClass, Object, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
+use crate::bindings::callback::event_handler_value;
 use crate::bindings::dom_event_target::{
     this_event_target_of_host_class, this_global_scope, this_window, window_of_this_value,
 };
@@ -45,12 +46,13 @@ unsafe extern "C" {
     ) -> *mut c_void;
 
     /// Sets the event handler whose name is the interned string whose raw word is `event_type`, of the event target
-    /// that `owner` gives for the object, to the value converted to an EventHandler, given as its object, or null.
+    /// that `owner` gives for the object, to the value converted to an EventHandler, which is a WebIDL::CallbackType
+    /// or null.
     fn web_html_set_event_handler_attribute(
         object: *mut c_void,
         event_type: usize,
         owner: EventHandlerOwner,
-        value: *mut c_void,
+        callback: *mut c_void,
     );
 }
 
@@ -246,12 +248,7 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
         }
     };
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
-    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-    let value = if value.is_object() {
-        value.as_object().as_ptr().cast()
-    } else {
-        core::ptr::null_mut()
-    };
+    let value = event_handler_value(vm, value);
     // SAFETY: The object and the value are live, and the event type is interned for as long as the program runs.
     unsafe { web_html_set_event_handler_attribute(object, event_type::<NUMBER>(), owner, value) };
     Ok(Value::UNDEFINED)

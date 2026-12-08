@@ -32,15 +32,26 @@ pub struct EmbedderCell<T> {
 }
 
 /// LibGC keeps the link to the next free cell in the bytes after the header of a free cell, so a cell has at least
-/// MIN_CELL_SIZE bytes however small its value is.
+/// MIN_CELL_SIZE bytes however small its value is. The room starts where a value aligned to 4 bytes does, right after
+/// the padding that follows the header, so that it does not push such a value past MIN_CELL_SIZE: a value aligned to 1
+/// byte starts before that padding, and the cell, which is aligned to 8 bytes, then pads its end to MIN_CELL_SIZE.
 #[repr(C)]
 union ValueWithRoomForFreeListLink<T> {
     value: ManuallyDrop<T>,
-    _room_for_free_list_link: [MaybeUninit<u8>; MIN_CELL_SIZE - size_of::<CellHeader>()],
+    _room_for_free_list_link: [MaybeUninit<u8>; MIN_CELL_SIZE - size_of::<CellHeader>().next_multiple_of(4)],
 }
 
 const _: () = assert!(size_of::<EmbedderCell<()>>() == MIN_CELL_SIZE);
+const _: () = assert!(size_of::<EmbedderCell<u8>>() == MIN_CELL_SIZE);
+const _: () = assert!(size_of::<EmbedderCell<u16>>() == MIN_CELL_SIZE);
+const _: () = assert!(size_of::<EmbedderCell<[u32; 3]>>() == MIN_CELL_SIZE);
 const _: () = assert!(size_of::<EmbedderCell<u64>>() == 32);
+const _: () = assert!(size_of::<EmbedderCell<[u64; 2]>>() == 32);
+
+impl<T> EmbedderCell<T> {
+    /// The offset of the value in the cell, for an embedder whose other language reads a field of the value.
+    pub const VALUE_OFFSET: usize = core::mem::offset_of!(Self, value);
+}
 
 impl<T> Drop for EmbedderCell<T> {
     fn drop(&mut self) {

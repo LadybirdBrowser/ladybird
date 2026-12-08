@@ -582,7 +582,7 @@ impl ServiceWorkerContainer {
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-onmessage
     pub(crate) fn set_onmessage(this: &Ref<Self>, cx: &mut CallContext, value: Value) {
         let container: &Self = this;
-        set_event_handler_attribute(container, "message", value);
+        set_event_handler_attribute(cx.vm(), container, "message", value);
 
         // The first time the onmessage setter steps are performed, enable this's client message queue.
         enable_client_message_queue(cx.vm(), this.realm);

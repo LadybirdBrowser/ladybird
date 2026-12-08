@@ -12,7 +12,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -51,11 +50,8 @@ extern "C" {
 
 // Called by Bindings/Rust/src/bindings/event_handlers.rs.
 WebIDL::CallbackType* web_html_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, DOM::UncompiledEventHandler*);
-void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, JSObject* value);
+void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, WebIDL::CallbackType* callback);
 bool web_html_is_event_handler_content_attribute(FlatPtr name);
-
-// Defined in Bindings/RustBindingsServices.cpp.
-WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, EnvironmentSettingsObject* callback_context, bool returns_promise);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
 // NB: The Rust bindings get the current value of an event handler that this writes to uncompiled_handler.
@@ -68,15 +64,11 @@ WebIDL::CallbackType* web_html_event_handler_attribute(DOM::EventTarget* object,
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-// NB: The Rust bindings pass the value converted to an EventHandler as its object, or null. EventHandler is
-//     [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, JSObject* value)
+// NB: The Rust bindings pass the value converted to an EventHandler, or null.
+void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, WebIDL::CallbackType* callback)
 {
-    GC::Ptr<WebIDL::CallbackType> callback;
-    if (value)
-        callback = web_bindings_create_callback_with_context(value, &incumbent_settings_object(), false);
     if (owner == EventHandlerOwner::DedicatedWorkerGlobalScopeMessage)
-        return static_cast<DedicatedWorkerGlobalScope&>(*object).set_onmessage(callback.ptr());
+        return static_cast<DedicatedWorkerGlobalScope&>(*object).set_onmessage(callback);
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
     if (auto event_target = event_handler_owner(*object, event_type, owner))
         event_target->set_event_handler_attribute(event_type, callback);

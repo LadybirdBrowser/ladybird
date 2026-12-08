@@ -21,13 +21,12 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::CallContext;
-use crate::bindings::callback::CallbackFunction;
+use crate::bindings::callback::{CallbackFunction, create_callback_type};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::dom::event_handler_processing::create_event_handler_listener_function;
 use crate::html::environments::realm_execution_context;
-use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 /// An event handler whose value is an internal raw uncompiled handler, as LibWeb's C++ code writes it where it finds
 /// one while getting the current value of an event handler: the event target whose event handler map has it, the
@@ -269,13 +268,9 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
     // 12. Set eventHandler's value to the result of creating a Web IDL EventHandler callback function object whose
     //     object reference is function and whose callback context is settings object.
     // FIXME: Update this comment once the ShadowRealm proposal is merged to pass realm.
-    // SAFETY: The function, the settings object and the event handler are live, and LibWeb returns a live callback.
-    let callback = unsafe {
-        let callback =
-            web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr(), false);
-        web_dom_set_event_handler_value(event_handler, callback);
-        CallbackFunction::from_raw(callback)
-    };
+    let callback = CallbackFunction::create(vm, function.upcast(), &settings_object);
+    // SAFETY: The event handler and the callback are live.
+    unsafe { web_dom_set_event_handler_value(event_handler, callback.as_ptr()) };
 
     // 4. Return eventHandler's value.
     Some(callback)
@@ -319,12 +314,5 @@ pub extern "C" fn web_dom_create_event_handler_listener_callback(
     let function = create_event_handler_listener_function(vm, realm);
 
     // NB: The callback context is the settings object of the realm.
-    // SAFETY: The function and the settings object are live, and LibWeb returns a live callback.
-    unsafe {
-        web_bindings_create_callback_with_context(
-            function.as_ptr().cast(),
-            settings_object_of_realm(vm, realm).as_ptr(),
-            false,
-        )
-    }
+    create_callback_type(vm, function.upcast(), &settings_object_of_realm(vm, realm))
 }

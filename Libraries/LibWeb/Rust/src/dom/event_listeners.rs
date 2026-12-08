@@ -53,8 +53,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// IDLEventListener.cpp asserts.
 pub const IDL_EVENT_LISTENER_CALLBACK_OFFSET: usize = 16;
 
-/// Where WebIDL::CallbackType keeps the GC::NonnullMember<JS::Object> of its callback, in bytes from the start of its
-/// cell, which IDLEventListener.cpp asserts.
+/// Where WebIDL::CallbackType keeps the compressed pointer to the object of its callback, in bytes from the start of its
+/// cell, which the bindings crate asserts where it defines the cell (bindings/callback.rs).
 pub const CALLBACK_TYPE_CALLBACK_OFFSET: usize = 16;
 
 /// A DOM::DOMEventListener as C++ allocates it, which C++ sees as that class. FFI entry points take listeners as
@@ -175,7 +175,7 @@ impl EventListenerFields {
 /// `idl_event_listener` must be a live DOM::IDLEventListener.
 #[inline(always)]
 unsafe fn idl_event_listener_callback_identity(idl_event_listener: NonNull<IdlEventListenerCell>) -> NonZeroU32 {
-    // SAFETY: Guaranteed by the caller. The offsets are those IDLEventListener.cpp asserts, and an IDLEventListener keeps
+    // SAFETY: Guaranteed by the caller. The offsets are those IDLEventListener.cpp and the bindings assert, and an IDLEventListener keeps
     //         its CallbackType alive, which keeps its object.
     unsafe {
         let callback_type = *idl_event_listener
