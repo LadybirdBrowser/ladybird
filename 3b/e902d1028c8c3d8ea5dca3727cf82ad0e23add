@@ -1,0 +1,14 @@
+When the motion preference is Reduce, or Auto while the platform asks
+for reduced motion, Ladybird’s compositor moves a user scroll (a wheel
+step, a keyboard scroll, a scrollbar page, or a snap after one) to its
+destination on the next frame, and script and CSS smooth scrolls still
+animate. Gecko goes further. Its RecomputeSmoothScrollDefault() in
+nsLayoutUtils sets the general.smoothScroll default from LookAndFeel’s
+PrefersReducedMotion, and with that pref off, ScrollContainerFrame::
+IsSmoothScroll() makes every requested smooth scroll instant, and APZ
+(APZBridge, APZPublicUtils) skips its smooth wheel animation. Blink and
+WebKit animate wheel steps regardless of the preference: Blink’s
+InputHandlerProxy::SetPrefersReducedMotion() only turns off elastic
+overscroll, and WebKit’s scrolling code doesn’t read the preference at
+all. That comes from reading their source rather than running them: A
+headless run can’t set the platform preference.
