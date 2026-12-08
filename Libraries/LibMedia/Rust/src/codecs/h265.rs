@@ -231,15 +231,13 @@ pub struct StoredEnhancementLayerSet {
     pub nal_unit: Vec<u8>,
 }
 
-const ABSENT: u16 = 0xffff;
-
 // Latest definitions by ID, independently of which parameter sets are active (H.265, 7.4.2.4.1).
 #[derive(Clone, Debug)]
 pub struct ParameterSetStore {
     // ITU-T H.265 (07/2024), 7.4.3.1, 7.4.3.2.1 and 7.4.3.3.1: 16 VPS IDs, 16 SPS IDs and 64 PPS IDs.
-    video_indices: [u16; 16],
-    sequence_indices: [u16; 16],
-    picture_indices: [u16; 64],
+    video_indices: [Option<u16>; 16],
+    sequence_indices: [Option<u16>; 16],
+    picture_indices: [Option<u16>; 64],
     video: Vec<StoredVPS>,
     sequence: Vec<StoredSPS>,
     picture: Vec<StoredPPS>,
@@ -815,13 +813,13 @@ fn copy_bytes(bytes: &[u8]) -> ErrorOr<Vec<u8>> {
 // Append new IDs without removing or reordering entries, so indices survive vector growth.
 fn store<Parameters: Copy>(
     entries: &mut Vec<StoredParameterSet<Parameters>>,
-    indices: &mut [u16],
+    indices: &mut [Option<u16>],
     id: u8,
     parameters: &Parameters,
     nal_unit: &[u8],
 ) -> ErrorOr<bool> {
-    if indices[usize::from(id)] != ABSENT {
-        let stored_data = &mut entries[usize::from(indices[usize::from(id)])];
+    if let Some(index) = indices[usize::from(id)] {
+        let stored_data = &mut entries[usize::from(index)];
         if stored_data.nal_unit == nal_unit {
             return Ok(false);
         }
@@ -840,7 +838,7 @@ fn store<Parameters: Copy>(
         parameters: *parameters,
         nal_unit: bytes,
     });
-    indices[usize::from(id)] = index;
+    indices[usize::from(id)] = Some(index);
     Ok(true)
 }
 
@@ -853,9 +851,9 @@ impl Default for ParameterSetStore {
 impl ParameterSetStore {
     pub fn new() -> Self {
         Self {
-            video_indices: [ABSENT; 16],
-            sequence_indices: [ABSENT; 16],
-            picture_indices: [ABSENT; 64],
+            video_indices: [None; 16],
+            sequence_indices: [None; 16],
+            picture_indices: [None; 64],
             video: Vec::new(),
             sequence: Vec::new(),
             picture: Vec::new(),
@@ -882,24 +880,18 @@ impl ParameterSetStore {
     }
 
     pub fn video_parameter_set(&self, id: u8) -> Option<&StoredVPS> {
-        if usize::from(id) >= self.video_indices.len() || self.video_indices[usize::from(id)] == ABSENT {
-            return None;
-        }
-        Some(&self.video[usize::from(self.video_indices[usize::from(id)])])
+        let index = (*self.video_indices.get(usize::from(id))?)?;
+        Some(&self.video[usize::from(index)])
     }
 
     pub fn sequence_parameter_set(&self, id: u8) -> Option<&StoredSPS> {
-        if usize::from(id) >= self.sequence_indices.len() || self.sequence_indices[usize::from(id)] == ABSENT {
-            return None;
-        }
-        Some(&self.sequence[usize::from(self.sequence_indices[usize::from(id)])])
+        let index = (*self.sequence_indices.get(usize::from(id))?)?;
+        Some(&self.sequence[usize::from(index)])
     }
 
     pub fn picture_parameter_set(&self, id: u8) -> Option<&StoredPPS> {
-        if usize::from(id) >= self.picture_indices.len() || self.picture_indices[usize::from(id)] == ABSENT {
-            return None;
-        }
-        Some(&self.picture[usize::from(self.picture_indices[usize::from(id)])])
+        let index = (*self.picture_indices.get(usize::from(id))?)?;
+        Some(&self.picture[usize::from(index)])
     }
 
     // Returns true for each set that defines something the store did not already hold. A repeated definition
