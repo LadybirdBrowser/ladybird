@@ -433,6 +433,8 @@ pub(crate) struct ParentShowFacts {
     /// For table cells: whether every column the cell spans has 'visibility: collapse', which removes the cell from
     /// the display along with the columns (CSS 2.2 §17.5.5).
     pub(crate) hidden_by_collapsed_columns: bool,
+    /// For an absolutely positioned box: whether its position-visibility hides it, which hides its contents too.
+    pub(crate) hidden_by_position_visibility: bool,
     /// Whether the box lies after the clamp point of a line-clamp container, which hides it.
     pub(crate) is_invisible_for_line_clamp: bool,
     /// The physical clip an ancestor's layout puts on the box and its contents, relative to the box's border box: empty
@@ -492,6 +494,7 @@ struct RareLinkPlacement {
     table_column_index: u32,
     table_column_span: u32,
     hidden_by_collapsed_columns: bool,
+    hidden_by_position_visibility: bool,
     is_invisible_for_line_clamp: bool,
     clip_decided_by_parent: Option<CssPixelRect>,
     /// Shared, as the inputs are larger than the rest of the link, and layout run cache entries keep copies of links.
@@ -539,6 +542,7 @@ impl LinkPlacement {
             table_column_index: shown_as.facts.table_column_index,
             table_column_span: shown_as.facts.table_column_span,
             hidden_by_collapsed_columns: shown_as.facts.hidden_by_collapsed_columns,
+            hidden_by_position_visibility: shown_as.facts.hidden_by_position_visibility,
             is_invisible_for_line_clamp: shown_as.facts.is_invisible_for_line_clamp,
             clip_decided_by_parent: shown_as.facts.clip_decided_by_parent,
             abspos_layout_inputs,
@@ -600,6 +604,7 @@ impl LinkPlacement {
             table_column_index: rare.map_or(0, |rare| rare.table_column_index),
             table_column_span: rare.map_or(0, |rare| rare.table_column_span),
             hidden_by_collapsed_columns: rare.is_some_and(|rare| rare.hidden_by_collapsed_columns),
+            hidden_by_position_visibility: rare.is_some_and(|rare| rare.hidden_by_position_visibility),
             is_invisible_for_line_clamp: rare.is_some_and(|rare| rare.is_invisible_for_line_clamp),
             clip_decided_by_parent: rare.and_then(|rare| rare.clip_decided_by_parent),
             block_end_margin_collapsed_in_flow: self.block_end_margin_collapsed_in_flow(),
@@ -620,6 +625,12 @@ impl LinkPlacement {
 
     pub(crate) fn hidden_by_collapsed_columns(&self) -> bool {
         self.rare.as_ref().is_some_and(|rare| rare.hidden_by_collapsed_columns)
+    }
+
+    pub(crate) fn hidden_by_position_visibility(&self) -> bool {
+        self.rare
+            .as_ref()
+            .is_some_and(|rare| rare.hidden_by_position_visibility)
     }
 
     pub(crate) fn clip_decided_by_parent(&self) -> Option<CssPixelRect> {
@@ -1124,6 +1135,8 @@ impl FragmentLink {
             paint_order_link_inputs_changed: previous.is_none_or(|previous| {
                 previous.placement.containing_block != self.placement.containing_block
                     || previous.placement.hidden_by_collapsed_columns() != self.placement.hidden_by_collapsed_columns()
+                    || previous.placement.hidden_by_position_visibility()
+                        != self.placement.hidden_by_position_visibility()
                     || previous.fragment.collapsed_table_borders().is_some()
                         != fragment.collapsed_table_borders().is_some()
             }),

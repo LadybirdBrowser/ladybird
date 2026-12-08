@@ -329,7 +329,7 @@ enum PaintOrderFlag {
     Box,
     SvgRoot,
     CollapsedBorders,
-    HiddenColumns,
+    HiddenFromDisplay,
     HasZIndex,
     AtomicInlineContent,
     FormsContainingBlockForChildren,
@@ -379,12 +379,12 @@ impl PaintOrderInputs {
         let display = style_queries::display(arena, row);
         let kind = arena.node_kind_if_live(row);
         let z_index = style_queries::z_index(arena, row);
-        let (collapsed_borders, hidden_columns, committed_containing_block) =
+        let (collapsed_borders, hidden_from_display, committed_containing_block) =
             arena.with_committed_fragment_link(row, |link| {
                 link.map_or((false, false, NodeSlotId::INVALID), |link| {
                     (
                         link.fragment.collapsed_table_borders().is_some(),
-                        link.placement.hidden_by_collapsed_columns(),
+                        link.placement.hidden_by_collapsed_columns() || link.placement.hidden_by_position_visibility(),
                         link.placement.containing_block,
                     )
                 })
@@ -422,7 +422,7 @@ impl PaintOrderInputs {
             (Box, kind == Some(NodeKind::Box)),
             (SvgRoot, kind == Some(NodeKind::SVGSVGBox)),
             (CollapsedBorders, collapsed_borders),
-            (HiddenColumns, hidden_columns),
+            (HiddenFromDisplay, hidden_from_display),
             (HasZIndex, z_index.is_some()),
             (AtomicInlineContent, atomic_inline_content),
             (

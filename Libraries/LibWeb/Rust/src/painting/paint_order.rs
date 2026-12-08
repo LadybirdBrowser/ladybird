@@ -99,10 +99,13 @@ fn first_paintable_in_layout_siblings(
             // A table cell whose columns all have 'visibility: collapse' is removed from the display along with them,
             // descendants included: "This value causes the entire row or column to be removed from the display".
             // https://www.w3.org/TR/CSS22/tables.html#dynamic-effects
+            // https://drafts.csswg.org/css-anchor-position-1/#position-visibility
+            // So is an absolutely positioned box whose position-visibility makes its visibility compute to
+            // force-hidden.
             if !layout_arena
                 .node_kind_if_live(node)
                 .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
-                && !crate::painting::paintable_geometry::committed_hidden_by_collapsed_columns(layout_arena, node)
+                && !crate::painting::paintable_geometry::committed_hidden_from_display(layout_arena, node)
             {
                 return Some(node);
             }
