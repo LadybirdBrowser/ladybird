@@ -1,0 +1,17 @@
+Ladybird now shapes the fonts of an @font-face face with the features
+of its font-feature-settings descriptor. They replace the features
+enabled by default, but not those a font-variant value or the element’s
+font-feature-settings property sets, as css-fonts-4’s feature
+precedence (step 7, between steps 1 and 10) puts them.
+
+Blink merges the descriptor’s features beneath the element’s, in
+FontDescription::MergeFontFeatureSettingsWithDescriptor(), from what
+FontFace::GetFontFeatureSettings() gives, and keeps font-variant-
+alternates over them in FontDescription::ResolveFontFeatures(). Gecko’s
+gfxFontShaper::MergeFontFeatures() adds the font entry’s features first
+and then the font-variant and font-feature-settings ones over them, and
+WebKit adds FontCreationContext::fontFaceFeatures() in FontCacheSkia.cpp
+and FontCacheFreeType.cpp ahead of the style’s features.
+
+The five WPT tests font-feature-resolution-001/002 and font-feature-
+settings-descriptor-01/02/binary fail without this and pass with it.
