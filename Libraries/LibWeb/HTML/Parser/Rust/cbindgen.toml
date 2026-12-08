@@ -33,5 +33,6 @@ include = [
     "RustFfiHtmlQuirksMode",
     "RustFfiHtmlShadowRootMode",
     "RustFfiHtmlSlotAssignmentMode",
+    "RustFfiPreloadScannerEntry",
     "RustFfiTokenizerHandle",
 ]
