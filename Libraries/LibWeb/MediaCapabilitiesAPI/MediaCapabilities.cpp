@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/MediaSupport.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
+#include <LibWeb/MediaClient/RustFFI.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::MediaCapabilitiesAPI {
@@ -33,20 +33,20 @@ static bool check_mime_type_validity(MimeSniff::MimeType const& mime_type, Media
     if (mime_type.type() != media_name && mime_type.type() != "application"sv)
         return false;
 
-    auto container = Media::container_mime_type_from_mime_type(mime_type.type(), mime_type.subtype());
-    if (!container.has_value())
+    auto container_codecs = MediaClient::RustFFI::media_client_file_container_codecs(mime_type.type().bytes(), mime_type.subtype().bytes());
+    if (container_codecs == MediaClient::RustFFI::FileContainerCodecs::NotAFileContainer)
         return true;
 
-    auto implied_codec = Media::codec_implied_by_file_container(*container);
+    auto container_implies_its_codec = container_codecs == MediaClient::RustFFI::FileContainerCodecs::ImpliedByTheContainer;
 
     // 2. If the combined type and subtype members of mimeType allow a single media codec and the parameters
     //    member of mimeType is not empty, return false.
-    if (implied_codec.has_value() && !mime_type.parameters().is_empty())
+    if (container_implies_its_codec && !mime_type.parameters().is_empty())
         return false;
 
     // 3. If the combined type and subtype members of mimeType allow multiple media codecs, run the following
     //    steps:
-    if (!implied_codec.has_value()) {
+    if (!container_implies_its_codec) {
         //     1. If the parameters member of mimeType does not contain a single key named "codecs", return false.
         if (mime_type.parameters().size() != 1)
             return false;

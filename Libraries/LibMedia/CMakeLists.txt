@@ -32,9 +32,6 @@ set(SOURCES
     DemuxerRegistry.cpp
     DemuxerScanState.cpp
     IncrementallyPopulatedStream.cpp
-    MediaSourceExtensions/ISOBMFFByteStreamParser.cpp
-    MediaSourceExtensions/WebMByteStreamParser.cpp
-    MediaSupport.cpp
     PlaybackDebugInfo.cpp
     TimeRanges.cpp
     Track.cpp

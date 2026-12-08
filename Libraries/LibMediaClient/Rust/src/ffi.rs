@@ -21,9 +21,14 @@ use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libipc_rust::cpp_connection::RawMessage;
 use libipc_rust::wire::{Decoder, Encoder, Utf16String};
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
+use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::gfx::IntSize;
-use libmedia_rust::media_support::MediaSupport;
+use libmedia_rust::media_source_extensions::byte_stream_formats::{
+    isobmff_byte_stream_supports_codec, webm_byte_stream_supports_codec,
+};
+use libmedia_rust::media_support::{MediaSupport, codec_implied_by_file_container};
 use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
@@ -211,6 +216,69 @@ pub unsafe extern "C" fn media_client_demux_video_frames(
         }
     }
     true
+}
+
+// What a file container's MIME type says about the codecs of the file.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileContainerCodecs {
+    NotAFileContainer,
+    ImpliedByTheContainer,
+    NamedByTheCodecsParameter,
+}
+
+fn container_mime_type_of(r#type: ak::Span<'_, u8>, subtype: ak::Span<'_, u8>) -> Option<ContainerMimeType> {
+    container_mime_type_from_mime_type(
+        std::str::from_utf8(r#type.as_slice()).ok()?,
+        std::str::from_utf8(subtype.as_slice()).ok()?,
+    )
+}
+
+fn codec_id_of(codec_id: u8) -> Option<CodecID> {
+    Decoder::new(&[codec_id], []).decode::<CodecID>().ok()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_is_supported_file_container(
+    r#type: ak::Span<'_, u8>,
+    subtype: ak::Span<'_, u8>,
+) -> bool {
+    container_mime_type_of(r#type, subtype).is_some_and(is_supported_file_container)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_file_container_codecs(
+    r#type: ak::Span<'_, u8>,
+    subtype: ak::Span<'_, u8>,
+) -> FileContainerCodecs {
+    let Some(container) = container_mime_type_of(r#type, subtype) else {
+        return FileContainerCodecs::NotAFileContainer;
+    };
+    if codec_implied_by_file_container(container).is_some() {
+        return FileContainerCodecs::ImpliedByTheContainer;
+    }
+    FileContainerCodecs::NamedByTheCodecsParameter
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_isobmff_byte_stream_supports_codec(
+    codec_string: ak::Span<'_, u8>,
+    codec_id: u8,
+) -> bool {
+    let (Ok(codec_string), Some(codec_id)) = (std::str::from_utf8(codec_string.as_slice()), codec_id_of(codec_id))
+    else {
+        return false;
+    };
+    isobmff_byte_stream_supports_codec(codec_string, codec_id)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_webm_byte_stream_supports_codec(codec_string: ak::Span<'_, u8>, codec_id: u8) -> bool {
+    let (Ok(codec_string), Some(codec_id)) = (std::str::from_utf8(codec_string.as_slice()), codec_id_of(codec_id))
+    else {
+        return false;
+    };
+    webm_byte_stream_supports_codec(codec_string, codec_id)
 }
 
 #[unsafe(no_mangle)]
@@ -680,7 +748,7 @@ pub extern "C" fn media_client_live_source_push_video_frame(
     captured_at_in_nanoseconds: i64,
     data: ak::Span<'_, u8>,
 ) {
-    let Ok(codec_id) = Decoder::new(&[codec_id], []).decode::<CodecID>() else {
+    let Some(codec_id) = codec_id_of(codec_id) else {
         return;
     };
     source.push_video_frame(

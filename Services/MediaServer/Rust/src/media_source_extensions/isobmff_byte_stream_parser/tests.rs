@@ -10,6 +10,7 @@ use crate::tests::{hexadecimal, read_test_file};
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
+use libmedia_rust::media_source_extensions::byte_stream_formats::isobmff_byte_stream_supports_codec;
 use libmedia_rust::media_source_extensions::source_buffer_processor::AppendState;
 use libmedia_rust::media_stream::MediaStreamCursor;
 use libmedia_rust::readonly_bytes_cursor::ReadonlyBytesCursor;
@@ -199,11 +200,11 @@ fn a_movie_with_samples_is_not_an_initialization_segment() {
 
 #[test]
 fn codecs_are_supported_as_the_byte_stream_format_allows() {
-    assert!(ISOBMFFByteStreamParser::supports_codec("avc1.64001e", CodecID::H264));
-    assert!(ISOBMFFByteStreamParser::supports_codec("vp09.00.10.08", CodecID::VP9));
-    assert!(!ISOBMFFByteStreamParser::supports_codec("vp9", CodecID::VP9));
-    assert!(!ISOBMFFByteStreamParser::supports_codec("vp8", CodecID::VP8));
-    assert!(ISOBMFFByteStreamParser::supports_codec("mp4a.6B", CodecID::MP3));
-    assert!(!ISOBMFFByteStreamParser::supports_codec("mp3", CodecID::MP3));
-    assert!(!ISOBMFFByteStreamParser::supports_codec("vorbis", CodecID::Vorbis));
+    assert!(isobmff_byte_stream_supports_codec("avc1.64001e", CodecID::H264));
+    assert!(isobmff_byte_stream_supports_codec("vp09.00.10.08", CodecID::VP9));
+    assert!(!isobmff_byte_stream_supports_codec("vp9", CodecID::VP9));
+    assert!(!isobmff_byte_stream_supports_codec("vp8", CodecID::VP8));
+    assert!(isobmff_byte_stream_supports_codec("mp4a.6B", CodecID::MP3));
+    assert!(!isobmff_byte_stream_supports_codec("mp3", CodecID::MP3));
+    assert!(!isobmff_byte_stream_supports_codec("vorbis", CodecID::Vorbis));
 }
