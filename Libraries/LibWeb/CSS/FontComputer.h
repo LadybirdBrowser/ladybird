@@ -46,6 +46,12 @@ struct FontWeightRange {
     [[nodiscard]] bool operator==(FontWeightRange const&) const = default;
 };
 
+struct FontWidthRange {
+    float min { 100 };
+    float max { 100 };
+    [[nodiscard]] bool operator==(FontWidthRange const&) const = default;
+};
+
 struct FontFaceKey {
     Utf16FlyString family_name;
     FontWeightRange weight;

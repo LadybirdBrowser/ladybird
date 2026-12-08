@@ -128,14 +128,15 @@ static Optional<Gfx::FontVariationSettings> variations_with_face_descriptors(Fon
     // 2. Font variations as enabled by the font-weight, font-width, and font-style properties are applied.
     //    If the selected font is defined in an @font-face rule, then the values applied at this step should be clamped
     //    to the value of the font-weight, font-width, and font-style descriptors in that @font-face rule.
-    // NB: The font-width descriptor holds a single width, which is the whole range the value is clamped to.
     auto clamps_width = face.width_descriptor.has_value() && !size.axes_set_by_property.contains_slow(Gfx::FourCC("wdth"));
     if (!clamps_width && face.variation_settings.is_empty())
         return {};
 
     auto variations = requested_variations;
-    if (clamps_width)
-        variations.set_width(*face.width_descriptor);
+    if (clamps_width) {
+        auto width = requested_variations.axes.get(Gfx::FourCC("wdth")).value_or(100);
+        variations.set_width(clamp(width, face.width_descriptor->min, face.width_descriptor->max));
+    }
 
     // 6. If the font is defined via an @font-face rule, the font variations implied by the font-variation-settings
     //    descriptor in the @font-face rule are applied.
