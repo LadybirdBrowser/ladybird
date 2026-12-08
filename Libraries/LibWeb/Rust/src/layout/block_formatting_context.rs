@@ -3427,6 +3427,29 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
+    /// Whether a border box reaches past the space that the floats beside it leave in its containing block. Unlike
+    /// [`Self::border_box_overlaps_floats`], this also catches a border box with no inline size, which has no area to
+    /// overlap a float with, but still has to fit in the space between them.
+    fn border_box_crosses_float_intrusions(
+        &self,
+        border_rect: CssPixelRect,
+        containing_block_rect_in_root: CssPixelRect,
+    ) -> bool {
+        if border_rect.height <= CssPixels::default() {
+            return false;
+        }
+        let band_rect = CssPixelRect {
+            y: border_rect.y,
+            height: border_rect.height,
+            ..containing_block_rect_in_root
+        };
+        let space = self.intrusions_for_band_into_rect(self.merged_band(band_rect.y, band_rect.bottom()), band_rect);
+        let left = border_rect.x - containing_block_rect_in_root.x;
+        let right = left + border_rect.width;
+        (space.left > CssPixels::default() && left < space.left)
+            || (space.right > CssPixels::default() && right > containing_block_rect_in_root.width - space.right)
+    }
+
     /// The block size of the border box of `sized_child`, a box that avoids floats, which the floats beside it are
     /// measured over, and whether its contents may still grow it. A box that was laid out has the block size that gave
     /// it (see [`Self::laid_out_block_size_of_box_avoiding_floats`]).
@@ -5106,15 +5129,18 @@ impl<'pass> BlockFormattingContext<'pass> {
                 .laid_out_block_size_of_box_avoiding_floats
                 .get()
                 .is_some_and(|(_, measured)| border_box_block_size <= measured);
+            let laid_out_border_rect = CssPixelRect {
+                x: containing_block_rect_in_root_now.x + placement.content_inline_offset
+                    - cells.border_box_left(collapses_borders),
+                y: containing_block_rect_in_root_now.y + placement.content_block_offset
+                    - cells.border_box_top(collapses_borders),
+                width: cells.border_box_inline_size(collapses_borders),
+                height: border_box_block_size,
+            };
             if is_measured_over_its_block_size
-                || !self.border_box_overlaps_floats(CssPixelRect {
-                    x: containing_block_rect_in_root_now.x + placement.content_inline_offset
-                        - cells.border_box_left(collapses_borders),
-                    y: containing_block_rect_in_root_now.y + placement.content_block_offset
-                        - cells.border_box_top(collapses_borders),
-                    width: cells.border_box_inline_size(collapses_borders),
-                    height: border_box_block_size,
-                })
+                || !(self.border_box_overlaps_floats(laid_out_border_rect)
+                    || self
+                        .border_box_crosses_float_intrusions(laid_out_border_rect, containing_block_rect_in_root_now))
             {
                 break (layout, pre_run_table_border_box);
             }
