@@ -17,11 +17,12 @@ use crate::gc::gc_ref_cell::ref_cell_for_trace;
 pub use crate::layout::accessor::{Accessor, AccessorPart, accessor_flag};
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
-use crate::layout::member::{Member, NullableMember};
+use crate::layout::member::NullableMember;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::native_function::RawNativeFunction;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::symbol::Symbol;
 
 define_cell!(Accessor, Accessor);
@@ -61,6 +62,7 @@ impl Accessor {
     }
 
     pub fn set_getter(&self, getter: Option<Gc<FunctionObject>>) {
+        assert!(!self.is_shared());
         self.flags.set(self.flags.get() & !accessor_flag::LAZY_GETTER);
         self.getter.set(getter);
     }
@@ -74,6 +76,7 @@ impl Accessor {
     }
 
     pub fn set_setter(&self, setter: Option<Gc<FunctionObject>>) {
+        assert!(!self.is_shared());
         self.flags.set(self.flags.get() & !accessor_flag::LAZY_SETTER);
         self.setter.set(setter);
     }
@@ -89,11 +92,33 @@ impl Accessor {
         self.setter.get()
     }
 
+    /// Whether the accessor is one that the properties of objects of every realm share (see NativeAccessor). Such an
+    /// accessor has no functions, and Object::own_accessor() replaces it in a property before anything makes them.
+    pub fn is_shared(&self) -> bool {
+        self.flags.get() & accessor_flag::SHARED != 0
+    }
+
+    /// Whether the getter of the accessor is the raw native function `function`, which makes nothing.
+    pub fn getter_is_raw_native_function(&self, vm: &Vm, function: RawNativeFunctionPointer) -> bool {
+        if self.flags.get() & accessor_flag::LAZY_GETTER != 0 {
+            let native_accessor: &NativeAccessor = cast_ref(self);
+            return vm
+                .native_accessor_records()
+                .getter_is_raw_native_function(native_accessor.record.get(), function);
+        }
+        self.getter
+            .get()
+            .is_some_and(|getter| is_raw_native_function_running(vm, getter, function))
+    }
+
     #[cold]
     #[inline(never)]
     fn make_lazy_part(&self, vm: &Vm, part: AccessorPart) {
         let native_accessor: &NativeAccessor = cast_ref(self);
-        let realm = native_accessor.realm.get();
+        let realm = native_accessor
+            .realm
+            .get()
+            .expect("the accessor of a property is not a shared one when its functions are made");
         let function = vm
             .native_accessor_records()
             .make_function(vm, native_accessor.record.get(), realm, part);
@@ -113,6 +138,7 @@ impl Accessor {
     }
 
     pub fn set_cache_on_receiver(&self, cache_on_receiver: bool) {
+        assert!(!self.is_shared());
         let other_parts = self.flags.get() & !accessor_flag::CACHE_ON_RECEIVER;
         self.flags.set(
             other_parts
@@ -129,6 +155,7 @@ impl Accessor {
     }
 
     pub fn set_cached_value_key(&self, cached_value_key: Option<Gc<Symbol>>) {
+        assert!(!self.is_shared());
         assert!(cached_value_key.is_none_or(|cached_value_key| cached_value_key.is_private()));
         self.cached_value_key.set(cached_value_key);
     }
@@ -136,17 +163,21 @@ impl Accessor {
 
 /// An accessor whose getter and setter are native functions that are only made when something asks for them: a call of
 /// the accessor, or code that looks at the functions, like Object.getOwnPropertyDescriptor(). Until then all the
-/// accessor holds of them is the index of the record that says how to make them, which every realm of the VM shares,
-/// so a property that nothing uses costs its realm this cell and no function.
+/// accessor holds of them is the index of the record that says how to make them.
 ///
-/// The functions are made in the fields of the Accessor this starts with, and from then on the accessor is like any
-/// other. Machine code reads those fields only for accessors it found through a property lookup cache, which were
-/// called before.
+/// A property is defined with the shared accessor of its record, which the properties of objects of every realm of the
+/// VM hold, so a property that nothing uses costs its realm no cell at all. A shared accessor never changes: the first
+/// lookup of a property that reads its functions gives the property an accessor of its own (see
+/// Object::own_accessor()). The functions are made in the fields of the Accessor that one starts with, and from then
+/// on it is like any other accessor.
+///
+/// Machine code reads those fields only for accessors it found through a property lookup cache, and takes a getter
+/// that was not made yet for a miss, as the code that reads the caches takes a shared accessor.
 #[repr(C)]
 pub struct NativeAccessor {
     base: Accessor,
-    /// The realm the functions are made in.
-    realm: Member<Realm>,
+    /// The realm the functions are made in, which a shared accessor has none of.
+    realm: NullableMember<Realm>,
     /// The index of the record in the VM's NativeAccessorRecords.
     record: Cell<u32>,
 }
@@ -164,12 +195,8 @@ unsafe impl Trace for NativeAccessor {
 }
 
 impl NativeAccessor {
-    /// Makes an accessor whose functions `record` describes, for a property of an object of `realm`.
-    pub fn create(vm: &Vm, realm: Gc<Realm>, record: u32, of_global_object: bool) -> Gc<NativeAccessor> {
-        let mut flags = vm.native_accessor_records().lazy_flags(record);
-        if of_global_object {
-            flags |= accessor_flag::OF_GLOBAL_OBJECT;
-        }
+    fn new(vm: &Vm, realm: Option<Gc<Realm>>, record: u32, flags: u8) -> Gc<NativeAccessor> {
+        let flags = flags | vm.native_accessor_records().lazy_flags(record);
         vm.heap().allocate(|_| NativeAccessor {
             base: Accessor {
                 header: CellHeader::for_class(Self::CLASS),
@@ -178,9 +205,46 @@ impl NativeAccessor {
                 flags: Cell::new(flags),
                 cached_value_key: NullableMember::new(None),
             },
-            realm: Member::new(realm),
+            realm: NullableMember::new(realm),
             record: Cell::new(record),
         })
+    }
+
+    /// The accessor that the properties of `record` share, for a global object or for another object.
+    pub fn shared(vm: &Vm, record: u32, of_global_object: bool) -> Gc<NativeAccessor> {
+        if let Some(accessor) = vm.native_accessor_records().shared_accessor(record, of_global_object) {
+            return accessor;
+        }
+        let global_object_flag = if of_global_object {
+            accessor_flag::OF_GLOBAL_OBJECT
+        } else {
+            0
+        };
+        let accessor = Self::new(vm, None, record, accessor_flag::SHARED | global_object_flag);
+        vm.native_accessor_records()
+            .set_shared_accessor(record, of_global_object, accessor);
+        accessor
+    }
+
+    /// An accessor of `record` whose functions are made in `realm`, for one property.
+    pub fn create(vm: &Vm, realm: Gc<Realm>, record: u32, of_global_object: bool) -> Gc<NativeAccessor> {
+        let global_object_flag = if of_global_object {
+            accessor_flag::OF_GLOBAL_OBJECT
+        } else {
+            0
+        };
+        Self::new(vm, Some(realm), record, global_object_flag)
+    }
+
+    /// The accessor of its own that a property holding this shared accessor gets, in the realm of its object.
+    pub fn own_copy(&self, vm: &Vm, realm: Gc<Realm>) -> Gc<NativeAccessor> {
+        assert!(self.base.is_shared());
+        Self::new(
+            vm,
+            Some(realm),
+            self.record.get(),
+            self.base.flags.get() & accessor_flag::OF_GLOBAL_OBJECT,
+        )
     }
 }
 
@@ -203,10 +267,12 @@ pub enum NativeAccessorFunctions {
 }
 
 /// What a NativeAccessor makes its functions from: the name of its property and how to make them.
-#[derive(Clone)]
 struct NativeAccessorRecord {
     key: PropertyKey,
     functions: NativeAccessorFunctions,
+    /// The accessor that the properties of the record share, once one was defined: that of the properties of objects
+    /// that are no global object, then that of the properties of global objects.
+    shared_accessors: [NullableMember<NativeAccessor>; 2],
 }
 
 /// What a record is found by: its key and the addresses and payload of its functions.
@@ -222,13 +288,16 @@ pub struct NativeAccessorRecords {
     indices: RefCell<HashMap<RecordIdentity, u32, foldhash::fast::RandomState>>,
 }
 
-// SAFETY: Visits the key of every record, which are all the cells the records hold. The keys of the indices are those
-//         of the records.
+// SAFETY: Visits the key and the shared accessors of every record, which are all the cells the records hold. The keys
+//         of the indices are those of the records.
 unsafe impl Trace for NativeAccessorRecords {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: Nothing adds a record while a collection traces them.
         for record in unsafe { ref_cell_for_trace(&self.records) } {
             record.key.trace(visitor);
+            for shared_accessor in &record.shared_accessors {
+                shared_accessor.trace(visitor);
+            }
         }
     }
 }
@@ -249,6 +318,7 @@ impl NativeAccessorRecords {
             records.push(NativeAccessorRecord {
                 key: key.clone(),
                 functions,
+                shared_accessors: [NullableMember::new(None), NullableMember::new(None)],
             });
             index
         })
@@ -272,19 +342,41 @@ impl NativeAccessorRecords {
         }
     }
 
+    fn shared_accessor(&self, index: u32, of_global_object: bool) -> Option<Gc<NativeAccessor>> {
+        self.records.borrow()[index as usize].shared_accessors[usize::from(of_global_object)].get()
+    }
+
+    fn set_shared_accessor(&self, index: u32, of_global_object: bool, accessor: Gc<NativeAccessor>) {
+        self.records.borrow()[index as usize].shared_accessors[usize::from(of_global_object)].set(Some(accessor));
+    }
+
+    fn getter_is_raw_native_function(&self, index: u32, function: RawNativeFunctionPointer) -> bool {
+        match self.records.borrow()[index as usize].functions {
+            NativeAccessorFunctions::Raw { getter, .. } => match (getter, function) {
+                (Some(getter), Some(function)) => core::ptr::fn_addr_eq(getter, function),
+                _ => false,
+            },
+            NativeAccessorFunctions::Made { .. } => false,
+        }
+    }
+
     fn make_function(&self, vm: &Vm, index: u32, realm: Gc<Realm>, part: AccessorPart) -> Gc<FunctionObject> {
         // NB: Making a function may define the accessors of other objects, so no borrow is held while it runs.
-        let record = self.records.borrow()[index as usize].clone();
-        match record.functions {
+        let (key, functions) = {
+            let records = self.records.borrow();
+            let record = &records[index as usize];
+            (record.key.clone(), record.functions)
+        };
+        match functions {
             NativeAccessorFunctions::Raw { getter, setter } => match part {
                 AccessorPart::Getter => {
-                    RawNativeFunction::create(vm, getter, 0, &record.key, Some(realm), Some("get"), None).upcast()
+                    RawNativeFunction::create(vm, getter, 0, &key, Some(realm), Some("get"), None).upcast()
                 }
                 AccessorPart::Setter => {
-                    RawNativeFunction::create(vm, setter, 1, &record.key, Some(realm), Some("set"), None).upcast()
+                    RawNativeFunction::create(vm, setter, 1, &key, Some(realm), Some("set"), None).upcast()
                 }
             },
-            NativeAccessorFunctions::Made { maker, payload } => maker(vm, realm, &record.key, payload, part),
+            NativeAccessorFunctions::Made { maker, payload } => maker(vm, realm, &key, payload, part),
         }
     }
 }

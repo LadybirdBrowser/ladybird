@@ -35,6 +35,8 @@ pub mod accessor_flag {
     pub const OF_GLOBAL_OBJECT: u8 = 1 << 2;
     /// The value of a cached accessor is kept on the receiver, not on the holder of the accessor.
     pub const CACHE_ON_RECEIVER: u8 = 1 << 3;
+    /// The accessor is a NativeAccessor that the properties of objects of every realm share, which nothing changes.
+    pub const SHARED: u8 = 1 << 4;
 }
 
 /// The getter or the setter of an accessor.
