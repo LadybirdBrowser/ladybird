@@ -65,7 +65,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, Weak as ArcWeak};
 
 // A frame drawn with a plan may show tiles, of one color or not, of as many pixels as this many layers that each show
 // every cell a rect of the viewport's size can touch, which a viewport smaller than a cell needs whole. The layers of a
@@ -312,7 +312,7 @@ struct StackOfFrames {
     /// one viewport, and the scroll offsets the plan reads.
     layer_plan: Option<ReceivedLayerPlan>,
     /// The stack of the plan, or of one layer, at the raster scale of the frames.
-    stack: Rc<LayerStack>,
+    stack: Arc<LayerStack>,
     // Keeps the address of the list the frames draw from being taken by another list.
     display_list: Weak<DisplayList>,
     viewport_to_raster_transform: FloatMatrix4x4,
@@ -335,7 +335,7 @@ impl StackOfFrames {
     /// starts with no tile keys.
     fn new(
         layer_plan: Option<ReceivedLayerPlan>,
-        stack: Rc<LayerStack>,
+        stack: Arc<LayerStack>,
         display_list: &Rc<DisplayList>,
         viewport_to_raster_transform: FloatMatrix4x4,
         latest: Option<StackOfFrames>,
@@ -466,7 +466,7 @@ struct LayeringObstaclesOfListAndTree {
 /// painted.
 pub struct PaintedLayers {
     /// The stack the frame draws with.
-    pub(super) stack: Rc<LayerStack>,
+    pub(super) stack: Arc<LayerStack>,
     /// From the base layer up, the layers that can hold something, and where the frame composites each.
     pub(super) compositing_of_layers: Vec<LayerCompositingInFrame>,
     /// The effects the frame precomposites and shows something of, bottom to top.
@@ -510,7 +510,7 @@ pub struct ContextLayers {
     pub(super) window_server: WindowServerLayers,
     /// The plan whose frames at a raster scale show more tiles than a frame may, which frames at that scale draw as one
     /// layer until another plan comes. The address of its stack is kept from being taken by the stack of another plan.
-    plan_showing_too_many_tiles: Option<(Weak<LayerStack>, i32)>,
+    plan_showing_too_many_tiles: Option<(ArcWeak<LayerStack>, i32)>,
 }
 
 impl ContextLayers {
@@ -522,7 +522,7 @@ impl ContextLayers {
     /// more tiles than a frame may.
     fn plan_shows_too_many_tiles(&self, layer_plan: &ReceivedLayerPlan, raster_scale: i32) -> bool {
         self.plan_showing_too_many_tiles.as_ref().is_some_and(|(stack, scale)| {
-            *scale == raster_scale && std::ptr::eq(stack.as_ptr(), Rc::as_ptr(&layer_plan.stack))
+            *scale == raster_scale && std::ptr::eq(stack.as_ptr(), Arc::as_ptr(&layer_plan.stack))
         })
     }
 
@@ -537,7 +537,8 @@ impl ContextLayers {
             .layer_plan
             .as_ref()
             .expect("only a frame drawn with a plan has a budget of tiles");
-        self.plan_showing_too_many_tiles = Some((Rc::downgrade(&layer_plan.stack), stack_of_frames.stack.raster_scale));
+        self.plan_showing_too_many_tiles =
+            Some((Arc::downgrade(&layer_plan.stack), stack_of_frames.stack.raster_scale));
     }
 
     /// The stack of one layer that replays the whole list, for a frame that is not drawn as a plan was made for, with
@@ -593,14 +594,14 @@ impl ContextLayers {
                     && latest
                         .layer_plan
                         .as_ref()
-                        .is_some_and(|latest_plan| Rc::ptr_eq(&latest_plan.stack, &layer_plan.stack))
+                        .is_some_and(|latest_plan| Arc::ptr_eq(&latest_plan.stack, &layer_plan.stack))
             })
         {
             return false;
         }
         let stack = match layer_plan {
             Some(layer_plan) if raster_scale == 1 => layer_plan.stack.clone(),
-            Some(layer_plan) => Rc::new(layer_plan.stack.at_raster_scale(raster_scale)),
+            Some(layer_plan) => Arc::new(layer_plan.stack.at_raster_scale(raster_scale)),
             None => {
                 let one_layer = one_layer(self);
                 let latest_drew_same_one_layer = self.stack_of_frames.as_ref().is_some_and(|latest| {
@@ -612,7 +613,7 @@ impl ContextLayers {
                 if latest_drew_same_one_layer {
                     return false;
                 }
-                Rc::new(one_layer)
+                Arc::new(one_layer)
             }
         };
         self.stack_of_frames = Some(StackOfFrames::new(
@@ -1743,7 +1744,7 @@ impl ContextPresenting {
         let frame_draws_with_stack_of_painted_frame = self
             .painted_frame
             .as_ref()
-            .is_some_and(|painted_frame| Rc::ptr_eq(&painted_frame.layers.stack, &painted_layers.stack));
+            .is_some_and(|painted_frame| Arc::ptr_eq(&painted_frame.layers.stack, &painted_layers.stack));
         let layers = &mut self.layers;
         if !frame_draws_with_stack_of_painted_frame {
             let identities_in_stack: HashSet<LayerIdentity> = painted_layers
@@ -1856,7 +1857,7 @@ impl ContextPresenting {
             .stack_of_frames
             .as_ref()
             .expect("a frame with layers has a stack");
-        debug_assert!(Rc::ptr_eq(&layer_update.layers.stack, &stack_of_frames.stack));
+        debug_assert!(Arc::ptr_eq(&layer_update.layers.stack, &stack_of_frames.stack));
         let stack = layer_update.layers.stack.as_ref();
         let extent_of_viewport_space = extent_of_viewport_space(stack);
         let raster_shown_through_frame = frame.rect_of_raster_shown_in(viewport_rect);
@@ -2308,12 +2309,12 @@ mod tests {
     fn plan_and_plan_received_again(display_list: &Rc<DisplayList>) -> (ReceivedLayerPlan, ReceivedLayerPlan) {
         let plan = ReceivedLayerPlan {
             viewport_rect: VIEWPORT,
-            stack: Rc::new(one_layer_of(display_list, VIEWPORT)),
+            stack: Arc::new(one_layer_of(display_list, VIEWPORT)),
             nodes_whose_scroll_offset_plan_reads: Rc::default(),
             note_lines: Rc::default(),
         };
         let plan_received_again = ReceivedLayerPlan {
-            stack: Rc::new((*plan.stack).clone()),
+            stack: Arc::new((*plan.stack).clone()),
             ..plan.clone()
         };
         (plan, plan_received_again)
@@ -2504,7 +2505,7 @@ mod tests {
             presentation: LayerPresentation::HeldByFrame,
         };
         let (latest, current) = (composited_at(100.0), composited_at(200.0));
-        let layer_update = layer_update_of(Rc::new(stack), vec![current.clone()], Vec::new());
+        let layer_update = layer_update_of(Arc::new(stack), vec![current.clone()], Vec::new());
         // The frame before held the tiles of the long label.
         let damage = damage_of_layers_moved_by_animated_transforms(
             std::slice::from_ref(&latest),
@@ -2519,7 +2520,7 @@ mod tests {
 
     // The layer update of a frame that shows no tiles, of a stack whose layers it each composites.
     fn layer_update_of(
-        stack: Rc<LayerStack>,
+        stack: Arc<LayerStack>,
         compositing_of_layers: Vec<LayerCompositingInFrame>,
         read_reaches_of_composited_effects_in_frame: Vec<IntRect>,
     ) -> LayerUpdate {
@@ -2548,7 +2549,7 @@ mod tests {
 
     fn layer_update_with_read_reaches(read_reaches_of_composited_effects_in_frame: Vec<IntRect>) -> LayerUpdate {
         let stack = one_layer_of(&empty_display_list(&tree_of_viewport()), VIEWPORT);
-        layer_update_of(Rc::new(stack), Vec::new(), read_reaches_of_composited_effects_in_frame)
+        layer_update_of(Arc::new(stack), Vec::new(), read_reaches_of_composited_effects_in_frame)
     }
 
     // Composited effects whose reads overlap in a chain, listed from the far end of the chain, so that each pass over
