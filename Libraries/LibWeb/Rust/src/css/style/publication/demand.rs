@@ -73,6 +73,20 @@ pub(crate) enum PendingDemandInput {
     },
 }
 
+impl PendingDemandInput {
+    /// Whether the input is only one an element above the node owes for its own style, which the
+    /// host records as it installs that element's record, and not a change of the element's row.
+    pub(crate) fn is_ancestor_element_input(self) -> bool {
+        matches!(
+            self,
+            Self::Ancestor {
+                owes_row_change: false,
+                ..
+            }
+        )
+    }
+}
+
 impl std::fmt::Display for PendingDemandInput {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
