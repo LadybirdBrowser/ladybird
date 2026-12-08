@@ -5753,6 +5753,120 @@ static DevTools::DevToolsDelegate::NetworkRequestData make_binary_post_request()
         .priority = Web::Fetch::Infrastructure::RequestPriority::Auto };
 }
 
+TEST_CASE(network_event_reports_event_timings)
+{
+    auto session = create_session();
+    auto& client = *session->client;
+    (void)client.read_message();
+
+    (void)get_frame_target(client, actor_from(get_tab(client), "actor"sv));
+    session->delegate.on_network_request_started(make_binary_post_request());
+    auto network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
+
+    // Every timing is an offset from the start of the request. The server takes 100 ms to answer once the request has
+    // been sent.
+    Requests::RequestTimingInfo timing_info;
+    timing_info.domain_lookup_start_microseconds = 2'000;
+    timing_info.domain_lookup_end_microseconds = 10'000;
+    timing_info.connect_start_microseconds = 10'000;
+    timing_info.secure_connect_start_microseconds = 25'000;
+    timing_info.connect_end_microseconds = 40'000;
+    timing_info.request_start_microseconds = 40'000;
+    timing_info.request_end_microseconds = 41'000;
+    timing_info.response_start_microseconds = 141'000;
+    timing_info.response_end_microseconds = 150'000;
+    session->delegate.on_network_request_finished({ .request_id = 100, .body_size = 3, .timing_info = timing_info, .network_error = {} });
+
+    auto completion_update = read_resource(client, "network-event"sv, "resources-updated-array"sv);
+    EXPECT_EQ(completion_update.get_object("resourceUpdates"sv)->get_integer<i64>("totalTime"sv).value(), 150);
+
+    auto event_timings = client.request(network_actor, "getEventTimings"sv);
+    auto timings = event_timings.get_object("timings"sv).release_value();
+    EXPECT_EQ(timings.get_integer<i64>("blocked"sv).value(), 2);
+    EXPECT_EQ(timings.get_integer<i64>("dns"sv).value(), 8);
+    EXPECT_EQ(timings.get_integer<i64>("connect"sv).value(), 30);
+    EXPECT_EQ(timings.get_integer<i64>("ssl"sv).value(), 15);
+    EXPECT_EQ(timings.get_integer<i64>("send"sv).value(), 1);
+    EXPECT_EQ(timings.get_integer<i64>("wait"sv).value(), 100);
+    EXPECT_EQ(timings.get_integer<i64>("receive"sv).value(), 9);
+    EXPECT_EQ(event_timings.get_integer<i64>("totalTime"sv).value(), 150);
+
+    // A request on a reused connection has no name lookup or connection, which leave their end offsets at 0.
+    auto reused_request = make_binary_post_request();
+    reused_request.request_id = 101;
+    session->delegate.on_network_request_started(move(reused_request));
+    network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
+    Requests::RequestTimingInfo reused_timing_info;
+    reused_timing_info.domain_lookup_start_microseconds = 1'000;
+    reused_timing_info.connect_start_microseconds = 0;
+    reused_timing_info.request_start_microseconds = 1'000;
+    reused_timing_info.request_end_microseconds = 1'000;
+    reused_timing_info.response_start_microseconds = 51'000;
+    reused_timing_info.response_end_microseconds = 52'000;
+    session->delegate.on_network_request_finished({ .request_id = 101, .body_size = 3, .timing_info = reused_timing_info, .network_error = {} });
+    (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
+
+    auto reused_timings = client.request(network_actor, "getEventTimings"sv).get_object("timings"sv).release_value();
+    EXPECT_EQ(reused_timings.get_integer<i64>("blocked"sv).value(), 1);
+    EXPECT_EQ(reused_timings.get_integer<i64>("dns"sv).value(), 0);
+    EXPECT_EQ(reused_timings.get_integer<i64>("connect"sv).value(), 0);
+    EXPECT_EQ(reused_timings.get_integer<i64>("wait"sv).value(), 50);
+
+    // A request without an end counts as sent once it starts, so its wait does not take in the earlier phases.
+    auto unsent_request = make_binary_post_request();
+    unsent_request.request_id = 102;
+    session->delegate.on_network_request_started(move(unsent_request));
+    network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
+    auto unsent_timing_info = timing_info;
+    unsent_timing_info.request_end_microseconds = 0;
+    session->delegate.on_network_request_finished({ .request_id = 102, .body_size = 3, .timing_info = unsent_timing_info, .network_error = {} });
+    (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
+
+    auto unsent_event_timings = client.request(network_actor, "getEventTimings"sv);
+    auto unsent_timings = unsent_event_timings.get_object("timings"sv).release_value();
+    EXPECT_EQ(unsent_timings.get_integer<i64>("send"sv).value(), 0);
+    EXPECT_EQ(unsent_timings.get_integer<i64>("wait"sv).value(), 101);
+    EXPECT_EQ(unsent_event_timings.get_integer<i64>("totalTime"sv).value(), 150);
+
+    // A 100 Continue response can start the response before the request body is sent.
+    auto continued_request = make_binary_post_request();
+    continued_request.request_id = 103;
+    session->delegate.on_network_request_started(move(continued_request));
+    network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
+    Requests::RequestTimingInfo continued_timing_info;
+    continued_timing_info.request_start_microseconds = 10'000;
+    continued_timing_info.response_start_microseconds = 20'000;
+    continued_timing_info.request_end_microseconds = 210'000;
+    continued_timing_info.response_end_microseconds = 250'000;
+    session->delegate.on_network_request_finished({ .request_id = 103, .body_size = 3, .timing_info = continued_timing_info, .network_error = {} });
+    (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
+
+    auto continued_event_timings = client.request(network_actor, "getEventTimings"sv);
+    auto continued_timings = continued_event_timings.get_object("timings"sv).release_value();
+    EXPECT_EQ(continued_timings.get_integer<i64>("send"sv).value(), 200);
+    EXPECT_EQ(continued_timings.get_integer<i64>("wait"sv).value(), 0);
+    EXPECT_EQ(continued_timings.get_integer<i64>("receive"sv).value(), 40);
+    EXPECT_EQ(continued_event_timings.get_integer<i64>("totalTime"sv).value(), 250);
+
+    // The total time does not lose what each phase loses to rounding.
+    auto short_request = make_binary_post_request();
+    short_request.request_id = 104;
+    session->delegate.on_network_request_started(move(short_request));
+    network_actor = read_resource(client, "network-event"sv).get_string("actor"sv).release_value();
+    Requests::RequestTimingInfo short_timing_info;
+    short_timing_info.domain_lookup_start_microseconds = 900;
+    short_timing_info.domain_lookup_end_microseconds = 1'800;
+    short_timing_info.connect_start_microseconds = 1'800;
+    short_timing_info.connect_end_microseconds = 2'700;
+    short_timing_info.request_start_microseconds = 2'700;
+    short_timing_info.request_end_microseconds = 3'600;
+    short_timing_info.response_start_microseconds = 4'500;
+    short_timing_info.response_end_microseconds = 5'400;
+    session->delegate.on_network_request_finished({ .request_id = 104, .body_size = 3, .timing_info = short_timing_info, .network_error = {} });
+    (void)read_resource(client, "network-event"sv, "resources-updated-array"sv);
+    EXPECT_EQ(client.request(network_actor, "getEventTimings"sv).get_integer<i64>("totalTime"sv).value(), 5);
+}
+
 TEST_CASE(network_event_reports_non_utf8_request_body)
 {
     auto session = create_session();

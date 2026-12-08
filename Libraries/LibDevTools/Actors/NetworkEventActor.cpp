@@ -329,19 +329,38 @@ void NetworkEventActor::get_response_content(Message const& message)
 
 void NetworkEventActor::get_event_timings(Message const& message)
 {
-    // Convert microseconds to milliseconds for HAR format
-    auto dns_time = (m_timing_info.domain_lookup_end_microseconds - m_timing_info.domain_lookup_start_microseconds) / 1000;
-    auto connect_time = (m_timing_info.connect_end_microseconds - m_timing_info.connect_start_microseconds) / 1000;
-    auto ssl_time = m_timing_info.secure_connect_start_microseconds > 0
-        ? (m_timing_info.connect_end_microseconds - m_timing_info.secure_connect_start_microseconds) / 1000
+    auto const& timing_info = m_timing_info;
+
+    // NB: Every timing is an offset from the start of the request, and a phase that did not happen, such as the name
+    //     lookup and the connection for a request on a reused connection, has an end offset of 0.
+    auto phase_in_milliseconds = [](i64 start_microseconds, i64 end_microseconds) -> i64 {
+        if (end_microseconds <= 0 || end_microseconds < start_microseconds)
+            return 0;
+        return (end_microseconds - start_microseconds) / 1000;
+    };
+
+    // The HAR timings, in milliseconds: http://www.softwareishard.com/blog/har-12-spec/#timings
+    // NB: The time spent waiting for a connection is the time before the name lookup starts.
+    auto blocked_time = phase_in_milliseconds(0, timing_info.domain_lookup_start_microseconds);
+    auto dns_time = phase_in_milliseconds(timing_info.domain_lookup_start_microseconds, timing_info.domain_lookup_end_microseconds);
+    // NB: The connect time includes the time of the TLS handshake, which ssl also gives on its own.
+    auto connect_time = phase_in_milliseconds(timing_info.connect_start_microseconds, timing_info.connect_end_microseconds);
+    auto ssl_time = timing_info.secure_connect_start_microseconds > 0
+        ? phase_in_milliseconds(timing_info.secure_connect_start_microseconds, timing_info.connect_end_microseconds)
         : 0;
-    auto send_time = (m_timing_info.response_start_microseconds - m_timing_info.request_start_microseconds) / 1000;
-    // FIXME: Calculate actual time waiting for server response (TTFB)
-    auto wait_time = 0;
-    auto receive_time = (m_timing_info.response_end_microseconds - m_timing_info.response_start_microseconds) / 1000;
+    // NB: The request has no end before it starts, such as when the response starts before the request is sent.
+    auto request_end_microseconds = max(timing_info.request_end_microseconds, timing_info.request_start_microseconds);
+    // NB: An interim response, such as 100 Continue, can start the response before the request body is sent. The time
+    //     until the request ends then counts as sending, not receiving.
+    auto response_start_microseconds = timing_info.response_start_microseconds > 0
+        ? max(timing_info.response_start_microseconds, request_end_microseconds)
+        : timing_info.response_start_microseconds;
+    auto send_time = phase_in_milliseconds(timing_info.request_start_microseconds, request_end_microseconds);
+    auto wait_time = phase_in_milliseconds(request_end_microseconds, response_start_microseconds);
+    auto receive_time = phase_in_milliseconds(response_start_microseconds, timing_info.response_end_microseconds);
 
     JsonObject timings;
-    timings.set("blocked"sv, 0);
+    timings.set("blocked"sv, blocked_time);
     timings.set("dns"sv, dns_time);
     timings.set("connect"sv, connect_time);
     timings.set("ssl"sv, ssl_time);
@@ -349,7 +368,9 @@ void NetworkEventActor::get_event_timings(Message const& message)
     timings.set("wait"sv, wait_time);
     timings.set("receive"sv, receive_time);
 
-    auto total_time = dns_time + connect_time + send_time + wait_time + receive_time;
+    // NB: Every timing is an offset from the start of the request, so the total time is when the response ended. Summing
+    //     the phases would add up the time each of them loses to rounding.
+    auto total_time = max<i64>(timing_info.response_end_microseconds, 0) / 1000;
 
     JsonObject response;
     response.set("timings"sv, move(timings));
