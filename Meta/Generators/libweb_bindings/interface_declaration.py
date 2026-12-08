@@ -67,9 +67,12 @@ GC::Ref<JS::HostObject> {create_wrapper_function_name(interface)}(JS::Realm&, GC
         f"""struct {interface.constructor_class} {{
 public:
     static void initialize(JS::Realm&, JS::NativeFunction&);
-    static JSCompletion construct(JSObject* constructor, JSObject* new_target);
 """
     )
+    # NB: The interface object of an interface without a constructor throws a TypeError when it is constructed, see
+    #     construct_interface_object() in Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+    if interface.constructors:
+        out.write("    static JSCompletion construct(JSObject* constructor, JSObject* new_target);\n")
     out.write(
         """\
 };

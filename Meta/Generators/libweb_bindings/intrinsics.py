@@ -537,11 +537,14 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(v
 """
     )
 
+    # NB: The interface object of an interface without a constructor throws a TypeError when it is constructed.
+    construct_member = (
+        f"        .construct = &{interface.constructor_class}::construct,\n" if interface.constructors else ""
+    )
     out.write(
         f"""    static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
-        .construct = &{interface.constructor_class}::construct,
-        .prototype_host_class = {interface_prototype_host_class(interface)},
+{construct_member}        .prototype_host_class = {interface_prototype_host_class(interface)},
         .constructor_host_class = {interface_constructor_host_class(interface.name, "metadata")},
     }};
 """

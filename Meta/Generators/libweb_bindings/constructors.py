@@ -12,7 +12,6 @@ from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interf
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import Interface
 
@@ -190,40 +189,6 @@ def write_construct_through_rust(out: TextIO, interface: Interface, entry_point:
         f"""JSCompletion {interface.constructor_class}::construct(JSObject* constructor, JSObject* new_target)
 {{
     return {entry_point}(constructor, new_target);
-}}
-
-"""
-    )
-
-
-def construct_steps_function_name(interface: Interface) -> str:
-    return f"{title_case_to_snake_case(interface.name)}_construct_steps"
-
-
-def write_construct_steps_start(out: TextIO, interface: Interface) -> None:
-    out.write(
-        f"""static JS::ThrowCompletionOr<GC::Ref<JS::Object>> {construct_steps_function_name(interface)}([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
-{{
-"""
-    )
-
-
-def write_not_a_constructor_steps(out: TextIO, interface: Interface) -> None:
-    out.write(
-        f'    return constructor.vm().throw_completion<JS::TypeError>(JS::ErrorType::NotAConstructor, "{interface.name}");\n'
-    )
-
-
-def write_construct_steps_end(out: TextIO, interface: Interface) -> None:
-    out.write(
-        f"""}}
-
-JSCompletion {interface.constructor_class}::construct(JSObject* constructor, JSObject* new_target)
-{{
-    auto object = {construct_steps_function_name(interface)}(static_cast<JS::HostFunction&>(*JS::HostABI::object_from_abi(constructor)), static_cast<JS::FunctionObject&>(*JS::HostABI::object_from_abi(new_target)));
-    if (object.is_error())
-        return JS::HostABI::completion_to_abi(JS::ThrowCompletionOr<JS::Value> {{ object.release_error() }});
-    return JS::HostABI::completion_to_abi(JS::ThrowCompletionOr<JS::Value> {{ JS::Value {{ object.value().ptr() }} }});
 }}
 
 """

@@ -352,6 +352,7 @@ namespace Web::Bindings {{
             )
         out.write("\n")
 
+    includes.add("LibJS/HostClassBuilder.h")
     out.write(f"""void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunction& object)
 {{
     auto& vm = realm.vm();
@@ -375,11 +376,6 @@ namespace Web::Bindings {{
         constructors.write_construct_through_rust(out, interface, rust_cpp_constructor_entry_point(interface))
     elif interface.constructors:
         constructors.write_html_constructor(out, interface, interface.constructors[0], includes)
-    else:
-        includes.add("LibJS/HostClassBuilder.h")
-        constructors.write_construct_steps_start(out, interface)
-        constructors.write_not_a_constructor_steps(out, interface)
-        constructors.write_construct_steps_end(out, interface)
 
     if any(is_reflected_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
         out.write(
