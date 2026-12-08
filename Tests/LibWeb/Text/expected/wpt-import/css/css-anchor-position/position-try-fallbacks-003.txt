@@ -2,8 +2,9 @@ Harness status: OK
 
 Found 8 tests
 
-8 Fail
-Fail	initial position
+1 Pass
+7 Fail
+Pass	initial position
 Fail	scroll to 100
 Fail	scroll to 101
 Fail	scroll back to 100

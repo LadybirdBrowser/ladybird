@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 3 tests
 
-1 Pass
-2 Fail
+3 Pass
 Pass	Starts rendering with --try
-Fail	No successful position, keep --try
-Fail	No successful position, last successful invalidated by @position-try change
+Pass	No successful position, keep --try
+Pass	No successful position, last successful invalidated by @position-try change

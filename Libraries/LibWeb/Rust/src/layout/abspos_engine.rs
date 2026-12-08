@@ -1082,7 +1082,8 @@ impl AbsposEngine<'_> {
 
     /// The layout inputs a non-none position-area gives `positioned_box`: its containing block info, the geometry of
     /// its new containing block, its default anchor box, and whether each of its axes (inline, then block) stretches to
-    /// fill its position area.
+    /// fill its position area. `original_containing_block_rect` is the box's containing block before its grid
+    /// placement and position area change it.
     fn position_area_layout_inputs(
         &self,
         positioned_box: Node,
@@ -1090,6 +1091,7 @@ impl AbsposEngine<'_> {
         containing_block_geometry: &ContainingBlockGeometry,
         entry_coordinate_space_box: Node,
         mut containing_block_info: abspos_inputs::AbsposContainingBlockInfo,
+        original_containing_block_rect: geometry::LogicalRect,
     ) -> Option<(
         abspos_inputs::AbsposContainingBlockInfo,
         ContainingBlockGeometry,
@@ -1170,6 +1172,7 @@ impl AbsposEngine<'_> {
 
         // https://drafts.csswg.org/css-anchor-position-1/#position-area
         // Otherwise, selects a region of the position-area grid, and makes that the box's containing block.
+        containing_block_info.position_area_original_rect = Some(original_containing_block_rect);
         containing_block_info.rect = geometry::LogicalRect {
             offset: geometry::LogicalOffset {
                 inline_offset,
@@ -1216,7 +1219,6 @@ impl AbsposEngine<'_> {
         };
         containing_block_info.inline_placement = placed_by_area(inline_alignment);
         containing_block_info.block_placement = placed_by_area(block_alignment);
-        containing_block_info.is_position_area = true;
 
         let position_area_geometry = ContainingBlockGeometry {
             content_origin_in_entry_space: formatting_context::point_add(
@@ -2368,7 +2370,7 @@ impl AbsposEngine<'_> {
             && inputs.resolved_anchor_insets.is_none()
             && inputs.resolved_anchor_sizes.is_empty()
             && inputs.position_option.is_none()
-            && !inputs.containing_block_info.is_position_area
+            && inputs.containing_block_info.position_area_original_rect.is_none()
             && !inputs.containing_block_info.derives_from_own_computed_values()
             && style.anchor().position_try_fallbacks.length == 0
             // NB: A box that centers on an anchor is placed by the anchor once there is one, whatever it finds now.
@@ -2873,11 +2875,54 @@ impl<'pass> AbsposEngine<'pass> {
             // the inset-modified containing block as the alignment container. However, if an explicit overflow
             // alignment is not specified and its margin box overflows the inset-modified containing block, its
             // alignment is adjusted to minimize overflow as specified in [[css-align-3#auto-safety-position]].
+            // NB: Where the box overflows its inset-modified containing block, it stays within the union of that and
+            //     its containing block if it fits, and aligns with the start of the union otherwise.
+            // NB: For a position area, the containing block whose union with the inset-modified containing block
+            //     bounds the shift is the original one, see
+            //     https://drafts.csswg.org/css-anchor-position-1/#position-area-alignment
+            let original_extent = |containing_block_size: CssPixels, inline_axis: bool| {
+                let Some(original) = inputs.containing_block_info.position_area_original_rect else {
+                    return (CssPixels::default(), containing_block_size);
+                };
+                let rect = inputs.containing_block_info.rect;
+                let (start, size) = if inline_axis {
+                    (
+                        original.offset.inline_offset - rect.offset.inline_offset,
+                        original.size.inline_size,
+                    )
+                } else {
+                    (
+                        original.offset.block_offset - rect.offset.block_offset,
+                        original.size.block_size,
+                    )
+                };
+                (start, start + size)
+            };
+            let minimize_overflow = |offset: CssPixels,
+                                     start_inset: CssPixels,
+                                     end_inset: CssPixels,
+                                     containing_block_size: CssPixels,
+                                     margin_box_size: CssPixels,
+                                     start_is_low_side: bool,
+                                     inline_axis: bool| {
+                let (original_start, original_end) = original_extent(containing_block_size, inline_axis);
+                let region_start = start_inset.min(original_start);
+                let region_end = (containing_block_size - end_inset).max(original_end);
+                if margin_box_size > region_end - region_start {
+                    return if start_is_low_side {
+                        region_start
+                    } else {
+                        region_end - margin_box_size
+                    };
+                }
+                offset.max(region_start).min(region_end - margin_box_size)
+            };
             let align_within_insets = |alignment: SelfAlignment,
                                        start_inset: CssPixels,
                                        end_inset: CssPixels,
                                        containing_block_size: CssPixels,
-                                       margin_box_size: CssPixels| {
+                                       margin_box_size: CssPixels,
+                                       inline_axis: bool| {
                 let available = containing_block_size - start_inset - end_inset - margin_box_size;
                 let offset = start_inset + edge_of_own_alignment(alignment).offset(available);
                 if available >= CssPixels::default() || alignment.safety == OverflowSafety::Unsafe {
@@ -2894,18 +2939,15 @@ impl<'pass> AbsposEngine<'pass> {
                         start_inset + available
                     };
                 }
-                // NB: Where the box overflows its inset-modified containing block, it stays within the union of that
-                //     and its containing block if it fits, and aligns with the start of the union otherwise.
-                let region_start = start_inset.min(CssPixels::default());
-                let region_end = (containing_block_size - end_inset).max(containing_block_size);
-                if margin_box_size > region_end - region_start {
-                    return if start_is_low_side {
-                        region_start
-                    } else {
-                        region_end - margin_box_size
-                    };
-                }
-                offset.max(region_start).min(region_end - margin_box_size)
+                minimize_overflow(
+                    offset,
+                    start_inset,
+                    end_inset,
+                    containing_block_size,
+                    margin_box_size,
+                    start_is_low_side,
+                    inline_axis,
+                )
             };
             // NB: A grid area, a position area or anchor-center aligns the box within its inset-modified containing block
             //     where its insets in the axis are both auto or both specified, and its own self-alignment does where
@@ -2931,6 +2973,7 @@ impl<'pass> AbsposEngine<'pass> {
                         end_inset,
                         containing_block_size,
                         margin_box_size,
+                        inline_axis,
                     )),
                     // NB: By default, an anchor-centered box shifts to stay within its inset-modified containing
                     //     block.
@@ -2944,6 +2987,35 @@ impl<'pass> AbsposEngine<'pass> {
                                 available,
                             ),
                     ),
+                    // NB: An overflowing box with a position area aligns as its own self-alignment's explicit
+                    //     overflow alignment says, or else minimizes its overflow, aligning with the start of its
+                    //     containing block's axis where it does not fit.
+                    Some(AbsposAxisAlignment::Edge(edge))
+                        if available < CssPixels::default()
+                            && inputs.containing_block_info.position_area_original_rect.is_some() =>
+                    {
+                        let start_is_low_side = !inline_axis
+                            || inputs.containing_block.is_invalid()
+                            || !self.style(inputs.containing_block).inline_axis_is_reverse();
+                        let offset = start_inset + edge.offset(available);
+                        match self.own_self_alignment_keyword(sized, inline_axis) {
+                            Some((_, OverflowSafety::Unsafe)) => Some(offset),
+                            // https://drafts.csswg.org/css-align-3/#overflow-values
+                            // safe: If the size of the alignment subject overflows the alignment container, the
+                            // alignment subject is instead aligned as if the alignment mode were start.
+                            Some((_, OverflowSafety::Safe)) if start_is_low_side => Some(start_inset),
+                            Some((_, OverflowSafety::Safe)) => Some(start_inset + available),
+                            _ => Some(minimize_overflow(
+                                offset,
+                                start_inset,
+                                end_inset,
+                                containing_block_size,
+                                margin_box_size,
+                                start_is_low_side,
+                                inline_axis,
+                            )),
+                        }
+                    }
                     Some(AbsposAxisAlignment::Edge(edge)) => Some(start_inset + edge.offset(available)),
                     Some(AbsposAxisAlignment::Stretch) => None,
                 }
@@ -3509,20 +3581,20 @@ impl<'pass> AbsposEngine<'pass> {
             self.fragments
                 .and_then(|fragments| fragments.find_abspos_containing_block_info(child_box))
         });
-        let unresolved_containing_block_info = containing_block_info_override.unwrap_or_else(|| {
-            self.base_containing_block_info(
-                child_box,
-                inline_containing_block_rect,
-                &containing_block_geometry,
-                None,
-            )
-        });
+        let base_containing_block_info = self.base_containing_block_info(
+            child_box,
+            inline_containing_block_rect,
+            &containing_block_geometry,
+            None,
+        );
+        let unresolved_containing_block_info = containing_block_info_override.unwrap_or(base_containing_block_info);
         let position_area_inputs = self.position_area_layout_inputs(
             child_box,
             child.containing_block(),
             &containing_block_geometry,
             child.coordinate_space_box,
             unresolved_containing_block_info,
+            base_containing_block_info.rect,
         );
         let (containing_block_info, resolved, resolved_anchor_sizes, default_scroll_shift) = if let Some((
             position_area_containing_block_info,
