@@ -1,0 +1,20 @@
+When no installed family has a name that CSS asks for, Ladybird now
+asks the platform’s font matching for that name, and uses the family it
+gives. With fontconfig, that accepts the requested family or one the
+configuration substitutes for it before a sentinel family, never a
+weak default fallback — so Arial resolves to Liberation Sans, and
+Helvetica Neue, with no alias, falls through to the next family.
+
+Gecko does the same in gfxFcPlatformFontList::
+FindAndAddFamiliesLocked(), which substitutes the name followed by a
+“-moz-sentinel” family, and takes the families ahead of the sentinel.
+Blink reaches Skia’s SkFontMgr_fontconfig::onMatchFamilyStyle() through
+matchFamilyStyle(), which drops the weak substitutes with remove_weak()
+before it accepts a match. And WebKit’s FreeType FontCache::
+createFontPlatformData() accepts a match whose family is the requested
+one, or a strong alias of it that areStronglyAliased() finds.
+
+Run on Fedora 42 (KDE), Firefox 161.0.1 and Chromium 158.0.8127.107
+render Arial and Helvetica in Liberation Sans, Times New Roman in
+Liberation Serif, and Courier New in Liberation Mono; Helvetica Neue
+and MS PGothic, with no alias there, fall through to the next family.
