@@ -28,9 +28,6 @@ struct DecoderFallback {
 
 // Which decoder decodes a track, and the decoders that were replaced before it.
 struct TrackDecodingDebugInfo {
-    // Only the latest fallbacks are kept.
-    void record_fallback(String decoder_name, DecoderError);
-
     Optional<ParsedCodec> codec;
     Optional<String> decoder_name;
     Vector<DecoderFallback> fallbacks;
@@ -85,42 +82,26 @@ struct PlaybackDebugInfo {
 namespace IPC {
 
 template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::DecoderFallback const&);
-template<>
 MEDIA_API ErrorOr<Media::DecoderFallback> decode(Decoder&);
 
-template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::TrackDecodingDebugInfo const&);
 template<>
 MEDIA_API ErrorOr<Media::TrackDecodingDebugInfo> decode(Decoder&);
 
 template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::VideoFrameDebugInfo const&);
-template<>
 MEDIA_API ErrorOr<Media::VideoFrameDebugInfo> decode(Decoder&);
 
-template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::VideoTrackDebugInfo const&);
 template<>
 MEDIA_API ErrorOr<Media::VideoTrackDebugInfo> decode(Decoder&);
 
 template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::AudioTrackDebugInfo const&);
-template<>
 MEDIA_API ErrorOr<Media::AudioTrackDebugInfo> decode(Decoder&);
 
-template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::DemuxerDebugInfo const&);
 template<>
 MEDIA_API ErrorOr<Media::DemuxerDebugInfo> decode(Decoder&);
 
 template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::AudioOutputDebugInfo const&);
-template<>
 MEDIA_API ErrorOr<Media::AudioOutputDebugInfo> decode(Decoder&);
 
-template<>
-MEDIA_API ErrorOr<void> encode(Encoder&, Media::PlaybackDebugInfo const&);
 template<>
 MEDIA_API ErrorOr<Media::PlaybackDebugInfo> decode(Decoder&);
 

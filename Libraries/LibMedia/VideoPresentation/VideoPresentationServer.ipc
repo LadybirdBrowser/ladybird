@@ -1,6 +1,4 @@
 #include <AK/Time.h>
-#include <LibMedia/InvalidateHeldData.h>
-#include <LibMedia/PipelineStatus.h>
 #include <LibMedia/VideoSinkHandle.h>
 
 endpoint VideoPresentationServer {

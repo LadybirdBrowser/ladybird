@@ -6,7 +6,6 @@
 
 #include <AK/Array.h>
 #include <LibMedia/DemuxerScanState.h>
-#include <LibMedia/PlaybackManager.h>
 #include <LibMedia/TimeRanges.h>
 #include <LibTest/TestCase.h>
 

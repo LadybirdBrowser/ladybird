@@ -7,9 +7,7 @@
 #include <AK/Array.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
-#include <LibMedia/RemoteVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
-#include <LibMediaCodecs/RawYUVVideoDecoder.h>
 #ifdef AK_OS_MACOS
 #    include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
 #endif
@@ -22,11 +20,6 @@
 #endif
 
 namespace Media {
-
-DelegatedVideoDecoderSet remote_video_decoders()
-{
-    return { RemoteVideoDecoder::capabilities, RemoteVideoDecoder::try_create };
-}
 
 static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_ffmpeg_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data)
 {
@@ -66,14 +59,6 @@ ReadonlySpan<VideoDecoderRegistration> platform_software_video_decoders()
 #else
     return {};
 #endif
-}
-
-ReadonlySpan<VideoDecoderRegistration> raw_video_decoders()
-{
-    static Array const decoders {
-        VideoDecoderRegistration { RawYUVVideoDecoder::capabilities, RawYUVVideoDecoder::create },
-    };
-    return decoders;
 }
 
 static DecoderErrorOr<NonnullOwnPtr<AudioDecoder>> create_ffmpeg_audio_decoder(CodecID codec_id, Audio::SampleSpecification const& sample_specification, ReadonlyBytes codec_initialization_data)
