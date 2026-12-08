@@ -266,6 +266,8 @@ static QPainterPath parse_svg_path(StringView data)
 // shape with a line through its middle is centered on 7.5 for the same reason. Lines keep a pixel between them.
 static constexpr auto BACK_ICON_PATH = "M10.5 2.5l-5 5 5 5"sv;
 static constexpr auto FORWARD_ICON_PATH = "M5.5 2.5l5 5-5 5"sv;
+// A house: its roof, and the door in the middle of its front.
+static constexpr auto HOME_ICON_PATH = "M2.75 7.25 8 2.75l5.25 4.5v5.25a1 1 0 0 1-1 1h-2.5v-3.5h-3.5v3.5h-2.5a1 1 0 0 1-1-1z"sv;
 static constexpr auto RELOAD_ICON_PATH = "M13.41 9a5.5 5.5 0 0 1-5.41 4.5a5.5 5.5 0 1 1 3.89-9.39L13.5 5.5M13.5 2v3.5H10"sv;
 static constexpr auto SITE_SETTINGS_ICON_PATH = "M1.5 4.5h7M12.5 4.5h1M1.5 11.5h1M6.5 11.5h7M12.5 4.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0M6.5 11.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0"sv;
 static constexpr auto MICROPHONE_ICON_PATH = "M7.5 1.5a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2zM2.5 7.5a5 5 0 0 0 10 0M7.5 12.5v2M5.5 14.5h4"sv;
@@ -332,6 +334,8 @@ static StringView chrome_icon_path(ChromeIcon icon)
         return FORWARD_ICON_PATH;
     case ChromeIcon::Reload:
         return RELOAD_ICON_PATH;
+    case ChromeIcon::Home:
+        return HOME_ICON_PATH;
     case ChromeIcon::NewTab:
         return NEW_TAB_ICON_PATH;
     case ChromeIcon::AllTabs:

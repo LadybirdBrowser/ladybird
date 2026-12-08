@@ -101,6 +101,7 @@ public:
     void show_downloads_popover();
     void update_downloads_button();
     void update_feedback_button();
+    void update_home_button();
 
 private:
     virtual bool event(QEvent*) override;
@@ -177,6 +178,8 @@ private:
     QAction* m_reload_bypassing_cache_action { nullptr };
     QAction* m_stop_action { nullptr };
     ReloadButton* m_reload_button { nullptr };
+    QAction* m_home_action { nullptr };
+    QToolButton* m_home_button { nullptr };
 
     DownloadsButton* m_downloads_button { nullptr };
     QPointer<DownloadsPopover> m_downloads_popover;

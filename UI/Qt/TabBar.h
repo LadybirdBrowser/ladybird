@@ -488,6 +488,8 @@ private:
     QWidget* m_ladybird_buttons { nullptr };
     ChromeHeaderButton* m_vertical_tabs_toggle_button { nullptr };
     bool m_show_sidebar_button { true };
+    // NB: The home button widens the navigation buttons that the open sidebar holds when everything is in it.
+    bool m_show_home_button { false };
     QToolButton* m_minimize_window_button { nullptr };
     QToolButton* m_maximize_window_button { nullptr };
     QToolButton* m_close_window_button { nullptr };

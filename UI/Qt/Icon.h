@@ -27,6 +27,7 @@ enum class ChromeIcon {
     Forward,
     Reload,
     Stop,
+    Home,
     NewTab,
     AllTabs,
     Bookmarks,
