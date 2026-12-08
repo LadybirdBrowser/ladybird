@@ -21,9 +21,14 @@ static u32 font_signature(ByteBuffer const& data)
     return (static_cast<u32>(data[0]) << 24) | (static_cast<u32>(data[1]) << 16) | (static_cast<u32>(data[2]) << 8) | data[3];
 }
 
+// OPTIMIZATION: Decompressing a WOFF2 font of up to 128 KiB takes about a millisecond. That is less than the main
+//               thread may take to pick up the result of a decompression on the thread pool, as that waits for whatever
+//               task is running then.
+static constexpr size_t maximum_size_of_woff2_font_to_decompress_on_main_thread = 128 * KiB;
+
 bool requires_off_thread_vector_font_preparation(ByteBuffer const& data)
 {
-    return font_signature(data) == woff2_signature;
+    return font_signature(data) == woff2_signature && data.size() > maximum_size_of_woff2_font_to_decompress_on_main_thread;
 }
 
 // https://drafts.csswg.org/css-fonts-4/#fetch-a-font
