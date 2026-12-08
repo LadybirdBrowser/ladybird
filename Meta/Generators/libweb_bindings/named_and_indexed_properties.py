@@ -14,7 +14,6 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
 from Generators.libweb_bindings.wrappers import wrapper_name
-from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import SpecialOperation
 
@@ -271,122 +270,6 @@ def write_named_item_value_implementation(
     LentUtf16FlyString lent_name {{ raw_name }};
     auto const& name = *lent_name;
     return {value};
-}}
-
-"""
-    )
-
-
-def named_properties_object_name(interface: Interface) -> str:
-    return f"{interface.name}Properties"
-
-
-def named_properties_object_host_class_name(interface: Interface) -> str:
-    return f"{title_case_to_snake_case(named_properties_object_name(interface))}_host_class"
-
-
-def write_named_properties_object_implementation(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    if not interface_supports_named_properties(interface):
-        return
-
-    # The named properties object finds the values of named properties through the Window that is its realm's global
-    # object, and Window is the only [Global] interface with a named property getter.
-    if interface.name != "Window":
-        raise RuntimeError(f"{interface.name} would need a named properties object, which only Window has")
-
-    includes.add("AK/TypeCasts.h")
-    includes.add("AK/Utf16FlyString.h")
-    includes.add("LibJS/HostClassBuilder.h")
-    includes.add("LibJS/Runtime/HostObject.h")
-    includes.add("LibJS/Runtime/PrimitiveString.h")
-    includes.add("LibJS/Runtime/PropertyDescriptor.h")
-    includes.add("LibJS/Runtime/PropertyKey.h")
-    includes.add("LibJS/Runtime/Realm.h")
-    includes.add("LibWeb/Bindings/PlatformObject.h")
-    includes.add("LibWeb/Bindings/WrapperWorld.h")
-    includes.add("LibWeb/Bindings/Wrappable.h")
-    includes.add("LibWeb/HTML/Window.h")
-
-    name = named_properties_object_name(interface)
-    traits = f"{name}Traits"
-    hooks = f"{title_case_to_snake_case(name)}_hooks"
-    host_class = named_properties_object_host_class_name(interface)
-    enumerable = "false" if "LegacyUnenumerableNamedProperties" in interface.extended_attributes else "true"
-
-    out.write(
-        f"""// The named item of the window as a JS value in the realm, see Bindings/Rust/src/html/named_items.rs.
-extern "C" JSValue web_rust_window_named_item_value(void* realm, HTML::Window const* window, FlatPtr name);
-
-namespace {{
-
-struct {traits} {{
-    // https://webidl.spec.whatwg.org/#named-properties-object-getownproperty
-    static JS::ThrowCompletionOr<Optional<JS::PropertyDescriptor>> get_own_property(JS::HostObject const& named_properties_object, JS::PropertyKey const& property_name)
-    {{
-        auto& realm = named_properties_object.shape().realm();
-        auto& window_wrapper = as<JS::HostObject>(realm.global_object());
-        auto* window = &as<HTML::Window>(*static_cast<Bindings::Wrappable*>(window_wrapper.wrappable().ptr()));
-
-        if (TRY(JS::HostABI::completion_from_abi<bool>(web_bindings_is_named_property_exposed_on_object(JS::HostABI::object_to_abi(&window_wrapper), JS::HostABI::property_key_to_abi(property_name))))) {{
-            auto property_name_string = Utf16FlyString {{ property_name.to_utf16_string() }};
-            auto value = JS::HostABI::value_from_abi(web_rust_window_named_item_value(&realm, window, property_name_string.raw_identity()));
-            return JS::PropertyDescriptor {{ .value = value, .writable = true, .enumerable = {enumerable}, .configurable = true }};
-        }}
-
-        return named_properties_object.ordinary_get_own_property(property_name);
-    }}
-
-    // https://webidl.spec.whatwg.org/#named-properties-object-defineownproperty
-    static JS::ThrowCompletionOr<bool> define_own_property(JS::HostObject&, JS::PropertyKey const&, JS::PropertyDescriptor&, Optional<JS::PropertyDescriptor>*)
-    {{
-        return false;
-    }}
-
-    // https://webidl.spec.whatwg.org/#named-properties-object-delete
-    static JS::ThrowCompletionOr<bool> delete_property(JS::HostObject&, JS::PropertyKey const&)
-    {{
-        return false;
-    }}
-
-    // https://webidl.spec.whatwg.org/#named-properties-object-preventextensions
-    // NB: Failing keeps the named properties object extensible.
-    static JS::ThrowCompletionOr<bool> prevent_extensions(JS::HostObject&)
-    {{
-        return false;
-    }}
-}};
-
-}}
-
-static constexpr JSHostObjectHooks {hooks} = JS::make_host_object_hooks<{traits}>();
-
-// https://webidl.spec.whatwg.org/#named-properties-object-setprototypeof
-// NB: Only a ShadowRealm's global prototype chain is mutable, so [[SetPrototypeOf]] is always SetImmutablePrototype, which
-//     the class flag gives the object.
-constexpr JSHostClass {host_class} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "{name}"sv, nullptr, &{hooks}, nullptr,
-    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS
-        | JS_HOST_CLASS_IMMUTABLE_PROTOTYPE
-        | JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE
-        | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH);
-
-// NB: The named property visibility algorithm in the Rust bindings tells the named properties object apart by its host
-//     class.
-extern "C" JSHostClass const* const web_bindings_window_properties_host_class;
-JSHostClass const* const web_bindings_window_properties_host_class = &{host_class};
-
-// NB: The Rust bindings create the named properties object of the realm before the interface prototype object of
-//     Window, with the interface prototype object of the interface Window inherits from as its prototype.
-extern "C" JSObject* web_bindings_create_window_properties(JS::Realm* realm, JSObject* prototype);
-JSObject* web_bindings_create_window_properties(JS::Realm* realm, JSObject* prototype)
-{{
-    auto& vm = realm->vm();
-    auto named_properties_object = JS::HostObject::create(*realm, {host_class}, JS::HostABI::object_from_abi(prototype));
-    named_properties_object->define_direct_property(vm.well_known_symbol_to_string_tag(), JS::PrimitiveString::create(vm, "{name}"_utf16), JS::Attribute::Configurable);
-    return JS::HostABI::object_to_abi(named_properties_object.ptr());
 }}
 
 """

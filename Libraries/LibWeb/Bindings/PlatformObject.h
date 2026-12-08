@@ -54,8 +54,4 @@ template<typename Value>
         return const_cast<Wrappable*>(static_cast<Wrappable const*>(value));
 }
 
-// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
-// The wrapper must be the wrapper of a Window, and the key one that the caller keeps alive.
-extern "C" JSCompletion web_bindings_is_named_property_exposed_on_object(JSObject* wrapper, JSPropertyKey);
-
 }

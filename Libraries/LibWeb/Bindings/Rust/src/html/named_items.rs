@@ -11,11 +11,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
-use libjs_rust::api::{Gc, JSValue, Realm, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Value, Vm};
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::window_proxy_in_realm;
-use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 
 /// The kind of a named item that C++ writes, HTML::NamedItemKind.
@@ -59,18 +58,11 @@ fn named_item_value(realm: Gc<Realm>, kind: NamedItemKind, item: *mut c_void, no
 
 /// The named item of the window with the name, https://html.spec.whatwg.org/multipage/nav-history-apis.html#named-access-on-the-window-object,
 /// as a JS value in the realm, or undefined, for the named properties object of the window.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_window_named_item_value(
-    realm: NonNull<c_void>,
-    window: NonNull<c_void>,
-    name: LentUtf16FlyString<'_>,
-) -> JSValue {
-    // SAFETY: C++ lends a live realm.
-    let realm = unsafe { Gc::<Realm>::from_non_null(realm.cast()) };
+pub(crate) fn window_named_item_value(realm: Gc<Realm>, window: NonNull<c_void>, name: &Utf16FlyString) -> Value {
     let mut item = core::ptr::null_mut();
-    // SAFETY: C++ lends a live window and name.
+    // SAFETY: The caller lends a live window and name.
     let kind = unsafe { web_html_window_named_item(window, name.raw_identity(), &mut item) };
-    named_item_value(realm, kind, item, Value::UNDEFINED).to_raw()
+    named_item_value(realm, kind, item, Value::UNDEFINED)
 }
 
 /// The named item of the document with the name, https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem,
