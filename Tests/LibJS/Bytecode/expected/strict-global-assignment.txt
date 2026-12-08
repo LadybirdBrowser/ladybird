@@ -1,4 +1,4 @@
-$7604b252 strict-global-assignment.js:1:1
+$32049b14 strict-global-assignment.js:1:1
   Registers: 8
   Blocks:    7
   Constants:
@@ -38,4 +38,8 @@ block5:
 
 block6:
   [  62] Mov dst:reg5, src:reg7
-  [  65] End value:reg5
+  [  65] GetGlobal value_feedback:1, dst:reg6, `counter`
+  [  6d] AddRhsInt32 arith_feedback:1, dst:reg7, lhs:reg6, rhs:1
+  [  76] SetGlobal `counter`, src:reg7
+  [  7c] Mov dst:reg5, src:reg7
+  [  7f] End value:reg5

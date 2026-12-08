@@ -151,7 +151,7 @@ impl Generator<'_> {
                 }
                 tag::IDENT_READ_TARGET => {
                     let ident = self.identifier_of(Name(a));
-                    self.target_of_identifier(ident, TargetBinding::Known);
+                    self.target_of_identifier(ident, TargetBinding::Read);
                     self.read_target(Some(ident));
                 }
                 tag::IDENT_DECLARATION => {

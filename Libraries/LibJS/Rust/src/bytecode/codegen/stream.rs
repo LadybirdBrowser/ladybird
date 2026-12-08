@@ -150,8 +150,11 @@ pub enum ValKind {
 pub(super) enum TargetBinding {
     /// Code that can make one runs in between, as for `x = value`.
     MightAppear,
-    /// It is read or declared first, as for `x += value` and `var x = value`.
-    Known,
+    /// It is read first, which resolves it, as for `x += value`.
+    Read,
+    /// It is declared, as for `var x = value`. In strict mode code, a global that was already a configurable property
+    /// of the global object can be missing all the same, and must not be written if the value makes it appear.
+    Declared,
 }
 
 /// An entry of the stack of evaluated expressions.
@@ -3114,9 +3117,14 @@ impl Generator<'_> {
             return;
         }
         // NB: Unless it is known where the binding is, the reference is what it is before the value gets evaluated.
+        //     A global that is read first is resolved by that read, which throws if it is unresolvable, so SetGlobal
+        //     finds it, or throws in strict mode code if it went away since.
         let mut resolved = Operand::invalid();
         let mut cache = u32::MAX;
-        if !ident.is_global || self.strict || binding == TargetBinding::MightAppear {
+        if !ident.is_global
+            || binding == TargetBinding::MightAppear
+            || (self.strict && binding == TargetBinding::Declared)
+        {
             let identifier = self.intern_identifier(ident.name);
             if self.environment_coordinate_for_identifier(identifier).is_none() {
                 resolved = self.temporary();
@@ -4152,14 +4160,14 @@ impl Generator<'_> {
                     is_global: false,
                     ..ident
                 },
-                TargetBinding::Known,
+                TargetBinding::Declared,
             );
             return;
         }
         // NB: What a `var` of a program is, is as open as for any other reference.
         if self.context.scope.is_program() && ident.declaration_kind == Some(DeclarationKind::Var) && !ident.is_local()
         {
-            self.target_of_identifier(ident, TargetBinding::Known);
+            self.target_of_identifier(ident, TargetBinding::Declared);
             return;
         }
         let first_temporary = self.next_temporary();

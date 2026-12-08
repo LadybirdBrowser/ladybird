@@ -48,3 +48,71 @@ test("read-only and accessor globals", () => {
     expect(stored).toBe(4);
     delete globalThis.strictGlobalAccessor;
 });
+
+test("compound assignments and updates of unresolvable references throw before the right-hand side", () => {
+    "use strict";
+    const originalPrototype = Object.getPrototypeOf(globalThis);
+    let rightHandSideEvaluations = 0;
+    const rightHandSide = () => {
+        ++rightHandSideEvaluations;
+        return 1;
+    };
+    // NB: Unlike the body of a Function constructor, these reach globals directly.
+    const readModifyWrites = [
+        () => (strictGlobalAppearing ??= rightHandSide()),
+        () => (strictGlobalAppearing ||= rightHandSide()),
+        () => (strictGlobalAppearing &&= rightHandSide()),
+        () => (strictGlobalAppearing += rightHandSide()),
+        () => strictGlobalAppearing++,
+        () => --strictGlobalAppearing,
+    ];
+    // The binding is missing whenever it is looked for, but looking for it makes it appear.
+    Object.setPrototypeOf(
+        globalThis,
+        new Proxy(originalPrototype, {
+            has(target, key) {
+                if (key === "strictGlobalAppearing") {
+                    Object.defineProperty(globalThis, key, { value: 2, writable: true, configurable: true });
+                    return false;
+                }
+                return Reflect.has(target, key);
+            },
+        })
+    );
+    try {
+        for (const readModifyWrite of readModifyWrites) {
+            delete globalThis.strictGlobalAppearing;
+            expect(readModifyWrite).toThrowWithMessage(ReferenceError, "'strictGlobalAppearing' is not defined");
+        }
+    } finally {
+        Object.setPrototypeOf(globalThis, originalPrototype);
+        delete globalThis.strictGlobalAppearing;
+    }
+    expect(rightHandSideEvaluations).toBe(0);
+});
+
+test("compound assignments to bindings deleted by the right-hand side", () => {
+    globalThis.strictGlobalCompound = 1;
+    expect(() =>
+        runStrictScript("strictGlobalCompound += (delete globalThis.strictGlobalCompound, 1);")
+    ).toThrowWithMessage(ReferenceError, "'strictGlobalCompound' is not defined");
+    expect(globalThis.strictGlobalCompound).toBeUndefined();
+
+    globalThis.strictGlobalCompound = null;
+    expect(runStrictScript("return strictGlobalCompound ??= 3;")).toBe(3);
+    expect(runStrictScript("return strictGlobalCompound++;")).toBe(3);
+    expect(globalThis.strictGlobalCompound).toBe(4);
+    delete globalThis.strictGlobalCompound;
+});
+
+test("var declarations of globals that are missing before the initializer", () => {
+    // NB: Declaring the var leaves a configurable property of the global object as it is, so it can be deleted.
+    globalThis.strictGlobalDeclared = 0;
+    expect(() =>
+        evaluateSource(
+            '"use strict"; delete globalThis.strictGlobalDeclared; var strictGlobalDeclared = (globalThis.strictGlobalDeclared = 1, 2);'
+        )
+    ).toThrowWithMessage(ReferenceError, "'strictGlobalDeclared' is not defined");
+    expect(globalThis.strictGlobalDeclared).toBe(1);
+    delete globalThis.strictGlobalDeclared;
+});
