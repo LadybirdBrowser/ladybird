@@ -1000,6 +1000,9 @@ impl AbsposEngine<'_> {
     /// If the positioned box has a default anchor box, then it is centered (insofar as possible) over the default
     /// anchor box in the relevant axis.
     /// NB: This handles an axis whose insets are both auto. A position area handles anchor-center itself.
+    /// https://drafts.csswg.org/css-anchor-position-1/#scroll
+    /// The box compensates for the scroll of its default anchor in each axis it centers in, which this adds to
+    /// `default_scroll_shift`.
     #[allow(clippy::too_many_arguments)]
     fn apply_anchor_center_alignment(
         &self,
@@ -1008,6 +1011,7 @@ impl AbsposEngine<'_> {
         entry_coordinate_space_box: Node,
         resolved_anchor_insets: Option<&formatting_context::ResolvedAnchorInsets>,
         containing_block_info: &mut abspos_inputs::AbsposContainingBlockInfo,
+        default_scroll_shift: &mut abspos_inputs::DefaultScrollShift,
     ) {
         let style = self.style(positioned_box).with_resolved_insets(resolved_anchor_insets);
         // FIXME: Center an axis with exactly one auto inset too, within an inset-modified containing block that
@@ -1047,6 +1051,15 @@ impl AbsposEngine<'_> {
                 anchor_rect.height,
             );
         }
+        // NB: Scrolling is physical, while the axes the box is centered in are those of the frame.
+        let (centers_horizontally, centers_vertically) = if self.pass.frame.is_transposed() {
+            (centers_block, centers_inline)
+        } else {
+            (centers_inline, centers_block)
+        };
+        default_scroll_shift.anchor = anchor_box;
+        default_scroll_shift.compensates_for_horizontal_scroll |= centers_horizontally;
+        default_scroll_shift.compensates_for_vertical_scroll |= centers_vertically;
     }
 
     /// https://drafts.csswg.org/css-anchor-position-1/#position-area
@@ -3564,7 +3577,7 @@ impl<'pass> AbsposEngine<'pass> {
                 &containing_block_geometry,
                 child.coordinate_space_box,
             );
-            let (resolved, default_scroll_shift) = self.resolve_anchor_insets(
+            let (resolved, mut default_scroll_shift) = self.resolve_anchor_insets(
                 child_box,
                 child.containing_block(),
                 &containing_block_geometry,
@@ -3585,6 +3598,7 @@ impl<'pass> AbsposEngine<'pass> {
                 child.coordinate_space_box,
                 resolved.as_ref(),
                 &mut containing_block_info,
+                &mut default_scroll_shift,
             );
             self.zero_aligned_auto_margins(child_box, &mut resolved_anchor_sizes, &containing_block_info);
             (
