@@ -39,7 +39,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::{this_object, typed_this_object};
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
-use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::regexp_legacy_static_properties::{
     LegacyCaptureSlots, invalidate_legacy_regexp_static_properties, update_legacy_regexp_static_properties_lazy,
 };
@@ -757,10 +756,9 @@ fn has_intrinsic_getter(
     let Some(accessor) = own_property_value(object, name).filter(|value| value.is_accessor()) else {
         return false;
     };
-    let Some(getter) = accessor.as_accessor().getter(vm) else {
-        return false;
-    };
-    is_raw_native_function_running(vm, getter, intrinsic_getter)
+    accessor
+        .as_accessor()
+        .getter_is_raw_native_function(vm, intrinsic_getter)
 }
 
 impl RegExpPrototype {

@@ -17,7 +17,7 @@ use crate::bytecode::encoding::IdentifierTableIndex;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryType};
 use crate::bytecode::op;
 use crate::bytecode::operand::UNCACHED_SITE;
-use crate::bytecode::property_access::{Strict, get_cached_property_value};
+use crate::bytecode::property_access::{Strict, get_cached_property_value, is_shared_accessor};
 use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -897,7 +897,9 @@ fn global_variable_value(
             && entry.shape == Some(ShapeKey::of(shape))
         {
             let value = binding_object.get_direct(entry.property_offset);
-            return get_cached_property_value(vm, value, Value::from_object(binding_object)).map(Some);
+            if !is_shared_accessor(value) {
+                return get_cached_property_value(vm, value, Value::from_object(binding_object)).map(Some);
+            }
         }
 
         if cache.has_environment_binding_index.get() {
@@ -967,7 +969,9 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
             && entry.shape == Some(ShapeKey::of(shape))
         {
             let value = binding_object.get_direct(entry.property_offset);
-            if value.is_accessor() {
+            if is_shared_accessor(value) {
+                // NB: The put without the cache gives the property an accessor of its own.
+            } else if value.is_accessor() {
                 // 10.1.9.2 OrdinarySetWithOwnDescriptor ( O, P, V, Receiver, ownDesc ), https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor
                 // NB: Steps 4 to 7, for the accessor that the cache found.
                 // 4. Let setter be ownDesc.[[Set]].

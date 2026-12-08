@@ -45,6 +45,14 @@ pub enum Strict {
     Yes,
 }
 
+/// Whether `value`, which a property lookup cache led to, is a shared accessor (see NativeAccessor). The entry was made
+/// by a lookup in another object of the same shape then, and this one's property has no accessor of its own yet, which
+/// the lookup without the cache gives it. So the cache misses for such a value.
+#[inline(always)]
+pub fn is_shared_accessor(value: Value) -> bool {
+    value.is_accessor() && value.as_accessor().is_shared()
+}
+
 pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> ThrowCompletionOr<Value> {
     if !value.is_accessor() {
         return Ok(value);
@@ -130,14 +138,18 @@ pub fn get_by_value_with_keyed_cache(
             .is_some_and(|validity| validity.is_valid());
         match entry.entry_type {
             PropertyLookupCacheEntryType::GetOwnProperty => {
-                remember(&entry);
-                return get_cached_property_value(vm, base_object.get_direct(entry.property_offset), this_value);
+                let value = base_object.get_direct(entry.property_offset);
+                if !is_shared_accessor(value) {
+                    remember(&entry);
+                    return get_cached_property_value(vm, value, this_value);
+                }
             }
             PropertyLookupCacheEntryType::GetPropertyInPrototypeChain => {
-                if prototype_chain_validity_is_valid {
+                let prototype = entry.prototype.expect("an inherited property has a holder");
+                let value = prototype.get_direct(entry.property_offset);
+                if prototype_chain_validity_is_valid && !is_shared_accessor(value) {
                     remember(&entry);
-                    let prototype = entry.prototype.expect("an inherited property has a holder");
-                    return get_cached_property_value(vm, prototype.get_direct(entry.property_offset), this_value);
+                    return get_cached_property_value(vm, value, this_value);
                 }
             }
             PropertyLookupCacheEntryType::GetMissingProperty
@@ -377,13 +389,19 @@ pub fn cached_property_slot(object: Gc<Object>, cache: &PropertyLookupCache, cac
             }
             PropertyLookupCacheEntryType::GetOwnProperty
             | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain => {
-                let Some(prototype) = entry.prototype.get() else {
-                    return Some(object.get_direct(entry.property_offset.get()));
+                let value = match entry.prototype.get() {
+                    None => object.get_direct(entry.property_offset.get()),
+                    Some(prototype) => {
+                        if !prototype_chain_is_valid() {
+                            continue;
+                        }
+                        prototype.get_direct(entry.property_offset.get())
+                    }
                 };
-                if !prototype_chain_is_valid() {
+                if is_shared_accessor(value) {
                     continue;
                 }
-                return Some(prototype.get_direct(entry.property_offset.get()));
+                return Some(value);
             }
             _ => continue,
         }
@@ -594,6 +612,9 @@ pub fn put_by_property_key(
                                     .is_some_and(|validity| validity.is_valid());
                             if can_use_cache {
                                 let value_in_prototype = cached_prototype.get_direct(cache.property_offset);
+                                if is_shared_accessor(value_in_prototype) {
+                                    continue;
+                                }
                                 if value_in_prototype.is_accessor() {
                                     let Some(setter) = value_in_prototype.as_accessor().setter(vm) else {
                                         continue;
@@ -609,6 +630,9 @@ pub fn put_by_property_key(
                             }
 
                             let value_in_object = object.get_direct(cache.property_offset);
+                            if is_shared_accessor(value_in_object) {
+                                continue;
+                            }
                             if value_in_object.is_accessor() {
                                 let Some(setter) = value_in_object.as_accessor().setter(vm) else {
                                     continue;

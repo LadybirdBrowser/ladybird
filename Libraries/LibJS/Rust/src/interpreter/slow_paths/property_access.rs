@@ -164,6 +164,10 @@ pub fn get_by_id_cached_accessor(
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
     assert!(value.is_accessor());
+    // NB: The lookup without the cache gives a property that holds a shared accessor one of its own.
+    if property_access::is_shared_accessor(value) {
+        return get_by_id(vm, pc, instruction, values);
+    }
     let getter = value.as_accessor().getter(vm);
     let result = asm_try!(vm, pc, get_cached_property_value(vm, value, Value::from_object(object)));
     if let Some(getter) = getter
@@ -1495,6 +1499,9 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
     assert!(value.is_accessor());
+    if property_access::is_shared_accessor(value) {
+        return false;
+    }
     let Some(getter) = value.as_accessor().getter(vm) else {
         return false;
     };

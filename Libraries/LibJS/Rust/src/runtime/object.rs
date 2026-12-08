@@ -2325,7 +2325,13 @@ impl Object {
             // a. Assert: X is an accessor property.
 
             // b. Set D.[[Get]] to the value of X's [[Get]] attribute.
-            let accessor = value.as_accessor();
+            // NB: A caller that reads the functions gets them from an accessor of the property's own.
+            let accessor = match property_offset {
+                Some(property_offset) if parts != WantedAccessorParts::Neither => {
+                    self.own_accessor(vm, property_offset)
+                }
+                _ => value.as_accessor(),
+            };
             descriptor.get = Some(match parts {
                 WantedAccessorParts::Both | WantedAccessorParts::Getter => accessor.getter(vm),
                 WantedAccessorParts::Setter | WantedAccessorParts::Neither => accessor.getter_if_made(),
@@ -3374,6 +3380,19 @@ impl Object {
         );
     }
 
+    /// The accessor in the named property at `offset`, which holds one. A shared accessor there (see NativeAccessor)
+    /// is replaced by one of the property's own first, whose functions can be made and changed.
+    pub fn own_accessor(&self, vm: &Vm, offset: u32) -> Gc<Accessor> {
+        let accessor = self.get_direct(offset).as_accessor();
+        if !accessor.is_shared() {
+            return accessor;
+        }
+        let shared_accessor: &NativeAccessor = cast_ref(&*accessor);
+        let own_accessor = shared_accessor.own_copy(vm, self.shape().realm()).upcast();
+        self.replace_direct(vm, offset, Value::from_accessor(own_accessor));
+        own_accessor
+    }
+
     /// Defines an accessor property whose getter and setter are made from `functions` in `realm` when something first
     /// asks for them (see NativeAccessor).
     pub fn define_native_accessor_with_functions(
@@ -3392,7 +3411,12 @@ impl Object {
                 .is_some_and(|property| property.value.is_accessor())
         {
             let record = vm.native_accessor_records().index_of(property_key, functions);
-            let accessor = NativeAccessor::create(vm, realm, record, self.has_global_object_flag());
+            // NB: A property that holds a shared accessor gets one of its own in the realm of its object.
+            let accessor = if realm == self.shape().realm() {
+                NativeAccessor::shared(vm, record, self.has_global_object_flag())
+            } else {
+                NativeAccessor::create(vm, realm, record, self.has_global_object_flag())
+            };
             self.define_direct_property(vm, property_key, Value::from_accessor(accessor.upcast()), attribute);
             return;
         }
@@ -3426,9 +3450,12 @@ impl Object {
                 function.set_is_global_object_accessor();
             }
         }
-        let existing_property = self.storage_get(vm, property_key).unwrap_or_default().value;
-        if existing_property.is_accessor() {
-            let accessor = existing_property.as_accessor();
+        let existing_property = self.storage_get(vm, property_key).unwrap_or_default();
+        if existing_property.value.is_accessor() {
+            let accessor = match existing_property.property_offset {
+                Some(property_offset) => self.own_accessor(vm, property_offset),
+                None => existing_property.value.as_accessor(),
+            };
             if getter.is_some() {
                 accessor.set_getter(getter);
             }
