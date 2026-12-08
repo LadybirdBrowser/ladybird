@@ -523,20 +523,8 @@ void DecodedVideoProducer::ThreadData::seek(AK::Duration timestamp, InvalidateHe
     m_suspension_request = SuspensionRequest::None;
     m_downstream_needs_wake = true;
 
-    auto seek_behavior = m_seek_reason.load(MemoryOrder::memory_order_relaxed);
-
-    if (invalidate_held_data == InvalidateHeldData::Yes) {
-        seek_behavior = SeekReason::DataInvalidated;
-        m_seek_reason.store(seek_behavior, MemoryOrder::memory_order_relaxed);
-    }
-
-    if (seek_behavior != SeekReason::DataInvalidated && is_within_available_range_while_locked(timestamp)) {
-        re_emit_last_frame_if_at_end_of_stream_while_locked();
-        if (m_last_processed_seek_id != m_seek_id)
-            resolve_seek(m_seek_id.load());
-        dispatch_wake_if_needed_while_locked();
-        return;
-    }
+    if (invalidate_held_data == InvalidateHeldData::Yes)
+        m_seek_reason.store(SeekReason::DataInvalidated, MemoryOrder::memory_order_relaxed);
 
     m_seek_id++;
     m_seek_timestamp = timestamp;
