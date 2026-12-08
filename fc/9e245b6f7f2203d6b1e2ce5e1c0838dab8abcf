@@ -1,0 +1,8 @@
+Ladybird now centers a text input’s text when min-height decides its
+block size as a column flex item or as a grid item that isn’t
+stretched. Run headless, Chrome 158, Firefox 151 and WebKit 26.5 each
+render the test (placeholder, value, number and appearance:none inputs,
+in a column flex container and in a grid with align-items: center) the
+same as its reference, which sizes the inputs with height instead. A
+button in the same places was already centered. This comparison comes
+from the runs alone, not from reading the engines’ sources.
