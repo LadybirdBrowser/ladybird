@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 19 tests
+
+18 Pass
+1 Fail
+Pass	@keyframes works with @property
+Pass	@keyframes picks up the latest @property in the document
+Pass	Ongoing animation picks up redeclared custom property
+Pass	Ongoing animation matches new keyframes against the current registration
+Pass	Ongoing animation picks up redeclared intial value
+Pass	Ongoing animation picks up redeclared inherits flag
+Pass	Ongoing animation picks up redeclared meaning of 'unset'
+Pass	Transitioning from initial value
+Pass	Transitioning from specified value
+Fail	Transition triggered by initial value change
+Pass	No transition when changing types
+Pass	No transition when removing @property rule
+Pass	Ongoing transition reverts to its initial state
+Pass	Unregistered properties referencing animated properties update correctly.
+Pass	Registered properties referencing animated properties update correctly.
+Pass	CSS animation setting "inherit" for a custom property on a keyframe is responsive to changing that custom property on the parent.
+Pass	JS-originated animation setting "inherit" for a custom property on a keyframe is responsive to changing that custom property on the parent.
+Pass	CSS animation setting "currentColor" for a custom property on a keyframe is responsive to changing "color" on the parent.
+Pass	JS-originated animation setting "currentColor" for a custom property on a keyframe is responsive to changing "color" on the parent.
