@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 273 tests
 
-266 Pass
-7 Fail
+268 Pass
+5 Fail
 Pass	Simplest possible test ("<div>abc")
 Pass	Leading whitespace removed ("<div> abc")
 Pass	Trailing whitespace removed ("<div>abc ")
@@ -205,7 +205,7 @@ Pass	<tt> gets no special treatment ("<div>123<tt>abc</tt>def")
 Pass	<code> gets no special treatment ("<div>123<code>abc</code>def")
 Pass	soft hyphen preserved ("<div>abc&shy;def")
 Pass	soft hyphen preserved ("<div style='width:0'>abc&shy;def")
-Fail	Ignoring non-rendered table whitespace ("<div><table style='white-space:pre'>  <td>abc</td>  </table>")
+Pass	Ignoring non-rendered table whitespace ("<div><table style='white-space:pre'>  <td>abc</td>  </table>")
 Pass	Tab-separated table cells ("<div><table><tr><td>abc<td>def</table>")
 Pass	Tab-separated table cells including empty cells ("<div><table><tr><td>abc<td><td>def</table>")
 Pass	Tab-separated table cells including trailing empty cells ("<div><table><tr><td>abc<td><td></table>")
@@ -213,7 +213,7 @@ Pass	Newline-separated table rows ("<div><table><tr><td>abc<tr><td>def</table>")
 Pass	Newlines around table ("<div>abc<table><td>def</table>ghi")
 Pass	Tab-separated table cells in a border-collapse table ("<div><table style='border-collapse:collapse'><tr><td>abc<td>def</table>")
 Pass	tfoot not reordered ("<div><table><tfoot>x</tfoot><tbody>y</tbody></table>")
-Fail	 ("<table><tfoot><tr><td>footer</tfoot><thead><tr><td style='visibility:collapse'>thead</thead><tbody><tr><td>tbody</tbody></table>")
+Pass	 ("<table><tfoot><tr><td>footer</tfoot><thead><tr><td style='visibility:collapse'>thead</thead><tbody><tr><td>tbody</tbody></table>")
 Pass	No tab on table-cell itself ("<table><tr><td id=target>abc</td><td>def</td>")
 Pass	No newline on table-row itself ("<table><tr id=target><td>abc</td><td>def</td></tr><tr id=target><td>ghi</td><td>jkl</td></tr>")
 Pass	Newline between cells and caption ("<div><table><tr><td>abc<caption>def</caption></table>")

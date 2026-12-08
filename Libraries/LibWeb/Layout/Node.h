@@ -128,6 +128,7 @@ public:
     }
 
     bool is_anonymous() const { return has_identity_flag<RustFFI::NodeFlag::Anonymous>(); }
+    bool is_missing_table_cell() const { return has_flag(RustFFI::NodeFlag::IsMissingTableCell); }
     bool is_body() const { return has_identity_flag<RustFFI::NodeFlag::IsBody>(); }
     DOM::Node const* dom_node() const;
     DOM::Node* dom_node();

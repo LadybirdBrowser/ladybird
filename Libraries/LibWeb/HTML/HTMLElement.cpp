@@ -218,6 +218,53 @@ void HTMLElement::set_inner_text(Utf16View const& text)
         DOM::RustFFI::rust_html_set_the_inner_text_steps(this, nullptr, reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units());
 }
 
+static bool is_table_row_box(Layout::Node const& node)
+{
+    auto const* box = as_if<Layout::NodeWithStyle>(node);
+    return box && box->display().is_table_row();
+}
+
+static bool is_table_row_group_box(Layout::Node const& node)
+{
+    auto const* box = as_if<Layout::NodeWithStyle>(node);
+    if (!box || !box->display().is_internal())
+        return false;
+    return first_is_one_of(box->display().internal(), CSS::DisplayInternal::TableRowGroup, CSS::DisplayInternal::TableHeaderGroup, CSS::DisplayInternal::TableFooterGroup);
+}
+
+static bool is_followed_by_table_cell_box(Layout::Node const& cell)
+{
+    for (auto const* sibling = cell.next_sibling(); sibling; sibling = sibling->next_sibling()) {
+        auto const* box = as_if<Layout::NodeWithStyle>(*sibling);
+        // AD-HOC: The cells that complete a row shorter than its table hold no content, so they do not count, matching
+        //         other engines.
+        if (box && box->display().is_table_cell() && !box->is_missing_table_cell())
+            return true;
+    }
+    return false;
+}
+
+static bool is_followed_by_table_row_box(Layout::Node const& row)
+{
+    auto has_later_row = [](Layout::Node const& node) {
+        for (auto const* sibling = node.next_sibling(); sibling; sibling = sibling->next_sibling()) {
+            if (is_table_row_box(*sibling))
+                return true;
+            if (is_table_row_group_box(*sibling)) {
+                for (auto const* child = sibling->first_child(); child; child = child->next_sibling()) {
+                    if (is_table_row_box(*child))
+                        return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (has_later_row(row))
+        return true;
+    auto const* parent = row.parent();
+    return parent && is_table_row_group_box(*parent) && has_later_row(*parent);
+}
+
 // https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
 // NB: libweb_rust runs the steps, and reads what they need from the layout node of each node here.
 void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM::RustFFI::RenderedTextBox* rendered_box)
@@ -250,6 +297,8 @@ void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM:
     auto display = style_node.display();
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_TABLE_CELL, display.is_table_cell());
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_TABLE_ROW, display.is_table_row());
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL, display.is_table_cell() && is_followed_by_table_cell_box(*layout_node));
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW, display.is_table_row() && is_followed_by_table_row_box(*layout_node));
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION, display.is_block_outside() || display.is_table_caption());
 }
 
