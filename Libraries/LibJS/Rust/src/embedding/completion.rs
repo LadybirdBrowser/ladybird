@@ -5,7 +5,7 @@
  */
 
 //! Logging every exception where it is thrown, which WebContent's --log-all-js-exceptions turns on through
-//! JS::set_log_all_js_exceptions().
+//! set_log_all_exceptions().
 //!
 //! The runtime logs when it throws an error of its own, when an exception leaves the bytecode it runs, and where it
 //! turns a value it did not throw into a throw completion, such as the rejection that resumes an async function or that
@@ -64,6 +64,26 @@ pub unsafe extern "C" fn js_completion_set_log_all_exceptions(enabled: bool, lin
     *EXCEPTION_LOG_LINE_WRITER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = line_writer;
+    LOG_ALL_EXCEPTIONS.store(enabled, Ordering::Relaxed);
+}
+
+/// Turns logging every exception where it is thrown on or off for the whole process, as
+/// js_completion_set_log_all_exceptions() does, with each line of the log going to `write_line`, or to the standard
+/// error without one.
+pub fn set_log_all_exceptions(enabled: bool, write_line: Option<fn(&[u8])>) {
+    unsafe extern "C" fn append(context: *mut c_void, bytes: *const u8, length: usize) -> bool {
+        // SAFETY: The context is the function that set_log_all_exceptions() was given.
+        let write_line = unsafe { core::mem::transmute::<*mut c_void, fn(&[u8])>(context) };
+        // SAFETY: The log hands over bytes that outlive the call.
+        write_line(unsafe { ak::slice_from_raw_parts(bytes, length) });
+        true
+    }
+    *EXCEPTION_LOG_LINE_WRITER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = write_line.map(|write_line| ExceptionLogLineWriter {
+        context: write_line as *mut c_void,
+        append,
+    });
     LOG_ALL_EXCEPTIONS.store(enabled, Ordering::Relaxed);
 }
 

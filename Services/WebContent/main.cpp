@@ -306,7 +306,7 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
         GC::Heap::the().enable_stats();
 
     if (log_all_js_exceptions) {
-        JS::set_log_all_js_exceptions(true);
+        Web::Bindings::set_log_all_javascript_exceptions(true);
     }
 
     // WebRTC and Web Audio encode and convert audio through FFmpeg, whose libraries load before the sandbox would keep

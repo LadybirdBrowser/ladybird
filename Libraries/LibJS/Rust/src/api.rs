@@ -28,7 +28,7 @@ pub use crate::embedding::abi_types::{
 };
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
 pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram, clear_jit_hints};
-pub use crate::embedding::completion::log_exception_if_enabled;
+pub use crate::embedding::completion::{log_exception_if_enabled, set_log_all_exceptions};
 pub use crate::embedding::function::functions_share_code;
 pub use crate::embedding::hooks::{EmbedderAgent, JSAgent, JSGoalCondition};
 pub use crate::embedding::host::hook_arguments::{
