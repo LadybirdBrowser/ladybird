@@ -55,10 +55,7 @@ impl AudioBuffer {
         assert!(starting_frame <= self.frame_count);
         assert!(frame_count <= self.frame_count.wrapping_sub(starting_frame));
         for channel in 0..usize::from(self.channel_count()) {
-            for sample in &mut self.channel_data_mut(channel)[starting_frame..starting_frame.wrapping_add(frame_count)]
-            {
-                *sample = 0.0f32;
-            }
+            self.channel_data_mut(channel)[starting_frame..starting_frame.wrapping_add(frame_count)].fill(0.0f32);
         }
     }
 }

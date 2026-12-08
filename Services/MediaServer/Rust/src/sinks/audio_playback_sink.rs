@@ -343,9 +343,7 @@ impl OutputThreadData {
                 let silence_samples =
                     (block_start_frame.saturating_sub(data.next_frame_to_play) as usize).wrapping_mul(channel_count);
                 let samples_to_silence = silence_samples.min(buffer.len().wrapping_sub(samples_written));
-                for i in 0..samples_to_silence {
-                    buffer[samples_written.wrapping_add(i)] = 0.0;
-                }
+                buffer[samples_written..samples_written.wrapping_add(samples_to_silence)].fill(0.0);
                 samples_written = samples_written.wrapping_add(samples_to_silence);
                 data.next_frame_to_play = data
                     .next_frame_to_play
