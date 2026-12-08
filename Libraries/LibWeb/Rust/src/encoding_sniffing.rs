@@ -201,38 +201,3 @@ pub extern "C" fn rust_html_run_encoding_sniffing_algorithm(
     write_encoding_name(Some(result.encoding), out_encoding_name, out_encoding_name_len);
     result.confidence == EncodingConfidence::Certain
 }
-
-/// Runs the steps of the encoding sniffing algorithm before its prescan. Returns false if they return nothing, or else
-/// sets `*out_encoding_name` and `*out_encoding_name_len` to the encoding they return, and `*out_certain` to whether
-/// its confidence is certain.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_sniff_encoding_before_prescan(
-    input: &RustFfiEncodingSniffingInput<'_>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-    out_certain: &mut bool,
-) -> bool {
-    let Some(result) = sniff_encoding_before_prescan(input.input.as_slice(), non_empty(input.transport_layer_charset))
-    else {
-        return false;
-    };
-    *out_certain = result.confidence == EncodingConfidence::Certain;
-    write_encoding_name(Some(result.encoding), out_encoding_name, out_encoding_name_len)
-}
-
-/// Runs the steps of the encoding sniffing algorithm after its prescan, and sets `*out_encoding_name` and
-/// `*out_encoding_name_len` to the encoding they return, whose confidence is tentative.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_sniff_encoding_after_prescan(
-    input: &RustFfiEncodingSniffingInput<'_>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) {
-    let document = DocumentFacts {
-        same_origin_container_document_encoding: non_empty(input.same_origin_container_document_encoding),
-        domain: non_empty(input.domain),
-        is_file_url: input.is_file_url,
-    };
-    let result = sniff_encoding_after_prescan(input.input.as_slice(), &document);
-    write_encoding_name(Some(result.encoding), out_encoding_name, out_encoding_name_len);
-}
