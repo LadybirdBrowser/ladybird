@@ -66,11 +66,11 @@ impl PairedVideoDecoders {
 
     // These behave as the same functions of a decoder do, for the two decoders together.
     pub fn set_storage_freed_callback(&mut self, callback: Option<StorageFreedCallback>) {
-        let shared = Arc::new(callback);
+        let shared: Option<Arc<dyn Fn() + Send + Sync>> = callback.map(Arc::from);
         for decoder in [&mut self.color_decoder, &mut self.alpha_decoder] {
             let shared = shared.clone();
             decoder.set_storage_freed_callback(Some(Box::new(move || {
-                if let Some(callback) = &*shared {
+                if let Some(callback) = &shared {
                     callback();
                 }
             })));
@@ -78,11 +78,11 @@ impl PairedVideoDecoders {
     }
 
     pub fn set_decode_completed_callback(&mut self, callback: Option<DecodeCompletedCallback>) {
-        let shared = Arc::new(callback);
+        let shared: Option<Arc<dyn Fn(DecodeCompletion) + Send + Sync>> = callback.map(Arc::from);
         for decoder in [&mut self.color_decoder, &mut self.alpha_decoder] {
             let shared = shared.clone();
             decoder.set_decode_completed_callback(Some(Box::new(move |completion: DecodeCompletion| {
-                if let Some(callback) = &*shared {
+                if let Some(callback) = &shared {
                     callback(completion);
                 }
             })));
