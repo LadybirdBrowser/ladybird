@@ -191,6 +191,7 @@ void Application::add_global_application_actions(QWidget& parent)
     parent.addAction(m_focus_location_action);
     parent.addAction(m_navigate_back_action);
     parent.addAction(m_navigate_forward_action);
+    parent.addAction(m_navigate_home_action);
     parent.addAction(m_reload_action);
     parent.addAction(m_reload_bypassing_cache_action);
     parent.addAction(m_find_in_page_action);
@@ -306,6 +307,16 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_navigate_forward_action = make_action("Forward"sv, on_active_view([](auto& view) { view.traverse_the_history_by_delta(+1); }));
     m_navigate_forward_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Forward));
+
+    m_navigate_home_action = make_action("Home"sv, on_active_view([](auto& view) {
+        view.load_from_user_input(Application::settings().new_tab_page_url());
+        view.setFocus();
+    }));
+#if defined(AK_OS_MACOS)
+    m_navigate_home_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
+#else
+    m_navigate_home_action->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Home));
+#endif
 
     m_reload_action = make_action("Reload"sv, on_active_view([](auto& view) {
         view.reload(WebView::BypassCache::No);
@@ -551,7 +562,7 @@ void Application::create_history_actions()
     clear_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete));
 #endif
 
-    add_history_navigation_actions(*m_history_menu, *m_navigate_back_action, *m_navigate_forward_action);
+    add_history_navigation_actions(*m_history_menu, *m_navigate_back_action, *m_navigate_forward_action, *m_navigate_home_action);
 
     QObject::connect(m_history_menu, &QMenu::aboutToShow, m_history_menu, [this]() {
         auto* tab = active_tab();
