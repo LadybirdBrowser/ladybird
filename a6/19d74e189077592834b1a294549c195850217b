@@ -1,0 +1,20 @@
+For a code point that no font of the cascade has, Ladybird now asks the
+platform for a fallback from the family of the cascade’s first available
+font: CoreText searches that family’s cascade list, and DirectWrite’s
+MapCharacters() gets it as the base family. Fontconfig still matches by
+code point, language, and style.
+
+Blink does the same. On macOS, GetSubstituteFont() in font_cache_mac.mm
+calls CTFontCreateForString() with the primary font’s CTFont. On
+Windows, FontCache::PlatformFallbackFontForCharacter() passes the
+description’s family to SkFontMgr::matchFamilyStyleCharacter(), which
+hands it to DirectWrite. On Linux, it passes only the locale to
+fontconfig. WebKit’s FontCache::systemFallbackForCharacterCluster() in
+FontCacheCoreText.cpp falls back from the original font’s CTFont too,
+through CTFontCreateForCharactersWithLanguageAndOption(). Gecko’s macOS
+global fallback (CoreTextFontList::PlatformGlobalFontFallback) starts
+from its default font instead.
+
+Measured on macOS, U+2024 in a 14px Menlo run: Chrome 158 8.402px,
+WebKit 26.5 (Playwright) 8.401px, and Ladybird 4.531px before and
+8.406px after, where Menlo’s own advance is 8.422px.
