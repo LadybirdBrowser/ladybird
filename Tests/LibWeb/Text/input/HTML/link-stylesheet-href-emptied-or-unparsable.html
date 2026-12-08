@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link id="emptied" rel="stylesheet" href="data:text/css,%23emptied-target{color:rgb(255,0,0)}">
+<link id="unparsable" rel="stylesheet" href="data:text/css,%23unparsable-target{color:rgb(255,0,0)}">
+<div id="emptied-target"></div>
+<div id="unparsable-target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(`Style sheets before the href changes: ${document.styleSheets.length}`);
+        document.getElementById("emptied").setAttribute("href", "");
+        document.getElementById("unparsable").setAttribute("href", "http://[");
+        println(`Style sheets after the href changes: ${document.styleSheets.length}`);
+        for (const id of ["emptied", "unparsable"]) {
+            const link = document.getElementById(id);
+            const color = getComputedStyle(document.getElementById(`${id}-target`)).color;
+            println(`Link whose href was ${id}: sheet ${link.sheet}, its rule applies: ${color === "rgb(255, 0, 0)"}`);
+        }
+    });
+</script>
