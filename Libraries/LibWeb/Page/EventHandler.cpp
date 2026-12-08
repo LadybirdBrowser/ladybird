@@ -6123,6 +6123,14 @@ EventHandler::PointerCaptureEventsFired EventHandler::process_pending_pointer_ca
     if (pointer_capture_target_override && pointer_capture_target_override != pending_pointer_capture_target_override) {
         fire_pointer_capture_event(read, pointer, UIEvents::EventNames::lostpointercapture, *pointer_capture_target_override);
         events_fired = PointerCaptureEventsFired::Yes;
+
+        // NB: A listener of the event may have removed the pending pointer capture target override, which is then
+        //     cleared, as above.
+        if (pending_pointer_capture_target_override && !pending_pointer_capture_target_override->is_connected()) {
+            if (pointer.pending_capture_target.ptr() == pending_pointer_capture_target_override)
+                pointer.pending_capture_target = nullptr;
+            pending_pointer_capture_target_override = nullptr;
+        }
     }
 
     // 2. If the pending pointer capture target override for this pointer is set and is not equal to the pointer
@@ -6214,6 +6222,16 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
 {
     auto& document = *m_navigable->active_document();
     auto& relevant_settings_object = HTML::relevant_settings_object(document);
+
+    // INTEROP: Other engines fire lostpointercapture at an element that loses the capture to another before the pointer
+    //          moves onto the other, so a listener of the event can still take the capture away from it.
+    if (GC::Ptr<DOM::Node> capture_target = m_mouse_pointer.capture_target.ptr(); capture_target && capture_target->is_connected() && capture_target != m_mouse_pointer.pending_capture_target.ptr()) {
+        m_mouse_pointer.capture_target = nullptr;
+        fire_pointer_capture_event(read, m_mouse_pointer, UIEvents::EventNames::lostpointercapture, *capture_target);
+        // NB: Dispatching an event may have disturbed the world.
+        if (m_navigable->active_document().ptr() != &document)
+            return { PointerEventDispatchResult::CancelledByPage, {} };
+    }
 
     // INTEROP: Other engines move the pointer onto an element that is about to capture it before the element gets the
     //          capture, so the boundary events toward it come before gotpointercapture.
