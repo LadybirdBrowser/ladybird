@@ -18,8 +18,9 @@
 
 endpoint MediaClient
 {
-    // Only the controller answers this: the Browser connects the server to the AudioServer as a member of its tab's mix.
-    request_audio_server_connection() => (Optional<IPC::TransportHandle> handle)
+    // Only the controller answers this: the Browser connects the server to the AudioServer as a member of its tab's mix,
+    // and answers with audio_server_connection_ready().
+    request_audio_server_connection(u64 request_id) =|
     // Likewise, the Browser launches the server's VideoDecoderServer, or a new one if the last one was lost, and
     // answers with video_decoder_server_connection_ready() once it has.
     request_video_decoder_server_connection(u64 request_id) =|

@@ -40,11 +40,17 @@ class AUDIO_API ClientConnection final
     C_OBJECT_ABSTRACT(ClientConnection);
 
 public:
-    using TransportFactory = Function<ErrorOr<NonnullOwnPtr<IPC::Transport>>()>;
-    // The factory reaches the Browser, which brokers the connection.
+    using TransportCallback = Function<void(ErrorOr<NonnullOwnPtr<IPC::Transport>>)>;
+    // The factory reaches the Browser, which brokers the connection. It may answer before it returns, or later on this
+    // thread.
+    using TransportFactory = Function<void(TransportCallback)>;
     static void set_transport_factory(TransportFactory);
     static bool has_transport_factory();
-    // The process's connection, established on first use and replaced after it dies.
+    // The process's connection, established on first use and replaced after it dies. Every request made while it is
+    // being established is answered by that one attempt, in the order the requests were made.
+    using AcquisitionCallback = Function<void(ErrorOr<NonnullRefPtr<ClientConnection>>)>;
+    static void acquire_asynchronously(AcquisitionCallback);
+    // Fails unless the connection exists or the factory answers before it returns.
     static ErrorOr<NonnullRefPtr<ClientConnection>> acquire();
     // Whether a capture waits on the server for its device, which another capture of the same device would join.
     static bool capture_is_pending_for_testing();

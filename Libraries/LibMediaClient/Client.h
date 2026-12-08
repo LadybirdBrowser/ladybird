@@ -91,7 +91,7 @@ public:
 private:
     virtual void die() override;
 
-    virtual Messages::MediaClient::RequestAudioServerConnectionResponse request_audio_server_connection() override;
+    virtual void request_audio_server_connection(u64 request_id) override;
     virtual void request_video_decoder_server_connection(u64 request_id) override;
     virtual void video_decoder_server_unresponsive() override;
     virtual void file_media_support_reported(u64 request_id, Media::MediaSupportInfo info) override;

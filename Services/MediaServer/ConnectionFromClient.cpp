@@ -60,13 +60,30 @@ void ConnectionFromClient::die()
         Core::Process::terminate_immediately(0);
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_audio_server_transport()
+void ConnectionFromClient::request_audio_server_transport(AudioServerTransportCallback callback)
 {
     VERIFY(m_role == Role::Controller);
-    auto response = send_sync_but_allow_failure<Messages::MediaClient::RequestAudioServerConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an audio server");
-    return response->take_handle()->create_transport();
+    auto request_id = m_next_audio_server_transport_request_id++;
+    m_audio_server_transport_requests.set(request_id, move(callback));
+    async_request_audio_server_connection(request_id);
+}
+
+void ConnectionFromClient::audio_server_connection_ready(u64 request_id, Optional<IPC::TransportHandle> handle)
+{
+    if (m_role != Role::Controller) {
+        did_misbehave("Only the controller may connect an audio server");
+        return;
+    }
+    auto callback = m_audio_server_transport_requests.take(request_id);
+    if (!callback.has_value()) {
+        did_misbehave("An audio server connection answered no request");
+        return;
+    }
+    if (!handle.has_value()) {
+        callback.value()(Error::from_string_literal("The Browser did not connect an audio server"));
+        return;
+    }
+    callback.value()(handle->create_transport());
 }
 
 void ConnectionFromClient::request_video_decoder_server_transport(VideoDecoderServerTransportCallback callback)
