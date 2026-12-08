@@ -219,6 +219,49 @@ impl Chunk {
         let start = self.start as usize;
         (start..start + self.size).contains(&(address as usize))
     }
+
+    /// Gives the memory of the pages from `start` to `end` back to the system. They hold no code.
+    fn release_pages(&self, start: usize, end: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            // NB: Unlike MADV_DONTNEED, this takes the pages out of the process's footprint right away.
+            // SAFETY: The pages lie in the chunk, and no code runs in them.
+            let result = unsafe { libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_FREE_REUSABLE) };
+            assert_eq!(result, 0, "releasing JIT code memory failed");
+        }
+        #[cfg(windows)]
+        // SAFETY: The pages lie in the chunk, and no code runs in them.
+        unsafe {
+            windows_code_memory::decommit(start as *mut u8, end - start);
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            // SAFETY: The pages lie in the chunk, and no code runs in them.
+            let result = unsafe { libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED) };
+            assert_eq!(result, 0, "releasing JIT code memory failed");
+        }
+    }
+
+    /// Takes back the released pages among those that code from `start` for `size` bytes is about to be written to.
+    fn reuse_pages(&self, start: *mut u8, size: usize) {
+        // NB: Elsewhere, writing a released page gets it back.
+        #[cfg(target_os = "macos")]
+        {
+            let page_start = start as usize & !(page_size() - 1);
+            let page_end = align_up(start as usize + size, page_size());
+            // SAFETY: The pages lie in the chunk.
+            let result = unsafe {
+                libc::madvise(
+                    page_start as *mut libc::c_void,
+                    page_end - page_start,
+                    libc::MADV_FREE_REUSE,
+                )
+            };
+            assert_eq!(result, 0, "reusing JIT code memory failed");
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (start, size);
+    }
 }
 
 impl Drop for Chunk {
@@ -371,11 +414,13 @@ impl CodeAllocator {
         if let Some(index) = self.free_blocks.iter().position(|block| block.size >= size) {
             let block = &mut self.free_blocks[index];
             let address = block.start;
+            let chunk = block.chunk;
             block.start = block.start.wrapping_add(size);
             block.size -= size;
             if block.size == 0 {
                 self.free_blocks.remove(index);
             }
+            self.chunks[chunk].reuse_pages(address, size);
             return address;
         }
 
@@ -405,6 +450,14 @@ impl CodeAllocator {
             self.free_blocks[index - 1].size += self.free_blocks[index].size;
             self.free_blocks.remove(index);
             index -= 1;
+        }
+        // NB: Only the freed code's pages are released, as the free ones around it were released when they were freed.
+        let block = self.free_blocks[index];
+        let page_mask = !(page_size() - 1);
+        let release_start = (start as usize & page_mask).max(align_up(block.start as usize, page_size()));
+        let release_end = align_up(start as usize + size, page_size()).min(block.end() as usize & page_mask);
+        if release_start < release_end {
+            self.chunks[chunk].release_pages(release_start, release_end);
         }
         // Unmap completely empty chunks so flushed JIT code returns memory to the OS, but keep one empty chunk mapped
         // so code that comes and goes at the boundary between chunks does not map and unmap one each time.

@@ -30,6 +30,7 @@ pub const UNWIND_INFO_SIZE: usize = 64;
 const MAX_UNWIND_RANGES: usize = 2;
 
 const MEM_COMMIT: u32 = 0x1000;
+const MEM_DECOMMIT: u32 = 0x4000;
 const MEM_RESERVE: u32 = 0x2000;
 const MEM_RELEASE: u32 = 0x8000;
 const PAGE_NOACCESS: u32 = 0x01;
@@ -68,6 +69,17 @@ pub unsafe fn release(base: *mut u8) {
     // SAFETY: The caller keeps the contract.
     let result = unsafe { VirtualFree(base.cast(), 0, MEM_RELEASE) };
     assert_ne!(result, 0, "releasing generated code memory failed");
+}
+
+/// Gives back the memory of the pages of a range, which `make_writable()` commits again.
+///
+/// # Safety
+///
+/// The range must be page-aligned and inside a chunk from `reserve()`, and no code may run in its pages.
+pub unsafe fn decommit(address: *mut u8, size: usize) {
+    // SAFETY: The caller keeps the contract.
+    let result = unsafe { VirtualFree(address.cast(), size, MEM_DECOMMIT) };
+    assert_ne!(result, 0, "decommitting generated code memory failed");
 }
 
 /// Makes the pages of a range writable and not executable, committing the ones that were not committed. Returns whether
