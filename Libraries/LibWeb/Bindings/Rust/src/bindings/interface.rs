@@ -890,14 +890,14 @@ pub(crate) fn define_attribute(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
-    name: &str,
+    name: &'static str,
     getter: RawNativeFunctionPointer,
     setter: RawNativeFunctionPointer,
 ) {
     prototype.define_native_accessor(
         vm,
         realm,
-        &PropertyKey::from_utf8(name),
+        &vm.static_property_key(name),
         getter,
         setter,
         PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
@@ -912,11 +912,11 @@ pub(crate) fn define_direct_getter_attribute(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
-    name: &str,
+    name: &'static str,
     getter: RawNativeFunctionPointer,
     node_member_offset: usize,
 ) {
-    let property_key = PropertyKey::from_utf8(name);
+    let property_key = vm.static_property_key(name);
     let getter = DirectGetterFunction::create(
         vm,
         realm,
@@ -949,11 +949,11 @@ pub(crate) fn define_direct_getter_attribute_of_cpp_field(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
-    name: &str,
+    name: &'static str,
     getter: RawNativeFunctionPointer,
     field_offset: usize,
 ) {
-    let property_key = PropertyKey::from_utf8(name);
+    let property_key = vm.static_property_key(name);
     let getter = DirectGetterFunction::create(
         vm,
         realm,
@@ -985,10 +985,10 @@ pub(crate) fn define_cached_attribute(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
-    name: &str,
+    name: &'static str,
     getter: RawNativeFunctionPointer,
 ) {
-    let property_key = PropertyKey::from_utf8(name);
+    let property_key = vm.static_property_key(name);
     let getter = RawNativeFunction::create(vm, getter, 0, &property_key, Some(realm), Some("get"), None);
     prototype.define_direct_cached_accessor(
         vm,
@@ -1005,14 +1005,14 @@ pub(crate) fn define_operation(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
-    name: &str,
+    name: &'static str,
     behaviour: RawNativeFunctionPointer,
     length: i32,
 ) {
     prototype.define_native_function(
         vm,
         realm,
-        &PropertyKey::from_utf8(name),
+        &vm.static_property_key(name),
         behaviour,
         length,
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
@@ -1026,14 +1026,14 @@ pub(crate) fn define_unforgeable_operation(
     vm: &Vm,
     realm: Gc<Realm>,
     object: Gc<Object>,
-    name: &str,
+    name: &'static str,
     behaviour: RawNativeFunctionPointer,
     length: i32,
 ) {
     object.define_native_function(
         vm,
         realm,
-        &PropertyKey::from_utf8(name),
+        &vm.static_property_key(name),
         behaviour,
         length,
         PropertyAttributes::new(Attribute::ENUMERABLE),
@@ -1076,7 +1076,7 @@ pub(crate) fn define_unimplemented_property(vm: &Vm, prototype: Gc<Object>, name
 
 /// Defines the constants of an interface on its interface object or its interface prototype object,
 /// https://webidl.spec.whatwg.org/#define-the-constants
-pub(crate) fn define_constants(vm: &Vm, target: Gc<Object>, constants: &[(&str, f64)]) {
+pub(crate) fn define_constants(vm: &Vm, target: Gc<Object>, constants: &[(&'static str, f64)]) {
     // 1. For each constant const that is a member of definition:
     for (identifier, value) in constants {
         // 2. Let value be the result of converting const's IDL value to a JavaScript value.
@@ -1086,7 +1086,7 @@ pub(crate) fn define_constants(vm: &Vm, target: Gc<Object>, constants: &[(&str, 
         // 5. Perform ! DefinePropertyOrThrow(target, id, desc).
         target.define_direct_property(
             vm,
-            &PropertyKey::from_utf8(identifier),
+            &vm.static_property_key(identifier),
             Value::from_f64(*value),
             PropertyAttributes::new(Attribute::ENUMERABLE),
         );
