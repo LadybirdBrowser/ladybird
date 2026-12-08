@@ -1080,7 +1080,7 @@ impl AbsposEngine<'_> {
     /// https://drafts.csswg.org/css-anchor-position-1/#anchor-center
     /// If the positioned box has a default anchor box, then it is centered (insofar as possible) over the default
     /// anchor box in the relevant axis.
-    /// NB: This handles an axis whose insets are both auto. A position area handles anchor-center itself.
+    /// NB: A position area handles anchor-center itself.
     /// https://drafts.csswg.org/css-anchor-position-1/#scroll
     /// The box compensates for the scroll of its default anchor in each axis it centers in, which this adds to
     /// `default_scroll_shift`.
@@ -1095,14 +1095,8 @@ impl AbsposEngine<'_> {
         default_scroll_shift: &mut abspos_inputs::DefaultScrollShift,
     ) {
         let style = self.style(positioned_box).with_resolved_insets(resolved_anchor_insets);
-        // FIXME: Center an axis with exactly one auto inset too, within an inset-modified containing block that
-        //        treats that inset as 0.
-        let insets_are_both_auto_or_both_not =
-            |start: style_values::InsetValue<'_>, end: style_values::InsetValue<'_>| start.is_auto() == end.is_auto();
-        let centers_inline = style.justify_self() == justify_self::ANCHOR_CENTER
-            && insets_are_both_auto_or_both_not(style.inset_left(), style.inset_right());
-        let centers_block = style.align_self() == align_self::ANCHOR_CENTER
-            && insets_are_both_auto_or_both_not(style.inset_top(), style.inset_bottom());
+        let centers_inline = style.justify_self() == justify_self::ANCHOR_CENTER;
+        let centers_block = style.align_self() == align_self::ANCHOR_CENTER;
         if (!centers_inline && !centers_block) || !self.facts(positioned_box).is_absolutely_positioned() {
             return;
         }
@@ -3014,15 +3008,19 @@ impl<'pass> AbsposEngine<'pass> {
             };
             // NB: A grid area, a position area or anchor-center aligns the box within its inset-modified containing block
             //     where its insets in the axis are both auto or both specified, and its own self-alignment does where
-            //     they are both specified.
+            //     they are both specified. Anchor-center also does where only one of them is auto.
             // https://drafts.csswg.org/css-anchor-position-1/#position-area-alignment
+            // https://drafts.csswg.org/css-anchor-position-1/#anchor-center
+            // The used value of any auto inset properties and auto margin properties resolves to 0.
             let aligned_start_inset = |placement: abspos_inputs::AxisPlacement,
                                        start: style_values::InsetValue<'_>,
                                        end: style_values::InsetValue<'_>,
                                        containing_block_size: CssPixels,
                                        margin_box_size: CssPixels,
                                        inline_axis: bool| {
-                if start.is_auto() != end.is_auto() {
+                if start.is_auto() != end.is_auto()
+                    && !matches!(placement.alignment, Some(AbsposAxisAlignment::AnchorCenter { .. }))
+                {
                     return None;
                 }
                 let (start_inset, end_inset) =
