@@ -15,9 +15,6 @@ namespace Web::WebGL {
 // https://registry.khronos.org/webgl/specs/latest/1.0/#5.14
 class WEB_API WebGLRenderingContext final : public WebGLRenderingContextBase {
     WEB_RUST_INTERFACE(WebGLRenderingContext, web_gl_rendering_context)
-
-public:
-    static GC::Ptr<WebGLRenderingContext> create(HTML::HTMLCanvasElement&, ContextAttributes const&);
 };
 
 }

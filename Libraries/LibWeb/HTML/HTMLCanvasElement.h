@@ -11,14 +11,10 @@
 #include <LibGC/Function.h>
 #include <LibGfx/Forward.h>
 #include <LibWeb/HTML/Canvas/CanvasHost.h>
-#include <LibWeb/HTML/Canvas/CanvasSettings.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
-
-// https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
-using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
 
 class HTMLCanvasElement final
     : public HTMLElement
@@ -48,13 +44,10 @@ public:
     virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface() override;
     virtual bool is_origin_clean() const override;
 
-    WebIDL::ExceptionOr<RenderingContext> get_context(Utf16View type, RenderingContextSettings const&);
-    enum class HasOrCreatedContext {
-        No,
-        Yes,
-    };
-    HasOrCreatedContext create_2d_context(CanvasRenderingContext2DSettings);
+    // Binds a new CanvasRenderingContext2D with the default settings to the canvas, which has no context.
+    void create_2d_context();
     RenderingContext const& context() const { return m_context; }
+    void set_context(RenderingContext);
 
     WebIDL::UnsignedLong width() const;
     WebIDL::UnsignedLong height() const;
@@ -94,15 +87,11 @@ private:
     virtual void finalize() override;
     virtual void visit_edges(Cell::Visitor&) override;
 
-    template<typename ContextType>
-    HasOrCreatedContext create_webgl_context(WebGL::ContextAttributes const&);
-    HasOrCreatedContext create_bitmap_renderer_context(bool alpha);
-    WebIDL::ExceptionOr<void> throw_if_control_transferred_to_offscreen() const;
     void reset_context_to_default_state();
     void notify_context_about_canvas_size_change();
     void did_commit_placeholder_frame(Gfx::IntSize, bool origin_clean);
 
-    Variant<GC::Ref<HTML::CanvasRenderingContext2D>, GC::Ref<WebGL::WebGLRenderingContext>, GC::Ref<WebGL::WebGL2RenderingContext>, GC::Ref<ImageBitmapRenderingContext>, Empty> m_context;
+    RenderingContext m_context;
     bool m_canvas_content_dirty { false };
 
     void notify_capture_sources_about_changed_content();

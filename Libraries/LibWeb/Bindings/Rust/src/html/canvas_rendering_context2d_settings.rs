@@ -17,17 +17,6 @@ pub(crate) enum CanvasColorType {
     Float16,
 }
 
-impl CanvasColorType {
-    /// The color type whose underlying value C++ passes, if it is one.
-    pub(crate) fn from_u8(value: u8) -> Option<Self> {
-        match value {
-            0 => Some(Self::Unorm8),
-            1 => Some(Self::Float16),
-            _ => None,
-        }
-    }
-}
-
 /// https://html.spec.whatwg.org/multipage/canvas.html#canvasrenderingcontext2dsettings
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CanvasRenderingContext2DSettings {

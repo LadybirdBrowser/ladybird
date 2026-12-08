@@ -12,20 +12,10 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_image_bitmap_rendering_context_create(void* canvas, void* canvas_host, bool alpha);
 Gfx::DecodedImageFrame const* web_image_bitmap_rendering_context_frame(void const* context);
 bool web_image_bitmap_rendering_context_is_blank(void const* context);
 bool web_image_bitmap_rendering_context_origin_clean(void const* context);
 bool web_image_bitmap_rendering_context_alpha(void const* context);
-}
-
-GC::Ref<ImageBitmapRenderingContext> ImageBitmapRenderingContext::create(HTMLCanvasElement& canvas, bool alpha)
-{
-    // NB: The canvas is a GC cell and a CanvasHost at different addresses, so Rust gets both.
-    GC::Cell& canvas_cell = canvas;
-    CanvasHost& canvas_host = canvas;
-    auto* context = web_image_bitmap_rendering_context_create(&canvas_cell, &canvas_host, alpha);
-    return GC::Ref { *static_cast<ImageBitmapRenderingContext*>(context) };
 }
 
 Gfx::DecodedImageFrame const* ImageBitmapRenderingContext::frame() const

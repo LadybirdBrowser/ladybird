@@ -16,14 +16,11 @@ namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/canvas.html#the-imagebitmaprenderingcontext-interface
 // The C++ side of an ImageBitmapRenderingContext, which is implemented in Rust
-// (Libraries/LibWeb/Bindings/Rust/src/html): what HTMLCanvasElement creates, and what its painting and readback read.
+// (Libraries/LibWeb/Bindings/Rust/src/html): what the painting and readback of its canvas read.
 class WEB_API ImageBitmapRenderingContext final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(ImageBitmapRenderingContext, image_bitmap_rendering_context)
 
 public:
-    // https://html.spec.whatwg.org/multipage/canvas.html#imagebitmaprenderingcontext-creation-algorithm
-    static GC::Ref<ImageBitmapRenderingContext> create(HTMLCanvasElement&, bool alpha);
-
     // The bitmap data of the output bitmap, which stays valid until the output bitmap changes; null in blank mode, and
     // for an output bitmap without bitmap data.
     Gfx::DecodedImageFrame const* frame() const;

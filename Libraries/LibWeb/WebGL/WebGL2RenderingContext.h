@@ -16,9 +16,6 @@ namespace Web::WebGL {
 // https://registry.khronos.org/webgl/specs/latest/2.0/#3.7
 class WEB_API WebGL2RenderingContext final : public WebGLRenderingContextBase {
     WEB_RUST_INTERFACE(WebGL2RenderingContext, web_gl2_rendering_context)
-
-public:
-    static GC::Ptr<WebGL2RenderingContext> create(HTML::HTMLCanvasElement&, ContextAttributes const&);
 };
 
 }

@@ -4,23 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Base64.h>
 #include <AK/Checked.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImage.h>
-#include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
-#include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
-#include <LibWeb/Bindings/WebGLRenderingContextBase.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/FileAPI/Blob.h>
-#include <LibWeb/HTML/Canvas/SerializeBitmap.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
@@ -29,13 +23,11 @@
 #include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/MediaCapture/CanvasCaptureMediaStreamTrack.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/WebGL/WebGL2RenderingContext.h>
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
@@ -344,129 +336,20 @@ void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Opti
     }
 }
 
-HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_2d_context(CanvasRenderingContext2DSettings context_attributes)
-{
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<CanvasRenderingContext2D>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
+extern "C" void web_html_canvas_element_create_2d_context(DOM::Node&);
 
+void HTMLCanvasElement::create_2d_context()
+{
+    web_html_canvas_element_create_2d_context(*this);
+}
+
+void HTMLCanvasElement::set_context(RenderingContext context)
+{
+    VERIFY(m_context.has<Empty>());
     VERIFY(!m_is_placeholder);
-    m_context = CanvasRenderingContext2D::create(*this, context_attributes);
-    return HasOrCreatedContext::Yes;
-}
-
-HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_bitmap_renderer_context(bool alpha)
-{
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<ImageBitmapRenderingContext>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    VERIFY(!m_is_placeholder);
-    m_context = ImageBitmapRenderingContext::create(*this, alpha);
-    Painting::push_canvas_paint_facts(*this);
-    return HasOrCreatedContext::Yes;
-}
-
-WebIDL::ExceptionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_offscreen() const
-{
-    if (!m_is_placeholder)
-        return {};
-
-    return WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16);
-}
-
-template<typename ContextType>
-HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_webgl_context(WebGL::ContextAttributes const& context_attributes)
-{
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    auto maybe_context = ContextType::create(*this, context_attributes);
-    if (!maybe_context)
-        return HasOrCreatedContext::No;
-
-    VERIFY(!m_is_placeholder);
-    m_context = GC::Ref<ContextType>(*maybe_context);
-    return HasOrCreatedContext::Yes;
-}
-
-// NB: This has the layout of RenderingContextSettings in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
-struct RenderingContextSettingsFromRust {
-    enum class Kind : u8 {
-        Null,
-        CanvasRenderingContext2DSettings,
-        ImageBitmapRenderingContextSettings,
-        WebGLContextAttributes,
-    };
-
-    Kind kind;
-    bool alpha;
-    bool desynchronized;
-    u8 color_space;
-    u8 color_type;
-    bool will_read_frequently;
-    WebGL::ContextAttributes context_attributes;
-};
-
-static RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const& settings)
-{
-    switch (settings.kind) {
-    case RenderingContextSettingsFromRust::Kind::Null:
-        return Empty {};
-    case RenderingContextSettingsFromRust::Kind::CanvasRenderingContext2DSettings:
-        return CanvasRenderingContext2DSettings {
-            .alpha = settings.alpha,
-            .color_space = static_cast<Bindings::PredefinedColorSpace>(settings.color_space),
-            .color_type = static_cast<Bindings::CanvasColorType>(settings.color_type),
-            .desynchronized = settings.desynchronized,
-            .will_read_frequently = settings.will_read_frequently,
-        };
-    case RenderingContextSettingsFromRust::Kind::ImageBitmapRenderingContextSettings:
-        return Bindings::ImageBitmapRenderingContextSettings { .alpha = settings.alpha };
-    case RenderingContextSettingsFromRust::Kind::WebGLContextAttributes:
-        return settings.context_attributes;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
-WebIDL::ExceptionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, RenderingContextSettings const& settings)
-{
-    // NB: The Rust bindings treat "experimental-webgl" as "webgl", and run step 1.
-    // 1. Let settings be the result of converting rendering context options given contextId and options.
-
-    // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
-    //    row header matches contextId:
-    // NB: See the spec for the full table.
-    TRY(throw_if_control_transferred_to_offscreen());
-
-    if (type == u"2d"sv) {
-        if (create_2d_context(settings.get<CanvasRenderingContext2DSettings>()) == HasOrCreatedContext::Yes)
-            return m_context.get<GC::Ref<HTML::CanvasRenderingContext2D>>();
-
-        return Empty {};
-    }
-
-    if (type == u"webgl"sv) {
-        if (create_webgl_context<WebGL::WebGLRenderingContext>(settings.get<WebGL::ContextAttributes>()) == HasOrCreatedContext::Yes)
-            return m_context.get<GC::Ref<WebGL::WebGLRenderingContext>>();
-
-        return Empty {};
-    }
-
-    if (type == u"webgl2"sv) {
-        if (create_webgl_context<WebGL::WebGL2RenderingContext>(settings.get<WebGL::ContextAttributes>()) == HasOrCreatedContext::Yes)
-            return m_context.get<GC::Ref<WebGL::WebGL2RenderingContext>>();
-
-        return Empty {};
-    }
-
-    if (type == u"bitmaprenderer"sv) {
-        if (create_bitmap_renderer_context(settings.get<Bindings::ImageBitmapRenderingContextSettings>().alpha) == HasOrCreatedContext::Yes)
-            return m_context.get<GC::Ref<ImageBitmapRenderingContext>>();
-
-        return Empty {};
-    }
-
-    return Empty {};
+    m_context = context;
+    if (m_context.has<GC::Ref<ImageBitmapRenderingContext>>())
+        Painting::push_canvas_paint_facts(*this);
 }
 
 Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
@@ -663,18 +546,86 @@ void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node,
     }));
 }
 
-// The steps of getContext() after the conversion of its options, which the Rust bindings run, in
-// Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs. Writes the context, or null for none.
-extern "C" bool web_html_canvas_element_get_context(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, FlatPtr type, Web::HTML::RenderingContextSettingsFromRust const*, void** context);
+// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
+// NB: This has the order of CanvasContextMode in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
+enum class CanvasContextMode : u8 {
+    None,
+    TwoD,
+    BitmapRenderer,
+    WebGL,
+    WebGL2,
+    Placeholder,
+};
 
-bool web_html_canvas_element_get_context(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, FlatPtr type, Web::HTML::RenderingContextSettingsFromRust const* settings, void** context)
+// NB: This has the layout of CanvasElementContext in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
+struct CanvasElementContext {
+    CanvasContextMode mode;
+    Web::HTML::CanvasHost* host;
+    GC::Ptr<Web::Bindings::RustInterfaceCell> context;
+    i32 width;
+    i32 height;
+};
+
+extern "C" {
+void web_html_canvas_element_context(Web::DOM::Node*, CanvasElementContext* out_context);
+void web_html_canvas_element_set_context(Web::DOM::Node*, CanvasContextMode, Web::Bindings::RustInterfaceCell* context);
+}
+
+void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext* out_context)
 {
-    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
-    auto result = canvas.get_context(Utf16String::from_raw(type), Web::HTML::rendering_context_settings_from_rust(*settings));
-    if (!Web::DOM::completed_normally(*exception, result))
-        return false;
-    *context = result.value().visit(
-        [](Empty) -> void* { return nullptr; },
-        [](auto const& context) -> void* { return static_cast<Web::Bindings::RustInterfaceCell*>(context.ptr()); });
-    return true;
+    using namespace Web;
+    auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
+    auto size = canvas.bitmap_size_for_canvas();
+    *out_context = {
+        .mode = CanvasContextMode::None,
+        .host = &canvas,
+        .context = {},
+        .width = size.width(),
+        .height = size.height(),
+    };
+    canvas.context().visit(
+        [&](GC::Ref<HTML::CanvasRenderingContext2D> const& context) {
+            out_context->mode = CanvasContextMode::TwoD;
+            out_context->context = context.ptr();
+        },
+        [&](GC::Ref<HTML::ImageBitmapRenderingContext> const& context) {
+            out_context->mode = CanvasContextMode::BitmapRenderer;
+            out_context->context = context.ptr();
+        },
+        [&](GC::Ref<WebGL::WebGLRenderingContext> const& context) {
+            out_context->mode = CanvasContextMode::WebGL;
+            out_context->context = context.ptr();
+        },
+        [&](GC::Ref<WebGL::WebGL2RenderingContext> const& context) {
+            out_context->mode = CanvasContextMode::WebGL2;
+            out_context->context = context.ptr();
+        },
+        [&](Empty) {
+            if (canvas.is_placeholder())
+                out_context->mode = CanvasContextMode::Placeholder;
+        });
+}
+
+void web_html_canvas_element_set_context(Web::DOM::Node* node, CanvasContextMode mode, Web::Bindings::RustInterfaceCell* context)
+{
+    using namespace Web;
+    auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
+    switch (mode) {
+    case CanvasContextMode::TwoD:
+        canvas.set_context(GC::Ref { static_cast<HTML::CanvasRenderingContext2D&>(*context) });
+        return;
+    case CanvasContextMode::BitmapRenderer:
+        canvas.set_context(GC::Ref { static_cast<HTML::ImageBitmapRenderingContext&>(*context) });
+        return;
+    case CanvasContextMode::WebGL:
+        canvas.set_context(GC::Ref { static_cast<WebGL::WebGLRenderingContext&>(*context) });
+        return;
+    case CanvasContextMode::WebGL2:
+        canvas.set_context(GC::Ref { static_cast<WebGL::WebGL2RenderingContext&>(*context) });
+        return;
+    case CanvasContextMode::None:
+    case CanvasContextMode::Placeholder:
+        break;
+    }
+    VERIFY_NOT_REACHED();
 }

@@ -69,7 +69,7 @@ void draw_bounding_box_from_the_framebuffer(HTML::BrowsingContext& browsing_cont
     MUST(canvas.set_height(paint_size.height()));
 
     // FIXME: 5. Let context, a canvas context mode, be the result of invoking the 2D context creation algorithm given canvas as the target.
-    canvas.create_2d_context({});
+    canvas.create_2d_context();
     canvas.ensure_backing_storage();
     if (!canvas.canvas_rendering_context_2d()) {
         callback(Error::from_code(ErrorCode::UnableToCaptureScreen, "Failed to create 2D context"sv));

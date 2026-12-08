@@ -72,19 +72,6 @@ namespace Web::HTML {
 
 namespace {
 
-// `ContextCreationArguments` of Bindings/Rust/src/canvas_2d/exports.rs.
-struct ContextCreationArguments {
-    void* canvas { nullptr };
-    void* canvas_host { nullptr };
-    i32 width { 0 };
-    i32 height { 0 };
-    bool alpha { true };
-    bool desynchronized { false };
-    Bindings::PredefinedColorSpace color_space { Bindings::PredefinedColorSpace::Srgb };
-    Bindings::CanvasColorType color_type { Bindings::CanvasColorType::Unorm8 };
-    bool will_read_frequently { false };
-};
-
 // `FontMetricsSource` of Bindings/Rust/src/canvas_2d/canvas.rs: the font of the context, if it has one yet.
 struct FontMetricsSource {
     Gfx::FontCascadeList const* cascade { nullptr };
@@ -130,21 +117,16 @@ struct CapturedVideoFrame {
 
 }
 
-// NB: The color space and the color type cross the bridge as their underlying values, which canvas_2d/exports.rs
-//     reads in this order.
+// NB: The color space crosses the bridge as its underlying value, which canvas_2d/exports.rs reads in this order.
 static_assert(sizeof(Bindings::PredefinedColorSpace) == sizeof(u8));
 static_assert(to_underlying(Bindings::PredefinedColorSpace::Srgb) == 0);
 static_assert(to_underlying(Bindings::PredefinedColorSpace::DisplayP3Linear) == 3);
-static_assert(sizeof(Bindings::CanvasColorType) == sizeof(u8));
-static_assert(to_underlying(Bindings::CanvasColorType::Unorm8) == 0);
-static_assert(to_underlying(Bindings::CanvasColorType::Float16) == 1);
 static_assert(sizeof(Gfx::AffineTransform) == 6 * sizeof(float));
 static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs. A context is the cell of a context of either kind.
-void* web_canvas_2d_context_create(ContextCreationArguments const*);
 void* web_canvas_2d_context_canvas_host(void const* context);
 bool web_canvas_2d_context_origin_clean(void const* context);
 void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
@@ -196,23 +178,6 @@ bool web_canvas_gradient_parse_color(FlatPtr color, Gfx::Color* out_colors);
 static void* cell_of(Canvas2DContextBase const& context)
 {
     return const_cast<Canvas2DContextBase*>(&context);
-}
-
-Canvas2DContextBase& Canvas2DContextBase::create(CanvasHost& canvas_host, GC::Cell& canvas, CanvasRenderingContext2DSettings const& context_attributes)
-{
-    auto size = canvas_host.bitmap_size_for_canvas();
-    ContextCreationArguments arguments {
-        .canvas = &canvas,
-        .canvas_host = &canvas_host,
-        .width = size.width(),
-        .height = size.height(),
-        .alpha = context_attributes.alpha,
-        .desynchronized = context_attributes.desynchronized,
-        .color_space = context_attributes.color_space,
-        .color_type = context_attributes.color_type,
-        .will_read_frequently = context_attributes.will_read_frequently,
-    };
-    return *static_cast<Canvas2DContextBase*>(web_canvas_2d_context_create(&arguments));
 }
 
 CanvasHost& Canvas2DContextBase::canvas_host() const
