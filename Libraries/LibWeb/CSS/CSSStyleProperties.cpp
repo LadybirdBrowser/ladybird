@@ -18,6 +18,7 @@
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
+#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
@@ -1269,6 +1270,11 @@ void CSSStyleProperties::invalidate_owners()
             sheet->invalidate_owners();
             if (rule->type() == CSSRule::Type::FontFace)
                 sheet->synchronize_fonts_after_rule_change();
+
+            // NB: The position options of boxes are made from the @position-try rules a scope publishes as it builds
+            //     its rule cache, and a change to a rule's declarations leaves no other style work that would build it.
+            if (rule->type() == CSSRule::Type::PositionTry)
+                sheet->for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
         }
     }
 }
