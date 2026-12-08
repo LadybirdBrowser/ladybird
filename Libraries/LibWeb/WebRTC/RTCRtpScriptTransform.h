@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/RTCRtpScriptTransform.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
@@ -16,17 +15,12 @@
 
 namespace Web::WebRTC {
 
-using Bindings::WorkerAndParameters;
-
 class RTCRtpScriptTransform final : public Bindings::GCAllocatedWrappable {
     WEB_WRAPPABLE(RTCRtpScriptTransform, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(RTCRtpScriptTransform);
 
 public:
-    static WebIDL::ExceptionOr<GC::Ref<RTCRtpScriptTransform>> construct_impl(JS::Realm&,
-        Variant<GC::Ref<HTML::Worker>, WorkerAndParameters> const& worker_or_parameters,
-        Optional<JS::Value> options,
-        Optional<GC::RootVector<GC::Ref<JS::Object>>> const& transfer);
+    static GC::Ref<RTCRtpScriptTransform> create_for_constructor(GC::Ptr<HTML::Worker>, bool use_sframe, HTML::SerializedTransferRecord serialized_options);
 
     virtual ~RTCRtpScriptTransform() override;
 
