@@ -14,7 +14,6 @@ use libgfx_rust::{
     scale_matrix, translation_matrix,
 };
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 /// A spatial node whose subtree a table maps into the node's own coordinates times `raster_scale`, under the root's
@@ -424,7 +423,7 @@ impl From<Arc<VisualContextTree>> for TreeRead<'_> {
 
 pub enum ScrollOffsetsRead<'a> {
     Borrowed(&'a [FloatPoint]),
-    Shared(Rc<[FloatPoint]>),
+    Shared(Arc<[FloatPoint]>),
 }
 
 impl<'a> From<&'a [FloatPoint]> for ScrollOffsetsRead<'a> {
@@ -433,8 +432,8 @@ impl<'a> From<&'a [FloatPoint]> for ScrollOffsetsRead<'a> {
     }
 }
 
-impl From<Rc<[FloatPoint]>> for ScrollOffsetsRead<'_> {
-    fn from(scroll_offsets: Rc<[FloatPoint]>) -> Self {
+impl From<Arc<[FloatPoint]>> for ScrollOffsetsRead<'_> {
+    fn from(scroll_offsets: Arc<[FloatPoint]>) -> Self {
         Self::Shared(scroll_offsets)
     }
 }
@@ -477,6 +476,10 @@ impl<'a> WorldTransformsWorkedOutAsRead<'a> {
             raster_root,
             worked_out: RefCell::new(storage),
         }
+    }
+
+    pub(crate) fn raster_inputs(&self) -> (Option<FloatMatrix4x4>, Option<RasterRoot>) {
+        (self.root_parent_matrix, self.raster_root)
     }
 
     pub fn into_storage(self) -> EntriesWorkedOutAsRead {
