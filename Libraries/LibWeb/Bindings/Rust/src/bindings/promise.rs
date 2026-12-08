@@ -78,6 +78,7 @@ pub(crate) enum TaskSource {
     TimerTask = 8,
     JavaScriptEngine = 9,
     Geolocation = 10,
+    BitmapTask = 11,
     NavigationAndTraversal = 12,
     FileReading = 13,
     IntersectionObserver = 14,

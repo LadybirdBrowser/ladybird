@@ -522,6 +522,7 @@ bool HTMLCanvasElement::is_origin_clean() const
 // Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" {
 bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node*, FlatPtr type, Gfx::DecodedImageFrame** out_frame);
+Gfx::DecodedImageFrame* web_html_canvas_element_frame_from_surface(Web::DOM::Node*);
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
 }
 
@@ -536,6 +537,14 @@ bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node* node, FlatP
         return false;
     *out_frame = frame.has_value() ? new Gfx::DecodedImageFrame { frame.release_value() } : nullptr;
     return true;
+}
+
+Gfx::DecodedImageFrame* web_html_canvas_element_frame_from_surface(Web::DOM::Node* node)
+{
+    auto frame = static_cast<Web::HTML::HTMLCanvasElement&>(*node).get_frame_from_surface();
+    if (!frame.has_value())
+        return nullptr;
+    return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node, GC::Cell* cell, void (*steps)(void*))

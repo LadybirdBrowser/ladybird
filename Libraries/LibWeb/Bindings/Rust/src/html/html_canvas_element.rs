@@ -50,6 +50,11 @@ unsafe extern "C" {
         out_frame: *mut *mut c_void,
     ) -> bool;
 
+    /// A copy of the bitmap of the canvas element, in the Gfx::DecodedImageFrame allocated with new that it returns,
+    /// or null if the bitmap has no pixels. The bitmap is not presented, so the drawing buffer of a WebGL context
+    /// keeps its contents.
+    fn web_html_canvas_element_frame_from_surface(canvas: *mut c_void) -> *mut c_void;
+
     /// Queues an element task on the canvas blob serialization task source given the canvas element, which runs the
     /// steps with the cell.
     fn web_html_canvas_element_queue_blob_serialization_task(
@@ -383,6 +388,15 @@ fn quality_if_number(quality: Option<Value>) -> Option<f64> {
     quality
         .filter(|quality| quality.is_number())
         .map(|quality| quality.as_f64())
+}
+
+/// A copy of the bitmap of the canvas element, or None if it has no pixels. Nothing presents the bitmap, so the drawing
+/// buffer of a WebGL context keeps its contents.
+pub(crate) fn copy_of_bitmap_without_presenting(this: &DomNode) -> Option<ImageFrameHandle> {
+    // SAFETY: The node is a live canvas element.
+    let frame = unsafe { web_html_canvas_element_frame_from_surface(this.as_ptr()) };
+    // SAFETY: LibWeb hands over a frame that it allocated with new, or null.
+    (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
 }
 
 /// A copy of the bitmap of the canvas element for a serialization of it as a file of the type, or None if it has no

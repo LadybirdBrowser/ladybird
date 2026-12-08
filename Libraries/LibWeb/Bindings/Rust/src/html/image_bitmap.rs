@@ -16,15 +16,21 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use libweb_rust::dom::bindings::HookException;
 
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{
     Serializable, SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::file_api::blob::AnyBlob;
+use crate::html::image_data::ImageData;
+use crate::html::offscreen_canvas::OffscreenCanvas;
+use crate::html::predefined_color_space::PredefinedColorSpace;
 
 /// The Gfx::ColorSpace of a frame as Libraries/LibWeb/HTML/ImageBitmap.cpp hands it over and reads it, with the bytes
 /// of an ICC profile that borrow from the frame or from the caller.
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct FrameColorSpace {
     kind: u8,
@@ -122,6 +128,15 @@ const BITMAP_KIND_WITH_COLOR_SPACE: u8 = 2;
 const COLOR_SPACE_KIND_SRGB: u8 = 0;
 const COLOR_SPACE_KIND_CICP: u8 = 1;
 const COLOR_SPACE_KIND_ICC_PROFILE: u8 = 2;
+
+// NB: These are the values of Media::ColorPrimaries and Media::TransferCharacteristics.
+const COLOR_PRIMARIES_BT709: u8 = 1;
+const COLOR_PRIMARIES_SMPTE432: u8 = 12;
+const TRANSFER_CHARACTERISTICS_LINEAR: u8 = 8;
+const TRANSFER_CHARACTERISTICS_SRGB: u8 = 13;
+
+const BITMAP_FORMAT_RGBA8888: i32 = 4;
+const ALPHA_TYPE_UNPREMULTIPLIED: i32 = 1;
 
 const BITMAP_FORMATS: [(i32, &[u8]); 4] = [(1, b"BGRx8888"), (2, b"BGRA8888"), (3, b"RGBx8888"), (4, b"RGBA8888")];
 
@@ -434,6 +449,189 @@ fn deserialize_bitmap_data(cx: &CallContext, serialized: &mut SerializationReade
     })?;
     // SAFETY: C++ hands over the frame it created.
     Ok(unsafe { BitmapData::from_handed_over_frame(frame) })
+}
+
+/// Borrowed pixels to copy a rectangle of, with how to interpret them.
+pub(crate) struct PixelView<'a> {
+    bytes: &'a [u8],
+    width: i32,
+    height: i32,
+    pitch: usize,
+    format: i32,
+    alpha_type: i32,
+    color_space: FrameColorSpace,
+}
+
+impl<'a> PixelView<'a> {
+    /// The pixels of the frame's bitmap.
+    pub(crate) fn of_frame(frame: &'a ImageFrameHandle) -> Self {
+        Self {
+            // SAFETY: The handle keeps the pixels mapped, and nothing writes to the pixels of a frame.
+            bytes: unsafe { ak::slice_from_raw_parts(frame.pixels().as_ptr(), frame.size_in_bytes()) },
+            width: frame.width(),
+            height: frame.height(),
+            pitch: frame.pitch(),
+            format: frame.bitmap_format_value(),
+            alpha_type: frame.alpha_type_value(),
+            color_space: frame_color_space(frame),
+        }
+    }
+
+    /// The pixels of an ImageData, which are `width` × `height` unpremultiplied RGBA8888 pixels in rows that are
+    /// tightly packed, in the color space.
+    pub(crate) fn of_image_data(bytes: &'a [u8], width: i32, height: i32, color_space: PredefinedColorSpace) -> Self {
+        let pitch = to_usize(width) * BYTES_PER_PIXEL;
+        assert!(
+            bytes.len() >= pitch * to_usize(height),
+            "an ImageData has room for its pixels"
+        );
+        // NB: These are the coding-independent code points of the predefined color spaces, in which a canvas puts
+        //     the pixels of an ImageData.
+        let cicp = |color_primaries, transfer_characteristics| FrameColorSpace {
+            kind: COLOR_SPACE_KIND_CICP,
+            color_primaries,
+            transfer_characteristics,
+            icc_profile: core::ptr::null(),
+            icc_profile_size: 0,
+        };
+        let color_space = match color_space {
+            PredefinedColorSpace::Srgb => FrameColorSpace::SRGB,
+            PredefinedColorSpace::SrgbLinear => cicp(COLOR_PRIMARIES_BT709, TRANSFER_CHARACTERISTICS_LINEAR),
+            PredefinedColorSpace::DisplayP3 => cicp(COLOR_PRIMARIES_SMPTE432, TRANSFER_CHARACTERISTICS_SRGB),
+            PredefinedColorSpace::DisplayP3Linear => cicp(COLOR_PRIMARIES_SMPTE432, TRANSFER_CHARACTERISTICS_LINEAR),
+        };
+        Self {
+            bytes,
+            width,
+            height,
+            pitch,
+            format: BITMAP_FORMAT_RGBA8888,
+            alpha_type: ALPHA_TYPE_UNPREMULTIPLIED,
+            color_space,
+        }
+    }
+
+    pub(crate) fn width(&self) -> i32 {
+        self.width
+    }
+
+    pub(crate) fn height(&self) -> i32 {
+        self.height
+    }
+}
+
+/// A frame of a copy of the rectangle of the pixels, with transparent black where the rectangle is outside of them,
+/// flipped vertically if `flip`, and in the color space of the pixels or in sRGB if `in_srgb`. Returns None if a
+/// bitmap of the rectangle's size cannot be made.
+pub(crate) fn copy_of_pixels(
+    realm: Gc<Realm>,
+    source: &PixelView,
+    (x, y, width, height): (i32, i32, i32, i32),
+    flip: bool,
+    in_srgb: bool,
+) -> Option<ImageFrameHandle> {
+    // AD-HOC: A bitmap is at most 65535 pixels wide and high, and has fewer than 2^31 bytes.
+    if !(1..=0xffff).contains(&width) || !(1..=0xffff).contains(&height) {
+        return None;
+    }
+    let row_size = to_usize(width) * BYTES_PER_PIXEL;
+    let size = row_size
+        .checked_mul(to_usize(height))
+        .filter(|&size| size <= i32::MAX as usize)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).ok()?;
+    bytes.resize(size, 0u8);
+
+    let left = i64::from(x).clamp(0, i64::from(source.width));
+    let right = (i64::from(x) + i64::from(width)).clamp(0, i64::from(source.width));
+    for row in 0..i64::from(height) {
+        let source_row = i64::from(y) + row;
+        if left >= right || source_row < 0 || source_row >= i64::from(source.height) {
+            continue;
+        }
+        let destination_row = if flip { i64::from(height) - 1 - row } else { row };
+        let source_start = source_row as usize * source.pitch + left as usize * BYTES_PER_PIXEL;
+        let length = (right - left) as usize * BYTES_PER_PIXEL;
+        let destination_start = destination_row as usize * row_size + (left - i64::from(x)) as usize * BYTES_PER_PIXEL;
+        bytes[destination_start..destination_start + length]
+            .copy_from_slice(&source.bytes[source_start..source_start + length]);
+    }
+
+    let pixels = FramePixels {
+        width,
+        height,
+        pitch: row_size as u64,
+        format: source.format,
+        alpha_type: source.alpha_type,
+        data: bytes.as_ptr(),
+        data_size: bytes.len(),
+        color_space: if in_srgb {
+            FrameColorSpace::SRGB
+        } else {
+            source.color_space
+        },
+    };
+    let mut copy = core::ptr::null_mut();
+    // SAFETY: The call borrows the bytes, and the color space borrows from the source, which outlives it.
+    run_frame_steps(realm, |exception| unsafe {
+        web_image_bitmap_create_frame(exception, &pixels, &mut copy)
+    })
+    .ok()?;
+    // SAFETY: C++ hands over the frame it created.
+    (!copy.is_null()).then(|| unsafe { ImageFrameHandle::adopt(copy) })
+}
+
+const BYTES_PER_PIXEL: usize = 4;
+
+fn to_usize(value: i32) -> usize {
+    usize::try_from(value).expect("the value is not negative")
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagebitmapsource
+pub(crate) enum ImageBitmapSource {
+    HTMLImageElement(CppInterface),
+    SVGImageElement(CppInterface),
+    HTMLVideoElement(CppInterface),
+    HTMLCanvasElement(CppInterface),
+    ImageBitmap(Ref<ImageBitmap>),
+    OffscreenCanvas(Ref<OffscreenCanvas>),
+    Blob(AnyBlob),
+    ImageData(Ref<ImageData>),
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imageorientation
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImageOrientation {
+    FromImage,
+    FlipY,
+    /// INTEROP: Other browsers still accept the legacy "none" orientation.
+    None,
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#colorspaceconversion
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColorSpaceConversion {
+    None,
+    Default,
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#resizequality
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResizeQuality {
+    Pixelated,
+    Low,
+    Medium,
+    High,
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagebitmapoptions
+#[derive(Clone, Copy)]
+pub(crate) struct ImageBitmapOptions {
+    pub(crate) color_space_conversion: ColorSpaceConversion,
+    pub(crate) image_orientation: ImageOrientation,
+    pub(crate) resize_height: Option<u32>,
+    pub(crate) resize_quality: ResizeQuality,
+    pub(crate) resize_width: Option<u32>,
 }
 
 #[derive(Trace)]

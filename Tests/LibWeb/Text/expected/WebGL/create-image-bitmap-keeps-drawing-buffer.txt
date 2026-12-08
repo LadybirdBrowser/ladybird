@@ -1,0 +1,2 @@
+Drawing buffer after createImageBitmap(): 255,0,0,255
+ImageBitmap: 255,0,0,255

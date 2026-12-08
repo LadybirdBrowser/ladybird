@@ -164,12 +164,12 @@ void web_canvas_2d_style_value_unref(CSS::StyleValue const*);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 u8 web_canvas_2d_check_usability_of_image(void* source, CanvasImageSourceKind, FlatPtr* out_message);
 void web_canvas_2d_image_source_size(void* source, CanvasImageSourceKind, i32 default_width, i32 default_height, i32* out_width, i32* out_height);
+bool web_canvas_2d_image_natural_size(void* source, CanvasImageSourceKind, i32* out_width, i32* out_height);
 bool web_canvas_2d_image_is_not_origin_clean(void* source, CanvasImageSourceKind);
 bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u64* out_canvas_id, bool* out_source_is_2d);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-void web_canvas_2d_set_video_frame_copy(Optional<Gfx::DecodedImageFrame>* out_frame, Gfx::DecodedImageFrame const* frame);
 
 // What Bindings/Rust/src/html/canvas_gradient.rs asks of LibWeb.
 bool web_canvas_gradient_parse_color(FlatPtr color, Gfx::Color* out_colors);
@@ -861,9 +861,22 @@ void web_canvas_2d_image_source_size(void* source, CanvasImageSourceKind kind, i
             // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
             if (auto const* bitmap_renderer = source->canvas_bitmap_renderer_context(); bitmap_renderer && !bitmap_renderer->is_blank())
                 return source->bitmap_size_for_canvas();
-            return { source->width(), source->height() }; }, [](GC::Ref<HTMLVideoElement> source) -> Gfx::IntSize { return { source->video_width(), source->video_height() }; }, [](OneOf<GC::Ref<ImageBitmap>, GC::Ref<OffscreenCanvas>> auto const&) -> Gfx::IntSize { VERIFY_NOT_REACHED(); });
+            return { source->width(), source->height() }; }, [](GC::Ref<HTMLVideoElement> source) -> Gfx::IntSize { return { source->video_width(), source->video_height() }; });
     *out_width = size.width();
     *out_height = size.height();
+}
+
+// The natural width and height of the media data of an image element, if it has both.
+bool web_canvas_2d_image_natural_size(void* source, CanvasImageSourceKind kind, i32* out_width, i32* out_height)
+{
+    return image_source_from(source, kind).visit([&](OneOf<GC::Ref<HTMLImageElement>, GC::Ref<SVG::SVGImageElement>> auto const& element) {
+            auto width = element->intrinsic_width();
+            auto height = element->intrinsic_height();
+            if (!width.has_value() || !height.has_value())
+                return false;
+            *out_width = width->to_int();
+            *out_height = height->to_int();
+            return true; }, [](auto const&) -> bool { VERIFY_NOT_REACHED(); });
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
@@ -917,7 +930,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
 
             return image_data->default_frame(size); }, [](GC::Ref<HTMLCanvasElement> const& canvas) -> Optional<Gfx::DecodedImageFrame> {
             canvas->prepare_for_compositing();
-            return canvas->get_frame_from_surface(); }, [](OneOf<GC::Ref<HTMLVideoElement>, GC::Ref<ImageBitmap>, GC::Ref<OffscreenCanvas>> auto const&) -> Optional<Gfx::DecodedImageFrame> { VERIFY_NOT_REACHED(); });
+            return canvas->get_frame_from_surface(); }, [](GC::Ref<HTMLVideoElement> const&) -> Optional<Gfx::DecodedImageFrame> { VERIFY_NOT_REACHED(); });
     if (!frame.has_value())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
@@ -942,11 +955,6 @@ bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Can
 {
     auto& video = as<HTMLVideoElement>(*static_cast<GC::Cell*>(source));
     return transport_for(video.document().page(), out_transport);
-}
-
-void web_canvas_2d_set_video_frame_copy(Optional<Gfx::DecodedImageFrame>* out_frame, Gfx::DecodedImageFrame const* frame)
-{
-    *out_frame = *frame;
 }
 
 // https://drafts.csswg.org/css-color/#parse-a-css-color-value

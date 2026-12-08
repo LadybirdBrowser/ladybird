@@ -8,7 +8,6 @@
 #include <LibWeb/HTML/Canvas/CanvasDrawImage.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/ImageRequest.h>
 #include <LibWeb/Layout/ImageProvider.h>
@@ -65,13 +64,6 @@ WebIDL::ExceptionOr<CanvasImageSourceUsability> check_usability_of_image(CanvasI
             return Optional<CanvasImageSourceUsability> {};
         },
 
-        // OffscreenCanvas
-        [](GC::Ref<OffscreenCanvas> offscreen_canvas) -> WebIDL::ExceptionOr<Optional<CanvasImageSourceUsability>> {
-            // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an "InvalidStateError" DOMException.
-            if (offscreen_canvas->width() == 0 || offscreen_canvas->height() == 0)
-                return WebIDL::InvalidStateError::create("OffscreenCanvas width or height is zero"_utf16);
-            return Optional<CanvasImageSourceUsability> {};
-        },
         // HTMLCanvasElement
         [](GC::Ref<HTMLCanvasElement> canvas_element) -> WebIDL::ExceptionOr<Optional<CanvasImageSourceUsability>> {
             // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an "InvalidStateError" DOMException.
@@ -82,14 +74,6 @@ WebIDL::ExceptionOr<CanvasImageSourceUsability> check_usability_of_image(CanvasI
                 : canvas_element->width() == 0 || canvas_element->height() == 0;
             if (has_zero_dimension)
                 return WebIDL::InvalidStateError::create("Canvas width or height is zero"_utf16);
-            return Optional<CanvasImageSourceUsability> {};
-        },
-
-        // ImageBitmap
-        // FIXME: VideoFrame
-        [](GC::Ref<ImageBitmap> image_bitmap) -> WebIDL::ExceptionOr<Optional<CanvasImageSourceUsability>> {
-            if (image_bitmap->is_detached())
-                return WebIDL::InvalidStateError::create("Image bitmap is detached"_utf16);
             return Optional<CanvasImageSourceUsability> {};
         }));
     if (usability.has_value())
@@ -122,15 +106,9 @@ bool image_is_not_origin_clean(CanvasImageSource const& image)
             return video->media_data_is_cors_cross_origin();
         },
         // HTMLCanvasElement
-        // OffscreenCanvas
-        [](OneOf<GC::Ref<HTMLCanvasElement>, GC::Ref<OffscreenCanvas>> auto const& canvas) {
+        [](GC::Ref<HTMLCanvasElement> canvas) {
             // image's bitmap's origin-clean flag is false.
             return !canvas->is_origin_clean();
-        },
-        // ImageBitmap
-        [](GC::Ref<ImageBitmap> image_bitmap) {
-            // image's bitmap's origin-clean flag is false.
-            return !image_bitmap->is_origin_clean();
         });
 }
 

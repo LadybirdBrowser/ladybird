@@ -18,6 +18,7 @@ use crate::bindings::dom_node::hook_exception;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
+pub(crate) use crate::html::create_image_bitmap::{create_image_bitmap, create_image_bitmap_with_source_rectangle};
 use crate::html::running_scripts::run_a_classic_script;
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 pub(crate) use crate::html::window_or_worker_global_scope::{

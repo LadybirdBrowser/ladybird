@@ -8,7 +8,6 @@
 //! of either kind.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
 use libgfx_rust::{IntRect, IntSize};
@@ -16,13 +15,8 @@ use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, RenderingContext2D};
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate};
-use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_draw_image::CanvasImageSource;
-use crate::html::canvas_pattern::read_back_current_video_frame;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap::ImageBitmap;
 
@@ -177,36 +171,4 @@ pub extern "C" fn web_canvas_2d_context_draw_image_bitmap(
             .draw_image_internal(image, 0.0, 0.0, width, height, x, y, width, height)
             .is_ok()
     })
-}
-
-unsafe extern "C" {
-    /// Sets the Optional<Gfx::DecodedImageFrame> to a copy of the frame, which is lent for the call.
-    fn web_canvas_2d_set_video_frame_copy(out_frame: *mut c_void, frame: *const c_void);
-}
-
-/// Sets the Optional<Gfx::DecodedImageFrame> to a copy of the frame of the video at its current playback position, and
-/// returns whether the video has one.
-///
-/// # Safety
-///
-/// `video` must be the start of the cell of a live HTMLVideoElement, and `out_frame` an Optional<Gfx::DecodedImageFrame>.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_canvas_2d_read_back_video_frame(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    video: NonNull<c_void>,
-    out_frame: *mut c_void,
-) -> bool {
-    let vm = Vm::of_this_thread();
-    // NB: The video is only read through its wrapper in the principal realm of the settings object.
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    // SAFETY: Guaranteed by the caller.
-    let video = unsafe { CppInterface::from_wrapper(wrap_wrappable_in_realm(vm, realm, video)) };
-    // NB: The colors of a video can be outside the gamut of sRGB, so the frame is read back in the widest color space of
-    //     a canvas.
-    let Some(frame) = read_back_current_video_frame(video, ColorSpace::DisplayP3) else {
-        return false;
-    };
-    // SAFETY: The handle keeps the frame alive for the call, and the caller passes the optional.
-    unsafe { web_canvas_2d_set_video_frame_copy(out_frame, frame.as_raw()) };
-    true
 }

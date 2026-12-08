@@ -495,6 +495,7 @@ pub(crate) fn resize_by(this: &DomEventTarget, _: &mut CallContext, x: i32, y: i
     move_or_resize(this, WindowMoveOrResize::ResizeBy, x, y)
 }
 
+pub(crate) use crate::html::create_image_bitmap::{create_image_bitmap, create_image_bitmap_with_source_rectangle};
 pub(crate) use crate::html::window_or_worker_global_scope::{
     atob, btoa, caches, cancel_animation_frame, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch,
     indexed_db, is_secure_context, origin, performance, queue_microtask, report_error, request_animation_frame,

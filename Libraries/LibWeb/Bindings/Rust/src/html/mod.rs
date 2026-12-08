@@ -76,6 +76,8 @@ pub(crate) mod command_event;
 #[cfg(not(test))]
 pub(crate) mod console_input_completion;
 #[cfg(not(test))]
+pub(crate) mod create_image_bitmap;
+#[cfg(not(test))]
 pub(crate) mod cross_origin;
 #[cfg(not(test))]
 pub(crate) mod custom_element_algorithms;
