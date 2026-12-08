@@ -396,6 +396,7 @@ mod tests {
             sample_rate: 48000.,
             quantum_size: 4,
             quantum_start_frame: 0,
+            may_wait_for_control_thread: false,
         };
         graph.render_quantum(&context);
         let bus = unsafe { &*graph.destination().unwrap().data().output(0) };
@@ -417,6 +418,7 @@ mod tests {
             sample_rate: 48000.,
             quantum_size: 4,
             quantum_start_frame: 0,
+            may_wait_for_control_thread: false,
         };
         let source_param = Arc::new(RenderAudioParam::new(
             Arc::new(AudioParamTimeline::new(0.5)),
