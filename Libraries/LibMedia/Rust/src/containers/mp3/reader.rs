@@ -347,11 +347,7 @@ impl Reader {
 
         let mut buffer = [0u8; SYNC_SCAN_CHUNK_SIZE];
         while chunk_end >= lower_bound.wrapping_add(2) {
-            let mut chunk_start = if chunk_end > SYNC_SCAN_CHUNK_SIZE {
-                chunk_end.wrapping_sub(SYNC_SCAN_CHUNK_SIZE)
-            } else {
-                0
-            };
+            let mut chunk_start = chunk_end.saturating_sub(SYNC_SCAN_CHUNK_SIZE);
             chunk_start = max(chunk_start, lower_bound);
 
             let chunk = &mut buffer[..chunk_end.wrapping_sub(chunk_start)];

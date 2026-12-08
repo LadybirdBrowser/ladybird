@@ -135,9 +135,7 @@ fn check_mime_type_support(
     // AD-HOC: The algorithm takes media but consults it only in step 1, so nothing rejects a codec of the
     //         wrong kind. See https://github.com/w3c/media-capabilities/issues/261.
     if let Some(codecs) = codecs_parameter_of(&mime_type) {
-        let Some(codec) =
-            parse_codec_parameters_string(codecs.trim_matches(|character: char| character.is_ascii_whitespace()))
-        else {
+        let Some(codec) = parse_codec_parameters_string(codecs.trim_ascii()) else {
             return unsupported();
         };
         if track_type_from_codec_id(codec.codec_id()) != media {
