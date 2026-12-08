@@ -9,9 +9,9 @@
 
 #![allow(non_camel_case_types)]
 
+use ak::time::{Duration, UnixDateTime as Time};
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::cookie::SameSite;
-use libhttp_rust::time::{Duration, UnixDateTime as Time};
 use libipc_rust::Attachment;
 use libipc_rust::wire::{
     ByteString, Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File, Utf8String, Utf16String,
@@ -22,29 +22,21 @@ include!(concat!(env!("OUT_DIR"), "/RequestServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/RequestServerControlEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/RequestServerControlClientEndpoint.rs"));
 
-const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
-
 /// `AK::Duration`, encoded as its whole seconds, rounded down, and the nanoseconds past them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AK_Duration(pub Duration);
 
 impl Encode for AK_Duration {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.0.to_floored_seconds())?;
-        encoder.encode(&self.0.nanoseconds_within_second())
+        encoder.encode(&self.0)
     }
 }
 
 impl Decode for AK_Duration {
-    const MIN_ENCODED_SIZE: usize = size_of::<i64>() + size_of::<u32>();
+    const MIN_ENCODED_SIZE: usize = Duration::MIN_ENCODED_SIZE;
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let seconds = decoder.decode::<i64>()?;
-        let nanoseconds = decoder.decode::<u32>()?;
-        if i64::from(nanoseconds) >= NANOSECONDS_PER_SECOND {
-            return Err(DecodeError::InvalidValue("duration"));
-        }
-        Ok(Self(Duration::from_parts(seconds, nanoseconds)))
+        Ok(Self(decoder.decode()?))
     }
 }
 
@@ -54,25 +46,15 @@ pub struct UnixDateTime(pub Time);
 
 impl Encode for UnixDateTime {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        // NB: A time too far from the epoch to count in nanoseconds is clamped to the nearest one that is not.
-        let nanoseconds = self
-            .0
-            .seconds_since_epoch()
-            .saturating_mul(NANOSECONDS_PER_SECOND)
-            .saturating_add(i64::from(self.0.nanoseconds_within_second()));
-        encoder.encode(&nanoseconds)
+        encoder.encode(&self.0)
     }
 }
 
 impl Decode for UnixDateTime {
-    const MIN_ENCODED_SIZE: usize = size_of::<i64>();
+    const MIN_ENCODED_SIZE: usize = Time::MIN_ENCODED_SIZE;
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let nanoseconds = decoder.decode::<i64>()?;
-        Ok(Self(Time::from_parts(
-            nanoseconds.div_euclid(NANOSECONDS_PER_SECOND),
-            nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND) as u32,
-        )))
+        Ok(Self(decoder.decode()?))
     }
 }
 

@@ -7,7 +7,7 @@
 //! HTTP Strict Transport Security: <https://www.rfc-editor.org/rfc/rfc6797>
 
 use crate::http::is_http_tab_or_space;
-use crate::time::Duration;
+use ak::time::Duration;
 
 /// <https://www.rfc-editor.org/rfc/rfc6797#section-6.1>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

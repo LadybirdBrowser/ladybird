@@ -31,7 +31,7 @@ use crate::header::{
 use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderList, HeaderListView};
 use crate::http::{is_header_name, is_header_value, normalize_header_value};
 use crate::rust_panic::abort_on_panic;
-use crate::time::{Duration, UnixDateTime};
+use ak::time::{Duration, UnixDateTime};
 
 /// A header whose name and value its lender keeps alive.
 #[repr(C)]
@@ -318,10 +318,12 @@ pub struct FfiOptionalUnixDateTime {
 
 impl From<Option<UnixDateTime>> for FfiOptionalUnixDateTime {
     fn from(time: Option<UnixDateTime>) -> Self {
+        let (seconds, nanoseconds) =
+            time.map_or((0, 0), |time| floored_seconds_and_nanoseconds(time.offset_to_epoch()));
         Self {
             has_value: time.is_some(),
-            seconds: time.map_or(0, UnixDateTime::seconds_since_epoch),
-            nanoseconds: time.map_or(0, UnixDateTime::nanoseconds_within_second),
+            seconds,
+            nanoseconds,
         }
     }
 }
@@ -447,7 +449,11 @@ pub unsafe extern "C" fn http_parsed_cookie_from_cookie(
             name,
             value,
             same_site: cookie.same_site,
-            expiry_time: UnixDateTime::from_parts(cookie.expiry_time_seconds, cookie.expiry_time_nanoseconds),
+            expiry_time: UnixDateTime::epoch()
+                + duration_from_floored_seconds_and_nanoseconds(
+                    cookie.expiry_time_seconds,
+                    cookie.expiry_time_nanoseconds,
+                ),
             domain,
             path,
             secure: cookie.secure,
@@ -518,24 +524,31 @@ pub struct FfiDuration {
     pub nanoseconds: u32,
 }
 
+fn floored_seconds_and_nanoseconds(duration: Duration) -> (i64, u32) {
+    (duration.to_floored_seconds(), duration.nanoseconds_within_second())
+}
+
+fn duration_from_floored_seconds_and_nanoseconds(seconds: i64, nanoseconds: u32) -> Duration {
+    Duration::maybe_from_seconds_and_nanoseconds(seconds, nanoseconds)
+        .expect("a duration from C++ has less than a second of nanoseconds")
+}
+
 impl From<Duration> for FfiDuration {
     fn from(duration: Duration) -> Self {
-        Self {
-            seconds: duration.to_floored_seconds(),
-            nanoseconds: duration.nanoseconds_within_second(),
-        }
+        let (seconds, nanoseconds) = floored_seconds_and_nanoseconds(duration);
+        Self { seconds, nanoseconds }
     }
 }
 
 impl From<FfiDuration> for Duration {
     fn from(duration: FfiDuration) -> Self {
-        Duration::from_parts(duration.seconds, duration.nanoseconds)
+        duration_from_floored_seconds_and_nanoseconds(duration.seconds, duration.nanoseconds)
     }
 }
 
 impl From<FfiDuration> for UnixDateTime {
     fn from(offset: FfiDuration) -> Self {
-        UnixDateTime::from_parts(offset.seconds, offset.nanoseconds)
+        UnixDateTime::epoch() + Duration::from(offset)
     }
 }
 
@@ -549,7 +562,7 @@ impl From<Option<Duration>> for FfiOptionalDuration {
     fn from(duration: Option<Duration>) -> Self {
         Self {
             has_value: duration.is_some(),
-            duration: duration.unwrap_or(Duration::ZERO).into(),
+            duration: duration.unwrap_or(Duration::zero()).into(),
         }
     }
 }

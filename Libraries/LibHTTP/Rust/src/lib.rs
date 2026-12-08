@@ -28,4 +28,3 @@ pub mod http;
 pub mod port;
 pub mod proxy;
 pub mod status;
-pub mod time;

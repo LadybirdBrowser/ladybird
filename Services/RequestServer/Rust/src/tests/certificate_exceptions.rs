@@ -7,8 +7,8 @@
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 
+use ak::time::UnixDateTime as HttpTime;
 use libhttp_rust::cache::CacheMode;
-use libhttp_rust::time::UnixDateTime as HttpTime;
 use libipc_rust::wire::ByteString;
 
 use super::harness::{
@@ -281,7 +281,7 @@ async fn fetch_from(service: &mut TestService, server: &TlsServer, hostname: &st
     const CACHE_SIZE_ESTIMATION_ID: u64 = 1;
     service.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
         cache_size_estimation_id: CACHE_SIZE_ESTIMATION_ID,
-        since: UnixDateTime(HttpTime::from_parts(0, 0)),
+        since: UnixDateTime(HttpTime::epoch()),
     });
     let mut rejected_certificate = None;
     service
