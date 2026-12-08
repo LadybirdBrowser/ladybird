@@ -6,7 +6,6 @@
 
 use super::*;
 use ak::time::Duration;
-use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libmedia_rust::color::coding_independent_code_points::{
     CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
 };
@@ -212,4 +211,23 @@ fn a_frame_in_a_surface_is_viewed_with_the_surface() {
     assert_eq!(view.pixels.surface_id, surface.id());
     assert_eq!((view.pixels.surface_width, view.pixels.surface_height), (64, 48));
     assert_eq!(view.pixels.io_surface, surface.io_surface().core_foundation_pointer());
+}
+
+#[test]
+fn a_frame_made_in_a_new_buffer_is_viewed_with_its_mapping() {
+    let frame = ladybird_media_rust_video_frame_create_in_new_buffer(4, 2, 8, true, true, 5);
+    assert!(!frame.is_null());
+    // SAFETY: The function handed over one reference to the frame.
+    let frame = unsafe { Arc::from_raw(frame) };
+
+    let view = view_of(&frame);
+    assert_eq!(view.sender_id, 5);
+    assert_eq!((view.width, view.height), (4, 2));
+    assert_eq!(view.bit_depth, 8);
+    assert!(view.subsampling_x && view.subsampling_y);
+    assert!(!view.has_alpha_type);
+    assert!(!view.pixels.mapping.is_null());
+    assert_eq!(view.pixels.mapping_size, frame.storage().pixel_mapping().unwrap().len());
+
+    assert!(ladybird_media_rust_video_frame_create_in_new_buffer(0, 0, 8, true, true, 5).is_null());
 }
