@@ -136,15 +136,14 @@ public:
     // NB: A window with a parent on Windows would raise that parent as it shows.
 #if defined(Q_OS_WINDOWS)
     explicit PlainTextToolTipWindow(QWidget&)
-        : QWidget(nullptr, Qt::ToolTip | Qt::BypassGraphicsProxyWidget)
+        : QWidget(nullptr, Qt::ToolTip | Qt::BypassGraphicsProxyWidget | Qt::WindowTransparentForInput)
 #else
     explicit PlainTextToolTipWindow(QWidget& parent)
-        : QWidget(&parent, Qt::ToolTip | Qt::BypassGraphicsProxyWidget)
+        : QWidget(&parent, Qt::ToolTip | Qt::BypassGraphicsProxyWidget | Qt::WindowTransparentForInput)
 #endif
     {
         setAttribute(Qt::WA_ShowWithoutActivating);
         setFont(QToolTip::font());
-        setMouseTracking(true);
         ensurePolished();
         setWindowOpacity(style()->styleHint(QStyle::SH_ToolTipLabel_Opacity, nullptr, this) / 255.0);
     }
@@ -320,17 +319,6 @@ private:
         option.initFrom(this);
         if (style()->styleHint(QStyle::SH_ToolTip_Mask, &option, this, &frame_mask))
             setMask(frame_mask.region);
-    }
-
-    virtual void mouseMoveEvent(QMouseEvent* event) override
-    {
-        if (!m_rect.isNull()) {
-            auto position = event->globalPosition();
-            if (m_widget)
-                position = m_widget->mapFromGlobal(position);
-            if (!m_rect.contains(position.toPoint()))
-                hide_soon();
-        }
     }
 
     virtual void timerEvent(QTimerEvent* event) override
