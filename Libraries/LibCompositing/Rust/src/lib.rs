@@ -28,7 +28,6 @@ pub mod overlays;
 pub mod scrolling;
 #[cfg(test)]
 mod test_stubs;
-pub mod time;
 pub mod visual_animation;
 pub mod visual_context;
 pub mod webgl;

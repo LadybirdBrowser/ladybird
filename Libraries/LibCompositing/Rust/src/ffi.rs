@@ -9,7 +9,7 @@
 
 use crate::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use crate::scrolling::{DisplayList, FirstWheelStepRouteForTesting, ScrollAnimationKind};
-use crate::time::Duration;
+use ak::time::Duration;
 use libgfx_rust::FloatPoint;
 use std::sync::Arc;
 
