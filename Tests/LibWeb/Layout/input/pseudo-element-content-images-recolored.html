@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    #generated::before {
+        content: url("400.png") "text" url("../../Assets/120.png");
+        padding: 5px;
+        border: 2px solid black;
+    }
+    #generated.recolored {
+        color: green;
+    }
+</style>
+<div id="generated"></div>
+<img src="400.png"><img src="../../Assets/120.png">
+<script>
+    window.onload = () => {
+        document.body.offsetWidth;
+        document.getElementById("generated").classList.add("recolored");
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>
