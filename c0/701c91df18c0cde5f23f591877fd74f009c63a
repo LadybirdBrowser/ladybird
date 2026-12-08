@@ -1,0 +1,8 @@
+Ladybird now gives a block-level select with an automatic width its
+fit-content width, as it does a button. Run headless through Playwright,
+Chrome 158 and Firefox 151 render the test (a display: block select on
+its own, in a 60px container, and beside a float) exactly like its
+inline-block reference. WebKit 26.5 places the selects the same way (62
+pixels differ, in the native control’s rendering). Blink keeps a block
+container from stretching a select, as it does a button, an input, or a
+textarea, in ShouldBlockContainerChildStretchAutoInlineSize().
