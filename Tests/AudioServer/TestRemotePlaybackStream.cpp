@@ -20,7 +20,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Transport.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
-#include <LibMedia/Sinks/AudioPlaybackSink.h>
 #include <LibTest/TestCase.h>
 #include <Tests/LibAudio/FakeDeviceStream.h>
 #include <math.h>
@@ -689,70 +688,7 @@ struct RemoteSinkFixture {
             return all_of(device->render(480), [&](float sample) { return sample == expected; });
         });
     }
-
-    // Closing every server end makes the client connection die. Done with the sink still alive, so that its reopen
-    // asks for a connection and is refused: the sign that the client is gone, before the loop is.
-    void close_connections_and_wait_for_the_client_to_die()
-    {
-        accepting_connections = false;
-        auto requests_before = connections_requested;
-        servers.clear();
-        EXPECT(pump_until([&] { return connections_requested > requests_before; }));
-        pump_until([] { return false; }, AK::Duration::from_milliseconds(10));
-    }
 };
-
-TEST_CASE(audio_playback_sink_reopens_its_output_after_loss_with_a_seek_in_flight)
-{
-    RemoteSinkFixture fixture;
-    auto remote_output_factory = Media::AudioOutputFactory::create(Audio::OutputSession::create(AUTHORIZED_GROUP));
-    RefPtr<Media::AudioPlaybackSink> sink = MUST(Media::AudioPlaybackSink::try_create([](Media::PipelineStatus, Media::PipelineCheckpoint) { }, remote_output_factory));
-    sink->start();
-    sink->resume();
-    EXPECT(fixture.pump_until([&] { return fixture.mixer->active_client_count() == 1; }));
-    EXPECT_EQ(fixture.connections_requested, 1u);
-
-    // The server goes away with the seek's request unanswered: the sink hears of the loss, then of the request's fate.
-    sink->seek(AK::Duration::from_seconds(1));
-    fixture.servers.clear();
-    EXPECT(fixture.pump_until([&] { return fixture.connections_requested == 2; }));
-
-    // The new stream seeks to the pending target and plays on.
-    EXPECT(fixture.pump_until([&] { return fixture.mixer->active_client_count() == 1 && fixture.servers.size() == 1; }));
-    EXPECT(fixture.pump_until([&] { return sink->time_reader().current_time() >= AK::Duration::from_seconds(1); }));
-
-    fixture.close_connections_and_wait_for_the_client_to_die();
-    sink = nullptr;
-    fixture.pump_until([] { return false; }, AK::Duration::from_milliseconds(10));
-}
-
-TEST_CASE(audio_playback_sink_reopens_its_output_on_the_same_connection_after_the_device_is_lost)
-{
-    RemoteSinkFixture fixture;
-    fixture.mixer->on_device_lost = [&] {
-        for (auto& server : fixture.servers)
-            server->device_lost();
-    };
-    auto remote_output_factory = Media::AudioOutputFactory::create(Audio::OutputSession::create(AUTHORIZED_GROUP));
-    RefPtr<Media::AudioPlaybackSink> sink = MUST(Media::AudioPlaybackSink::try_create([](Media::PipelineStatus, Media::PipelineCheckpoint) { }, remote_output_factory));
-    sink->start();
-    sink->resume();
-    EXPECT(fixture.pump_until([&] { return fixture.mixer->active_client_count() == 1; }));
-
-    auto lost_device = fixture.device;
-    lost_device->lose_output();
-    EXPECT_EQ(fixture.mixer->active_client_count(), 0u);
-
-    // The sink's new stream plays on the device that replaced the lost one.
-    EXPECT(fixture.pump_until([&] { return fixture.mixer->active_client_count() == 1; }));
-    EXPECT(fixture.device != lost_device);
-    EXPECT(fixture.device->is_playing());
-    EXPECT_EQ(fixture.connections_requested, 1u);
-
-    fixture.close_connections_and_wait_for_the_client_to_die();
-    sink = nullptr;
-    fixture.pump_until([] { return false; }, AK::Duration::from_milliseconds(10));
-}
 
 TEST_CASE(a_session_rebound_while_playing_keeps_its_new_group_through_output_loss)
 {

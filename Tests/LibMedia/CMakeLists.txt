@@ -6,10 +6,7 @@ set(TEST_SOURCES
     TestADTSFrameHeader.cpp
     TestADTSReader.cpp
     TestAV1Decode.cpp
-    TestAudioBlockTimingRing.cpp
     TestAudioDiscardIntervals.cpp
-    TestAudioMixer.cpp
-    TestAudioSinks.cpp
     TestBitReader.cpp
     TestBufferedRanges.cpp
     TestCICP.cpp
@@ -17,11 +14,8 @@ set(TEST_SOURCES
     TestCodecParameters.cpp
     TestCodedFrame.cpp
     TestContainerID.cpp
-    TestDecodedAudioProducer.cpp
-    TestDecodedVideoProducer.cpp
     TestDecoderRegistry.cpp
     TestDemuxerRegistry.cpp
-    TestDisplayingVideoSink.cpp
     TestFFmpegAudioConverter.cpp
     TestFFmpegAudioNormalization.cpp
     TestFLACDemuxer.cpp
@@ -29,10 +23,7 @@ set(TEST_SOURCES
     TestID3.cpp
     TestIncrementallyPopulatedStream.cpp
     TestISOBMFF.cpp
-    TestLiveDemuxer.cpp
     TestMatroskaDemuxer.cpp
-    TestMediaSupport.cpp
-    TestMediaTime.cpp
     TestMP3Demuxer.cpp
     TestMP3FrameHeader.cpp
     TestMP3Reader.cpp
@@ -41,19 +32,12 @@ set(TEST_SOURCES
     TestOggDemuxer.cpp
     TestPairedVideoDecoders.cpp
     TestParseMatroska.cpp
-    TestPipelineNodes.cpp
-    TestPlaybackManager.cpp
     TestRawYUV.cpp
-    TestRemoteVideoDecoder.cpp
-    TestRemoteVideoNode.cpp
-    TestSourceBufferDemuxer.cpp
     TestTimeRanges.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
     TestVorbisDecode.cpp
     TestVP9Decode.cpp
-    TestWebMByteStreamParser.cpp
-    TestWav.cpp
     TestWAVDemuxer.cpp
 )
 

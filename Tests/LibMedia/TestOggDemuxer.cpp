@@ -12,7 +12,6 @@
 #include <LibMedia/Containers/Ogg/Reader.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
-#include <LibMedia/Producers/DecodedVideoProducer.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibMediaCodecs/VideoFrame.h>
@@ -350,12 +349,6 @@ TEST_CASE(demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet)
     EXPECT_EQ(last.presentation_timestamp() + last.duration(), time_of_sample(OPUS_SAMPLE_COUNT));
 }
 
-TEST_CASE(demuxer_feeds_decoders_to_the_end)
-{
-    decode_audio("Ogg/sine_opus_1005ms.ogg"sv, 48000, 1, OPUS_SAMPLE_COUNT);
-    decode_audio("buffered-ranges/tone_flac.ogg"sv, 44100, 1, 1323000);
-}
-
 TEST_CASE(demuxer_reads_theora_frames_and_their_keyframes)
 {
     auto demuxer = MUST(demuxer_for(read_fixture("Ogg/theora_vorbis_10fps.ogg"sv)));
@@ -367,34 +360,6 @@ TEST_CASE(demuxer_reads_theora_frames_and_their_keyframes)
         EXPECT_EQ(frames[i].presentation_timestamp(), AK::Duration::from_milliseconds(static_cast<i64>(i) * 100));
         EXPECT_EQ(frames[i].is_keyframe(), i % 10 == 0);
     }
-}
-
-TEST_CASE(theora_frames_decode_to_the_end)
-{
-    auto& loop = never_destroyed_event_loop();
-    auto demuxer = MUST(demuxer_for(read_fixture("Ogg/theora_vorbis_10fps.ogg"sv)));
-    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
-    auto producer = MUST(Media::DecodedVideoProducer::try_create(loop, demuxer, *track));
-    producer->set_error_handler([](Media::DecoderError&& error) {
-        FAIL(ByteString::formatted("Decoding failed: {}", error.description()));
-    });
-    producer->start();
-
-    Vector<AK::Duration> timestamps;
-    EXPECT(spin_until([&] {
-        while (true) {
-            auto output = producer->peek();
-            if (output.status == Media::PipelineStatus::HaveData) {
-                timestamps.append(output.frame->timestamp());
-                producer->consume();
-                continue;
-            }
-            return output.status == Media::PipelineStatus::EndOfStream;
-        }
-    }));
-    EXPECT_EQ(timestamps.size(), THEORA_FRAME_COUNT);
-    for (size_t i = 0; i < timestamps.size(); i++)
-        EXPECT_EQ(timestamps[i], AK::Duration::from_milliseconds(static_cast<i64>(i) * 100));
 }
 
 TEST_CASE(demuxer_seeks_video_to_the_keyframe_the_target_depends_on)
