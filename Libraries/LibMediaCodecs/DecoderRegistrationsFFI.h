@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/DecoderFFI.h>
+#include <LibMediaCodecs/Export.h>
 
 extern "C" {
 
@@ -26,7 +26,7 @@ static_assert(sizeof(Media::VideoDecoderRegistration) == 16);
 static_assert(sizeof(Media::AudioDecoderRegistration) == 16);
 
 // Each returns the set that the function it is named after returns.
-MEDIA_API LadybirdMediaVideoDecoderRegistrations ladybird_media_ffmpeg_video_decoders();
-MEDIA_API LadybirdMediaVideoDecoderRegistrations ladybird_media_platform_software_video_decoders();
-MEDIA_API LadybirdMediaAudioDecoderRegistrations ladybird_media_audio_decoders();
+MEDIACODECS_API LadybirdMediaVideoDecoderRegistrations ladybird_media_ffmpeg_video_decoders();
+MEDIACODECS_API LadybirdMediaVideoDecoderRegistrations ladybird_media_platform_software_video_decoders();
+MEDIACODECS_API LadybirdMediaAudioDecoderRegistrations ladybird_media_audio_decoders();
 }

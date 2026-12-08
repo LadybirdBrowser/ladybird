@@ -5,8 +5,8 @@
  */
 
 #include <AK/Array.h>
-#include <LibMedia/FFmpeg/FFmpegVideoEncoder.h>
-#include <LibMedia/I420Picture.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegVideoEncoder.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibTest/TestCase.h>
 
 namespace {

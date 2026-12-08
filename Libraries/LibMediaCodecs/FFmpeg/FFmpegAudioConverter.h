@@ -8,13 +8,13 @@
 
 #include <AK/Vector.h>
 #include <LibAudio/SampleSpecification.h>
-#include <LibMedia/Audio/AudioConverter.h>
-#include <LibMedia/Export.h>
+#include <LibMediaCodecs/Audio/AudioConverter.h>
+#include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
 
 namespace Media::FFmpeg {
 
-class MEDIA_API FFmpegAudioConverter final : public Audio::AudioConverter {
+class MEDIACODECS_API FFmpegAudioConverter final : public Audio::AudioConverter {
     AK_MAKE_NONCOPYABLE(FFmpegAudioConverter);
     AK_MAKE_NONMOVABLE(FFmpegAudioConverter);
 

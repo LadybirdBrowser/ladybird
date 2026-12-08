@@ -5,11 +5,11 @@
  */
 
 #include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
-#include <LibMedia/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/Codecs/AAC.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 

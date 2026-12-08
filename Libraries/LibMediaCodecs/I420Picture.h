@@ -11,13 +11,13 @@
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Span.h>
-#include <LibMedia/Export.h>
+#include <LibMediaCodecs/Export.h>
 
 namespace Media {
 
 // A picture as a plane of luma and two planes of chroma at half its resolution each way, with 8 bits per sample and
 // limited range (I420). This is what video encoders take, and what cameras give or come close to giving.
-class MEDIA_API I420Picture final : public AtomicRefCounted<I420Picture> {
+class MEDIACODECS_API I420Picture final : public AtomicRefCounted<I420Picture> {
 public:
     static ErrorOr<NonnullRefPtr<I420Picture>> create(u32 width, u32 height);
     static ErrorOr<NonnullRefPtr<I420Picture>> create_black(u32 width, u32 height);

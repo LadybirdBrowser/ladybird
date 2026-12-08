@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/AudioDiscardIntervals.h>
+#include <LibMediaCodecs/AudioDiscardIntervals.h>
 
 namespace Media {
 

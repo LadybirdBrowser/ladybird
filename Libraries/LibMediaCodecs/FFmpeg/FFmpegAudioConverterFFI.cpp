@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/FFmpeg/FFmpegAudioConverterFFI.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioConverterFFI.h>
 
 using Media::FFmpeg::FFmpegAudioConverter;
 

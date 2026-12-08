@@ -10,16 +10,16 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
-#include <LibMedia/Export.h>
-#include <LibMedia/I420Picture.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/DecoderError.h>
+#include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
+#include <LibMediaCodecs/I420Picture.h>
 
 namespace Media::FFmpeg {
 
 // Encodes each picture before the next arrives, using only earlier frames as references. Produces keyframes on request.
-class MEDIA_API FFmpegVideoEncoder final {
+class MEDIACODECS_API FFmpegVideoEncoder final {
     AK_ALLOC_WITH_KMALLOC;
 
 public:

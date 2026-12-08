@@ -7,8 +7,8 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/ScopeGuard.h>
 #include <LibAudio/SampleSpecification.h>
-#include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
-#include <LibMedia/FFmpeg/FFmpegChannelLayout.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/Limits.h>
 

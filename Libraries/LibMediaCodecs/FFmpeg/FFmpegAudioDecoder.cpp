@@ -6,10 +6,10 @@
 
 #include <AK/GenericShorthands.h>
 #include <LibCore/System.h>
-#include <LibMedia/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/Codecs/AAC.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 

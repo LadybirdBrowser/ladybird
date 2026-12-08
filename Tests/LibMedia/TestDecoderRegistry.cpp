@@ -6,13 +6,13 @@
 
 #include <AK/Array.h>
 #include <AK/ScopeGuard.h>
-#include <LibMedia/DecoderRegistrations.h>
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibTest/TestCase.h>
 
 #ifdef AK_OS_MACOS
-#    include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
+#    include <LibMediaCodecs/AudioToolbox/AudioToolboxAudioDecoder.h>
 #endif
 
 TEST_SETUP

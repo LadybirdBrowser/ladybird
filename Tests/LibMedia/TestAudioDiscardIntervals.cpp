@@ -6,10 +6,10 @@
 
 #include <AK/FixedArray.h>
 #include <AK/Vector.h>
-#include <LibMedia/AudioDiscardIntervals.h>
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMediaCodecs/AudioBlock.h>
+#include <LibMediaCodecs/AudioDiscardIntervals.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibTest/TestCase.h>
 
 TEST_SETUP

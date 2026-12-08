@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <Tests/LibMedia/TestMediaCommon.h>
 
 TEST_SETUP

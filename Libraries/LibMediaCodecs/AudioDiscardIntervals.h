@@ -8,15 +8,15 @@
 
 #include <AK/Time.h>
 #include <AK/Vector.h>
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/Export.h>
 
 namespace Media {
 
 // Tracks the decoded output of coded frames that must not be presented, so that audio decoders can drop it. Decoders
 // limit each block to end at the next discard boundary, so that every block is either wholly discarded or kept.
-class MEDIA_API AudioDiscardIntervals {
+class MEDIACODECS_API AudioDiscardIntervals {
 public:
     void add_intervals_for_frame(CodedFrame const&);
 

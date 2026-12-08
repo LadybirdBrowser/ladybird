@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/I420Picture.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/MediaCapture/CameraVideoSource.h>
 #include <LibWeb/Page/Page.h>
 

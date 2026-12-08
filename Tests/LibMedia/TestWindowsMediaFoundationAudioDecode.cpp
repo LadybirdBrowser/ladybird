@@ -10,9 +10,9 @@
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMedia/Track.h>
-#include <LibMedia/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #include <LibTest/TestCase.h>
 
 namespace {
