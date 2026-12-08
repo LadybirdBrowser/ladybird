@@ -385,6 +385,11 @@ impl Debugger {
         let executable = Executable::from_head(context.executable.get().expect("a frame runs an executable"));
 
         let mut binding_locations = IndexMap::new();
+        // NB: A frame that was never entered, such as the one an awaiting async function's settled promise resumes it
+        //     from, holds no bindings.
+        if !context.frame_initialized.get() {
+            return binding_locations;
+        }
         for (index, name) in executable.argument_variable_names().iter().enumerate() {
             if !name.is_empty() {
                 binding_locations.insert(
