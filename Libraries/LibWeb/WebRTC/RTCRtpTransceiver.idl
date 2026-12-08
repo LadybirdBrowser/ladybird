@@ -15,9 +15,7 @@ interface RTCRtpTransceiver {
 dictionary RTCRtpTransceiverInit {
     RTCRtpTransceiverDirection direction = "sendrecv";
     sequence<MediaStream> streams = [];
-    // FIXME: spec is `sequence<RTCRtpEncodingParameters>`. Held as `sequence<object>`
-    //        until full encoding-parameters wiring lands.
-    sequence<object> sendEncodings = [];
+    sequence<RTCRtpEncodingParameters> sendEncodings = [];
 };
 
 enum RTCRtpTransceiverDirection {
