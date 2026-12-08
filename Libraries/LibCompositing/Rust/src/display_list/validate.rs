@@ -294,6 +294,7 @@ fn validate_canvas_2d_paint(payload: Payload, offset: usize) -> Result<(), Valid
     payload.enum_at::<Canvas2DPaintKind>(offset + offset_of!(Canvas2DPaint, kind))?;
     payload.enum_at::<Canvas2DPatternRepetition>(offset + offset_of!(Canvas2DPaint, pattern_repetition))?;
     payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_has_image))?;
+    payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_smoothing_disabled))?;
     validate_color_stops(payload, offset + offset_of!(Canvas2DPaint, color_stops), false)?;
     validate_optional_at(
         payload,

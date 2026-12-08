@@ -1568,13 +1568,15 @@ ffi_enum_bytes!(Canvas2DPatternRepetition as u8);
 
 /// The fill or stroke style of a 2D canvas draw. Only the fields of its kind are read: the color, the points and the
 /// radii of a gradient, which are in the coordinates the draw is transformed from, or the image of a pattern. A
-/// pattern without an image is one whose image was not available when script created it.
+/// pattern without an image is one whose image was not available when script created it. A pattern samples its image
+/// with the nearest neighbor where the context has image smoothing disabled.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct Canvas2DPaint {
     pub kind: Canvas2DPaintKind,
     pub pattern_repetition: Canvas2DPatternRepetition,
     pub pattern_has_image: bool,
+    pub pattern_smoothing_disabled: bool,
     pub color: Color,
     pub start_point: FloatPoint,
     pub end_point: FloatPoint,
@@ -1589,6 +1591,7 @@ display_list_record_fields!(Canvas2DPaint {
     kind,
     pattern_repetition,
     pattern_has_image,
+    pattern_smoothing_disabled,
     color,
     start_point,
     end_point,
