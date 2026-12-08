@@ -21,7 +21,6 @@
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/Element.h>
@@ -185,10 +184,16 @@ void web_html_async_wait_cancel_timeout(Wrappable* global, i32 timer)
 //     Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs, which this sets up for the agent.
 extern "C" void web_html_initialize_agent(HTML::EventLoop&, HTML::MicrotaskCheckpointState&, AsyncWaitEventLoop*, bool can_block);
 
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/exports.rs.
+extern "C" void web_rust_create_agent_vm();
+extern "C" void web_rust_release_agent_vm();
+
 void initialize_agent(HTML::AgentType type)
 {
-    auto new_vm = JS::VM::create();
-    auto& vm = *new_vm;
+    // NOTE: We intentionally leak the JavaScript VM, unless the agent is shut down.
+    //       This avoids doing an exhaustive garbage collection on process exit.
+    web_rust_create_agent_vm();
+    auto& heap = GC::Heap::the();
     if (type == HTML::AgentType::SimilarOriginWindow) {
         VERIFY(!main_thread_similar_origin_window_agent_ptr());
         DOM::register_rust_rooted_node_lists();
@@ -196,13 +201,13 @@ void initialize_agent(HTML::AgentType type)
         ++s_worker_agent_count;
         ladybird_did_start_short_lived_thread();
     }
-    HTML::set_surrounding_agent(create_agent(vm.heap(), type));
+    HTML::set_surrounding_agent(create_agent(heap, type));
     auto& agent = HTML::surrounding_agent();
     auto& event_loop = *agent.event_loop;
     auto* async_wait_event_loop = Core::EventLoop::is_running() ? new AsyncWaitEventLoop { Core::EventLoop::current_weak() } : nullptr;
     web_html_initialize_agent(event_loop, event_loop.microtask_checkpoint_state(), async_wait_event_loop, agent.can_block() == HTML::Agent::CanBlock::Yes);
 
-    vm.heap().set_should_collect_on_every_allocation(s_collect_garbage_on_every_allocation);
+    heap.set_should_collect_on_every_allocation(s_collect_garbage_on_every_allocation);
 
     // A window agent has the main thread, whose priority its process sets. Workers run below it, at what a worker
     // process would give its own main thread.
@@ -210,17 +215,12 @@ void initialize_agent(HTML::AgentType type)
         if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
             warnln("Could not set the QoS of an agent's thread: {}", result.error());
     }
-
-    // NOTE: We intentionally leak the JavaScript VM, unless the agent is shut down.
-    //       This avoids doing an exhaustive garbage collection on process exit.
-    vm.ref();
 }
 
 extern "C" void web_rust_shut_down_agent();
 
 void shut_down_agent()
 {
-    auto& vm = JS::VM::the();
     auto& agent = HTML::surrounding_agent();
 
     // NB: A window agent lives as long as its process does.
@@ -263,7 +263,7 @@ void shut_down_agent()
     // NB: The agent goes before the heap does, as it holds roots. The VM stays reachable while it is destroyed, as the
     //     finalizers of the cells in its heap use it.
     (void)HTML::take_surrounding_agent();
-    vm.unref();
+    web_rust_release_agent_vm();
 
     // NB: What this agent used is of no use to this process unless another worker comes along, which may be never. What
     //     this thread's allocator still holds goes back when the thread exits.
