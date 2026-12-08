@@ -2443,6 +2443,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mediaserver_service"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libaudio_rust",
+ "libc",
+ "libcore_rust",
+ "libipc_rust",
+ "libmedia_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

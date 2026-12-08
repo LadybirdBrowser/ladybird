@@ -3,8 +3,22 @@ set(SOURCES
     PlaybackSession.cpp
 )
 
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEATURES allocator)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMedia>")
+# The unit tests call into the C++ decoders, and so link what the executable does.
+add_dependencies(mediaserver_service-test LibCore LibIPC LibMedia LibMediaCodecs)
+if (TARGET LibMediaTestSupport)
+    add_dependencies(mediaserver_service-test LibMediaTestSupport)
+endif()
+if (TARGET LibAudioTestSupport)
+    add_dependencies(mediaserver_service-test LibAudioTestSupport)
+endif()
+
 add_library(mediaserverservice STATIC ${SOURCES})
 add_executable(MediaServer main.cpp)
+# Nothing calls into the crate yet, so the executable waits for it to be built without linking it.
+add_dependencies(MediaServer mediaserver_service-build)
 
 if (LINUX)
     target_sources(MediaServer PRIVATE SandboxLinux.cpp)
