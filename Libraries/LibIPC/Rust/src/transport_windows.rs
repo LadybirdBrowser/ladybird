@@ -1211,6 +1211,22 @@ impl TransportWindows {
         self.shared.inbox.wait_until_readable(deadline);
     }
 
+    pub(crate) fn take_first_incoming_matching(
+        &self,
+        matches: impl FnMut(&[u8]) -> bool,
+        deadline: Option<MonotonicTime>,
+    ) -> Result<ReceivedMessage, crate::response_router::WaitError> {
+        self.shared.inbox.take_first_matching(matches, deadline)
+    }
+
+    pub(crate) fn has_incoming_messages(&self) -> bool {
+        self.shared.inbox.has_messages()
+    }
+
+    pub(crate) fn has_incoming_waiters(&self) -> bool {
+        self.shared.inbox.has_waiters()
+    }
+
     pub fn interrupt_wait_until_readable(&self) {
         self.shared.inbox.interrupt_wait_until_readable();
     }
@@ -1253,6 +1269,10 @@ impl TransportWindows {
     /// runs while the IO thread holds a lock, so it should only pass on what it hears.
     pub fn set_arrival_listener(&self, listener: ArrivalListener) {
         self.shared.inbox.set_arrival_listener(listener);
+    }
+
+    pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {
+        self.shared.inbox.set_response_router(response_router);
     }
 
     pub fn set_incoming_message_observer(

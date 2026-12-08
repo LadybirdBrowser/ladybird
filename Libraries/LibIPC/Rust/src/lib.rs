@@ -26,16 +26,19 @@ mod rust_demangle;
 mod rust_panic;
 
 pub mod attachment;
+pub mod connection;
 pub mod cpp_connection;
 #[cfg(all(target_os = "macos", feature = "cpp_transport"))]
 pub mod cpp_mach_bootstrap;
 #[cfg(feature = "cpp_transport")]
 pub mod cpp_transport;
+mod dispatcher_slot;
 #[cfg(windows)]
 mod handle_broker;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod poller;
 mod receive_queue;
+mod response_router;
 #[cfg(unix)]
 mod shared_memory;
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -74,6 +77,10 @@ pub mod mach;
 pub mod mach_bootstrap;
 
 pub use attachment::Attachment;
+pub use connection::{
+    Arrival, Connection, ConnectionClosed, DispatchStatus, Dispatcher, PostError, RequestCancellation, RequestError,
+};
+pub use dispatcher_slot::{ArrivedMessages, DispatcherSlot};
 #[cfg(unix)]
 pub use shared_memory::create_anonymous_file;
 #[cfg(windows)]
