@@ -213,6 +213,7 @@ public:
 
     QAction* navigate_back_action() const { return m_navigate_back_action; }
     QAction* navigate_forward_action() const { return m_navigate_forward_action; }
+    QAction* navigate_home_action() const { return m_navigate_home_action; }
     QAction* reload_action() const { return m_reload_action; }
     QAction* reload_bypassing_cache_action() const { return m_reload_bypassing_cache_action; }
 
@@ -446,6 +447,7 @@ private:
 
     QAction* m_navigate_back_action { nullptr };
     QAction* m_navigate_forward_action { nullptr };
+    QAction* m_navigate_home_action { nullptr };
     QAction* m_reload_action { nullptr };
     QAction* m_reload_bypassing_cache_action { nullptr };
     QAction* m_stop_action { nullptr };
