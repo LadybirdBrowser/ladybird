@@ -16,6 +16,7 @@ use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_lay
 use super::node_data::{NodeFlag, NodeSlotId};
 use super::node_facts;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
+use super::row_reads::RowIdentities;
 use super::tree_builder::{TreeBuildAnswer, TreeBuildJob};
 use super::tree_mutation::{HostWorkDue, OwedHostWork};
 use super::tree_plan::GeneratedImage;
@@ -457,7 +458,7 @@ impl FfiLayoutUpdateHostCallbacks {
             // A box that replaces its element's contents with a single image owns the provider that answers for it. The
             // image is named by the same style record the box was stamped from, and it loads before the resources the
             // rest of that style asks for.
-            if let Some(image) = owned_image(host, read, row, owed) {
+            if let Some(image) = owned_image(host, read, &identities, row, owed) {
                 (self.attach_generated_image)(self.context, row, core::ptr::from_ref(image).cast());
             }
             (self.attach_style_resources)(self.context, read, row, images);
@@ -466,16 +467,27 @@ impl FfiLayoutUpdateHostCallbacks {
 }
 
 /// The `<image>` of generated content that `row`, a box a tree build came to owe `owed`, shows and owns the provider of,
-/// if any: the single image its content is replaced with, the `<image>` at an index of the content of the pseudo-element
-/// whose style it takes, or the `list-style-image` of the marker whose style it takes.
+/// if any: the single image its content is replaced with, or for a generated image box, the `<image>` at an index of the
+/// content or the `list-style-image` of the pseudo-element's box or marker whose style it inherits. A generated image
+/// box's own style is that of an anonymous box, which names no image.
 fn owned_image<'a>(
     host: &'a DocumentHost,
     read: &BegunRead,
+    identities: &RowIdentities,
     row: NodeSlotId,
     owed: OwedImageResources,
 ) -> Option<&'a StyleValueData> {
-    // SAFETY: The row's style outlives the host's reads of the update.
-    let style = unsafe { host.row_styles_of(row, read).style(row)?.view() };
+    let (source, generated_image) = match owed {
+        OwedImageResources::StyleResources {
+            owns_content_replacement_image: true,
+        } => (row, None),
+        OwedImageResources::StyleResources { .. } => return None,
+        OwedImageResources::GeneratedImage { style_box, image, .. } => (style_box, Some(image)),
+    };
+    // A later build of the update, or a write of the host, may have freed the box.
+    identities.shell_facts(source)?;
+    // SAFETY: The box's style outlives the host's reads of the update.
+    let style = unsafe { host.row_styles_of(source, read).style(source)?.view() };
     let content_items = || match style.content_value()? {
         StyleValueData::Content(payload) => match payload.content.optional_data()? {
             StyleValueData::ValueList { values, .. } => Some(values.as_slice()),
@@ -483,19 +495,10 @@ fn owned_image<'a>(
         },
         _ => None,
     };
-    let image = match owed {
-        OwedImageResources::StyleResources {
-            owns_content_replacement_image: true,
-        } => content_items().filter(|items| items.len() == 1)?[0].optional_data()?,
-        OwedImageResources::StyleResources { .. } => return None,
-        OwedImageResources::GeneratedImage {
-            image: GeneratedImage::Content(index),
-            ..
-        } => content_items()?.get(index as usize)?.optional_data()?,
-        OwedImageResources::GeneratedImage {
-            image: GeneratedImage::ListStyleImage,
-            ..
-        } => handle_value(&style.inherited_list().list_style_image)?,
+    let image = match generated_image {
+        None => content_items().filter(|items| items.len() == 1)?[0].optional_data()?,
+        Some(GeneratedImage::Content(index)) => content_items()?.get(index as usize)?.optional_data()?,
+        Some(GeneratedImage::ListStyleImage) => handle_value(&style.inherited_list().list_style_image)?,
     };
     is_abstract_image(image).then_some(image)
 }

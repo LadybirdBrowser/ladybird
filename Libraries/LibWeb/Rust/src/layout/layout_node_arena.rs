@@ -812,9 +812,11 @@ pub(crate) enum OwedImageResources {
     /// with whether the row owns the provider of the image its content is replaced with.
     StyleResources { owns_content_replacement_image: bool },
     /// The provider of the image a pseudo-element's generated content names, which the image box
-    /// owns, and the box's style resources.
+    /// owns, and the box's style resources. The image is named by the style of `style_box`, the
+    /// pseudo-element's box or the marker it nests, which the image box inherits from.
     GeneratedImage {
         generator: StyleNodeID,
+        style_box: NodeSlotId,
         image: super::tree_plan::GeneratedImage,
     },
 }
@@ -4499,22 +4501,6 @@ impl LayoutNodeArena {
         if damage & crate::css::style::bridge::FfiStyleInvalidationField::LevelMask as u32 != 0 {
             host_calls.shell_style_damaged(slot, damage);
         }
-    }
-
-    /// `record` with its display replaced by `display`, pinned for a row of the arena.
-    pub(crate) fn derive_style_record_with_display(
-        &mut self,
-        record: u64,
-        display: crate::layout::FfiDisplay,
-    ) -> DerivedStyleRecord {
-        self.with_style_engine(|engine| {
-            let mut style = LayoutStyle::from_record(engine, record);
-            style.set_display(display);
-            if style.is_unchanged() {
-                return DerivedStyleRecord::pin(engine, record);
-            }
-            style.intern(engine)
-        })
     }
 
     pub(crate) fn reinherit_anonymous_style_record(
