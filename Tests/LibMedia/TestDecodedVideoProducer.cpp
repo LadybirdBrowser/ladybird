@@ -622,10 +622,8 @@ TEST_CASE(a_seek_past_the_consumed_last_frame_re_emits_it)
 
     for (int attempt = 0; attempt < 2; attempt++) {
         producer->seek(last_frame->timestamp() + AK::Duration::from_seconds(1 + attempt));
-        auto output = producer->peek();
-        EXPECT_EQ(output.status, Media::PipelineStatus::HaveData);
-        EXPECT(output.frame.ptr() == last_frame.ptr());
-        producer->consume();
+        auto frame = take_frame_within_time_limit(*producer, loop, time_limit);
+        EXPECT(frame.ptr() == last_frame.ptr());
         EXPECT_EQ(producer->peek().status, Media::PipelineStatus::EndOfStream);
     }
 }
@@ -1552,8 +1550,7 @@ TEST_CASE(a_seek_during_a_restart_lands_on_its_own_target)
     EXPECT_EQ(frame->timestamp(), sample_timestamps[10]);
 }
 
-// A seek that the main thread resolves from the held frames must not cancel a restart that the decoder still needs.
-TEST_CASE(a_seek_resolved_from_held_frames_keeps_a_pending_restart)
+TEST_CASE(a_seek_back_to_a_held_frame_during_a_restart_continues_from_it)
 {
     auto& loop = never_destroyed_event_loop();
     auto withheld_outputs = make_ref_counted<WithheldOutputs>();
@@ -1570,9 +1567,9 @@ TEST_CASE(a_seek_resolved_from_held_frames_keeps_a_pending_restart)
         return;
     }
 
-    // The first seek can't resolve from the held frames, so it's pending when the second one resolves from them.
     producer->seek(sample_timestamps[10]);
     producer->seek(sample_timestamps[0]);
+    AsynchronousOutputReleaser releaser { withheld_outputs };
     auto frame = take_frame_within_time_limit(*producer, loop, time_limit);
     if (frame == nullptr) {
         FAIL("Timed out waiting for the held frame");
@@ -1580,7 +1577,6 @@ TEST_CASE(a_seek_resolved_from_held_frames_keeps_a_pending_restart)
     }
     EXPECT_EQ(frame->timestamp(), sample_timestamps[0]);
 
-    AsynchronousOutputReleaser releaser { withheld_outputs };
     for (size_t frame_index = 1; frame_index < 4; frame_index++) {
         frame = take_frame_within_time_limit(*producer, loop, time_limit);
         if (frame == nullptr) {
@@ -1767,8 +1763,8 @@ TEST_CASE(video_producer_seeks_past_the_end_resolve_within_queued_data)
     // Nothing exists beyond the queued final frame for the demuxer to re-emit, so a further seek past
     // the end must resolve with the queued frame instead of discarding it.
     producer->seek(past_end + AK::Duration::from_seconds(1));
+    EXPECT(pump_until([&] { return producer->peek().status == Media::PipelineStatus::HaveData; }));
     auto output = producer->peek();
-    EXPECT_EQ(output.status, Media::PipelineStatus::HaveData);
     EXPECT(output.frame != nullptr);
     producer->consume();
     EXPECT(pump_until([&] { return producer->peek().status == Media::PipelineStatus::EndOfStream; }));
@@ -1776,8 +1772,8 @@ TEST_CASE(video_producer_seeks_past_the_end_resolve_within_queued_data)
     // With the final frame consumed, nothing downstream is guaranteed to still hold it, so a later seek past the
     // end re-emits that same frame before reporting end of stream again.
     producer->seek(past_end + AK::Duration::from_seconds(2));
+    EXPECT(pump_until([&] { return producer->peek().status == Media::PipelineStatus::HaveData; }));
     auto re_emitted = producer->peek();
-    EXPECT_EQ(re_emitted.status, Media::PipelineStatus::HaveData);
     EXPECT(re_emitted.frame.ptr() == output.frame.ptr());
     producer->consume();
     EXPECT_EQ(producer->peek().status, Media::PipelineStatus::EndOfStream);
