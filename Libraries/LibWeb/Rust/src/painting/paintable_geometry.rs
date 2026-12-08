@@ -69,11 +69,13 @@ pub(crate) fn committed_uses_collapsing_borders_model(arena: &impl GeometryRead,
     })
 }
 
-/// For a table cell: whether every column it spans has 'visibility: collapse', which removes the cell from the display
-/// along with the columns (CSS 2.2 §17.5.5).
-pub(crate) fn committed_hidden_by_collapsed_columns(arena: &impl GeometryRead, slot: NodeSlotId) -> bool {
+/// Whether layout removed the box from the display along with its contents: a table cell every column of which has
+/// 'visibility: collapse' (CSS 2.2 §17.5.5), or an absolutely positioned box its position-visibility hides.
+pub(crate) fn committed_hidden_from_display(arena: &impl GeometryRead, slot: NodeSlotId) -> bool {
     arena.with_committed_fragment_link(slot, |link| {
-        link.is_some_and(|link| link.placement.hidden_by_collapsed_columns())
+        link.is_some_and(|link| {
+            link.placement.hidden_by_collapsed_columns() || link.placement.hidden_by_position_visibility()
+        })
     })
 }
 

@@ -3083,6 +3083,13 @@ impl<'pass> AbsposEngine<'pass> {
         };
         used_offset.inline_offset += metrics.margin_left() + metrics.border_box_left(collapsed);
         used_offset.block_offset += metrics.margin_top() + metrics.border_box_top(collapsed);
+        // https://drafts.csswg.org/css-anchor-position-1/#valdef-position-visibility-no-overflow
+        // If the box overflows its inset-modified containing block even after applying position-try, the box's
+        // visibility property computes to force-hidden.
+        let anchor_style = StyleValues::for_node(&self.pass, node).anchor();
+        let hidden_by_position_visibility = anchor_style.position_visibility_no_overflow
+            && !anchor_style.position_visibility_always
+            && !self.margin_box_is_within_inset_modified_containing_block(node, &inputs, &metrics, used_insets);
         // https://drafts.csswg.org/css-anchor-position-1/#position-area
         // The used value of any auto inset properties and auto margin properties resolves to 0.
         // https://drafts.csswg.org/css-anchor-position-1/#anchor-center
@@ -3110,6 +3117,11 @@ impl<'pass> AbsposEngine<'pass> {
         }
         placed_child.facts_decided_by_parent.used_insets = used_insets;
         placed_child.facts_decided_by_parent.default_scroll_shift = default_scroll_shift;
+        placed_child
+            .facts_decided_by_parent
+            .fragment_facts
+            .show
+            .hidden_by_position_visibility = hidden_by_position_visibility;
         placed_child.abspos_layout_inputs = Some(inputs);
         formatting_context::place_child(
             run,
@@ -3392,11 +3404,27 @@ impl<'pass> AbsposEngine<'pass> {
                 ParticipationInParentFormattingContext::AbsolutelyPositioned(inputs.clone()),
             ),
         );
-        let used = laid_out.root_cells_left_by_run;
         let used_insets = laid_out
             .result
             .out_of_flow_root_used_insets
             .expect("the run of an absolutely positioned box gives it used insets");
+        self.margin_box_is_within_inset_modified_containing_block(
+            node,
+            &inputs,
+            &laid_out.root_cells_left_by_run,
+            used_insets,
+        )
+    }
+
+    /// Whether the margin box of `node`, laid out with the inputs `inputs` into the cells `used` and the used insets
+    /// `used_insets`, lies within its inset-modified containing block, which is not negative-size in either axis.
+    fn margin_box_is_within_inset_modified_containing_block(
+        &self,
+        node: Node,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        used: &used_values::RootInputCells,
+        used_insets: run_state::UsedInsets,
+    ) -> bool {
         let style = self
             .style(node)
             .with_resolved_insets(inputs.resolved_anchor_insets.as_ref());
