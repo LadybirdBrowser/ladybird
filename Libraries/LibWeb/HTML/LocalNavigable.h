@@ -385,6 +385,7 @@ public:
     void set_force_dark_enabled(bool);
     void set_force_dark_thresholds(i32 foreground, i32 background);
     bool active_document_opts_out_of_force_dark() const;
+    bool active_document_is_already_dark() const;
     bool force_dark_applies_to_active_document() const;
     bool force_dark_enabled() const { return m_force_dark_enabled; }
     PaintConfig stamp_paint_config(PaintConfig) const;

@@ -34,6 +34,11 @@ pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_image(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn ladybird_web_force_dark_canvas_is_already_dark(red: u8, green: u8, blue: u8) -> bool {
+    crate::force_dark::canvas_is_already_dark(libgfx_rust::Color::from_rgb(red, green, blue))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn smooth_scroll_animation_create(
     start_offset: FloatPoint,
     destination_offset: FloatPoint,

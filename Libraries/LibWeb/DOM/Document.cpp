@@ -2073,6 +2073,22 @@ Color Document::background_color(Layout::BegunRead const& read) const
     return Color::Transparent;
 }
 
+bool Document::body_background_propagates_to_canvas(Layout::BegunRead const& read) const
+{
+    auto* html_layout_node = html_element() ? html_element()->unsafe_layout_node(read) : nullptr;
+    // https://drafts.csswg.org/css-backgrounds-3/#body-background
+    // [...] if the computed value of 'background-image' on the root element is none and its 'background-color' is
+    // transparent, user agents must instead propagate the computed values of the background properties from that
+    // element's first HTML BODY or XHTML body child element.
+    if (html_layout_node && (html_layout_node->background_color().alpha() || any_of(html_layout_node->background_images(), [](auto const& image) { return image; })))
+        return false;
+    auto* body_element = body();
+    auto* body_layout_node = body_element ? body_element->unsafe_layout_node(read) : nullptr;
+    if (!body_layout_node)
+        return false;
+    return !(html_layout_node && has_any_containment(*html_layout_node)) && !has_any_containment(*body_layout_node);
+}
+
 Color Document::canvas_background_color(Layout::BegunRead const& read) const
 {
     return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));

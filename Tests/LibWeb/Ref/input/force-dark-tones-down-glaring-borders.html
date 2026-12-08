@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <html class="reftest-wait">
-<link rel="mismatch" href="../expected/force-dark-tones-down-glaring-borders-notref.html">
+<link rel="match" href="../expected/force-dark-tones-down-glaring-borders-ref.html">
 <style>
-    body { margin: 0; background: #181818; color: #e8e8e8; }
+    body { margin: 0; }
+    #page { height: 200px; background: #181818; color: #e8e8e8; }
     #box { width: 100px; height: 100px; border: 8px solid #dddddd; }
 </style>
-<div id="box"></div>
+<div id="page"><div id="box"></div></div>
 <script>
     // Everything but the border is a fixed point of the filter, and the light gray survives classification too (its
-    // luma is above the foreground threshold). Only the border darkening pass can change it — a match means it's gone.
+    // luma is above the foreground threshold). Only the border darkening pass changes it, in two steps to #353535.
     if (window.internals)
         internals.setForceDarkEnabled(true);
     requestAnimationFrame(() => {

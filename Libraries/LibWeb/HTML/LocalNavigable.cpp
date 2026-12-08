@@ -15,6 +15,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Variant.h>
+#include <LibCompositing/RustFFI.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
@@ -83,6 +84,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Loader/ResourceLoader.h>
@@ -5290,11 +5292,178 @@ bool LocalNavigable::active_document_opts_out_of_force_dark() const
     return false;
 }
 
-// Whether the active document's paint goes through the filter: The user has force-dark on, and the document hasn't
-// opted out of it.
+// The color a document shows behind its content: The canvas, unless a box covers the whole document with an opaque
+// background of its own, so that a full-page wrapper decides over the body it hides. A box covering the page only
+// translucently (a backdrop dimming it behind a dialog, e.g.) says nothing about the page's theme. Nothing, where what
+// shows has a background image painting over its color.
+static Optional<Color> visible_page_background(DOM::Document const& document, Layout::BegunRead const& read)
+{
+    Optional<Color> background = document.canvas_background_color(read);
+    auto const* viewport = document.layout_node(read);
+    if (!viewport)
+        return background;
+
+    auto viewport_rect = Painting::absolute_rect(*viewport);
+    auto document_rect = Painting::scrollable_overflow_rect(*viewport).value_or(viewport_rect).united(viewport_rect);
+    auto covers_the_document = [&](Layout::NodeWithStyle const& box) {
+        auto rect = Painting::absolute_border_box_rect(box);
+        return box.is_fixed_position() ? rect.contains(viewport_rect) : rect.contains(document_rect);
+    };
+
+    // The root's and the body's backgrounds are already in the canvas color.
+    auto const* html_element = document.html_element();
+    auto body_background_propagates = document.body_background_propagates_to_canvas(read);
+    auto is_in_the_canvas_color = [&](Layout::Node const& node) {
+        auto const* dom_node = node.dom_node();
+        return dom_node && (dom_node == html_element || (body_background_propagates && dom_node == document.body()));
+    };
+    auto has_background_image = [](Layout::NodeWithStyle const& box) {
+        return any_of(box.background_images(), [](auto const& image) { return image; });
+    };
+    auto paints_an_image_over_the_canvas = [&](DOM::Element const* element) {
+        auto const* box = element ? element->layout_node(read) : nullptr;
+        return box && is_in_the_canvas_color(*box) && has_background_image(*box);
+    };
+    if (paints_an_image_over_the_canvas(html_element) || paints_an_image_over_the_canvas(document.body()))
+        background = {};
+
+    // Of the covering boxes, the one that paints last shows. Two boxes paint in the order of the boxes that stand for
+    // them in the closest stacking context or painting group they share: by stack level, negative z-indices first,
+    // then the boxes that aren't positioned, then the positioned ones and other stacking contexts by z-index, and in
+    // order-modified document order within a level. And a box paints after the background of any group it's in.
+    auto establishes_stacking_context = [](Layout::NodeWithStyle const& box) {
+        return Layout::RustFFI::layout_row_establishes_stacking_context(box.document_host(), Layout::Node::slot_id(&box));
+    };
+    auto order_for_painting = [](Layout::NodeWithStyle const& box) {
+        return Layout::RustFFI::layout_row_order_for_painting(box.document_host(), Layout::Node::slot_id(&box));
+    };
+    struct StackLevel {
+        int tier { 0 };
+        i32 z_index { 0 };
+    };
+    auto stack_level = [&](Layout::NodeWithStyle const& box) -> StackLevel {
+        i32 z_index_value = 0;
+        Optional<i32> z_index;
+        if (Layout::RustFFI::layout_row_effective_z_index(box.document_host(), Layout::Node::slot_id(&box), &z_index_value))
+            z_index = z_index_value;
+        if (z_index.has_value() && *z_index < 0)
+            return { 0, *z_index };
+        if (!z_index.has_value() && !box.is_positioned() && !establishes_stacking_context(box))
+            return { 1, 0 };
+        return { 2, z_index.value_or(0) };
+    };
+    // https://drafts.csswg.org/css-display-3/#order-modified-document-order
+    auto comes_later_in_order_modified_document_order = [&](Layout::NodeWithStyle const& box, Layout::NodeWithStyle const& other) {
+        Vector<Layout::NodeWithStyle const*, 16> other_and_ancestors;
+        for (auto const* node = &other; node; node = node->parent())
+            other_and_ancestors.append(node);
+        Layout::NodeWithStyle const* child = nullptr;
+        for (auto const* node = &box; node; child = node, node = node->parent()) {
+            auto index = other_and_ancestors.find_first_index(node);
+            if (!index.has_value())
+                continue;
+            if (!child)
+                return false;
+            if (*index == 0)
+                return true;
+            auto const& other_child = *other_and_ancestors[*index - 1];
+            if (auto order = order_for_painting(*child), other_order = order_for_painting(other_child); order != other_order)
+                return order > other_order;
+            auto const* dom_node = child->dom_node();
+            auto const* other_dom_node = other_child.dom_node();
+            return !dom_node || !other_dom_node || other_dom_node->is_before(*dom_node);
+        }
+        return true;
+    };
+    // A positioned box that isn't a stacking context paints the boxes in flow inside it along with itself, so it stands
+    // for them, but not for the positioned boxes inside it.
+    auto box_and_painting_groups = [&](Layout::NodeWithStyle const& box) {
+        Vector<Layout::NodeWithStyle const*, 8> chain { &box };
+        for (auto const* ancestor = box.parent(); ancestor; ancestor = ancestor->parent()) {
+            auto const* innermost = chain.last();
+            auto in_flow = !innermost->is_positioned() && !establishes_stacking_context(*innermost);
+            if (establishes_stacking_context(*ancestor) || (in_flow && ancestor->is_positioned()))
+                chain.append(ancestor);
+        }
+        return chain;
+    };
+    Layout::NodeWithStyle const* covering_box = nullptr;
+    auto paints_after_covering_box = [&](Layout::NodeWithStyle const& box) {
+        if (!covering_box)
+            return true;
+        auto covering_chain = box_and_painting_groups(*covering_box);
+        auto chain = box_and_painting_groups(box);
+        if (chain.contains_slow(covering_box))
+            return true;
+        if (covering_chain.contains_slow(&box))
+            return false;
+        for (size_t i = 1; i < chain.size(); ++i) {
+            auto shared = covering_chain.find_first_index(chain[i]);
+            if (!shared.has_value())
+                continue;
+            auto const& covering_stand_in = *covering_chain[*shared - 1];
+            auto const& stand_in = *chain[i - 1];
+            auto covering_level = stack_level(covering_stand_in);
+            auto level = stack_level(stand_in);
+            if (level.tier != covering_level.tier)
+                return level.tier > covering_level.tier;
+            if (level.z_index != covering_level.z_index)
+                return level.z_index > covering_level.z_index;
+            return comes_later_in_order_modified_document_order(stand_in, covering_stand_in);
+        }
+        return true;
+    };
+
+    // Breadth-first, as a covering box can sit inside boxes that don't cover the page (a fixed one inside a collapsed
+    // wrapper or an inline, e.g.). The budget keeps a large page cheap, and a covering box comes near the root in
+    // practice, so past the budget, the covering boxes found so far decide. A translucent box can't cover the page,
+    // and neither can anything inside it. Nor can a transformed, filtered, blended, clipped, or masked box, or anything
+    // inside one, as what it paints doesn't show as its layout rect and colors would.
+    static constexpr size_t box_budget = 256;
+    size_t visited_boxes = 0;
+    Vector<Layout::Node const*, 32> queue { viewport };
+    for (size_t index = 0; index < queue.size(); ++index) {
+        for (auto const* child = queue[index]->first_child(); child; child = child->next_sibling()) {
+            if (!child->is_box() && !child->is_inline_node())
+                continue;
+            if (++visited_boxes > box_budget)
+                return background;
+            auto const& box = as<Layout::NodeWithStyle>(*child);
+            if (box.opacity() != 1 || Layout::RustFFI::layout_row_has_css_transform(box.document_host(), Layout::Node::slot_id(&box))
+                || Layout::RustFFI::layout_row_alters_what_it_paints(box.document_host(), Layout::Node::slot_id(&box)))
+                continue;
+            auto color = box.background_color();
+            if (box.is_box() && (color.alpha() == 255 || has_background_image(box)) && box.visibility() == CSS::Visibility::Visible
+                && !is_in_the_canvas_color(box) && covers_the_document(box)) {
+                if (paints_after_covering_box(box)) {
+                    background = has_background_image(box) ? Optional<Color> {} : color;
+                    covering_box = &box;
+                }
+            }
+            queue.append(&box);
+        }
+    }
+    return background;
+}
+
+// A document whose page background comes out dark has a dark theme of its own, whether or not it declares one: Filtering
+// it would only invert its light text and controls.
+bool LocalNavigable::active_document_is_already_dark() const
+{
+    auto document = active_document();
+    if (!document)
+        return false;
+    Layout::ForcedReadScope read { *document };
+
+    auto background = visible_page_background(*document, read);
+    if (!background.has_value())
+        return false;
+    return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(background->red(), background->green(), background->blue());
+}
+
 bool LocalNavigable::force_dark_applies_to_active_document() const
 {
-    return m_force_dark_enabled && !active_document_opts_out_of_force_dark();
+    return m_force_dark_enabled && !active_document_opts_out_of_force_dark() && !active_document_is_already_dark();
 }
 
 bool LocalNavigable::commit_frame(PaintConfig paint_config)
