@@ -1,0 +1,55 @@
+Harness status: OK
+
+Found 49 tests
+
+32 Pass
+17 Fail
+Pass	<button>, no form follows the link
+Pass	<button type=button>, no form follows the link
+Pass	<button type=button>, in form follows the link
+Pass	<button type=submit>, no form follows the link
+Pass	<button type=reset>, no form follows the link
+Fail	<button commandfor> without command follows the link
+Pass	<button command> without commandfor follows the link
+Pass	<input type=button>, no form follows the link
+Pass	<input type=button>, in form follows the link
+Pass	<input type=submit>, no form follows the link
+Pass	<input type=reset>, no form follows the link
+Fail	<input type=text> follows the link
+Pass	<button> type=submit in form, present before click
+Pass	<button> type=submit in form, added during click
+Pass	<button> type=submit in form, removed during click
+Pass	<button> type=reset in form, present before click
+Pass	<button> type=reset in form, added during click
+Pass	<button> type=reset in form, removed during click
+Pass	<input> type=submit in form, present before click
+Fail	<input> type=submit in form, added during click
+Pass	<input> type=submit in form, removed during click
+Pass	<input> type=reset in form, present before click
+Fail	<input> type=reset in form, added during click
+Pass	<input> type=reset in form, removed during click
+Pass	<input type=image> in form submits and does not follow the link
+Pass	<input type=checkbox> is checked and does not follow the link
+Pass	<input type=radio> is checked and does not follow the link
+Fail	<button> popovertarget, present before click
+Fail	<button> popovertarget, added during click
+Pass	<button> popovertarget, removed during click
+Fail	<input> popovertarget, present before click
+Fail	<input> popovertarget, added during click
+Pass	<input> popovertarget, removed during click
+Fail	<button> commandfor/command=show-popover, present before click
+Fail	<button> commandfor/command=show-popover, added during click
+Pass	<button> commandfor/command=show-popover, removed during click
+Fail	<button> commandfor/command=--custom, present before click
+Fail	<button> commandfor/command=--custom, added during click
+Pass	<button> commandfor/command=--custom, removed during click
+Pass	Link that loses href during click on <button> is not followed
+Pass	Link that gains href during click on <button> is followed
+Pass	Link that loses href during click on <input> is not followed
+Fail	Link that gains href during click on <input> is followed
+Fail	Link that gains href during click on a <span> is followed
+Fail	Inner link that gains href during click is followed instead of the outer link
+Fail	Inner link that loses href during click is not followed, and the outer link is followed
+Pass	Inner label that gains a control during click clicks the control, and the outer link is not followed
+Fail	Inner label that loses its control during click does not click it, and the outer link is followed
+Pass	Canceling the click prevents both the popover and the link
