@@ -33,7 +33,9 @@ class FETCH_API NetworkBodyPump final : public RefCounted<NetworkBodyPump> {
 public:
     GC_HOLDS_NO_CELL_EDGES;
 
-    [[nodiscard]] static NonnullRefPtr<NetworkBodyPump> create(RefPtr<Infrastructure::FetchParams const>, Engine::FetchBodyDeliveryGate::NavigationHold);
+    static constexpr Engine::FetchByteChannel::Watermarks network_body_watermarks { .low = 256 * KiB, .high = 1 * MiB };
+
+    [[nodiscard]] static NonnullRefPtr<NetworkBodyPump> create(RefPtr<Infrastructure::FetchParams const>, Engine::FetchBodyDeliveryGate::NavigationHold, Engine::FetchByteChannel::Watermarks = network_body_watermarks);
 
     ~NetworkBodyPump();
 
