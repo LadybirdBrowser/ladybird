@@ -1,0 +1,24 @@
+Ladybird now gives a font of an @font-face face with ascent-override,
+descent-override, or line-gap-override the overridden fraction of its
+size (after size-adjust) as that metric, for layout and for painting.
+
+Blink does the same in FontMetrics::AscentDescentWithHacks() in
+font_metrics.cc, which takes the ascent and descent as the override
+times FontPlatformData::size(), and SimpleFontData scales the line gap
+likewise. WebKit’s FontBase.cpp sets each overridden metric to the
+override times FontPlatformData::size(), and Gecko’s gfxFont.cpp sets
+maxAscent and its siblings to the font entry’s mAscentOverride (and
+siblings) times the adjusted size.
+
+Measured with 100px Ahem, for overrides that make the ascent, descent,
+and line gap 25+12.5+12.5px, 25.5+12.5+0px, and 24.5+13.5+11.5px: Chrome
+158 gives line boxes of 51px, 39px, and 51px, rounding each metric half
+up, and Ladybird 49px, 38px, and 50px, since it rounds ties to even.
+In that probe, Playwright’s Firefox 151 gave 112.5px, 120px, and
+111.5px, and its WebKit 26.5 gave 100px for each.
+
+An override that a calc() resolves to infinity counts as normal in
+Ladybird. Chrome 158 and Firefox 151 clamp it to the largest value they
+hold, which pushes the text out of view, and WebKit 26.5 doesn’t
+support the override descriptors. A metric that large only saturates
+layout, and grows the page past what a screenshot can capture.
