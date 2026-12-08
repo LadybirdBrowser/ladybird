@@ -209,25 +209,40 @@ Media::DecoderErrorOr<ParseMediaSegmentResult> WebMByteStreamParser::parse_media
 
     // NB: If we haven't started parsing a cluster yet, try to read the new cluster's size and base timestamp.
     if (!m_current_media_segment_data.has_value()) {
-        auto first_element_id = TRY(streamer.read_element_id());
-        if (first_element_id != CLUSTER_ELEMENT_ID)
-            return Media::DecoderError::format(Media::DecoderErrorCategory::Invalid, "Media segment did not begin with a Cluster element");
+        auto cluster_position = streamer.position();
 
-        auto cluster_size = TRY(streamer.read_element_size());
-        auto cluster_data_position = streamer.position();
+        auto try_read_cluster_header = [&]() -> Media::DecoderErrorOr<MediaSegmentParsingData> {
+            auto first_element_id = TRY(streamer.read_element_id());
+            if (first_element_id != CLUSTER_ELEMENT_ID)
+                return Media::DecoderError::format(Media::DecoderErrorCategory::Invalid, "Media segment did not begin with a Cluster element");
 
-        // - The Timecode element MUST appear before any Block & SimpleBlock elements in a Cluster.
-        auto first_child_element_id = TRY(streamer.read_element_id());
-        if (first_child_element_id != TIMESTAMP_ID)
-            return Media::DecoderError::format(Media::DecoderErrorCategory::Invalid, "The Cluster element did not begin with a Timecode element");
+            auto cluster_size = TRY(streamer.read_element_size());
+            auto cluster_data_position = streamer.position();
 
-        auto timestamp_scale = m_segment_information->timestamp_scale();
-        auto timecode = AK::Duration::from_nanoseconds(AK::clamp_to<i64>(TRY(streamer.read_u64()) * timestamp_scale));
+            // - The Timecode element MUST appear before any Block & SimpleBlock elements in a Cluster.
+            auto first_child_element_id = TRY(streamer.read_element_id());
+            if (first_child_element_id != TIMESTAMP_ID)
+                return Media::DecoderError::format(Media::DecoderErrorCategory::Invalid, "The Cluster element did not begin with a Timecode element");
 
-        m_current_media_segment_data = MediaSegmentParsingData {
-            .timecode = timecode,
-            .remaining_bytes = cluster_size.map([&](auto size) { return cluster_data_position + size - streamer.position(); }),
+            auto timestamp_scale = m_segment_information->timestamp_scale();
+            auto timecode = AK::Duration::from_nanoseconds(AK::clamp_to<i64>(TRY(streamer.read_u64()) * timestamp_scale));
+
+            return MediaSegmentParsingData {
+                .timecode = timecode,
+                .remaining_bytes = cluster_size.map([&](auto size) { return cluster_data_position + size - streamer.position(); }),
+            };
         };
+
+        auto cluster_header_result = try_read_cluster_header();
+        if (cluster_header_result.is_error()) {
+            if (cluster_header_result.error().category() == Media::DecoderErrorCategory::EndOfStream) {
+                TRY(cursor.seek(cluster_position, AK::SeekMode::SetPosition));
+                return result;
+            }
+            return cluster_header_result.release_error();
+        }
+
+        m_current_media_segment_data = cluster_header_result.release_value();
         m_cluster_has_been_read = true;
     }
 
