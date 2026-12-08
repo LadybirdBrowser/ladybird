@@ -16,7 +16,7 @@ mod wheel;
 use crate::async_scroll_update_outbox::{
     AsyncScrollUpdateOutbox, FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS, UserScrollGestureState,
 };
-use crate::context_scene::{ContextScene, PreparedLayerPlan, PreparedVisualContextTree};
+use crate::context_scene::{ContextScene, PreparedVisualContextTree};
 use crate::display_list_coverage_watch::{DisplayListCoverageWatch, ShownOfDisplayList};
 use crate::elastic_overscroll_controller::ElasticOverscrollController;
 use crate::frame_inputs::FrameInputs;
@@ -30,7 +30,6 @@ use crate::scrollbar_controller::{Drag, ScrollbarController};
 use crate::wheel_gesture_routing::{ResolvedLatch, WheelGestureIdAllocator, WheelGestureRouting};
 use libcompositing_rust::css_pixels::CssPixels;
 use libcompositing_rust::display_list::commands::EffectNodeIndex;
-use libcompositing_rust::display_list::layers::UnvalidatedLayerPlan;
 use libcompositing_rust::display_list::replay::layer_filter_cache_key;
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
@@ -43,7 +42,6 @@ use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimati
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
 use libcompositing_rust::scrolling::*;
 use libcompositing_rust::time::{Duration, MonotonicTime};
-use libcompositing_rust::visual_context::VisualContextTree;
 use libcompositing_rust::visual_context::{ClipNodeData, EffectNodeData};
 use libgfx_rust::{FloatPoint, FloatSize, IntRect, IntSize, Orientation};
 use scroller_moves::{ScrollerMoveCause, VisualViewportMoveCause};
@@ -93,18 +91,6 @@ impl PreparedDisplayListInstallation {
             async_scrolling_state,
             caret_blink_cycle_start_time_ns,
         }
-    }
-
-    pub fn display_list(&self) -> &DisplayList {
-        &self.display_list
-    }
-
-    pub fn tree_for_layer_plans(&self) -> &VisualContextTree {
-        &self.tree.for_layer_plans
-    }
-
-    pub fn has_usable_scrolling_state(&self) -> bool {
-        self.async_scrolling_state.is_some()
     }
 }
 
@@ -965,32 +951,6 @@ impl ContextState {
         );
     }
 
-    pub fn forget_layer_plan(&mut self) {
-        self.scene.forget_layer_plan();
-    }
-
-    pub fn take_layer_plan_of_installed_update(
-        &mut self,
-        layer_plan: Option<UnvalidatedLayerPlan>,
-    ) -> Result<(), &'static str> {
-        self.scene.take_layer_plan_of_installed_update(layer_plan)
-    }
-
-    pub fn take_prepared_layer_plan_of_installed_update(
-        &mut self,
-        layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
-    ) -> Result<(), &'static str> {
-        self.scene.take_prepared_layer_plan_of_installed_update(layer_plan)
-    }
-
-    pub fn take_layer_plan_of_scroll_state(
-        &mut self,
-        layer_plan: Option<UnvalidatedLayerPlan>,
-    ) -> Result<(), &'static str> {
-        self.scene.take_layer_plan_of_scroll_state(layer_plan)
-    }
-
-    /// Returns false for a tree that does not fit the installed display list, which keeps the tree it has and the
     /// scroll state that pairs with it.
     pub fn update_visual_context_tree(
         &mut self,

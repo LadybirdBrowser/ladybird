@@ -10,8 +10,9 @@ use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
 use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
+use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
-use crate::presenting::{ContextPresenting, NestedContexts, PresentingEnvironment, TileKeyingTask};
+use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment, rect_of_size};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::{RemoteLayer, ResizeNotice};
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -314,7 +315,9 @@ impl CompositorCore {
             self.schedule_animation_frames_if_needed(context_id, now);
             return;
         }
-        if !self.context_is_effectively_visible_inner(context_id) || presenting.borrow().is_waiting_for_tile_keying() {
+        if !self.context_is_effectively_visible_inner(context_id)
+            || presenting.borrow().is_waiting_for_stack_preparation()
+        {
             return;
         }
         let mut presenting = presenting.borrow_mut();
@@ -351,7 +354,7 @@ impl CompositorCore {
         self.schedule_pending_present_frame(context_id, now);
     }
 
-    pub fn tile_keying_completed(
+    pub fn stack_preparation_completed(
         &self,
         client: WebContentClientId,
         context_id: CompositorContextId,
@@ -367,7 +370,7 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        if !presenting.borrow_mut().queue_frame_for_completed_tile_keying()
+        if !presenting.borrow_mut().queue_frame_for_ready_stack_preparation()
             || !self.context_is_effectively_visible_inner(context_id)
         {
             return;
@@ -428,7 +431,13 @@ impl CompositorCore {
         if child_presenting.needs_rasterization() {
             let (display_list, frame_inputs) = {
                 let mut child_state = child_state.try_borrow_mut().ok()?;
-                (child_state.display_list(), child_state.frame_inputs(now))
+                let layer_plan = child_state.with_layer_plan_viewport(
+                    child_presenting.layer_plan_viewport(),
+                    |scene, viewport, offsets| {
+                        child_presenting.layer_plan_for_frame(scene, viewport, offsets, LayerPlanRequest::PaintByParent)
+                    },
+                );
+                (child_state.display_list(), child_state.frame_inputs(now, layer_plan))
             };
             let nested_contexts = ContextsNestedIn {
                 core: self,
@@ -439,6 +448,33 @@ impl CompositorCore {
             child_presenting.paint_frame_drawn_by_parent(&environment, display_list.as_ref(), frame_inputs);
         }
         child_presenting.composited_surface()
+    }
+
+    pub(super) fn request_layer_plan(&self, context_id: CompositorContextId) {
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
+            return;
+        };
+        let mut presenting = presenting.borrow_mut();
+        let mut context = context.borrow_mut();
+        if !presenting.presents_to_client && context.parent_context_id().is_none() {
+            return;
+        }
+        let client = context.web_content_client_id();
+        context.with_layer_plan_viewport(presenting.layer_plan_viewport(), |scene, viewport, offsets| {
+            presenting.request_layer_plan(scene, viewport, offsets, &|task| {
+                self.submit_stack_work(client, context_id, task);
+            });
+        });
+    }
+
+    fn submit_stack_work(&self, client: WebContentClientId, context: CompositorContextId, task: StackPreparationTask) {
+        let host = self.client_work_queue_host.clone();
+        self.client_work_queues.submit_detached(client, move || {
+            if task() {
+                host.stack_preparation_completed(client, context);
+            }
+        });
     }
 
     pub(super) fn present_frame(
@@ -453,13 +489,26 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
+        let mut presenting = presenting.borrow_mut();
         let (display_list, frame_inputs, bound_presentation, client) = {
             let mut context = context.borrow_mut();
+            let client = context.web_content_client_id();
+            let layer_plan =
+                context.with_layer_plan_viewport(presenting.layer_plan_viewport(), |scene, viewport, offsets| {
+                    presenting.layer_plan_for_frame(
+                        scene,
+                        viewport,
+                        offsets,
+                        LayerPlanRequest::Present(&|task| {
+                            self.submit_stack_work(client, context_id, task);
+                        }),
+                    )
+                });
             (
                 context.display_list(),
-                context.frame_inputs(now),
+                context.frame_inputs(now, layer_plan),
                 context.bound_presentation(),
-                context.web_content_client_id(),
+                client,
             )
         };
         let nested_contexts = ContextsNestedIn {
@@ -468,24 +517,15 @@ impl CompositorCore {
             now,
         };
         let environment = self.environment(context_id, now, &nested_contexts);
-        let mut presenting = presenting.borrow_mut();
         let held_previous_list = display_list
             .as_ref()
             .is_some_and(|list| presenting.previous_display_list(list).is_some());
-        let submit_tile_keying = |task: TileKeyingTask| {
-            let host = self.client_work_queue_host.clone();
-            self.client_work_queues.submit_detached(client, move || {
-                if task() {
-                    host.tile_keying_completed(client, context_id);
-                }
-            });
-        };
         let prepared_frame = presenting.prepare_frame(
             &environment,
             pending_frame,
             display_list.as_ref(),
             frame_inputs,
-            &submit_tile_keying,
+            &|task| self.submit_stack_work(client, context_id, task),
         );
         if let Some(presentation_id) = bound_presentation
             && let Some(layers) = presenting.take_description_of_layers_to_publish(now)
@@ -1343,7 +1383,8 @@ impl CompositorCore {
         let Some(display_list) = context.borrow().display_list() else {
             return false;
         };
-        let screenshot_inputs = context.borrow_mut().frame_inputs_for_screenshot(now);
+        let viewport = (origin == IntPoint::default()).then(|| rect_of_size(target.size()));
+        let screenshot_inputs = context.borrow_mut().frame_inputs_for_screenshot(now, viewport);
         let nested_contexts = ContextsNestedIn {
             core: self,
             parent_context_id: context_id,

@@ -37,7 +37,7 @@ void ContextRasterTargets::retain_only_fonts(ReadonlySpan<u64> font_ids, bool ke
         return;
     }
 
-    // A tile-keying completion can present a frame between a font description and the list that uses it.
+    // A stack preparation completion can present a frame between a font description and the list that uses it.
     Vector<u64> retained_ids { font_ids };
     for (auto id : m_described_font_ids)
         retained_ids.append(id);

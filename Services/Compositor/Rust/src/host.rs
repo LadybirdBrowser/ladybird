@@ -26,14 +26,14 @@ pub struct WebContentClientId(pub u64);
 pub struct FfiClientWorkQueueHost {
     wake: FfiCppObject,
     wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    tile_keying_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
+    stack_preparation_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
     worker_started: extern "C" fn(),
 }
 
 pub struct ClientWorkQueueHost {
     wake: CppObject,
     wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    tile_keying_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
+    stack_preparation_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
     pub(crate) worker_started: extern "C" fn(),
 }
 
@@ -52,7 +52,7 @@ impl ClientWorkQueueHost {
             // SAFETY: The wake object and the callbacks come from the host, which relinquishes one reference.
             wake: unsafe { CppObject::adopt(ffi.wake) }.expect("a compositor work queue has a wake object"),
             wake_client: ffi.wake_client,
-            tile_keying_completed: ffi.tile_keying_completed,
+            stack_preparation_completed: ffi.stack_preparation_completed,
             worker_started: ffi.worker_started,
         }
     }
@@ -62,9 +62,9 @@ impl ClientWorkQueueHost {
         unsafe { (self.wake_client)(self.wake.as_ptr(), client.0) };
     }
 
-    pub fn tile_keying_completed(&self, client: WebContentClientId, context: CompositorContextId) {
+    pub fn stack_preparation_completed(&self, client: WebContentClientId, context: CompositorContextId) {
         // SAFETY: The host holds a reference to the wake object, and the callback is thread-safe.
-        unsafe { (self.tile_keying_completed)(self.wake.as_ptr(), client.0, context.0) };
+        unsafe { (self.stack_preparation_completed)(self.wake.as_ptr(), client.0, context.0) };
     }
 }
 

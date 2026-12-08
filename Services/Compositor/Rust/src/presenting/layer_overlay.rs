@@ -28,6 +28,7 @@ use libipc_rust::wire::Utf8String;
 use std::collections::{BTreeMap, HashMap, HashSet, btree_map};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub const RASTER_HIGHLIGHT_FADE_DURATION: Duration = Duration::from_milliseconds(500);
 const MAXIMUM_CACHED_LABEL_COUNT: usize = 4096;
@@ -294,7 +295,7 @@ pub struct LayerOverlayModel {
     pub layers: Vec<ModelLayer>,
     pub why_list_is_one_layer: Option<String>,
     /// The layer stack's lines of composited effects, media without layers and effects reading only their own layer.
-    pub notes_of_layer_stack: Rc<[String]>,
+    pub notes_of_layer_stack: Arc<[String]>,
     pub work_counts_of_frame: FrameWorkCounts,
     /// The structural epoch of the visual context tree whose nodes the layers name.
     pub visual_context_tree_structural_epoch: u64,
@@ -1315,7 +1316,7 @@ mod tests {
             viewport_rect: IntRect::new(0, 0, 800, 600),
             layers,
             why_list_is_one_layer: None,
-            notes_of_layer_stack: Rc::default(),
+            notes_of_layer_stack: Arc::default(),
             work_counts_of_frame: FrameWorkCounts::default(),
             visual_context_tree_structural_epoch: 0,
             raster_counts_since_reset: RasterCountsByCause::default(),
@@ -1449,7 +1450,7 @@ mod tests {
                     ..painted_layer_holding(painted_layer_identity(index as u64), &[])
                 })
                 .collect(),
-            notes_of_layer_stack: Rc::from(["a note of the plan".to_owned()]),
+            notes_of_layer_stack: Arc::from(["a note of the plan".to_owned()]),
             ..model_of(Vec::new())
         };
         let notes_of = |description: &CompositorLayersDescription| -> Vec<String> {

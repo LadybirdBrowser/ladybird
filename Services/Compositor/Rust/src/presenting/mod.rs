@@ -17,10 +17,11 @@ mod tiles;
 mod window_server;
 
 use crate::backing_stores::{AllocationOutcome, BackingStores, Publication, StorePublication, StoreResizeOutcome};
-use crate::context_scene::ReceivedLayerPlan;
+use crate::context_scene::ContextScene;
 use crate::core::messages::display_list_timing_enabled;
 use crate::frame_inputs::FrameInputs;
 use crate::host::{ContextTimer, Host, PendingFrame};
+use crate::layer_plan::{LayerPlan, LayerPlanForFrame, PendingLayerPlan, StackPreparationTask};
 use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::remote_layers::ShowingLayer;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
@@ -46,7 +47,6 @@ use libgfx_rust::{
 use pacing::PacedTickRequest;
 use std::io::Write;
 use std::rc::Rc;
-pub(crate) use tile_keying::TileKeyingTask;
 use tile_keying::{PendingTileKeying, TileKeyingAttempt};
 
 const BACKING_STORE_SHRINK_DELAY: Duration = Duration::from_milliseconds(3000);
@@ -266,6 +266,38 @@ fn inflated(rect: IntRect, margin: i32) -> IntRect {
     rect.inflated_edges(margin, margin, margin, margin)
 }
 
+/// The wait and the count of live frames span the two kinds of work that can prepare the next stack.
+#[derive(Default)]
+struct PendingStackPreparation {
+    plan: Option<PendingLayerPlan>,
+    keys: Option<PendingTileKeying>,
+    live_frame_wait: Option<&'static str>,
+    frames_meanwhile: u64,
+}
+
+impl PendingStackPreparation {
+    fn is_ready(&self) -> bool {
+        self.is_pending()
+            && self.plan.as_ref().is_none_or(PendingLayerPlan::is_ready)
+            && self.keys.as_ref().is_none_or(PendingTileKeying::is_ready)
+    }
+
+    fn is_pending(&self) -> bool {
+        self.plan.is_some() || self.keys.is_some()
+    }
+
+    fn finish(&mut self) {
+        self.live_frame_wait = None;
+        self.frames_meanwhile = 0;
+    }
+}
+
+pub(crate) enum LayerPlanRequest<'a> {
+    Early(&'a dyn Fn(StackPreparationTask)),
+    Present(&'a dyn Fn(StackPreparationTask)),
+    PaintByParent,
+}
+
 pub struct ContextPresenting {
     pub presents_to_client: bool,
     pub display_id: Option<u64>,
@@ -286,7 +318,7 @@ pub struct ContextPresenting {
     window_resize_in_progress: bool,
 
     pending_present_frame: Option<PendingFrame>,
-    pending_tile_keying: Option<PendingTileKeying>,
+    pending_stack: PendingStackPreparation,
     pending_present_frame_scheduled: bool,
     /// Whether the next frame painted repaints its store in full, and is presented even where it shows nothing new, as
     /// when the frames are to be shown in another way than the frame presented last was.
@@ -345,7 +377,7 @@ impl ContextPresenting {
             device_pixel_ratio: 1.0,
             window_resize_in_progress: false,
             pending_present_frame: None,
-            pending_tile_keying: None,
+            pending_stack: PendingStackPreparation::default(),
             pending_present_frame_scheduled: false,
             presents_next_frame_in_full: false,
             presented_frame: None,
@@ -457,7 +489,7 @@ impl ContextPresenting {
             };
         if outcome != StoreResizeOutcome::Unchanged {
             self.painted_frame = None;
-            if self.is_waiting_for_tile_keying() {
+            if self.is_waiting_for_stack_preparation() {
                 self.pending_present_frame_scheduled = false;
             }
             self.store_damage.forget_every_store();
@@ -799,30 +831,97 @@ impl ContextPresenting {
         self.pending_present_frame_scheduled
     }
 
-    pub fn is_waiting_for_tile_keying(&self) -> bool {
-        self.pending_tile_keying
-            .as_ref()
-            .is_some_and(|job| job.live_frame_wait.is_some() && !job.is_ready())
+    pub fn is_waiting_for_stack_preparation(&self) -> bool {
+        self.pending_stack.live_frame_wait.is_some()
+            && self.pending_stack.is_pending()
+            && !self.pending_stack.is_ready()
     }
 
-    pub fn has_completed_tile_keying(&self) -> bool {
-        self.pending_tile_keying
-            .as_ref()
-            .is_some_and(PendingTileKeying::is_ready)
+    pub(crate) fn layer_plan_viewport(&self) -> Option<IntRect> {
+        (self.raster_transform() == FloatMatrix4x4::identity()).then(|| self.raster_rect())
+    }
+
+    pub(crate) fn request_layer_plan(
+        &mut self,
+        scene: &mut ContextScene,
+        viewport: Option<IntRect>,
+        offsets: &[FloatPoint],
+        submit: &dyn Fn(StackPreparationTask),
+    ) {
+        // A presented frame consumes a ready result with its current inputs and handles stale work.
+        if !self.presents_to_client || self.pending_stack.plan.is_none() {
+            self.layer_plan_for_frame(scene, viewport, offsets, LayerPlanRequest::Early(submit));
+        }
+    }
+
+    pub(crate) fn layer_plan_for_frame(
+        &mut self,
+        scene: &mut ContextScene,
+        viewport: Option<IntRect>,
+        offsets: &[FloatPoint],
+        request: LayerPlanRequest<'_>,
+    ) -> LayerPlanForFrame {
+        let wanted = viewport.and_then(|viewport| scene.wanted_layer_plan(viewport, offsets));
+        let planning_is_pending = self.pending_stack.plan.as_ref().is_some_and(|plan| !plan.is_ready());
+        if planning_is_pending && !matches!(request, LayerPlanRequest::PaintByParent) {
+            return if wanted.is_some() {
+                LayerPlanForFrame::Pending
+            } else {
+                LayerPlanForFrame::NotDrawnAsPlanned
+            };
+        }
+
+        // If a parent has to paint before the job is done, leave its slot in place until the work finishes.
+        let completed = if planning_is_pending {
+            None
+        } else {
+            self.pending_stack.plan.take()
+        };
+        let Some((list, wanted)) = wanted else {
+            return LayerPlanForFrame::NotDrawnAsPlanned;
+        };
+        let had_result = completed.is_some();
+        let reuse = || scene.reuse_layer_plan(&list, &wanted);
+        let adopt = || {
+            let (planned_for, prepared) = completed?.take();
+            (std::rc::Weak::ptr_eq(&list, &planned_for) && wanted.matches(&prepared.plan.inputs))
+                .then(|| prepared.into_plan("taken"))
+        };
+        let prefer_held = matches!(request, LayerPlanRequest::PaintByParent)
+            || matches!(request, LayerPlanRequest::Early(_)) && !self.presents_to_client;
+        let plan = if prefer_held {
+            reuse().or_else(adopt)
+        } else {
+            adopt().or_else(reuse)
+        };
+        let plan = match (plan, request) {
+            (Some(plan), _) => plan,
+            (None, LayerPlanRequest::Present(_)) if had_result => ContextScene::make_layer_plan(wanted),
+            (None, LayerPlanRequest::PaintByParent) => ContextScene::make_layer_plan(wanted),
+            (None, LayerPlanRequest::Early(submit) | LayerPlanRequest::Present(submit)) => {
+                let (pending, task) = PendingLayerPlan::new(list, wanted);
+                self.pending_stack.plan = Some(pending);
+                submit(task);
+                return LayerPlanForFrame::Pending;
+            }
+        };
+        scene.hold_layer_plan(list, plan.clone());
+        LayerPlanForFrame::Held(plan)
     }
 
     pub fn stop_presenting_to_client(&mut self) {
         self.presents_to_client = false;
-        self.discard_pending_tile_keying();
+        self.discard_pending_stack_preparation();
     }
 
-    fn discard_pending_tile_keying(&mut self) {
-        self.pending_tile_keying = None;
+    fn discard_pending_stack_preparation(&mut self) {
+        self.pending_stack = PendingStackPreparation::default();
         self.layers.discard_pending_stack();
     }
 
-    pub fn queue_frame_for_completed_tile_keying(&mut self) -> bool {
-        if !self.presents_to_client || !self.has_completed_tile_keying() {
+    pub fn queue_frame_for_ready_stack_preparation(&mut self) -> bool {
+        // A nested frame is already queued through its parent, which can paint it synchronously if work is pending.
+        if !self.presents_to_client || !self.pending_stack.is_ready() {
             return false;
         }
         if self.pending_present_frame.is_none()
@@ -837,7 +936,7 @@ impl ContextPresenting {
         &self,
         pending_frame: PendingFrame,
         inputs: &FrameInputs,
-    ) -> Result<(Rc<DisplayList>, Option<ReceivedLayerPlan>), &'static str> {
+    ) -> Result<(Rc<DisplayList>, Option<LayerPlan>), &'static str> {
         let painted = self.painted_frame.as_ref().ok_or("no-painted-frame")?;
         // The content rect's origin can move while scrolling without changing the stack's viewport.
         if painted.viewport_size != size_of(pending_frame.viewport_rect) {
@@ -857,20 +956,22 @@ impl ContextPresenting {
         let plan = self
             .layers
             .live_layer_plan(painted, inputs.raster_scale, self.raster_transform())?;
-        if plan.is_some()
-            && !inputs
-                .visual_context_tree
-                .compositor_scroll_table()
-                .only_scrollers_are_scrolled_among(inputs.presented_scroll_state_snapshot.device_offsets())
-        {
+        let scroll_offsets = inputs.presented_scroll_state_snapshot.device_offsets();
+        if plan.as_ref().is_some_and(|plan| {
+            !plan.inputs.reads_same_offsets(scroll_offsets)
+                || !inputs
+                    .visual_context_tree
+                    .compositor_scroll_table()
+                    .only_scrollers_are_scrolled_among(scroll_offsets)
+        }) {
             return Err("plan-scroll-offsets");
         }
         Ok((painted.display_list.clone(), plan))
     }
 
-    fn log_tile_keying_wait(reason: &str) {
+    fn log_stack_preparation_wait(reason: &str, stage: &str) {
         if display_list_timing_enabled() {
-            let _ = writeln!(std::io::stderr(), "TILE_KEYING_WAIT reason={reason}");
+            let _ = writeln!(std::io::stderr(), "TILE_KEYING_WAIT reason={reason} stage={stage}");
         }
     }
 
@@ -930,7 +1031,7 @@ impl ContextPresenting {
         self.backing_stores.is_rendering()
             || self.frame_without_store_in_flight
             || !self.backing_stores.has_available_store()
-            || self.is_waiting_for_tile_keying()
+            || self.is_waiting_for_stack_preparation()
     }
 
     fn can_render_frame(&self, display_list: Option<&Rc<DisplayList>>) -> bool {
@@ -1006,7 +1107,7 @@ impl ContextPresenting {
         pending_frame: PendingFrame,
         display_list: Option<&Rc<DisplayList>>,
         frame_inputs: Option<FrameInputs>,
-        submit_tile_keying: &dyn Fn(TileKeyingTask),
+        submit_stack_work: &dyn Fn(StackPreparationTask),
     ) -> Option<PreparedFrame> {
         if self.is_present_blocked() {
             self.queue_present_frame(pending_frame);
@@ -1019,45 +1120,52 @@ impl ContextPresenting {
         let scene_list = display_list.expect("a frame that can render has a display list");
         let mut display_list = scene_list.clone();
         let mut frame_inputs = frame_inputs.expect("a context with a display list has frame inputs");
-        let scene_damage = if self.pending_tile_keying.is_none() || self.has_completed_tile_keying() {
-            let mut attempt = match self.pending_tile_keying.take() {
+        let plan_is_pending = matches!(frame_inputs.layer_plan, LayerPlanForFrame::Pending);
+        let keys_are_pending = self.pending_stack.keys.as_ref().is_some_and(|keys| !keys.is_ready());
+        let scene_damage = if plan_is_pending || keys_are_pending {
+            None
+        } else {
+            let mut attempt = match self.pending_stack.keys.take() {
                 Some(pending) => {
                     self.layers.make_pending_stack_live();
-                    TileKeyingAttempt::Completed(pending.take())
+                    TileKeyingAttempt::Completed(pending.take(self.pending_stack.frames_meanwhile))
                 }
-                None => TileKeyingAttempt::MaySubmit(submit_tile_keying),
+                None => TileKeyingAttempt::MaySubmit(submit_stack_work),
             };
             self.damage_for_present_frame(env, &pending_frame, &display_list, &frame_inputs, &mut attempt)
-        } else {
-            None
         };
         let draws_live_stack_while_pending = scene_damage.is_none();
         let (mut frame_damage, live_content) = if let Some(damage) = scene_damage {
+            // Taking a plan can start tile keying. Finish the preparation only after its stack is live.
+            if !self.pending_stack.is_pending() {
+                self.pending_stack.finish();
+            }
             damage
         } else {
-            let live_damage = self
-                .live_frame_for(pending_frame, &frame_inputs)
-                .and_then(|(list, plan)| {
-                    display_list = list;
-                    frame_inputs.layer_plan = plan;
-                    self.damage_for_present_frame(
-                        env,
-                        &pending_frame,
-                        &display_list,
-                        &frame_inputs,
-                        &mut TileKeyingAttempt::LiveStack,
-                    )
-                    .ok_or("tile-budget")
-                });
-            let job = self
-                .pending_tile_keying
-                .as_mut()
-                .expect("a frame only defers for tile keying");
-            job.live_frame_wait = live_damage.as_ref().err().copied();
+            let live_damage = match self.pending_stack.live_frame_wait {
+                Some(reason) => Err(reason),
+                None => self
+                    .live_frame_for(pending_frame, &frame_inputs)
+                    .and_then(|(list, plan)| {
+                        display_list = list;
+                        frame_inputs.layer_plan =
+                            plan.map_or(LayerPlanForFrame::NotDrawnAsPlanned, LayerPlanForFrame::Held);
+                        self.damage_for_present_frame(
+                            env,
+                            &pending_frame,
+                            &display_list,
+                            &frame_inputs,
+                            &mut TileKeyingAttempt::LiveStack,
+                        )
+                        .ok_or("tile-budget")
+                    }),
+            };
             match live_damage {
                 Ok(damage) => damage,
                 Err(reason) => {
-                    Self::log_tile_keying_wait(reason);
+                    if self.pending_stack.live_frame_wait.replace(reason).is_none() {
+                        Self::log_stack_preparation_wait(reason, if plan_is_pending { "plan" } else { "keys" });
+                    }
                     self.pending_present_frame = Some(pending_frame);
                     return None;
                 }
@@ -1170,10 +1278,7 @@ impl ContextPresenting {
             }
         };
         if draws_live_stack_while_pending {
-            self.pending_tile_keying
-                .as_mut()
-                .expect("the pending stack has a tile keying job")
-                .frames_meanwhile += 1;
+            self.pending_stack.frames_meanwhile += 1;
         }
         let sublayers_for_frame = sublayers_for_frame(&sublayers, &live_content);
         self.sublayers_of_latest_frame = sublayers;
@@ -1226,7 +1331,9 @@ impl ContextPresenting {
                 (surface, false)
             }
         };
-        self.discard_pending_tile_keying();
+        self.pending_stack.keys = None;
+        self.pending_stack.finish();
+        self.layers.discard_pending_stack();
         let frame = FrameToPaint {
             display_list,
             frame_inputs: &frame_inputs,

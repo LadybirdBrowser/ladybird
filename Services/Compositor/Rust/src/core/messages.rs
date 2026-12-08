@@ -11,7 +11,6 @@ use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
 use crate::client_work_queues::Completed;
-use crate::context_scene::PreparedLayerPlan;
 use crate::context_state::{ContextState, PreparedDisplayListInstallation};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{PresentationId, WebContentClientId};
@@ -56,8 +55,8 @@ use libcompositing_rust::ipc_types::render_clock_server::messages::RequestClockT
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
     Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, LayerPlanOnWire,
-    compositor_control_server, compositor_presentation_server, compositor_web_content_server, render_clock_server,
+    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, compositor_control_server,
+    compositor_presentation_server, compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
@@ -79,14 +78,6 @@ pub(crate) fn display_list_timing_enabled() -> bool {
 
 const DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE: &str =
     "WebContent published a display list with scrolling state the compositor cannot use";
-
-fn misbehavior_of_layer_plan(why_plan_fails_checks: &'static str) -> Misbehavior {
-    let _ = writeln!(
-        std::io::stderr(),
-        "Compositor: Rejecting plan of layers from WebContent: {why_plan_fails_checks}"
-    );
-    Misbehavior("WebContent sent a plan of layers that does not fit its display list and visual context tree")
-}
 
 fn is_valid_device_pixel_ratio(device_pixel_ratio: f64) -> bool {
     device_pixel_ratio.is_finite() && device_pixel_ratio > 0.0
@@ -338,7 +329,6 @@ struct DisplayListTiming {
 
 trait DisplayListUpdateReceiver {
     fn context_is_owned_by_sender(&self, context: CompositorContextId) -> Result<bool, Misbehavior>;
-    fn forget_layer_plan(&self, context: CompositorContextId);
     fn context_holds_fonts(&self, context: CompositorContextId, fonts: &[u64]) -> bool;
     fn take_registered_image_frames(&self, context: CompositorContextId, frames: &[u64]) -> bool;
     fn install_display_list_update(
@@ -346,21 +336,12 @@ trait DisplayListUpdateReceiver {
         context: CompositorContextId,
         update: PreparedDisplayListInstallation,
     ) -> bool;
-    fn take_layer_plan(
-        &self,
-        context: CompositorContextId,
-        plan: Result<Option<PreparedLayerPlan>, &'static str>,
-    ) -> Result<(), &'static str>;
     fn keep_only_drawn_resources(&self, context: CompositorContextId);
 }
 
 impl DisplayListUpdateReceiver for MessagesFromWebContent<'_> {
     fn context_is_owned_by_sender(&self, context: CompositorContextId) -> Result<bool, Misbehavior> {
         MessagesFromWebContent::context_is_owned_by_sender(self, context)
-    }
-
-    fn forget_layer_plan(&self, context: CompositorContextId) {
-        self.core.update_context(context, ContextState::forget_layer_plan);
     }
 
     fn context_holds_fonts(&self, context: CompositorContextId, fonts: &[u64]) -> bool {
@@ -377,16 +358,6 @@ impl DisplayListUpdateReceiver for MessagesFromWebContent<'_> {
         update: PreparedDisplayListInstallation,
     ) -> bool {
         self.core.install_display_list_update(context, update, self.now)
-    }
-
-    fn take_layer_plan(
-        &self,
-        context: CompositorContextId,
-        plan: Result<Option<PreparedLayerPlan>, &'static str>,
-    ) -> Result<(), &'static str> {
-        self.core.update_context(context, |context| {
-            context.take_prepared_layer_plan_of_installed_update(plan)
-        })
     }
 
     fn keep_only_drawn_resources(&self, context: CompositorContextId) {
@@ -428,7 +399,6 @@ fn commit_display_list_update(
     if !receiver.context_is_owned_by_sender(context_id)? {
         return Ok(());
     }
-    receiver.forget_layer_plan(context_id);
     let resources = match list.for_resources {
         Ok(resources) => resources,
         Err(ListConsistency::Epoch { list, tree }) => {
@@ -467,12 +437,9 @@ fn commit_display_list_update(
         );
         return Ok(());
     };
-    if !receiver.install_display_list_update(context_id, install.installation) {
+    if !receiver.install_display_list_update(context_id, install) {
         return Err(Misbehavior(DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE));
     }
-    receiver
-        .take_layer_plan(context_id, install.layer_plan)
-        .map_err(misbehavior_of_layer_plan)?;
     receiver.keep_only_drawn_resources(context_id);
     if let Some(timing) = timing.filter(|_| display_list_timing_enabled()) {
         let _ = writeln!(
@@ -500,7 +467,6 @@ impl MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(context_id)? {
             return Ok(());
         }
-        self.core.update_context(context_id, ContextState::forget_layer_plan);
         if !self
             .core
             .raster()
@@ -520,11 +486,6 @@ impl MessagesFromWebContent<'_> {
             self.now,
         );
         if tree_was_replaced {
-            self.core
-                .update_context(context_id, |context| {
-                    context.take_layer_plan_of_installed_update(update.layer_plan)
-                })
-                .map_err(misbehavior_of_layer_plan)?;
             self.core.keep_only_drawn_resources(context_id);
         }
         Ok(())
@@ -789,23 +750,23 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
         }
-        self.core.update_context(message.context_id, |context| {
-            if !context.update_scroll_state(
+        let updated = self.core.update_context(message.context_id, |context| {
+            context.update_scroll_state(
                 message.visual_context_tree_structural_epoch,
                 scroll_state_snapshot,
                 message.keyboard_scroll_state,
-            ) {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Compositor: Dropping scroll state update built for another visual context tree (epoch {})",
-                    message.visual_context_tree_structural_epoch
-                );
-                return Ok(());
-            }
-            context
-                .take_layer_plan_of_scroll_state(message.layer_plan.map(LayerPlanOnWire::into_received))
-                .map_err(misbehavior_of_layer_plan)
-        })
+            )
+        });
+        if updated {
+            self.core.request_layer_plan(message.context_id);
+        } else {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Dropping scroll state update built for another visual context tree (epoch {})",
+                message.visual_context_tree_structural_epoch
+            );
+        }
+        Ok(())
     }
 
     fn invalidate_wheel_event_listener_state(

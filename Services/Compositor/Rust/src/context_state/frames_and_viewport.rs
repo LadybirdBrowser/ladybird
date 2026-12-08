@@ -7,6 +7,7 @@
 //! Frames, viewport state, and scroll update publication for a compositor context.
 
 use super::*;
+use crate::layer_plan::LayerPlanForFrame;
 use std::fmt::Write;
 
 struct JsonWriter(String);
@@ -302,7 +303,18 @@ impl ContextState {
         scroll_offsets
     }
 
-    fn frame_inputs_as_presented_now(&mut self, now: MonotonicTime) -> FrameInputs {
+    pub(crate) fn with_layer_plan_viewport<R>(
+        &mut self,
+        viewport: Option<IntRect>,
+        choose: impl FnOnce(&mut ContextScene, Option<IntRect>, &[FloatPoint]) -> R,
+    ) -> R {
+        let viewport = viewport.filter(|_| self.scene.can_plan_for_frame(self.viewport_rect()));
+        // The planner masks the compositor scroll table's nodes and all sticky nodes. These are the only
+        // offsets the compositor writes into the snapshot after adopting WebContent's offsets.
+        choose(&mut self.scene, viewport, self.scroll_state_snapshot.device_offsets())
+    }
+
+    fn frame_inputs_as_presented_now(&mut self, now: MonotonicTime, layer_plan: LayerPlanForFrame) -> FrameInputs {
         assert!(!self.sticky_offsets_are_stale);
         let stretched_scroll_state_snapshot = self.scroll_state_snapshot_stretched_by_elastic_overscrolls();
         let presented_scroll_state_snapshot =
@@ -319,7 +331,7 @@ impl ContextState {
         FrameInputs {
             visual_context_tree: raster.visual_context_tree,
             raster_to_frame: raster.raster_to_frame,
-            layer_plan: raster.layer_plan,
+            layer_plan,
             raster_scale: raster.raster_scale,
             presented_scroll_state_snapshot,
             scrollbars,
@@ -379,11 +391,11 @@ impl ContextState {
 
     /// Each frame shows the scrollbars as of when it is painted, so this updates which of them are shown. Empty until a
     /// display list is installed.
-    pub fn frame_inputs(&mut self, now: MonotonicTime) -> Option<FrameInputs> {
+    pub(crate) fn frame_inputs(&mut self, now: MonotonicTime, layer_plan: LayerPlanForFrame) -> Option<FrameInputs> {
         self.update_scrollbar_visibility(now);
         self.scene.display_list().as_ref()?;
         self.ask_render_clock_for_display_list_where_scrolled_past_its_window();
-        Some(self.frame_inputs_as_presented_now(now))
+        Some(self.frame_inputs_as_presented_now(now, layer_plan))
     }
 
     fn ask_render_clock_for_display_list_where_scrolled_past_its_window(&mut self) {
@@ -418,7 +430,7 @@ impl ContextState {
         }
     }
 
-    pub fn frame_inputs_for_screenshot(&mut self, now: MonotonicTime) -> ScreenshotInputs {
+    pub fn frame_inputs_for_screenshot(&mut self, now: MonotonicTime, viewport: Option<IntRect>) -> ScreenshotInputs {
         assert!(self.scene.display_list().is_some());
         // Screenshot requests can arrive between display ticks, so sample animations and scrollbar visibility at capture
         // time.
@@ -426,8 +438,20 @@ impl ContextState {
         self.advance_visual_animations(capture_time);
         self.update_scrollbar_visibility(now);
         let scrollbar_fades_changed = self.advance_scrollbar_fades(capture_time);
+        // A capture at another size uses its own raster, as does a capture at a nonzero origin.
+        let viewport = viewport.filter(|&viewport| viewport == self.viewport_rect());
+        let layer_plan = self.with_layer_plan_viewport(viewport, |scene, viewport, offsets| {
+            let Some((list, wanted)) = viewport.and_then(|viewport| scene.wanted_layer_plan(viewport, offsets)) else {
+                return LayerPlanForFrame::NotDrawnAsPlanned;
+            };
+            LayerPlanForFrame::Held(
+                scene
+                    .reuse_layer_plan(&list, &wanted)
+                    .unwrap_or_else(|| ContextScene::make_layer_plan(wanted)),
+            )
+        });
         ScreenshotInputs {
-            frame_inputs: self.frame_inputs_as_presented_now(capture_time),
+            frame_inputs: self.frame_inputs_as_presented_now(capture_time, layer_plan),
             scrollbar_fades_changed,
         }
     }

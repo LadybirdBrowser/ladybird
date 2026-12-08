@@ -7,6 +7,7 @@
 //! Warms the tile keys of a frame that needs to bind layers, using the same keying as a synchronous frame.
 
 use crate::core::messages::display_list_timing_enabled;
+use crate::layer_plan::StackPreparationTask;
 use libcompositing_rust::display_list::commands::{
     CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle,
 };
@@ -26,9 +27,6 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// Publishes to the context's own result slot, and answers whether it still needs a wake.
-pub(crate) type TileKeyingTask = Box<dyn FnOnce() -> bool + Send>;
 
 #[derive(Default)]
 pub(super) struct LiveContentVersionsSnapshot {
@@ -291,12 +289,10 @@ impl TileKeyingJob {
 /// A result slot owned by the context. A destroyed context can neither retain a result nor receive a wake for it.
 pub(super) struct PendingTileKeying {
     result: Arc<Mutex<Option<PreparedTileKeying>>>,
-    pub(super) live_frame_wait: Option<&'static str>,
-    pub(super) frames_meanwhile: u64,
 }
 
 impl PendingTileKeying {
-    pub(super) fn new(job: TileKeyingJob) -> (Self, TileKeyingTask) {
+    pub(super) fn new(job: TileKeyingJob) -> (Self, StackPreparationTask) {
         let result = Arc::new(Mutex::new(None));
         let pending = Arc::downgrade(&result);
         let submitted_at = display_list_timing_enabled().then(Instant::now);
@@ -318,25 +314,18 @@ impl PendingTileKeying {
             *result.lock().unwrap() = Some(prepared);
             true
         });
-        (
-            Self {
-                result,
-                live_frame_wait: Some("no-painted-frame"),
-                frames_meanwhile: 0,
-            },
-            task,
-        )
+        (Self { result }, task)
     }
 
     pub(super) fn is_ready(&self) -> bool {
         self.result.lock().unwrap().is_some()
     }
 
-    pub(super) fn take(self) -> PreparedTileKeying {
+    pub(super) fn take(self, frames_meanwhile: u64) -> PreparedTileKeying {
         let mut result = self.result.lock().unwrap().take().expect("tile keying has completed");
         if let Some(timing) = &mut result.timing {
             timing.waited = timing.submitted_at.elapsed();
-            timing.frames_meanwhile = self.frames_meanwhile;
+            timing.frames_meanwhile = frames_meanwhile;
         }
         result
     }
@@ -346,7 +335,7 @@ pub(super) enum TileKeyingAttempt<'a> {
     Synchronous,
     /// Continue drawing with the live stack while the pending stack's keys are worked out.
     LiveStack,
-    MaySubmit(&'a dyn Fn(TileKeyingTask)),
+    MaySubmit(&'a dyn Fn(StackPreparationTask)),
     Completed(PreparedTileKeying),
 }
 

@@ -28,7 +28,7 @@ use super::{
     ContextPresenting, FrameToPaint, NestedContexts, PresentingEnvironment, apply_raster_to_frame,
     apply_raster_transform, composite_inside_effects_of_frame, inflated, replay_into, replay_with_scroll_offsets,
 };
-use crate::context_scene::ReceivedLayerPlan;
+use crate::layer_plan::LayerPlan;
 use crate::raster_host::{LiveContent, RasterHost, SurfaceSampling};
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::window_server::PlannedSublayer;
@@ -322,7 +322,7 @@ struct StackOfFrames {
     /// The plan WebContent sent, or none for one layer that replays the whole list, for a frame that is not drawn as a
     /// plan was made for. One plan stands for one list, one tree without the samples of the compositor's animations,
     /// one viewport, and the scroll offsets the plan reads.
-    layer_plan: Option<ReceivedLayerPlan>,
+    layer_plan: Option<LayerPlan>,
     /// The stack of the plan, or of one layer, at the raster scale of the frames.
     stack: Arc<LayerStack>,
     // Keeps the address of the list the frames draw from being taken by another list.
@@ -347,7 +347,7 @@ impl StackOfFrames {
     /// anchors under the same raster transform, as the geometry of a space does not depend on the viewport. Every layer
     /// starts with no tile keys.
     fn new(
-        layer_plan: Option<ReceivedLayerPlan>,
+        layer_plan: Option<LayerPlan>,
         stack: Arc<LayerStack>,
         display_list: &Rc<DisplayList>,
         viewport_to_raster_transform: FloatMatrix4x4,
@@ -557,7 +557,7 @@ impl ContextLayers {
         painted: &super::PaintedFrame,
         raster_scale: i32,
         raster_transform: FloatMatrix4x4,
-    ) -> Result<Option<ReceivedLayerPlan>, &'static str> {
+    ) -> Result<Option<LayerPlan>, &'static str> {
         let live_stack = self.live_stack.as_ref().ok_or("stack")?;
         if !Arc::ptr_eq(&live_stack.stack, &painted.layers.stack)
             || !std::ptr::eq(live_stack.display_list.as_ptr(), Rc::as_ptr(&painted.display_list))
@@ -577,7 +577,7 @@ impl ContextLayers {
 
     /// Whether frames at `raster_scale` draw `layer_plan` as one layer, as a frame drawn with it at that scale showed
     /// more tiles than a frame may.
-    fn plan_shows_too_many_tiles(&self, layer_plan: &ReceivedLayerPlan, raster_scale: i32) -> bool {
+    fn plan_shows_too_many_tiles(&self, layer_plan: &LayerPlan, raster_scale: i32) -> bool {
         self.plan_showing_too_many_tiles.as_ref().is_some_and(|(stack, scale)| {
             *scale == raster_scale && std::ptr::eq(stack.as_ptr(), Arc::as_ptr(&layer_plan.stack))
         })
@@ -638,7 +638,7 @@ impl ContextLayers {
     /// whether the frame took another stack.
     fn take_stack_of_frame(
         &mut self,
-        layer_plan: Option<&ReceivedLayerPlan>,
+        layer_plan: Option<&LayerPlan>,
         display_list: &Rc<DisplayList>,
         one_layer: impl FnOnce(&mut Self) -> LayerStack,
         viewport_to_raster_transform: FloatMatrix4x4,
@@ -1198,9 +1198,9 @@ impl ContextPresenting {
             // node that does not count as a scroller to be unscrolled, so a frame that finds such a node scrolled, before
             // the tree that counts it as one arrives, is drawn as one layer too.
             let scroll_offsets = frame.frame_inputs.presented_scroll_state_snapshot.device_offsets();
-            let plan_drawn_as_made_for = frame.frame_inputs.layer_plan.as_ref().filter(|layer_plan| {
+            let plan_drawn_as_made_for = frame.frame_inputs.layer_plan.held().filter(|layer_plan| {
                 raster_transform == FloatMatrix4x4::identity()
-                    && layer_plan.viewport_rect == viewport_rect
+                    && layer_plan.inputs.viewport_rect() == viewport_rect
                     && tree
                         .compositor_scroll_table()
                         .only_scrollers_are_scrolled_among(scroll_offsets)
@@ -1440,7 +1440,7 @@ impl ContextPresenting {
                     live_content: LiveContentVersionsSnapshot::take(storage.summary(), &live_content_versions),
                 });
                 submit(task);
-                self.pending_tile_keying = Some(pending);
+                self.pending_stack.keys = Some(pending);
                 return Ok(None);
             }
         }
@@ -1851,7 +1851,7 @@ impl ContextPresenting {
             notes_of_layer_stack: live_stack
                 .layer_plan
                 .as_ref()
-                .map_or_else(Rc::default, |layer_plan| layer_plan.note_lines.clone()),
+                .map_or_else(Arc::default, |layer_plan| layer_plan.note_lines.clone()),
             work_counts_of_frame: layer_update.work_counts,
             visual_context_tree_structural_epoch: frame.frame_inputs.visual_context_tree.structural_epoch,
             raster_counts_since_reset: RasterCountsByCause::default(),
@@ -2467,7 +2467,7 @@ mod tests {
 
     fn frame_keeps_what_frames_kept_of_the_stack(
         layers: &mut ContextLayers,
-        layer_plan: Option<&ReceivedLayerPlan>,
+        layer_plan: Option<&LayerPlan>,
         display_list: &Rc<DisplayList>,
         one_layer: LayerStack,
     ) -> bool {
@@ -2481,36 +2481,43 @@ mod tests {
         )
     }
 
-    // A plan received again is another plan, even where it holds what the plan before held.
-    fn plan_and_plan_received_again(display_list: &Rc<DisplayList>) -> (ReceivedLayerPlan, ReceivedLayerPlan) {
-        let plan = ReceivedLayerPlan {
-            viewport_rect: VIEWPORT,
+    // Frames distinguish stack objects even where their plans have the same content.
+    fn plan_and_copy(display_list: &Rc<DisplayList>, tree: &Arc<VisualContextTree>) -> (LayerPlan, LayerPlan) {
+        let plan = LayerPlan {
+            inputs: Arc::new(
+                libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan::new(
+                    display_list.storage().clone(),
+                    tree.clone(),
+                    &[],
+                    VIEWPORT,
+                ),
+            ),
             stack: Arc::new(one_layer_of(display_list, VIEWPORT)),
-            nodes_whose_scroll_offset_plan_reads: Rc::default(),
-            note_lines: Rc::default(),
+            nodes_whose_scroll_offset_plan_reads: Arc::default(),
+            note_lines: Arc::default(),
         };
-        let plan_received_again = ReceivedLayerPlan {
+        let plan_copy = LayerPlan {
             stack: Arc::new((*plan.stack).clone()),
             ..plan.clone()
         };
-        (plan, plan_received_again)
+        (plan, plan_copy)
     }
 
     #[test]
     fn frames_keep_what_they_kept_of_a_stack_only_while_they_draw_with_the_same_plan() {
         let tree = tree_of_viewport();
         let display_list = empty_display_list(&tree);
-        let (plan, plan_received_again) = plan_and_plan_received_again(&display_list);
+        let (plan, plan_copy) = plan_and_copy(&display_list, &tree);
         let mut layers = ContextLayers::default();
         let one_layer = || one_layer_of(&display_list, VIEWPORT);
         let mut keeps =
             |layer_plan| frame_keeps_what_frames_kept_of_the_stack(&mut layers, layer_plan, &display_list, one_layer());
         assert!(!keeps(Some(&plan)));
         assert!(keeps(Some(&plan)));
-        assert!(!keeps(Some(&plan_received_again)));
+        assert!(!keeps(Some(&plan_copy)));
         assert!(!keeps(None));
         assert!(keeps(None));
-        assert!(!keeps(Some(&plan_received_again)));
+        assert!(!keeps(Some(&plan_copy)));
     }
 
     #[test]
@@ -2812,7 +2819,7 @@ mod tests {
     fn a_plan_whose_frame_shows_more_tiles_than_a_frame_may_is_drawn_as_one_layer_until_another_plan_comes() {
         let tree = tree_of_viewport();
         let display_list = empty_display_list(&tree);
-        let (plan, plan_received_again) = plan_and_plan_received_again(&display_list);
+        let (plan, plan_copy) = plan_and_copy(&display_list, &tree);
         let mut layers = ContextLayers::default();
         layers.take_stack_of_frame(
             Some(&plan),
@@ -2826,7 +2833,7 @@ mod tests {
         layers.draw_plan_of_frames_as_one_layer();
         assert!(layers.plan_shows_too_many_tiles(&plan, 1));
         assert!(!layers.plan_shows_too_many_tiles(&plan, 2));
-        assert!(!layers.plan_shows_too_many_tiles(&plan_received_again, 1));
+        assert!(!layers.plan_shows_too_many_tiles(&plan_copy, 1));
     }
 
     // An iframe smaller than a cell shows a whole cell of each layer whose space it scrolls.
