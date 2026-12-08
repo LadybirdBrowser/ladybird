@@ -710,12 +710,4 @@ void web_bindings_destroy_cpp_steps_object_sequence(CppStepsObjectSequence* sequ
 }
 }
 
-// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" GC::Cell* web_bindings_rust_interface_cell_of_object(JS::Object const*, JSHostClass const*);
-
-GC::Cell* rust_interface_cell_of_object(JS::Object const* object, JSHostClass const* host_class)
-{
-    return web_bindings_rust_interface_cell_of_object(object, host_class);
-}
-
 }

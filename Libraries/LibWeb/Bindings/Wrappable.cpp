@@ -53,12 +53,4 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
     }
 }
 
-// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" Wrappable* web_bindings_wrappable_of_object(JS::Object*);
-
-Wrappable* wrappable_impl_from(JS::Object* object)
-{
-    return object ? web_bindings_wrappable_of_object(object) : nullptr;
-}
-
 }
