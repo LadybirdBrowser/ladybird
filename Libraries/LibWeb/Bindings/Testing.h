@@ -12,6 +12,7 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
 
 // What the C++ unit tests of LibWeb do with script, which the Rust bindings run, in
 // Libraries/LibWeb/Bindings/Rust/src/bindings/testing.rs.
@@ -74,6 +75,16 @@ WEB_API void define_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16Fl
 // in that realm of a new RTCEncodedAudioFrame of the payload and the fields of an RTP packet, as a frame enters a
 // script transform.
 WEB_API void define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16FlyString const& name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
+
+// StructuredSerializeWithTransfer, in the realm of the settings object, of what the first source text completes with,
+// with the transfer list of the elements of the array that the second one completes with. Each is evaluated as by
+// evaluate_script_for_testing(), and must not throw.
+WEB_API WebIDL::ExceptionOr<HTML::SerializedTransferRecord> structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, Utf16String const& value_source, Utf16String const& transfer_source);
+
+// StructuredDeserializeWithTransfer of the record in the realm of the settings object, which defines a property of the
+// name on the global object of that realm whose value is a new array of [[TransferredValues]], and returns how many
+// there are.
+WEB_API WebIDL::ExceptionOr<size_t> structured_deserialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, HTML::SerializedTransferRecord&, Utf16FlyString const& name);
 
 template<typename T>
 requires(IsBaseOf<RustInterfaceCell, T>)

@@ -13,8 +13,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    DEFAULT_ATTRIBUTES, ExecutionContext, Gc, Object, PropertyKey, Realm, Script, ThrowCompletionOr, Value, Vm,
-    host_data_of, is_host_instance_of, wrappable_of,
+    Array, DEFAULT_ATTRIBUTES, ExecutionContext, Gc, MarkedVec, Must, Object, PropertyKey, Realm, Script,
+    ThrowCompletionOr, Value, Vm, host_data_of, is_host_instance_of, length_of_array_like, wrappable_of,
 };
 
 use crate::bindings::CallContext;
@@ -22,6 +22,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::wrap;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::wrapper::{
     has_wrapper_in_realm, web_bindings_rust_interface_wrapper_host_class, wrap_wrappable_in_realm,
@@ -29,6 +30,9 @@ use crate::bindings::wrapper::{
 use crate::html::environments::{
     clean_up_after_running_script, prepare_to_run_script, realm_execution_context_of_cell,
 };
+use crate::html::structured_serialize::cpp::SerializedTransferRecord;
+use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
 use crate::web_rtc::rtc_encoded_audio_frame::{RTCEncodedAudioFramePacket, create_frame};
 
 /// Bindings::ScriptResultForTesting::Type.
@@ -75,6 +79,85 @@ pub extern "C" fn web_bindings_evaluate_script_for_testing(
         completion
     });
     write_result(completion, result);
+}
+
+/// Parses the source text as a classic script in the realm of the settings object, and runs it with the settings object
+/// prepared to run script, which must not throw.
+fn evaluate_without_throwing(vm: &Vm, settings_object: &CppEnvironmentSettingsObject, source: &Utf16String) -> Value {
+    let completion = evaluate(vm, settings_object.realm(), source, |script| {
+        prepare_to_run_script(vm, settings_object);
+        let completion = vm.run_script(script, None);
+        clean_up_after_running_script(vm, settings_object);
+        completion
+    });
+    completion.unwrap_or_else(|thrown| panic!("the script of a test threw: {thrown:?}"))
+}
+
+/// StructuredSerializeWithTransfer, in the realm of the settings object, of what the first source text completes with,
+/// with the transfer list of the elements of the array that the second one completes with, each evaluated as by
+/// evaluate_without_throwing(). Writes the record that it creates to `out_record`, or returns false with what it threw
+/// pending.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_structured_serialize_with_transfer_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    value_source: LentUtf16String<'_>,
+    transfer_source: LentUtf16String<'_>,
+    out_record: &mut *mut c_void,
+) -> bool {
+    let vm = settings_object.vm();
+    let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
+    let value = evaluate_without_throwing(vm, &settings_object, &value_source.to_utf16_string());
+    let transfer = evaluate_without_throwing(vm, &settings_object, &transfer_source.to_utf16_string()).as_object();
+    let length = u32::try_from(length_of_array_like(vm, &transfer).must()).expect("the transfer list fits an array");
+    let transfer_list = MarkedVec::with_capacity(vm, length as usize);
+    for index in 0..length {
+        transfer_list.push(
+            transfer
+                .get_without_side_effects(vm, &PropertyKey::from(index))
+                .as_object(),
+        );
+    }
+    let cx = CallContext::new(vm, settings_object.realm());
+    let result = structured_serialize_with_transfer(&cx, value, &transfer_list.values());
+    completed_normally(
+        &cx,
+        result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
+    )
+}
+
+/// StructuredDeserializeWithTransfer of the record that C++ lends, in the realm of the settings object, which defines a
+/// property of the name on the global object of that realm whose value is a new array of [[TransferredValues]], and
+/// writes how many there are to `out_count`. Returns false with what it threw pending.
+///
+/// # Safety
+///
+/// `record` must be an HTML::SerializedTransferRecord that C++ lends.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_structured_deserialize_with_transfer_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    record: *mut c_void,
+    name: LentUtf16FlyString<'_>,
+    out_count: &mut usize,
+) -> bool {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    let cx = CallContext::new(vm, realm);
+    // SAFETY: Guaranteed by the caller.
+    let record = TransferRecord::from_cpp(vm, unsafe { SerializedTransferRecord::from_raw(record) });
+    let result = structured_deserialize_with_transfer(&cx, record);
+    TransferRecord::discard(record);
+    completed_normally(
+        &cx,
+        result.map(|deserialize_record| {
+            let values = MarkedVec::with_capacity(vm, deserialize_record.transferred_values.len());
+            for value in deserialize_record.transferred_values.values().iter() {
+                values.push(Value::from_object(*value));
+            }
+            *out_count = values.len();
+            let array = Array::create_from_list(vm, realm, &values);
+            define_global(vm, realm, &name, array.upcast::<Object>());
+        }),
+    )
 }
 
 /// Parses the source text as a classic script in the realm of the realm execution context, a cell from

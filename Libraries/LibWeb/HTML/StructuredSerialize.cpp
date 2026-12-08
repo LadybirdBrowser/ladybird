@@ -8,7 +8,6 @@
  */
 
 #include <AK/Debug.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
@@ -22,35 +21,7 @@ WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const& err
 
 // The algorithms of structured serialization, which Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize runs.
 extern "C" {
-bool web_rust_structured_serialize_with_transfer(void* realm, JSValue, JSObject* const* transfer_list, size_t count, SerializedTransferRecord** out_record);
-bool web_rust_structured_deserialize_with_transfer(void* target_realm, SerializedTransferRecord*, Vector<GC::Root<JS::Object>>* transferred_values, JSValue* out_deserialized);
 void web_rust_serializable_storage_registry(void* context, void (*append)(void*, u16 interface_name, ReadonlyBytes identifier));
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializewithtransfer
-WebIDL::ExceptionOr<SerializedTransferRecord> structured_serialize_with_transfer(JS::Realm& realm, JS::Value value, ReadonlySpan<GC::Ref<JS::Object>> transfer_list)
-{
-    Vector<JSObject*> transfer_list_abi;
-    transfer_list_abi.ensure_capacity(transfer_list.size());
-    for (auto const& transferable : transfer_list)
-        transfer_list_abi.unchecked_append(JS::HostABI::object_to_abi(transferable.ptr()));
-
-    // NB: Rust creates the record, and hands it over with the result.
-    SerializedTransferRecord* record = nullptr;
-    if (!web_rust_structured_serialize_with_transfer(&realm, JS::HostABI::value_to_abi(value), transfer_list_abi.data(), transfer_list_abi.size(), &record))
-        return WebIDL::PendingJavaScriptException {};
-    auto owned_record = adopt_own(*record);
-    return move(*owned_record);
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserializewithtransfer
-WebIDL::ExceptionOr<DeserializedTransferRecord> structured_deserialize_with_transfer(SerializedTransferRecord& serialize_with_transfer_result, JS::Realm& target_realm)
-{
-    Vector<GC::Root<JS::Object>> transferred_values;
-    JSValue deserialized {};
-    if (!web_rust_structured_deserialize_with_transfer(&target_realm, &serialize_with_transfer_result, &transferred_values, &deserialized))
-        return WebIDL::PendingJavaScriptException {};
-    return DeserializedTransferRecord { .deserialized = JS::HostABI::value_from_abi(deserialized), .transferred_values = move(transferred_values) };
 }
 
 Vector<SerializableRegistryEntry> serializable_storage_registry()
