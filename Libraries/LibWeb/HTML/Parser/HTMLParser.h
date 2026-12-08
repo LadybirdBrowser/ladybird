@@ -84,7 +84,6 @@ public:
     void run(StopAtInsertionPoint = StopAtInsertionPoint::No);
     void run(URL::URL const&, StopAtInsertionPoint = StopAtInsertionPoint::No);
     void run_until_completion(StopAtInsertionPoint = StopAtInsertionPoint::No);
-    void pop_all_open_elements();
 
     struct ParserlessCompletionToken {
         u64 parser_generation;
@@ -122,8 +121,6 @@ public:
     void update_insertion_point();
     void insert_input_at_insertion_point(Utf16View);
 
-    void append_to_input_stream(Utf16View);
-    void close_input_stream();
     bool is_input_stream_closed() const;
     // Inserts an explicit "EOF" character at the end of the input stream.
     void insert_eof();

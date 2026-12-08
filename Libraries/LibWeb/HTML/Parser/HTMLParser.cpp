@@ -110,7 +110,9 @@ extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const*, size_t);
 extern "C" bool ladybird_html_parser_parse_errors_enabled();
 extern "C" size_t ladybird_html_parser_document_node(void*);
 extern "C" size_t ladybird_html_parser_document_html_element(void*);
-extern "C" void ladybird_html_parser_set_document_quirks_mode(void*, RustFfiHtmlQuirksMode);
+// NB: Rust passes and takes its RustFfiHtmlQuirksMode, which has the values of DOM::QuirksMode.
+static_assert(to_underlying(DOM::QuirksMode::No) == 0 && to_underlying(DOM::QuirksMode::Limited) == 1 && to_underlying(DOM::QuirksMode::Yes) == 2);
+extern "C" void ladybird_html_parser_set_document_quirks_mode(void*, DOM::QuirksMode);
 extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(void*);
 extern "C" void ladybird_html_parser_add_missing_attribute(void*, size_t, size_t, RustFfiHtmlUtf16View);
 extern "C" u8 ladybird_html_parser_sanitizer_action(void*, size_t);
@@ -141,13 +143,10 @@ void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_inser
 void rust_html_parser_schedule_resume_check(HtmlParser const*);
 void rust_html_parser_run_resume_check(HtmlParser const*);
 void rust_html_parser_abort(HtmlParser const*, bool update_readiness);
-void rust_html_parser_pop_all_open_elements(HtmlParser const*);
 void rust_html_parser_discard_insertion_points(HtmlParser const*);
 bool rust_html_parser_is_insertion_point_defined(HtmlParser const*);
 void rust_html_parser_update_insertion_point(HtmlParser const*);
 void rust_html_parser_insert_input_at_insertion_point(HtmlParser const*, RustFfiHtmlUtf16View);
-void rust_html_parser_append_to_input_stream(HtmlParser const*, RustFfiHtmlUtf16View);
-void rust_html_parser_close_input_stream(HtmlParser const*);
 bool rust_html_parser_is_input_stream_closed(HtmlParser const*);
 void rust_html_parser_insert_eof(HtmlParser const*);
 void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HtmlParser const*);
@@ -262,16 +261,6 @@ void HTMLParser::insert_input_at_insertion_point(Utf16View input)
     Parser::rust_html_parser_insert_input_at_insertion_point(m_rust_parser, utf16_view_to_ffi(input));
 }
 
-void HTMLParser::append_to_input_stream(Utf16View input)
-{
-    Parser::rust_html_parser_append_to_input_stream(m_rust_parser, utf16_view_to_ffi(input));
-}
-
-void HTMLParser::close_input_stream()
-{
-    Parser::rust_html_parser_close_input_stream(m_rust_parser);
-}
-
 bool HTMLParser::is_input_stream_closed() const
 {
     return Parser::rust_html_parser_is_input_stream_closed(m_rust_parser);
@@ -285,11 +274,6 @@ void HTMLParser::insert_eof()
 void HTMLParser::switch_the_tokenizer_to_the_plaintext_state()
 {
     Parser::rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(m_rust_parser);
-}
-
-void HTMLParser::pop_all_open_elements()
-{
-    Parser::rust_html_parser_pop_all_open_elements(m_rust_parser);
 }
 
 bool HTMLParser::streaming_body_is_exhausted() const
@@ -1628,19 +1612,6 @@ static Optional<Utf16FlyString> attribute_namespace_from_html_parser_ffi(RustFfi
     VERIFY_NOT_REACHED();
 }
 
-static DOM::QuirksMode quirks_mode_from_html_parser_ffi(RustFfiHtmlQuirksMode mode)
-{
-    switch (mode) {
-    case RustFfiHtmlQuirksMode::No:
-        return DOM::QuirksMode::No;
-    case RustFfiHtmlQuirksMode::Limited:
-        return DOM::QuirksMode::Limited;
-    case RustFfiHtmlQuirksMode::Yes:
-        return DOM::QuirksMode::Yes;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static HTMLParser& parser_from_html_parser_ffi(void* parser)
 {
     VERIFY(parser);
@@ -1680,11 +1651,11 @@ extern "C" size_t ladybird_html_parser_document_html_element(void* parser)
     return reinterpret_cast<size_t>(html_element);
 }
 
-extern "C" void ladybird_html_parser_set_document_quirks_mode(void* parser, RustFfiHtmlQuirksMode mode)
+extern "C" void ladybird_html_parser_set_document_quirks_mode(void* parser, DOM::QuirksMode mode)
 {
     auto& document = parser_from_html_parser_ffi(parser).document();
     if (!document.parser_cannot_change_the_mode())
-        document.set_quirks_mode(quirks_mode_from_html_parser_ffi(mode));
+        document.set_quirks_mode(mode);
     CSS::prepare_non_author_stylesheets(document);
 }
 
