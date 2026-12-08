@@ -12,7 +12,6 @@
 namespace Media {
 
 class AudioDecoder;
-class AudioOutputFactory;
 class Demuxer;
 class FrameScanTimeline;
 class IncrementallyPopulatedStream;

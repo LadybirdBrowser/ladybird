@@ -7,25 +7,26 @@
 
 #![allow(clippy::needless_range_loop, clippy::manual_memcpy)]
 use std::cell::UnsafeCell;
-use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, Mutex};
 
+use ak::time::MonotonicTime;
+use libaudio_rust::output_session::OutputSession;
+use libaudio_rust::playback_group_id::PlaybackGroupId;
+use libaudio_rust::playback_stream::{self, OutputState, PlaybackStream, PlaybackStreamRequestCompletion};
+
 use super::audio_bus::AudioBus;
-use super::node_message::SharedCppObject;
 use super::render_graph::RenderGraph;
 use super::render_node::RenderContext;
-use crate::web_audio::control_message::{FfiSharedCppObject, clone_arc};
 use crate::web_audio::control_message_queue::ControlMessageQueue;
 use crate::web_audio::control_thread::{ControlThread, ControlThreadCell};
+use libcore_rust::core_event_loop::CoreEventLoop;
 
-unsafe extern "C" {
-    fn web_audio_output_open(factory: *mut c_void, renderer: *const c_void);
-    fn web_audio_output_resume(stream: *mut c_void);
-    fn web_audio_output_drain_and_suspend(stream: *mut c_void);
-    fn web_audio_output_discard_and_suspend(stream: *mut c_void);
-    fn web_audio_monotonic_now_nanoseconds() -> i64;
+const TARGET_LATENCY_MS: u32 = 100;
+
+fn ignore_completion() -> PlaybackStreamRequestCompletion {
+    Box::new(|_| {})
 }
 
 pub trait RealtimeAudioRendererClient {
@@ -94,8 +95,8 @@ pub struct RealtimeAudioRenderer {
     destination_node_id: u64,
     sample_rate: f32,
     quantum_size: usize,
-    audio_output_factory: SharedCppObject,
-    playback_stream: Mutex<Option<SharedCppObject>>,
+    output_session: Arc<OutputSession>,
+    playback_stream: Mutex<Option<Arc<dyn PlaybackStream>>>,
     control_thread: ControlThread,
     client: ControlThreadCell<Option<Rc<dyn RealtimeAudioRendererClient>>>,
     frames_rendered: AtomicU64,
@@ -115,14 +116,14 @@ impl RealtimeAudioRenderer {
         destination_node_id: u64,
         sample_rate: f32,
         quantum_size: usize,
-        audio_output_factory: SharedCppObject,
+        playback_group: PlaybackGroupId,
     ) -> Arc<Self> {
         Arc::new(Self {
             control_message_queue: queue,
             destination_node_id,
             sample_rate,
             quantum_size,
-            audio_output_factory,
+            output_session: OutputSession::create(CoreEventLoop::current(), playback_group),
             playback_stream: Mutex::new(None),
             control_thread: ControlThread::current(),
             client: ControlThreadCell::new(None),
@@ -157,12 +158,35 @@ impl RealtimeAudioRenderer {
 
         // The stream is created in a suspended state so the device configuration can be recorded before the first data
         // request callback runs on the audio thread.
-        unsafe { web_audio_output_open(self.audio_output_factory.pointer, Arc::as_ptr(self).cast()) };
+        let filling_renderer = Arc::clone(self);
+        let opening_renderer = Arc::clone(self);
+        playback_stream::create(
+            OutputState::Suspended,
+            TARGET_LATENCY_MS,
+            Arc::clone(&self.output_session),
+            Box::new(move |buffer, buffer_starts_playing_at| {
+                // SAFETY: The stream calls this on one thread at a time, the only one that uses the render state.
+                unsafe { filling_renderer.fill_output_buffer(buffer, buffer_starts_playing_at.nanoseconds()) }
+            }),
+            Box::new(move |stream| {
+                let Ok(stream) = stream else {
+                    return;
+                };
+                let lost_renderer = Arc::clone(&opening_renderer);
+                stream.set_on_output_lost(Some(Box::new(move || lost_renderer.output_lost())));
+                let specification = stream.sample_specification();
+                opening_renderer.set_playback_stream(
+                    stream,
+                    usize::from(specification.channel_count()),
+                    specification.sample_rate(),
+                );
+            }),
+        );
     }
 
-    fn set_playback_stream(self: &Arc<Self>, stream: SharedCppObject, channel_count: usize, sample_rate: u32) {
+    fn set_playback_stream(self: &Arc<Self>, stream: Arc<dyn PlaybackStream>, channel_count: usize, sample_rate: u32) {
         if self.shutting_down.load(Ordering::SeqCst) {
-            unsafe { web_audio_output_discard_and_suspend(stream.pointer) };
+            stream.discard_buffer_and_suspend(ignore_completion());
             return;
         }
         let state = unsafe { &mut *self.state.get() };
@@ -177,13 +201,13 @@ impl RealtimeAudioRenderer {
         // When the device sample rate differs from the context's, the rendered audio is resampled by advancing
         // through the rendered frames at this rate.
         state.playhead_step = f64::from(self.sample_rate) / f64::from(sample_rate);
-        *self.playback_stream.lock().unwrap() = Some(stream.clone());
+        *self.playback_stream.lock().unwrap() = Some(Arc::clone(&stream));
         if !self.suspended.load(Ordering::SeqCst) {
-            unsafe { web_audio_output_resume(stream.pointer) };
+            stream.resume(ignore_completion());
         }
     }
 
-    fn playback_stream(&self) -> Option<SharedCppObject> {
+    fn playback_stream(&self) -> Option<Arc<dyn PlaybackStream>> {
         self.playback_stream.lock().unwrap().clone()
     }
 
@@ -199,14 +223,14 @@ impl RealtimeAudioRenderer {
     pub fn resume(&self) {
         self.suspended.store(false, Ordering::SeqCst);
         if let Some(stream) = self.playback_stream() {
-            unsafe { web_audio_output_resume(stream.pointer) };
+            stream.resume(ignore_completion());
         }
     }
 
     pub fn suspend(&self) {
         self.suspended.store(true, Ordering::SeqCst);
         if let Some(stream) = self.playback_stream() {
-            unsafe { web_audio_output_drain_and_suspend(stream.pointer) };
+            stream.drain_buffer_and_suspend(ignore_completion());
         }
     }
 
@@ -214,7 +238,7 @@ impl RealtimeAudioRenderer {
         self.shutting_down.store(true, Ordering::SeqCst);
         let stream = self.playback_stream.lock().unwrap().take();
         if let Some(stream) = stream {
-            unsafe { web_audio_output_discard_and_suspend(stream.pointer) };
+            stream.discard_buffer_and_suspend(ignore_completion());
         }
     }
 
@@ -224,7 +248,7 @@ impl RealtimeAudioRenderer {
 
     /// The amount of audio the output device has played so far, in seconds.
     pub fn output_time_played(&self) -> f64 {
-        let now_nanoseconds = unsafe { web_audio_monotonic_now_nanoseconds() };
+        let now_nanoseconds = MonotonicTime::now().nanoseconds();
         let maybe_anchor = self.output_anchor.read();
         let device_sample_rate = self.device_sample_rate.load(Ordering::Relaxed);
         if maybe_anchor.is_none() || device_sample_rate == 0 {
@@ -322,41 +346,4 @@ impl RealtimeAudioRenderer {
             });
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_audio_realtime_renderer_retain(renderer: *const RealtimeAudioRenderer) {
-    unsafe { Arc::increment_strong_count(renderer) };
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_audio_realtime_renderer_release(renderer: *const RealtimeAudioRenderer) {
-    unsafe { Arc::decrement_strong_count(renderer) };
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_audio_realtime_renderer_fill(
-    renderer: *const RealtimeAudioRenderer,
-    output: ak::SpanMut<'_, f32>,
-    plays_at_nanoseconds: i64,
-) -> usize {
-    let renderer = unsafe { clone_arc(renderer) };
-    unsafe { renderer.fill_output_buffer(output.into_slice(), plays_at_nanoseconds) }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_audio_realtime_renderer_output_opened(
-    renderer: *const RealtimeAudioRenderer,
-    stream: FfiSharedCppObject,
-    channel_count: usize,
-    sample_rate: u32,
-) {
-    let renderer = unsafe { clone_arc(renderer) };
-    let stream = unsafe { stream.acquire() }.expect("an opened output has a stream");
-    renderer.set_playback_stream(stream, channel_count, sample_rate);
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_audio_realtime_renderer_output_lost(renderer: *const RealtimeAudioRenderer) {
-    unsafe { clone_arc(renderer) }.output_lost();
 }

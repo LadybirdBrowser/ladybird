@@ -67,7 +67,7 @@ public:
     virtual void request_frame_for(DOM::Document const&) override;
 
     virtual bool is_headless() const override { return m_host_page->client().is_headless(); }
-    virtual NonnullRefPtr<Media::AudioOutputFactory> create_audio_output_factory() override;
+    virtual Audio::PlaybackGroupId audio_context_playback_group() override;
     virtual MediaClient::OwnedRemotePlaybackManager create_media_playback_manager(MediaClient::PlaybackMode) override;
     virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager const&) override;
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Audio::RecordStream>>> create_audio_record_stream(StringView device_id, Function<void(ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime captured_at)>) override;

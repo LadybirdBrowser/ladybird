@@ -19,7 +19,9 @@ encoding_rs = "0.8.44"
 foldhash = "0.2"
 hashbrown = "0.17.1"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libaudio_rust = { path = "../../LibAudio/Rust" }
 libcompositing_rust = { path = "../../LibCompositing/Rust" }
+libcore_rust = { path = "../../LibCore/Rust" }
 libcompress_rust = { path = "../../LibCompress/Rust" }
 libgc_api = { path = "../../LibGC/RustAPI" }
 libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
