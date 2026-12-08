@@ -16,7 +16,7 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderEr
 pub struct WSOLATimeStretcher {
     sample_specification: SampleSpecification,
 
-    algorithm: Box<WSOLAAlgorithm>,
+    algorithm: WSOLAAlgorithm,
 
     rate: f32,
 
@@ -38,7 +38,7 @@ impl WSOLATimeStretcher {
 
         Ok(Box::new(Self {
             sample_specification,
-            algorithm: Box::new(WSOLAAlgorithm::new(sample_specification)),
+            algorithm: WSOLAAlgorithm::new(sample_specification),
             rate: 1.0f32,
             first_input_frame_after_flush: 0,
             next_output_frame_index: 0,
