@@ -74,7 +74,7 @@ Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> decode_first_frame(Strin
     MUST(demuxer->create_context_for_track(track));
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(track));
-    auto decoder = TRY(create_decoder(Media::parsed_codec_for_coded_frame(first_sample, track.parsed_codec()), first_sample));
+    auto decoder = TRY(create_decoder(Media::parsed_codec_for_coded_frame(first_sample, Media::ParsedCodec { first_sample.codec_id() }), first_sample));
 
     TRY(decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output));
     while (true) {
