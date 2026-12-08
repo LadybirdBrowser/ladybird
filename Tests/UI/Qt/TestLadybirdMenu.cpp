@@ -87,7 +87,8 @@ static Vector<QAction*> recent_history_actions(QMenu& menu)
 {
     Vector<QAction*> actions;
     for (auto* action : menu.actions()) {
-        if (!action->isSeparator() && action->text() != QStringLiteral("Back") && action->text() != QStringLiteral("Forward"))
+        if (!action->isSeparator() && action->text() != QStringLiteral("Back") && action->text() != QStringLiteral("Forward")
+            && action->text() != QStringLiteral("Home"))
             actions.append(action);
     }
     return actions;
@@ -106,7 +107,8 @@ TEST_CASE(history_menu_keeps_its_entries_when_they_are_unchanged)
     QMenu menu;
     QAction back(QStringLiteral("Back"), &menu);
     QAction forward(QStringLiteral("Forward"), &menu);
-    Ladybird::add_history_navigation_actions(menu, back, forward);
+    QAction home(QStringLiteral("Home"), &menu);
+    Ladybird::add_history_navigation_actions(menu, back, forward, home);
 
     QObject first_view;
     Vector<String> navigations;
@@ -191,7 +193,8 @@ TEST_CASE(history_menu_shows_ampersands_in_titles)
     QMenu menu;
     QAction back(QStringLiteral("Back"), &menu);
     QAction forward(QStringLiteral("Forward"), &menu);
-    Ladybird::add_history_navigation_actions(menu, back, forward);
+    QAction home(QStringLiteral("Home"), &menu);
+    Ladybird::add_history_navigation_actions(menu, back, forward, home);
 
     QObject view;
     Vector<WebView::HistoryEntry> entries { history_entry("https://example.com/"sv, "Q&A"sv) };

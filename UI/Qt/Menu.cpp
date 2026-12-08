@@ -223,11 +223,12 @@ static void show_history_entry_in_action(QAction& action, QMenu& menu, QObject& 
 }
 
 // NB: Back and Forward stay in the History menu at all times, so their shortcuts work before the menu is first shown.
-void add_history_navigation_actions(QMenu& menu, QAction& back, QAction& forward)
+void add_history_navigation_actions(QMenu& menu, QAction& back, QAction& forward, QAction& home)
 {
     auto* first = menu.actions().isEmpty() ? nullptr : menu.actions().first();
     menu.insertAction(first, &back);
     menu.insertAction(first, &forward);
+    menu.insertAction(first, &home);
     menu.insertSeparator(first)->setProperty(HISTORY_NAVIGATION_SEPARATOR_PROPERTY, true);
 }
 
@@ -306,7 +307,7 @@ void update_history_menu(QMenu& menu, QObject* context, Vector<WebView::HistoryE
         return;
     }
 
-    // NB: The recent entries go after Back, Forward and the separator below them.
+    // NB: The recent entries go after Back, Forward, Home and the separator below them.
     QAction* insertion_point = nullptr;
     auto actions = menu.actions();
     for (qsizetype i = 0; i < actions.size(); ++i) {

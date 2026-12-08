@@ -1252,7 +1252,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         });
     }
 
-    // NB: The application's reload actions own the shortcuts, so the window and its View menu share one action for each.
+    // NB: The application's home and reload actions own the shortcuts, so the window and its View menu share one action for each.
     //     The window also stays shown while a page is full screen, which the toolbar doesn't.
     m_reload_action = new QAction(application.reload_action()->text(), this);
     QObject::connect(m_reload_action, &QAction::triggered, application.reload_action(), &QAction::trigger);
@@ -1312,12 +1312,9 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     };
     navigation_button_layout->addWidget(m_reload_button);
 
-    m_home_action = new QAction("Home", this);
+    m_home_action = new QAction(application.navigate_home_action()->text(), this);
     m_home_action->setToolTip("Go to the new tab page");
-    QObject::connect(m_home_action, &QAction::triggered, this, [this] {
-        if (m_tab)
-            m_tab->navigate(Application::settings().new_tab_page_url());
-    });
+    QObject::connect(m_home_action, &QAction::triggered, application.navigate_home_action(), &QAction::trigger);
     m_home_button = create_toolbar_button(*navigation_button_cluster, *m_home_action);
     navigation_button_layout->addWidget(m_home_button);
     update_home_button();
