@@ -1,5 +1,4 @@
 set(SOURCES
-    AudioDiscardIntervals.cpp
     Codecs/AudioPacketDurationParser.cpp
     Codecs/FLAC.cpp
     Codecs/Opus.cpp
@@ -30,12 +29,9 @@ set(SOURCES
     Containers/Ogg/Reader.cpp
     Containers/WAV/Reader.cpp
     Containers/WAV/WAVDemuxer.cpp
-    DecoderRegistrations.cpp
-    DecoderRegistrationsFFI.cpp
     DemuxerRegistry.cpp
     DemuxerScanState.cpp
     IncrementallyPopulatedStream.cpp
-    I420Picture.cpp
     MediaSourceExtensions/ISOBMFFByteStreamParser.cpp
     MediaSourceExtensions/WebMByteStreamParser.cpp
     MediaSupport.cpp
@@ -44,54 +40,7 @@ set(SOURCES
     Track.cpp
 )
 
-if (APPLE)
-    list(APPEND SOURCES
-        AudioToolbox/AudioToolboxAudioDecoder.cpp
-    )
-endif()
-
-if (WIN32)
-    list(APPEND SOURCES
-        WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.cpp
-    )
-endif()
-
 ladybird_lib(LibMedia media EXPLICIT_SYMBOL_EXPORT)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmedia_rust)
 target_link_libraries(LibMedia PRIVATE LibCore LibCrypto LibIPC LibGfx LibThreading LibUnicode)
 target_link_libraries(LibMedia PUBLIC LibAudio LibMediaCodecs)
-
-if (APPLE)
-    target_link_libraries(LibMedia PRIVATE "-framework AudioToolbox")
-endif()
-
-if (WIN32)
-    target_link_libraries(LibMedia PRIVATE mfplat mfuuid)
-endif()
-
-target_sources(LibMedia PRIVATE
-        FFmpeg/FFmpegAudioConverter.cpp
-        FFmpeg/FFmpegAudioConverterFFI.cpp
-        FFmpeg/FFmpegAudioDecoder.cpp
-        FFmpeg/FFmpegAudioEncoder.cpp
-        FFmpeg/FFmpegChannelLayout.cpp
-        FFmpeg/FFmpegVideoEncoder.cpp
-)
-
-if (LINUX AND NOT ANDROID)
-    # LibMediaCodecs loads the bundled FFmpeg, and every call goes through its functions.
-    ladybird_use_bundled_ffmpeg_headers(LibMedia)
-elseif (NOT ANDROID)
-    target_link_libraries(LibMedia PRIVATE PkgConfig::AVCODEC PkgConfig::AVUTIL PkgConfig::LIBSWRESAMPLE)
-else()
-    target_include_directories(LibMedia PRIVATE ${FFMPEG_INCLUDE_DIRS})
-    target_link_directories(LibMedia PRIVATE ${FFMPEG_LIBRARY_DIRS})
-    target_link_libraries(LibMedia PRIVATE ${FFMPEG_LIBRARIES})
-endif()
-
-if (LINUX)
-    target_sources(LibMedia PRIVATE
-        FFmpeg/SystemFFmpegDecoders.cpp
-    )
-    target_link_libraries(LibMedia PRIVATE ${CMAKE_DL_LIBS})
-endif()

@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DecoderRegistrations.h>
-#include <LibMedia/DecoderRegistrationsFFI.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/DecoderRegistrationsFFI.h>
 
 LadybirdMediaVideoDecoderRegistrations ladybird_media_ffmpeg_video_decoders()
 {

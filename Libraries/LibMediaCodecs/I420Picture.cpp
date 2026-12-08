@@ -5,7 +5,7 @@
  */
 
 #include <AK/Checked.h>
-#include <LibMedia/I420Picture.h>
+#include <LibMediaCodecs/I420Picture.h>
 
 namespace Media {
 

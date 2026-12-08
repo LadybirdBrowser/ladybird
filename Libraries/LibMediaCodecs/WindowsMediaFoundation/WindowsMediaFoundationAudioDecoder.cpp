@@ -10,11 +10,11 @@
 #include <AK/NumericLimits.h>
 #include <AK/ScopeGuard.h>
 #include <LibAudio/WindowsChannelMask.h>
-#include <LibMedia/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/Codecs/AAC.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundation.h>
+#include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 
 namespace Media::WindowsMediaFoundation {
 

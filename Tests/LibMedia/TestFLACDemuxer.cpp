@@ -9,9 +9,9 @@
 #include <LibCore/File.h>
 #include <LibCore/Timer.h>
 #include <LibMedia/Containers/FLAC/FLACDemuxer.h>
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>

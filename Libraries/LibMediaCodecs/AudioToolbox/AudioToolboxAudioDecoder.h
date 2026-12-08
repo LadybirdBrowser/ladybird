@@ -12,16 +12,16 @@
 #include <AK/OwnPtr.h>
 #include <AK/Time.h>
 #include <LibAudio/SampleSpecification.h>
-#include <LibMedia/AudioDiscardIntervals.h>
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/AudioDecoder.h>
+#include <LibMediaCodecs/AudioDiscardIntervals.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
+#include <LibMediaCodecs/Export.h>
 
 namespace Media::AudioToolbox {
 
-class MEDIA_API AudioToolboxAudioDecoder final : public AudioDecoder {
+class MEDIACODECS_API AudioToolboxAudioDecoder final : public AudioDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 

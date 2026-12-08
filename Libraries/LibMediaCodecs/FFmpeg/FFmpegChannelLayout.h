@@ -8,7 +8,7 @@
 
 #include <AK/Error.h>
 #include <LibAudio/ChannelMap.h>
-#include <LibMedia/Export.h>
+#include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 
 extern "C" {
@@ -17,7 +17,7 @@ extern "C" {
 
 namespace Media::FFmpeg {
 
-class MEDIA_API FFmpegChannelLayout {
+class MEDIACODECS_API FFmpegChannelLayout {
     AK_MAKE_NONCOPYABLE(FFmpegChannelLayout);
 
 public:

@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
-#include <LibMedia/FFmpeg/SystemFFmpegDecoders.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
+#include <LibMediaCodecs/FFmpeg/SystemFFmpegDecoders.h>
 
 namespace Media::FFmpeg {
 

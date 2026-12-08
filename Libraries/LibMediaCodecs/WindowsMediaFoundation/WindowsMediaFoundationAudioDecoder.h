@@ -12,12 +12,12 @@
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibAudio/SampleSpecification.h>
-#include <LibMedia/AudioDiscardIntervals.h>
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/AudioDecoder.h>
+#include <LibMediaCodecs/AudioDiscardIntervals.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
+#include <LibMediaCodecs/Export.h>
 
 struct IMFSample;
 
@@ -25,7 +25,7 @@ namespace Media::WindowsMediaFoundation {
 
 // Decodes the audio codecs we cannot ship decoders for through the ones Windows provides as Media Foundation
 // transforms.
-class MEDIA_API WindowsMediaFoundationAudioDecoder final : public AudioDecoder {
+class MEDIACODECS_API WindowsMediaFoundationAudioDecoder final : public AudioDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 

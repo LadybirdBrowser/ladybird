@@ -1,6 +1,7 @@
 set(SOURCES
     AlphaVideoDecoders.cpp
     AudioDecoderRegistry.cpp
+    AudioDiscardIntervals.cpp
     CodecParameters.cpp
     Codecs/AAC.cpp
     Codecs/AV1.cpp
@@ -20,13 +21,22 @@ set(SOURCES
     DecoderCapabilities.cpp
     DecoderError.cpp
     DecoderFFI.cpp
+    DecoderRegistrations.cpp
+    DecoderRegistrationsFFI.cpp
+    FFmpeg/FFmpegAudioConverter.cpp
+    FFmpeg/FFmpegAudioConverterFFI.cpp
+    FFmpeg/FFmpegAudioDecoder.cpp
+    FFmpeg/FFmpegAudioEncoder.cpp
+    FFmpeg/FFmpegChannelLayout.cpp
     FFmpeg/FFmpegFunctions.cpp
     FFmpeg/FFmpegHelpers.cpp
     FFmpeg/FFmpegVideoDecoder.cpp
+    FFmpeg/FFmpegVideoEncoder.cpp
     FFmpeg/MallocTuning.cpp
     FFmpeg/VideoFramesAwaitingOutput.cpp
     GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
+    I420Picture.cpp
     NonReferenceFrameDetector.cpp
     PairedVideoDecoders.cpp
     RawYUVVideoDecoder.cpp
@@ -41,11 +51,17 @@ set(SOURCES
 )
 
 if (LINUX)
-    list(APPEND SOURCES FFmpeg/SystemFFmpeg.cpp)
+    list(APPEND SOURCES
+        FFmpeg/SystemFFmpeg.cpp
+        FFmpeg/SystemFFmpegDecoders.cpp
+    )
 endif()
 
 if (APPLE)
-    list(APPEND SOURCES VideoToolbox/VideoToolboxVideoDecoder.mm)
+    list(APPEND SOURCES
+        AudioToolbox/AudioToolboxAudioDecoder.cpp
+        VideoToolbox/VideoToolboxVideoDecoder.mm
+    )
 endif()
 
 if (WIN32)
@@ -54,6 +70,7 @@ if (WIN32)
         FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsMediaFoundation.cpp
+        WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.cpp
         WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
     )
 endif()
@@ -140,7 +157,7 @@ if (LINUX)
 endif()
 
 if (APPLE)
-    target_link_libraries(LibMediaCodecs PRIVATE "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo")
+    target_link_libraries(LibMediaCodecs PRIVATE "-framework AudioToolbox" "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 
 if (WIN32)

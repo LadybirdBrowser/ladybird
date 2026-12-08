@@ -10,7 +10,7 @@
 #include <AK/RefCounted.h>
 #include <AK/Vector.h>
 #include <LibGC/Weak.h>
-#include <LibMedia/I420Picture.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::MediaCapture {

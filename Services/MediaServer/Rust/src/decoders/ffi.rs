@@ -34,8 +34,8 @@ use std::mem::{ManuallyDrop, MaybeUninit, offset_of};
 use std::ptr::NonNull;
 use std::sync::{Arc, OnceLock};
 
-// The structures and functions of LibMediaCodecs/DecoderFFI.h, LibMedia/DecoderRegistrationsFFI.h and
-// LibMedia/FFmpeg/FFmpegAudioConverterFFI.h.
+// The structures and functions of LibMediaCodecs/DecoderFFI.h, LibMediaCodecs/DecoderRegistrationsFFI.h and
+// LibMediaCodecs/FFmpeg/FFmpegAudioConverterFFI.h.
 
 type ReceiveBytes = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
 
