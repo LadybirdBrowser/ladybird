@@ -1,1 +1,3 @@
-codec without a MIME type: no exception
+active read
+maxBitrate read
+codec without a MIME type: TypeError
