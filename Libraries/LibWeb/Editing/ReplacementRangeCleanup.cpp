@@ -62,11 +62,11 @@ static Optional<u16> adjacent_text_character(DOM::Text const& text, size_t offse
     if (!search_forward && offset > 0)
         return text.data().code_unit_at(offset - 1);
 
-    auto block = block_node_of_node(const_cast<DOM::Text&>(text));
+    GC::Ptr<DOM::Node> block = DOM::RustFFI::rust_editing_block_node_of_node(&text);
     for (auto* node = search_forward ? text.next_in_pre_order(block.ptr()) : text.previous_in_pre_order();
         node && node != block.ptr(); node = search_forward ? node->next_in_pre_order(block.ptr()) : node->previous_in_pre_order()) {
         if (is<HTML::HTMLBRElement>(*node) || is<HTML::HTMLImageElement>(*node)
-            || (is_prohibited_paragraph_child(const_cast<DOM::Node&>(*node)) && node != block.ptr()))
+            || (DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(node) && node != block.ptr()))
             return {};
         auto* adjacent_text = as_if<DOM::Text>(*node);
         if (!adjacent_text || adjacent_text->data().is_empty())
@@ -117,13 +117,13 @@ static void coalesce_normalized_whitespace_in_integrated_end_paragraph(InsertedC
 {
     if (!inserted_content.end_paragraph_was_integrated())
         return;
-    auto integrated_end_block = block_node_of_node(*inserted_content.end_boundary().node);
+    GC::Ptr<DOM::Node> integrated_end_block = DOM::RustFFI::rust_editing_block_node_of_node(&*inserted_content.end_boundary().node);
 
     // INTEROP: Integrating the final pasted paragraph removes a redundant whitespace wrapper in Blink and WebKit.
     //          Coalesce only that newly exposed seam; unrelated clipboard whitespace remains split.
     TextNodeCoalescer coalescer { inserted_content.endpoints() };
     for (auto& text : normalized_whitespace) {
-        if (!text->parent() || block_node_of_node(*text) != integrated_end_block)
+        if (!text->parent() || integrated_end_block.ptr() != DOM::RustFFI::rust_editing_block_node_of_node(&*text))
             continue;
         // Chromium keeps normalized clipboard whitespace as a separate replacement endpoint after a noninitial text
         // run in a complex paragraph. Its node identity is observable through Selection even though coalescing would
@@ -173,7 +173,7 @@ static void merge_text_nodes_at_start_of_inserted_content(InsertedContent& inser
     if (auto* next_text = as_if<DOM::Text>(start_text->next_sibling())) {
         auto* following_atomic_content = next_text->next_sibling();
         bool atomic_run_has_following_inserted_text = false;
-        if (following_atomic_content && editing_ignores_content(*following_atomic_content)) {
+        if (following_atomic_content && DOM::RustFFI::rust_editing_ignores_content(&*following_atomic_content)) {
             for (auto& text : inserted_content.text_nodes()) {
                 if (following_atomic_content->is_before(text)
                     && any_of(text->data().utf16_view(), [](u16 code_unit) { return !is_ascii_space(code_unit) && code_unit != 0xa0; })) {
@@ -185,7 +185,7 @@ static void merge_text_nodes_at_start_of_inserted_content(InsertedContent& inser
         auto next_text_is_protected_inserted_whitespace = inserted_content.contains(*next_text)
             && inserted_content.replacement_topology() == InsertedContent::ReplacementTopology::Inline
             && all_of(next_text->data().utf16_view(), [](u16 code_unit) { return is_ascii_space(code_unit) || code_unit == 0xa0; })
-            && following_atomic_content && editing_ignores_content(*following_atomic_content)
+            && following_atomic_content && DOM::RustFFI::rust_editing_ignores_content(&*following_atomic_content)
             && !atomic_run_has_following_inserted_text && inserted_content.insertion_was_inside_paragraph()
             && !inserted_content.insertion_was_after_whitespace();
         if (!next_text_is_protected_inserted_whitespace)
@@ -223,7 +223,7 @@ static void remove_empty_modifiable_containers(InsertedContent const& inserted_c
     for (auto& inserted_node : inserted_content.nodes()) {
         inserted_node->for_each_in_inclusive_subtree([&](GC::Ref<DOM::Node> node) {
             auto* element = as_if<DOM::Element>(*node);
-            if (element && !element->has_children() && is_modifiable_element(*element))
+            if (element && !element->has_children() && DOM::RustFFI::rust_editing_is_modifiable_element(&*element))
                 empty_containers.append(*element);
             return TraversalDecision::Continue;
         });
@@ -246,7 +246,7 @@ static void move_end_past_empty_terminal_container(InsertedContent& inserted_con
     auto end = inserted_content.end_boundary();
     if (caret.node != end.node || caret.offset != end.offset || caret.offset != 0
         || !is<DOM::Element>(*caret.node) || is<HTML::HTMLLIElement>(*caret.node)
-        || is_non_list_single_line_container(*caret.node) || has_visible_children(*caret.node))
+        || DOM::RustFFI::rust_editing_is_non_list_single_line_container(&*caret.node) || DOM::RustFFI::rust_editing_has_visible_children(&*caret.node))
         return;
 
     // INTEROP: Blink exposes the next visible position when replacement ends in an empty transport container. Empty

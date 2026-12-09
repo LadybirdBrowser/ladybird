@@ -23,15 +23,20 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
-use crate::css::css_enums::white_space_collapse;
+use crate::css::css_enums::{keyword, white_space_collapse};
 use crate::css::css_pixels::CssPixels;
+use crate::css::property_metadata::property_id;
 use crate::dom::editability;
 use crate::dom::hooks::{self, TextSegmenterGranularity};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
-use crate::dom::strings::{units_equal_ascii, units_slice};
+use crate::dom::strings::units_slice;
+use crate::editing::algorithms::{
+    child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
+    previous_in_pre_order, resolved_keyword,
+};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::kind_is_replaced_box;
 use crate::layout::query::inline_cursor::LineEdge;
@@ -307,116 +312,6 @@ fn grapheme_boundary_without_segmenter(
         }
     }
     Err(())
-}
-
-fn is_text(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::Text)
-}
-
-fn is_br(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLBRElement)
-}
-
-fn child_at_index(node: NodeRef, index: usize) -> Option<NodeRef> {
-    core::iter::successors(node.first_child(), |child| child.next_sibling()).nth(index)
-}
-
-/// The node after `node` in tree order, within the inclusive descendants of `stay_within` where one is given.
-fn next_in_pre_order(node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
-    if let Some(first_child) = node.first_child() {
-        return Some(first_child);
-    }
-    let mut current = node;
-    loop {
-        if Some(current) == stay_within {
-            return None;
-        }
-        if let Some(next_sibling) = current.next_sibling() {
-            return Some(next_sibling);
-        }
-        current = current.parent()?;
-    }
-}
-
-/// The node before `node` in tree order.
-fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
-    let Some(mut current) = node.previous_sibling() else {
-        return node.parent();
-    };
-    while let Some(last_child) = current.last_child() {
-        current = last_child;
-    }
-    Some(current)
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
-fn is_prohibited_paragraph_child(node: NodeRef) -> bool {
-    // A prohibited paragraph child is an HTML element whose local name is a prohibited paragraph child name.
-    if !node.class_id().is_a(NodeClassId::HTMLElement) {
-        return false;
-    }
-    let name = node
-        .element_core()
-        .expect("an HTML element is an element")
-        .qualified_name()
-        .parts();
-    let local_name = name.local_name().units();
-    // https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child-name
-    // A prohibited paragraph child name is "address", "article", "aside", "blockquote", "caption", "center", "col",
-    // "colgroup", "dd", "details", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
-    // "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "listing", "menu", "nav", "ol", "p",
-    // "plaintext", "pre", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul", or "xmp".
-    [
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "caption",
-        "center",
-        "col",
-        "colgroup",
-        "dd",
-        "details",
-        "dir",
-        "div",
-        "dl",
-        "dt",
-        "fieldset",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "header",
-        "hgroup",
-        "hr",
-        "li",
-        "listing",
-        "menu",
-        "nav",
-        "ol",
-        "p",
-        "plaintext",
-        "pre",
-        "section",
-        "summary",
-        "table",
-        "tbody",
-        "td",
-        "tfoot",
-        "th",
-        "thead",
-        "tr",
-        "ul",
-        "xmp",
-    ]
-    .iter()
-    .any(|candidate| units_equal_ascii(local_name, candidate))
 }
 
 /// The state of one caret navigation over a document whose layout `host` holds, which reads the layout in `read`.
@@ -1513,7 +1408,14 @@ impl<'m> Navigator<'_, 'm> {
                     | white_space_collapse::PRESERVE_BREAKS
                     | white_space_collapse::BREAK_SPACES
             ),
-            None => hooks::unstyled_element_preserves_newlines(self.main_thread, element),
+            None => resolved_keyword(self.main_thread, element, property_id::WHITE_SPACE_COLLAPSE).is_some_and(
+                |white_space_collapse| {
+                    matches!(
+                        white_space_collapse,
+                        keyword::PRESERVE | keyword::PRESERVE_BREAKS | keyword::BREAK_SPACES
+                    )
+                },
+            ),
         }
     }
 
@@ -1608,7 +1510,7 @@ impl<'m> Navigator<'_, 'm> {
             .and_then(|_| node.read(self.main_thread()).as_element()?.installed_style())
             .map(|style| style.computed_values().display());
         let Some(display) = display else {
-            return hooks::unstyled_element_is_block_node(self.main_thread, node);
+            return is_block_display(hooks::resolved_display(self.main_thread, node));
         };
         !(display.is_inline_outside()
             && (display.is_flow_inside() || display.is_flow_root_inside() || display.is_table_inside()))

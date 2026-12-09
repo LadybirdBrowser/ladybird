@@ -4030,15 +4030,25 @@ public:
         return as<Document>(*document).style_computer().node_for_style_node(CSS::StyleNodeID { style_node }).ptr();
     }
 
-    static bool unstyled_element_is_block_node(Node* element)
+    static RustFFI::ResolvedDisplay resolved_display(Node* element)
     {
-        return Editing::is_block_node(*element);
+        auto display = Editing::resolved_display(*element);
+        if (!display.has_value())
+            return {};
+        return {
+            .has_value = true,
+            .is_none = display->is_none(),
+            .is_inline_outside = display->is_inline_outside(),
+            .is_flow_inside = display->is_flow_inside(),
+            .is_flow_root_inside = display->is_flow_root_inside(),
+            .is_table_inside = display->is_table_inside(),
+        };
     }
 
-    static bool unstyled_element_preserves_newlines(Node* element)
+    static u16 resolved_keyword(Node* element, u16 property)
     {
-        auto white_space = Editing::resolved_keyword(*element, CSS::PropertyID::WhiteSpaceCollapse);
-        return white_space.has_value() && first_is_one_of(*white_space, CSS::Keyword::Preserve, CSS::Keyword::PreserveBreaks, CSS::Keyword::BreakSpaces);
+        auto keyword = Editing::resolved_keyword(*element, static_cast<CSS::PropertyID>(property));
+        return keyword.has_value() ? to_underlying(*keyword) : NumericLimits<u16>::max();
     }
 
     static void fire_an_untrusted_synthetic_click_event(Node* element)
@@ -4910,8 +4920,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
         .node_for_style_node = RustDOMHooks::node_for_style_node,
-        .unstyled_element_is_block_node = RustDOMHooks::unstyled_element_is_block_node,
-        .unstyled_element_preserves_newlines = RustDOMHooks::unstyled_element_preserves_newlines,
+        .resolved_display = RustDOMHooks::resolved_display,
+        .resolved_keyword = RustDOMHooks::resolved_keyword,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,

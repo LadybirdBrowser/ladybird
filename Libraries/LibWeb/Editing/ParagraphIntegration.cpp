@@ -52,8 +52,8 @@ static bool can_merge_paragraphs(VisiblePosition const& source, VisiblePosition 
 {
     auto source_position = source.deep_equivalent();
     auto destination_position = destination.deep_equivalent();
-    auto source_block = block_node_of_node(source_position.node);
-    auto destination_block = block_node_of_node(destination_position.node);
+    GC::Ptr<DOM::Node> source_block = DOM::RustFFI::rust_editing_block_node_of_node(&*source_position.node);
+    GC::Ptr<DOM::Node> destination_block = DOM::RustFFI::rust_editing_block_node_of_node(&*destination_position.node);
     if (!source_block || !destination_block)
         return false;
 
@@ -103,9 +103,9 @@ bool ParagraphIntegration::should_merge_start() const
     if (is<HTML::HTMLBRElement>(*start.deep_equivalent().node))
         return false;
 
-    auto source_block = block_node_of_node(start.deep_equivalent().node);
-    if (source_block && start.deep_equivalent().node == source_block && is_non_list_single_line_container(*source_block)
-        && !has_visible_children(*source_block)) {
+    GC::Ptr<DOM::Node> source_block = DOM::RustFFI::rust_editing_block_node_of_node(&*start.deep_equivalent().node);
+    if (source_block && start.deep_equivalent().node == source_block && DOM::RustFFI::rust_editing_is_non_list_single_line_container(&*source_block)
+        && !DOM::RustFFI::rust_editing_has_visible_children(&*source_block)) {
         // INTEROP: A boundary-only clipboard paragraph may be represented by an empty block with no rendered caret
         //          inside it. Blink folds that transport wrapper into the preceding paragraph instead of leaving an
         //          empty nested block behind.

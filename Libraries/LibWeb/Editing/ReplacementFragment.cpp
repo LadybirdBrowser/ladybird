@@ -105,7 +105,7 @@ static void remove_empty_inline_staging_wrappers(DOM::DocumentFragment& fragment
     GC::RootVector<GC::Ref<DOM::Element>> empty_wrappers;
     fragment.for_each_in_subtree([&](GC::Ref<DOM::Node> node) {
         auto* element = as_if<DOM::Element>(*node);
-        if (element && !element->is_void_element() && !is_prohibited_paragraph_child(*element) && !has_renderable_descendant(*element))
+        if (element && !element->is_void_element() && !DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*element) && !has_renderable_descendant(*element))
             empty_wrappers.append(*element);
         return TraversalDecision::Continue;
     });
@@ -158,7 +158,7 @@ ReplacementFragment::ReplacementFragment(DOM::Range& range, DOM::DocumentFragmen
             m_contains_only_text = false;
         // INTEROP: Detached fragments have no computed display. Blink classifies block paste content using the HTML
         //          elements which cannot be paragraph children instead of consulting layout.
-        if (is_prohibited_paragraph_child(child)) {
+        if (DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*child)) {
             m_contains_block_content = true;
             return IterationDecision::Break;
         }

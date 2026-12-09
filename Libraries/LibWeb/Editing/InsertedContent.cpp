@@ -159,7 +159,7 @@ void InsertedContent::track_replacement_boundary(DOM::BoundaryPoint boundary, Re
     // INTEROP: Blink and WebKit retain the replacement position across the topology changes made while inserting a
     //          fragment. This is distinct from both the structural insertion position and the inserted content range.
     m_replacement_range = make<MutationTrackedRange>(DOM::Range::create(boundary.node, boundary.offset, boundary.node, boundary.offset));
-    for (auto* ancestor = boundary.node.ptr(); ancestor && !is_block_node(*ancestor); ancestor = ancestor->parent()) {
+    for (auto* ancestor = boundary.node.ptr(); ancestor && !DOM::RustFFI::rust_editing_is_block_node(&*ancestor); ancestor = ancestor->parent()) {
         if (is<DOM::Element>(*ancestor)) {
             m_replacement_was_inside_inline_content = true;
             break;

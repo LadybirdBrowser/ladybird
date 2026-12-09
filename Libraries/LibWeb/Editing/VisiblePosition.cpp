@@ -70,7 +70,7 @@ Optional<VisiblePosition> VisiblePosition::move(DOM::RustFFI::SelectionAlteratio
         return a.node.ptr() == b.node.ptr() && a.offset == b.offset && a.downstream == b.downstream;
     };
     if (granularity == DOM::RustFFI::SelectionGranularity::Character && is_same_location(deep_equivalent, m_deep_equivalent)
-        && block_node_of_node(*m_boundary.node) == block_node_of_node(*destination->node)) {
+        && DOM::RustFFI::rust_editing_block_node_of_node(&*m_boundary.node) == DOM::RustFFI::rust_editing_block_node_of_node(&*destination->node)) {
         if (auto next_destination = move_caret(m_document, *destination, alteration, direction, granularity, preferred_inline_coordinate); next_destination.has_value()) {
             destination = next_destination;
             deep_equivalent = deep_equivalent_of(m_document, *destination);

@@ -47,19 +47,19 @@ static bool is_inter_block_formatting_whitespace(DOM::Node const& node)
     // Formatting whitespace between block containers participates in the DOM range, but not in either rendered
     // paragraph. Using the surrounding structure also identifies it before layout has been updated for the copy.
     return node.previous_sibling() && node.next_sibling()
-        && is_prohibited_paragraph_child(const_cast<DOM::Node&>(*node.previous_sibling()))
-        && is_prohibited_paragraph_child(const_cast<DOM::Node&>(*node.next_sibling()));
+        && DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(node.previous_sibling())
+        && DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(node.next_sibling());
 }
 
 static bool is_empty_paragraph(DOM::Node const& node)
 {
-    return is_prohibited_paragraph_child(const_cast<DOM::Node&>(node)) && node.child_count() == 1
+    return DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&node) && node.child_count() == 1
         && is<HTML::HTMLBRElement>(*node.first_child());
 }
 
 static bool is_empty_or_clipped_paragraph(DOM::Node const& node)
 {
-    if (!is_prohibited_paragraph_child(const_cast<DOM::Node&>(node)))
+    if (!DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&node))
         return false;
 
     // INTEROP: Range cloning can leave empty text nodes or inline ancestors in a clipped list item. Blink treats the
@@ -183,12 +183,12 @@ static void annotate_interchange_newlines(StyledMarkupSelection const& selection
             marker_parent = nullptr;
         } else if (content && (is<HTML::HTMLUListElement>(*content) || is<HTML::HTMLOListElement>(*content))) {
             marker_parent = as_if<HTML::HTMLLIElement>(content->first_child());
-        } else if (!content || !is_prohibited_paragraph_child(*content)) {
+        } else if (!content || !DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*content)) {
             marker_parent = nullptr;
         }
 
         if (marker_parent) {
-            while (marker_parent->first_child() && is_inline_node(*marker_parent->first_child())
+            while (marker_parent->first_child() && DOM::RustFFI::rust_editing_is_inline_node(&*marker_parent->first_child())
                 && is<DOM::Element>(*marker_parent->first_child()) && marker_parent->first_child()->has_children()) {
                 marker_parent = marker_parent->first_child();
             }
@@ -255,7 +255,7 @@ static void restore_leading_interchange_newline_ancestry(DOM::DocumentFragment& 
     //          ancestry without depending on the particular formatting element used by the source document. Detached
     //          fragments have no computed display, so classify wrappers by whether they may contain paragraph text.
     while (auto* following_element = as_if<DOM::Element>(marker->next_sibling())) {
-        if (is_prohibited_paragraph_child(*following_element) || !following_element->has_children())
+        if (DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*following_element) || !following_element->has_children())
             break;
         marker->remove();
         following_element->insert_before(*marker, following_element->first_child());

@@ -34,7 +34,7 @@ InlineInsertionBoundary prepare_inline_insertion_boundary(DOM::BoundaryPoint bou
         //          destination style here.
         if (is<HTML::HTMLLIElement>(*ancestor) || is<HTML::HTMLUListElement>(*ancestor) || is<HTML::HTMLOListElement>(*ancestor))
             return { boundary, false };
-        if (is_inline_node(*ancestor) && is_modifiable_element(*ancestor))
+        if (DOM::RustFFI::rust_editing_is_inline_node(&*ancestor) && DOM::RustFFI::rust_editing_is_modifiable_element(&*ancestor))
             highest_styled_inline_ancestor = *ancestor;
     }
     if (!highest_styled_inline_ancestor || !highest_styled_inline_ancestor->parent())

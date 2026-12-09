@@ -127,11 +127,11 @@ bool StyledMarkupAccumulator::append_selected_node(DOM::Node& source, DOM::Node&
         && is<DOM::CharacterData>(*m_range->end_container())
         && element && element->local_name() == HTML::TagNames::div;
     if (coverage == SelectionCoverage::Partial && element && !is_atomic_content && !emitted_content
-        && (is_unselected_trailing_wrapper || !is_prohibited_paragraph_child(source))) {
+        && (is_unselected_trailing_wrapper || !DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&source))) {
         clone->remove();
         return false;
     }
-    return emitted_content || is_atomic_content || is_prohibited_paragraph_child(source);
+    return emitted_content || is_atomic_content || DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&source);
 }
 
 static bool is_interchange_newline(DOM::Node const& node)
