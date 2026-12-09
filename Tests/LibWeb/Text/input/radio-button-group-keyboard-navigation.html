@@ -17,6 +17,9 @@
 <input type="radio" name="m" id="m1" checked><input type="radio" name="m" id="m2">
 <form id="color-form"><input type="color" id="color"></form>
 <form id="button-form"><input type="button" id="button-input" value="Button"></form>
+<div style="direction: rtl"><input type="radio" name="cr" id="cr1" checked><input type="radio" name="cr" id="cr2"><input type="radio" name="cr" id="cr3"></div>
+<div dir="rtl" style="direction: ltr"><input type="radio" name="cl" id="cl1" checked><input type="radio" name="cl" id="cl2"><input type="radio" name="cl" id="cl3"></div>
+<div id="dk"><input type="radio" name="dk" id="dk1" checked><input type="radio" name="dk" id="dk2"><input type="radio" name="dk" id="dk3"></div>
 <script src="include.js"></script>
 <script>
 asyncTest(async done => {
@@ -67,6 +70,22 @@ asyncTest(async done => {
     report("Right from r1 in RTL");
     await press("Left");
     report("Left from r3 in RTL");
+
+    document.getElementById("cr1").focus();
+    await press("Left");
+    report("Left from cr1 in CSS RTL");
+    await press("Right");
+    report("Right from cr2 in CSS RTL");
+
+    document.getElementById("cl1").focus();
+    await press("Right");
+    report("Right from cl1 in CSS LTR under dir=rtl");
+
+    const dk1 = document.getElementById("dk1");
+    dk1.addEventListener("keydown", () => { document.getElementById("dk").dir = "rtl"; }, { once: true });
+    dk1.focus();
+    await press("Right");
+    report("Right from dk1 after its keydown listener set dir=rtl");
 
     for (const id of ["x1", "x2", "y1", "y2"]) {
         document.getElementById(id).focus();
