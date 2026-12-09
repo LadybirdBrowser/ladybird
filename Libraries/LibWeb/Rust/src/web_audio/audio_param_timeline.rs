@@ -174,8 +174,19 @@ impl AudioParamTimeline {
         result
     }
 
-    pub fn set_current_value(&self, value: f32) {
-        self.edit(Some(value), |state, _| state.fallback_value = value);
+    // https://webaudio.github.io/web-audio-api/#dom-audioparam-value
+    pub fn set_value(&self, value: f32, current_time: f64) -> InsertResult {
+        // Setting this attribute has the effect of assigning the requested value to the [[current value]] slot, and calling
+        // the setValueAtTime() method with the current AudioContext's currentTime and [[current value]].
+        self.edit(Some(value), |state, _| {
+            state.fallback_value = value;
+            state.remove_events_that_ended_before(current_time);
+            state.insert_event(AutomationEvent {
+                time: current_time,
+                parameterization: Parameterization::SetValue { value },
+                id: 0,
+            })
+        })
     }
 
     fn snapshot(&self) -> Snapshot<'_> {
@@ -227,6 +238,8 @@ impl AudioParamTimeline {
         current_value: f32,
     ) -> InsertResult {
         self.edit(None, |state, _| {
+            state.remove_events_that_ended_before(current_time);
+
             // If there is no event preceding this event, the linear ramp behaves as if setValueAtTime(value, currentTime) were
             // called, where value is the current value of the attribute.
             let event_index = state.first_event_index_after(end_time);
@@ -259,6 +272,8 @@ impl AudioParamTimeline {
         current_value: f32,
     ) -> InsertResult {
         self.edit(None, |state, _| {
+            state.remove_events_that_ended_before(current_time);
+
             // If there is no event preceding this event, the exponential ramp behaves as if setValueAtTime(value, currentTime)
             // were called, where value is the current value of the attribute.
             let event_index = state.first_event_index_after(end_time);
@@ -633,6 +648,36 @@ impl TimelineState {
         }
     }
 
+    // OPTIMIZATION: The context's current time never goes back, so only the last event before the current time, the
+    //               events it takes its starting value from, and later events can still be observed. Without this, a
+    //               page that writes to a parameter every frame makes the timeline grow for as long as it runs.
+    fn remove_events_that_ended_before(&mut self, current_time: f64) {
+        // NB: Cancellation is clamped to the current time, and can remove all events at that time.
+        let first_event_index_at_or_after_current_time = self
+            .automation_events
+            .partition_point(|event| event.time < current_time);
+        if first_event_index_at_or_after_current_time == 0 {
+            return;
+        }
+
+        // NB: A SetTarget starts from the value of the events before it, see event_value_at_time(). Cancellation can also
+        //     remove a SetTarget or a SetValueCurve that is still active, which reveals the events before it.
+        let mut first_event_to_keep = first_event_index_at_or_after_current_time - 1;
+        while first_event_to_keep > 0 {
+            let event = &self.automation_events[first_event_to_keep];
+            let may_reveal_previous_event = match &event.parameterization {
+                Parameterization::SetTarget { .. } => true,
+                Parameterization::SetValueCurve { duration, .. } => current_time <= event.time + duration,
+                _ => false,
+            };
+            if !may_reveal_previous_event {
+                break;
+            }
+            first_event_to_keep -= 1;
+        }
+        self.automation_events.drain(..first_event_to_keep);
+    }
+
     // https://webaudio.github.io/web-audio-api/#dfn-automation-event
     fn insert_event(&mut self, mut event: AutomationEvent) -> InsertResult {
         let insertion_index = self.first_event_index_after(event.time);
@@ -686,5 +731,68 @@ mod tests {
         assert_eq!(timeline.set_value_at_time(3., 0.), InsertResult::Success);
         assert_eq!(old_snapshot.value_at_time(0., 0., &mut None), 2.);
         assert_eq!(timeline.value_at_time(0.), 3.);
+    }
+
+    #[test]
+    fn writes_to_the_value_do_not_keep_events_that_ended() {
+        let timeline = AudioParamTimeline::new(1.);
+        assert_eq!(timeline.set_target_at_time(10., 1., 0.5), InsertResult::Success);
+        assert_eq!(timeline.set_target_at_time(20., 2., 0.5), InsertResult::Success);
+        assert_eq!(timeline.set_value_at_time(5., 4.), InsertResult::Success);
+        let value_of_targets = timeline.value_at_time(3.);
+
+        // The second SetTarget is in effect at this time and starts from the value of the first one.
+        assert_eq!(
+            timeline.linear_ramp_to_value_at_time(6., 5., 3., value_of_targets),
+            InsertResult::Success
+        );
+        assert_eq!(timeline.snapshot().automation_events.len(), 4);
+        assert_eq!(timeline.value_at_time(3.), value_of_targets);
+
+        for frame in 0..1000 {
+            let current_time = 6. + f64::from(frame);
+            assert_eq!(timeline.set_value(frame as f32, current_time), InsertResult::Success);
+            assert_eq!(timeline.value_at_time(current_time), frame as f32);
+            assert_eq!(timeline.current_value(), frame as f32);
+        }
+        assert_eq!(timeline.snapshot().automation_events.len(), 2);
+    }
+
+    #[test]
+    fn removing_events_keeps_the_ones_that_cancellation_can_reveal() {
+        let timeline = AudioParamTimeline::new(1.);
+        assert_eq!(timeline.set_value_at_time(2., 0.), InsertResult::Success);
+        assert_eq!(
+            timeline.set_value_curve_at_time(vec![3., 4.], 0., 1.),
+            InsertResult::Success
+        );
+        assert_eq!(timeline.set_value_at_time(8., 3.), InsertResult::Success);
+        assert_eq!(
+            timeline.linear_ramp_to_value_at_time(9., 4., 0., 1.),
+            InsertResult::Success
+        );
+        timeline.cancel_and_hold_at_time(0.);
+        assert_eq!(timeline.value_at_time(0.), 2.);
+        assert_eq!(timeline.value_at_time(5.), 2.);
+
+        let timeline = AudioParamTimeline::new(1.);
+        assert_eq!(timeline.set_value_at_time(2., 0.), InsertResult::Success);
+        assert_eq!(
+            timeline.set_value_curve_at_time(vec![3., 4.], 1., 1.),
+            InsertResult::Success
+        );
+        assert_eq!(
+            timeline.linear_ramp_to_value_at_time(9., 3., 1.5, 3.5),
+            InsertResult::Success
+        );
+        timeline.cancel_scheduled_values(1.5);
+        assert_eq!(timeline.value_at_time(1.5), 2.);
+
+        let timeline = AudioParamTimeline::new(1.);
+        assert_eq!(timeline.set_value_at_time(2., 0.), InsertResult::Success);
+        assert_eq!(timeline.set_value(3., 1.), InsertResult::Success);
+        assert_eq!(timeline.set_value(4., 1.), InsertResult::Success);
+        timeline.cancel_scheduled_values(1.);
+        assert_eq!(timeline.value_at_time(1.), 2.);
     }
 }
