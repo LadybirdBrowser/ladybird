@@ -5,7 +5,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
+#include <LibCore/Directory.h>
+#include <LibCore/System.h>
+#include <LibFileSystem/FileSystem.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/URL.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/AutocompleteMuxer.h>
 #include <LibWebView/SearchEngine.h>
@@ -392,6 +398,27 @@ TEST_CASE(classify_user_input)
     expect_user_input_classification("hello"sv, Search);
     expect_user_input_classification("hello world"sv, Search);
     expect_user_input_classification("javascript:alert(1)"sv, Search);
+}
+
+TEST_CASE(only_command_line_arguments_name_files_in_the_working_directory)
+{
+    Test::TemporaryDirectory temporary_directory { "TestWebViewURL"sv };
+    auto directory = temporary_directory.path().append("home"sv).string();
+    MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+
+    auto previous_working_directory = MUST(Core::System::getcwd());
+    ScopeGuard restore_working_directory = [&] { MUST(Core::System::chdir(previous_working_directory)); };
+    MUST(Core::System::chdir(temporary_directory.path().string()));
+
+    expect_user_input_classification("home"sv, WebView::UserInputClassification::Search);
+    expect_search_url_equals_sanitized_url("home"sv);
+
+    auto typed_path_url = URL::create_with_file_scheme(directory)->serialize();
+    expect_user_input_classification(directory, WebView::UserInputClassification::InternalURL, typed_path_url.bytes_as_string_view());
+
+    auto urls = WebView::sanitize_urls(Array { ByteString { "home"sv } });
+    EXPECT_EQ(urls.size(), 1u);
+    EXPECT_EQ(urls.first(), URL::create_with_file_scheme(MUST(FileSystem::real_path(directory))).value());
 }
 
 TEST_CASE(location_looks_like_url)

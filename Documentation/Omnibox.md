@@ -218,6 +218,11 @@ When the typed text has no scheme but is taken for a web address, such as `setup
 is the verbatim action, and a search for the text follows it. That search is never selected
 automatically, and it merges with a remote suggestion of the same text.
 
+Typed text names a local file only as an absolute path, such as `/tmp/index.html`. The browser's
+working directory is not visible to the user, so a relative name such as `home` is not looked up
+there and stays a search, even if a file or directory by that name exists. Only paths given as
+command-line arguments are resolved against the working directory.
+
 Automatic defaults use hysteresis during incremental refreshes. A challenger replaces the current
 default only when it exceeds the incumbent by both 10 percent and 100 relevance points. This avoids
 visible selection churn as local and remote results arrive.
