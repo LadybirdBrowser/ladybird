@@ -22,12 +22,6 @@ SVGAElement::SVGAElement(DOM::RustMadePrefix prefix)
 
 SVGAElement::~SVGAElement() = default;
 
-void SVGAElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_target);
-}
-
 void SVGAElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
@@ -63,14 +57,6 @@ bool SVGAElement::is_focusable() const
             is_valid_link = false;
     }
     return Base::is_focusable() || (is_valid_link && !is_in_never_rendered_subtree() && meets_focusable_area_rendering_requirements());
-}
-
-// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__target
-GC::Ref<SVGAnimatedString> SVGAElement::target()
-{
-    if (!m_target)
-        m_target = SVGAnimatedString::create(*this, HTML::AttributeNames::target);
-    return *m_target;
 }
 
 CSS::ElementBoxKind SVGAElement::box_kind() const

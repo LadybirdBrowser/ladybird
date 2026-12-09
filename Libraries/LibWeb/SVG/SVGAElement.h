@@ -18,13 +18,10 @@ class SVGAElement final
 public:
     virtual ~SVGAElement() override;
 
-    GC::Ref<SVGAnimatedString> target();
-
     virtual CSS::ElementBoxKind box_kind() const override;
 
 private:
     explicit SVGAElement(DOM::RustMadePrefix);
-    virtual void visit_edges(Cell::Visitor&) override;
 
     // ^DOM::Element
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
@@ -33,8 +30,6 @@ private:
 
     // NB: libweb_rust runs the activation behavior, see Rust/src/html/hyperlink.rs.
     virtual bool has_activation_behavior() const override { return true; }
-
-    GC::Ptr<SVGAnimatedString> m_target;
 };
 
 }

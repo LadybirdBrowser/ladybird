@@ -13,6 +13,22 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_angle::SVGAngle;
+use crate::svg::svg_animated_angle::SVGAnimatedAngle;
+use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
+use crate::svg::svg_animated_length::SVGAnimatedLength;
+use crate::svg::svg_length::{Directionality, LengthValue};
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__SVG_MARKERUNITS_STROKEWIDTH
+const SVG_MARKERUNITS_STROKEWIDTH: u16 = 2;
+
+/// The values of the markerUnits attribute, https://svgwg.org/svg2-draft/painting.html#MarkerUnitsAttribute
+static MARKER_UNITS_KEYWORDS: [Keyword; 2] = [
+    Keyword::new("userSpaceOnUse", 1),
+    Keyword::new("strokeWidth", SVG_MARKERUNITS_STROKEWIDTH),
+];
+
+/// The keywords of the orient attribute, https://svgwg.org/svg2-draft/painting.html#OrientAttribute
+static ORIENT_KEYWORDS: [Keyword; 2] = [Keyword::new("auto", 1), Keyword::new("auto-start-reverse", 3)];
 
 /// Sets the orient attribute of the marker element to the value.
 fn set_orient(element: &DomNode, value: Utf16String) {
@@ -37,4 +53,68 @@ pub(crate) fn set_orient_to_angle(this: &DomNode, cx: &mut CallContext, angle: R
     let value = angle.value_as_string(cx)?;
     set_orient(this, value);
     Ok(())
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refX
+pub(crate) fn ref_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "refX",
+        Directionality::Horizontal,
+        LengthValue::number(0.0),
+    ))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refY
+pub(crate) fn ref_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "refY",
+        Directionality::Vertical,
+        LengthValue::number(0.0),
+    ))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerUnits
+pub(crate) fn marker_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+    Ok(SVGAnimatedEnumeration::reflect(
+        this,
+        "markerUnits",
+        &MARKER_UNITS_KEYWORDS,
+        SVG_MARKERUNITS_STROKEWIDTH,
+    ))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerWidth
+pub(crate) fn marker_width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "markerWidth",
+        Directionality::Horizontal,
+        LengthValue::number(3.0),
+    ))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerHeight
+pub(crate) fn marker_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "markerHeight",
+        Directionality::Vertical,
+        LengthValue::number(3.0),
+    ))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientType
+pub(crate) fn orient_type(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+    // The numeric type values for ‘orient’ are as follows:
+    // auto: SVG_MARKER_ORIENT_AUTO
+    // auto-start-reverse: SVG_MARKER_ORIENT_AUTO_START_REVERSE
+    // <angle> | <number>: SVG_MARKER_ORIENT_ANGLE
+    Ok(SVGAnimatedEnumeration::reflect_orient_type(this, &ORIENT_KEYWORDS))
+}
+
+/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientAngle
+pub(crate) fn orient_angle(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedAngle>> {
+    Ok(SVGAnimatedAngle::reflect_orient(this))
 }

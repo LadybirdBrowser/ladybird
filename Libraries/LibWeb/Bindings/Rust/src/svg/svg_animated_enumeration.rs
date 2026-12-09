@@ -6,20 +6,18 @@
 
 //! SVGAnimatedEnumeration, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedEnumeration
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 use crate::svg::svg_angle;
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__SVG_MARKER_ORIENT_ANGLE
-const SVG_MARKER_ORIENT_ANGLE: u16 = 2;
+pub(crate) const SVG_MARKER_ORIENT_ANGLE: u16 = 2;
 
 /// A keyword of the reflected attribute, and the numeric type value it maps to, as the static tables of C++
 /// (SVGAnimatedEnumeration::Keyword) lay them out.
@@ -86,6 +84,21 @@ impl SVGAnimatedEnumeration {
                 keywords,
                 initial_value,
                 reflects_orient_type: false,
+            })
+        })
+    }
+
+    /// The SVGAnimatedEnumeration of the orientType IDL attribute of the marker element `this`, whose reflected
+    /// attribute ‘orient’ takes the keywords `keywords` or an angle.
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientType
+    pub(crate) fn reflect_orient_type(this: &DomNode, keywords: &'static [Keyword]) -> Ref<Self> {
+        reflected_object(this, "orient", 0, None, |vm, element, reflected_attribute| {
+            allocate(vm, |_| Self {
+                element,
+                reflected_attribute,
+                keywords,
+                initial_value: SVG_MARKER_ORIENT_ANGLE,
+                reflects_orient_type: true,
             })
         })
     }
@@ -158,41 +171,4 @@ impl SVGAnimatedEnumeration {
     pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<u16> {
         Ok(self.base_or_anim_value())
     }
-}
-
-/// A new SVGAnimatedEnumeration of the attribute of the element with the name, a raw AK::Utf16String that C++ hands
-/// over, whose values are the `keyword_count` keywords at `keywords` or, if `reflects_orient_type` is true, an angle.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement, and `keywords` a static C++ table of `keyword_count` keywords.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_enumeration_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    keywords: *const Keyword,
-    keyword_count: usize,
-    initial_value: u16,
-    reflects_orient_type: bool,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    // SAFETY: The caller passes a static table of that many keywords.
-    let keywords = unsafe { ak::slice_from_raw_parts(keywords, keyword_count) };
-    cell_into_abi(allocate(vm, |_| SVGAnimatedEnumeration {
-        element,
-        reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        keywords,
-        initial_value,
-        reflects_orient_type,
-    }))
-}
-
-/// The baseVal of the SVGAnimatedEnumeration that `animated_enumeration` is.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_enumeration_base_val(animated_enumeration: &InterfaceCell) -> u16 {
-    animated_enumeration
-        .implementation::<SVGAnimatedEnumeration>()
-        .base_or_anim_value()
 }

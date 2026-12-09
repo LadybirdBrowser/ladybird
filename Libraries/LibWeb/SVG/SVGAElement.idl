@@ -2,7 +2,7 @@
 [Exposed=Window, RustBindings]
 interface SVGAElement : SVGGraphicsElement {
 
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString target;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString target;
     [Reflect] attribute DOMString download;
     [Reflect] attribute USVString ping;
     [Reflect] attribute DOMString rel;

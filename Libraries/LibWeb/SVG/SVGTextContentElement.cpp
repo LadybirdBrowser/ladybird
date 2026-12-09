@@ -243,16 +243,6 @@ SVGTextContentElement::ParsedTextLength SVGTextContentElement::parsed_text_lengt
     return parsed;
 }
 
-// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__lengthAdjust
-GC::Ref<SVGAnimatedEnumeration> SVGTextContentElement::length_adjust()
-{
-    static constexpr Array keywords {
-        SVGAnimatedEnumeration::Keyword { "spacing"sv, LENGTHADJUST_SPACING },
-        SVGAnimatedEnumeration::Keyword { "spacingAndGlyphs"sv, LENGTHADJUST_SPACINGANDGLYPHS },
-    };
-    return svg_animated_enumeration_for_attribute(AttributeNames::lengthAdjust, keywords, LENGTHADJUST_SPACING);
-}
-
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getCharNumAtPosition
 WebIDL::Long SVGTextContentElement::get_char_num_at_position(Bindings::DOMPointInit const& point)
 {

@@ -13,6 +13,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
+use crate::svg::svg_animated_string::SVGAnimatedString;
 
 pub(crate) use crate::html::hyperlink_element_utils::{
     hash, host, hostname, origin, password, pathname, port, protocol, search, set_hash, set_host, set_hostname,
@@ -24,4 +25,10 @@ pub(crate) use crate::svg::svg_uri_reference::href;
 pub(crate) fn rel_list(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     // The relList IDL attribute reflects the ‘rel’ content attribute.
     reflected_token_list(this, TokenListAttribute::Rel)
+}
+
+/// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__target
+pub(crate) fn target(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+    // The target IDL attribute reflects the ‘target’ content attribute.
+    Ok(SVGAnimatedString::reflect(this, "target", false))
 }

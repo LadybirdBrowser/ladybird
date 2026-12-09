@@ -25,8 +25,6 @@ public:
         return m_clip_path_units.value_or(ClipPathUnits::UserSpaceOnUse);
     }
 
-    GC::Ref<SVGAnimatedEnumeration> clip_path_units_for_bindings();
-
 private:
     explicit SVGClipPathElement(DOM::RustMadePrefix);
 

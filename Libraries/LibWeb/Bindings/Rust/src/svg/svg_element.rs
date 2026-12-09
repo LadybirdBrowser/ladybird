@@ -9,9 +9,7 @@
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::html_or_svg_or_math_ml_element::{
-    HTMLOrSVGObject, html_or_svg_element_interface, html_or_svg_element_object,
-};
+use crate::html::html_or_svg_or_math_ml_element::{HTMLOrSVGObject, html_or_svg_element_object};
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
     attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
 };
@@ -19,7 +17,8 @@ use crate::svg::svg_animated_string::SVGAnimatedString;
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__className
 pub(crate) fn class_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
-    Ok(html_or_svg_element_interface(this, HTMLOrSVGObject::SVGClassName))
+    // The className IDL attribute reflects the ‘class’ attribute.
+    Ok(SVGAnimatedString::reflect(this, "class", false))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement

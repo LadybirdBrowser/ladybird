@@ -14,16 +14,7 @@
 #include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/SVG/AttributeNames.h>
-#include <LibWeb/SVG/SVGAnimatedEnumeration.h>
-#include <LibWeb/SVG/SVGAnimatedLength.h>
-#include <LibWeb/SVG/SVGAnimatedString.h>
 #include <LibWeb/SVG/SVGLength.h>
-
-#define REFLECT_ANIMATED_LENGTH_ATTRIBUTE_WITH_GETTER(attribute_name, getter_name, directionality, default_value) \
-    GC::Ref<SVGAnimatedLength> getter_name() { return svg_animated_length_for_attribute(AttributeNames::attribute_name, SVGLength::Directionality::directionality, default_value); }
-
-#define REFLECT_ANIMATED_LENGTH_ATTRIBUTE(attribute_name, directionality, default_value) \
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE_WITH_GETTER(attribute_name, attribute_name, directionality, default_value)
 
 namespace Web::SVG {
 
@@ -39,7 +30,6 @@ public:
 
     bool is_in_never_rendered_subtree() const;
 
-    GC::Ref<SVGAnimatedString> class_name();
     GC::Ptr<SVGElement const> corresponding_element() const;
     void set_corresponding_element(Badge<SVGUseElement>, SVGElement&);
     GC::Ptr<SVGSVGElement> owner_svg_element();
@@ -57,9 +47,6 @@ public:
 
     bool is_resource_element() const;
     bool is_referenceable_in_display_none_subtree() const;
-
-    GC::Ref<SVGAnimatedLength> svg_animated_length_for_attribute(Utf16FlyString const&, SVGLength::Directionality, SVGLengthValue default_value);
-    GC::Ref<SVGAnimatedEnumeration> svg_animated_enumeration_for_attribute(Utf16FlyString const&, ReadonlySpan<SVGAnimatedEnumeration::Keyword>, u16 initial_value);
 
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const final override;
@@ -106,14 +93,8 @@ private:
     };
     void invalidate_element_instances(ElementInstancesToInvalidate);
 
-    GC::Ptr<SVGAnimatedString> m_class_name_animated_string;
-
     mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;
     mutable Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;
-
-    // Many reflecting attributes are marked as SameObject so we cache the objects we create here.
-    HashMap<Utf16FlyString, GC::Ref<SVGAnimatedLength>> m_reflected_attribute_cache;
-    HashMap<Utf16FlyString, GC::Ref<SVGAnimatedEnumeration>> m_reflected_enumeration_cache;
 
     // Elements whose layout subtrees contain a <mask>, <clipPath>, or <pattern> resource box built
     // from this element. Their subtrees must be rebuilt when this element is removed, since resource

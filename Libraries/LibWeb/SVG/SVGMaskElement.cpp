@@ -97,16 +97,4 @@ NumberPercentage SVGMaskElement::mask_height() const
     return m_height.value_or(NumberPercentage::create_percentage(120));
 }
 
-// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-maskunits
-GC::Ref<SVGAnimatedEnumeration> SVGMaskElement::mask_units_for_bindings()
-{
-    return svg_animated_enumeration_for_attribute(AttributeNames::maskUnits, svg_unit_type_keywords, to_underlying(SVGUnitType::ObjectBoundingBox));
-}
-
-// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-maskcontentunits
-GC::Ref<SVGAnimatedEnumeration> SVGMaskElement::mask_content_units_for_bindings()
-{
-    return svg_animated_enumeration_for_attribute(AttributeNames::maskContentUnits, svg_unit_type_keywords, to_underlying(SVGUnitType::UserSpaceOnUse));
-}
-
 }

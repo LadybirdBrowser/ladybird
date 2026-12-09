@@ -12,7 +12,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/SVG/AttributeParsing.h>
-#include <LibWeb/SVG/SVGAnimatedLength.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFitToViewBox.h>
 #include <LibWeb/SVG/SVGGradientElement.h>
@@ -49,21 +48,7 @@ public:
     NumberPercentage pattern_width() const;
     NumberPercentage pattern_height() const;
 
-    GC::Ref<SVGAnimatedEnumeration> pattern_units_for_bindings();
-    GC::Ref<SVGAnimatedEnumeration> pattern_content_units_for_bindings();
     GC::Ref<SVGAnimatedTransformList> pattern_transform_for_bindings();
-
-    // https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__x
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(x, Horizontal, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__y
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(y, Vertical, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__width
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(width, Horizontal, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__height
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(height, Vertical, SVGLengthValue::number(0));
 
     GC::Ptr<SVGPatternElement const> pattern_content_element() const;
 

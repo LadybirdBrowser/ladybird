@@ -22,7 +22,6 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/AttributeParsing.h>
-#include <LibWeb/SVG/SVGAnimatedLength.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGDescElement.h>
 #include <LibWeb/SVG/SVGElement.h>
@@ -451,9 +450,6 @@ Optional<ARIA::Role> SVGElement::default_role() const
 void SVGElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_class_name_animated_string);
-    visitor.visit(m_reflected_attribute_cache);
-    visitor.visit(m_reflected_enumeration_cache);
 }
 
 void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
@@ -701,16 +697,6 @@ void SVGElement::remove_from_use_element_that_reference_this()
     }
 }
 
-// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__classNames
-GC::Ref<SVGAnimatedString> SVGElement::class_name()
-{
-    // The className IDL attribute reflects the ‘class’ attribute.
-    if (!m_class_name_animated_string)
-        m_class_name_animated_string = SVGAnimatedString::create(*this, AttributeNames::class_);
-
-    return *m_class_name_animated_string;
-}
-
 void SVGElement::publish_svg_attribute_facts()
 {
     // An element that has not been named by the style tree yet publishes when it is: its style node is what the
@@ -801,23 +787,6 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
     if (auto view_box = viewport_element->active_view_box(); view_box.has_value() && view_box->width > 0 && view_box->height > 0)
         return { view_box->width, view_box->height };
     return {};
-}
-
-GC::Ref<SVGAnimatedLength> SVGElement::svg_animated_length_for_attribute(Utf16FlyString const& attribute_name, SVGLength::Directionality directionality, SVGLengthValue default_value)
-{
-    if (auto cached = m_reflected_attribute_cache.get(attribute_name); cached.has_value())
-        return as<SVGAnimatedLength>(*cached.value());
-
-    auto animated_length = SVGAnimatedLength::create(*this, attribute_name, directionality, default_value);
-    m_reflected_attribute_cache.set(attribute_name, animated_length);
-    return animated_length;
-}
-
-GC::Ref<SVGAnimatedEnumeration> SVGElement::svg_animated_enumeration_for_attribute(Utf16FlyString const& attribute_name, ReadonlySpan<SVGAnimatedEnumeration::Keyword> keywords, u16 initial_value)
-{
-    return m_reflected_enumeration_cache.ensure(attribute_name, [&] {
-        return SVGAnimatedEnumeration::create(*this, attribute_name, keywords, initial_value);
-    });
 }
 
 }

@@ -6,13 +6,11 @@
 
 //! SVGAnimatedString, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedString
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
@@ -129,24 +127,4 @@ impl SVGAnimatedString {
     pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.value())
     }
-}
-
-/// A new SVGAnimatedString of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_string_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    cell_into_abi(allocate(vm, |_| SVGAnimatedString {
-        element,
-        reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        deprecated_reflected_attribute: None,
-    }))
 }

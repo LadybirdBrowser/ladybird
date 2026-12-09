@@ -21,7 +21,8 @@ use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_read_only::AnyDOMRectReadOnly;
 use crate::geometry::matrix::Matrix4;
 use crate::svg::svg_angle::{self, SVGAngle};
-use crate::svg::svg_length::SVGLength;
+use crate::svg::svg_animated_length::SVGAnimatedLength;
+use crate::svg::svg_length::{Directionality, LengthValue, SVGLength};
 use crate::svg::svg_number::SVGNumber;
 use crate::svg::svg_transform::{self, SVGTransform};
 use crate::svg::svg_transform_list;
@@ -246,4 +247,44 @@ pub(crate) fn get_current_time(this: &DomNode, _: &mut CallContext) -> WebIdlRes
 pub(crate) fn set_current_time(this: &DomNode, _: &mut CallContext, seconds: f32) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::SetCurrentTime, seconds);
     Ok(())
+}
+
+/// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__x
+pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "x",
+        Directionality::Horizontal,
+        LengthValue::number(0.0),
+    ))
+}
+
+/// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__y
+pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "y",
+        Directionality::Vertical,
+        LengthValue::number(0.0),
+    ))
+}
+
+/// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__width
+pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "width",
+        Directionality::Horizontal,
+        LengthValue::percentage(100.0),
+    ))
+}
+
+/// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__height
+pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+    Ok(SVGAnimatedLength::reflect(
+        this,
+        "height",
+        Directionality::Vertical,
+        LengthValue::percentage(100.0),
+    ))
 }

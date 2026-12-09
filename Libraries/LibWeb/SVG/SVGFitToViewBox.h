@@ -10,7 +10,6 @@
 #include <LibGC/Cell.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGAnimatedPreserveAspectRatio.h>
-#include <LibWeb/SVG/SVGAnimatedString.h>
 
 namespace Web::SVG {
 
