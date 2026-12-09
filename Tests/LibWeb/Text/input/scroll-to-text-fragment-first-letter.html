@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Text fragment matching text that ::first-letter splits</title>
+<link rel="help" href="https://wicg.github.io/scroll-to-text-fragment/#find-a-range-from-a-text-directive">
+<script src="wpt-import/resources/testharness.js"></script>
+<script src="wpt-import/resources/testharnessreport.js"></script>
+
+<style>
+    #target { margin-top: 2000px; }
+    #target::first-letter { color: green; font-size: 2em; }
+</style>
+
+<p id="target">Apple pie</p>
+
+<script>
+promise_test(async () => {
+    await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+
+    location.href = "#:~:text=Apple";
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    assert_greater_than(scrollY, 0, "the match was scrolled into view");
+}, "A text directive matches the first word of a block whose first letter is styled");
+</script>

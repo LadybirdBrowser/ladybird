@@ -466,8 +466,7 @@ void web_html_navigation_scroll_to_the_fragment(Window* window)
 
     // 3. Otherwise, scroll to the fragment given document.
     else {
-        // FIXME: This will re-determine the indicated part. Can we avoid this extra work?
-        document.scroll_to_the_fragment();
+        document.scroll_to_the_fragment(indicated_part);
     }
 }
 

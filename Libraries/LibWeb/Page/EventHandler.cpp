@@ -62,7 +62,6 @@
 #include <LibWeb/HTML/PaintConfig.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/HTML/TextDirectiveGenerator.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/TextNode.h>
@@ -4495,7 +4494,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             return nullptr;
 
         auto range = selected_range_at_context_menu_position();
-        if (!range || !HTML::selection_is_eligible_for_text_fragment_generation(*document, *range))
+        if (!range || !document->selection_is_eligible_for_text_fragment_generation(*range))
             return nullptr;
         return range->clone_range();
     };

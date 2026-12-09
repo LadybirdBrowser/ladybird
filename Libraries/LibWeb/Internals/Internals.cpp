@@ -96,7 +96,6 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/HTML/TextDirectiveGenerator.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -1254,7 +1253,7 @@ Optional<Utf16String> Internals::generate_text_fragment_url(DOM::Range& range, U
     auto url = DOMURL::parse(current_url.utf16_view());
     if (!url.has_value())
         return {};
-    auto generated_url = HTML::generate_text_fragment_url(window().associated_document(), range, *url);
+    auto generated_url = window().associated_document().generate_text_fragment_url(range, *url);
     if (!generated_url.has_value())
         return {};
     return Utf16String::from_utf8(generated_url->serialize());

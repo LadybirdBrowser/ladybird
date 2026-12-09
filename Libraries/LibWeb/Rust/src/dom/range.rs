@@ -154,6 +154,15 @@ impl RangeCell {
     }
 }
 
+/// The start and the end of `range`.
+pub(crate) fn range_boundary_points<'a>(
+    main_thread: &'a MainThread<'_>,
+    range: &RangeCell,
+) -> ((Node<'a>, u32), (Node<'a>, u32)) {
+    let core = range.core();
+    (core.start(main_thread), core.end(main_thread))
+}
+
 /// The core of the range whose cell starts at `cell`.
 ///
 /// # Safety
@@ -863,10 +872,17 @@ fn compare_point(main_thread: &MainThread<'_>, this: &RangeCore, node: Node<'_>,
 
 /// https://dom.spec.whatwg.org/#dom-range-intersectsnode
 fn intersects_node(main_thread: &MainThread<'_>, this: &RangeCore, node: Node<'_>) -> bool {
+    boundary_points_intersect_node(this.start(main_thread), this.end(main_thread), node)
+}
+
+/// The steps of intersectsNode(node) for a range from `start` to `end`.
+/// https://dom.spec.whatwg.org/#dom-range-intersectsnode
+pub(crate) fn boundary_points_intersect_node(start: (Node<'_>, u32), end: (Node<'_>, u32), node: Node<'_>) -> bool {
     // The intersectsNode(node) method steps are:
 
     // 1. If node’s root is not this’s root, then return false.
-    if node.root().pointer() != this.root(main_thread) {
+    // NB: The root of a live range is the root of its start node.
+    if node.root() != start.0.root() {
         return false;
     }
 
@@ -882,9 +898,8 @@ fn intersects_node(main_thread: &MainThread<'_>, this: &RangeCore, node: Node<'_
     let node_offset = offset(node.index());
 
     // 5. If (parent, offset) is before end and (parent, offset + 1) is after start, then return true.
-    if position_of_boundary_point((parent, node_offset), this.end(main_thread)) == RelativeBoundaryPointPosition::Before
-        && position_of_boundary_point((parent, node_offset + 1), this.start(main_thread))
-            == RelativeBoundaryPointPosition::After
+    if position_of_boundary_point((parent, node_offset), end) == RelativeBoundaryPointPosition::Before
+        && position_of_boundary_point((parent, node_offset + 1), start) == RelativeBoundaryPointPosition::After
     {
         return true;
     }

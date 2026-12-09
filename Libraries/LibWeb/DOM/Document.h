@@ -62,7 +62,6 @@
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/HTML/TextDirective.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
@@ -956,8 +955,12 @@ public:
 
     // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
     GC::Ref<FragmentDirective> fragment_directive();
-    Optional<Vector<HTML::TextDirective>> const& pending_text_directives() const { return m_pending_text_directives; }
+    // NB: The fragment directive whose text directives are pending, or the empty string where it holds none.
+    Optional<String> const& pending_text_directives() const { return m_pending_text_directives; }
     void clear_pending_text_directives();
+    GC::RootVector<GC::Ref<Range>> invoke_text_directives(String const& fragment_directive);
+    bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
+    Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);
     ReadonlySpan<GC::Ref<Range>> text_fragment_ranges() const { return m_text_fragment_ranges; }
     void dismiss_text_fragment_indication();
     bool pending_text_directive_scroll_allowed() const { return m_pending_text_directive_scroll_allowed; }
@@ -1428,6 +1431,7 @@ public:
     struct TopOfTheDocument { };
     using IndicatedPart = Variant<Element*, GC::Ptr<Range>, TopOfTheDocument>;
     IndicatedPart determine_the_indicated_part();
+    void scroll_to_the_fragment(IndicatedPart const&, bool allow_text_directive_scroll = false);
     void update_text_fragment_indication_visibility(bool visible);
 
     u32 unload_counter() const { return m_unload_counter; }
@@ -2200,7 +2204,7 @@ private:
 
     GC::Ptr<DOMImplementation> m_implementation;
     GC::Ptr<FragmentDirective> m_fragment_directive;
-    Optional<Vector<HTML::TextDirective>> m_pending_text_directives;
+    Optional<String> m_pending_text_directives;
     Vector<GC::Ref<Range>> m_text_fragment_ranges;
     bool m_pending_text_directive_scroll_allowed { false };
     bool m_text_fragment_parser_progress_search_pending { false };

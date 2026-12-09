@@ -710,6 +710,11 @@ impl RetainedState {
 }
 
 impl Record {
+    /// The computed values the record holds.
+    pub(crate) fn computed_values(&self) -> crate::css::computed_value_views::ComputedValuesView<'_> {
+        crate::css::computed_value_views::ComputedValuesView::of(&self.payloads)
+    }
+
     /// What the element's computation recorded and read beyond its values, which most elements
     /// share with their siblings, and which the record's rare set holds beside its groups.
     pub(in super::super) fn rare(&self) -> &Arc<RareStyleFacts> {
