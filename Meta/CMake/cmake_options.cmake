@@ -51,6 +51,11 @@ if (LADYBIRD_GENERATE_SYMBOL_FILES AND MSVC)
 endif()
 option(LADYBIRD_BASELINE_CPU_TARGET "Use a common CPU baseline for portable binaries and ccache sharing" OFF)
 
+set(LADYBIRD_BROWSER_NAME "Ladybird" CACHE STRING "Name of the browser built around the Ladybird engine")
+if (LADYBIRD_BROWSER_NAME STREQUAL "")
+    set(LADYBIRD_BROWSER_NAME "Ladybird")
+endif()
+
 set(LADYBIRD_VERSION "" CACHE STRING "Version of a release, such as 2026.46.0")
 set(LADYBIRD_BROWSER_VERSION "${PROJECT_VERSION}")
 

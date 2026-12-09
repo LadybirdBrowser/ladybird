@@ -3056,8 +3056,8 @@ void append_user_agent_client_hints_for_request(Infrastructure::Request& request
     Vector<ByteString> brand_list;
     brand_list.append(greased_brand_version(*seed));
     brand_list.append(ByteString::formatted("\"Chromium\";v=\"{}\"", *chrome_version));
-    if (auto version = product_major_version(*user_agent, BROWSER_NAME "/"sv); version.has_value())
-        brand_list.append(ByteString::formatted("\"{}\";v=\"{}\"", BROWSER_NAME, *version));
+    if (auto version = product_major_version(*user_agent, ENGINE_NAME "/"sv); version.has_value())
+        brand_list.append(ByteString::formatted("\"{}\";v=\"{}\"", ENGINE_NAME, *version));
 
     StringBuilder brands;
     bool first = true;

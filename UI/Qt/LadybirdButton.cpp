@@ -5,6 +5,7 @@
  */
 
 #include <AK/GenericShorthands.h>
+#include <LibCore/BrowserVersion.h>
 #include <LibWebView/Application.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -107,8 +108,8 @@ LadybirdButton::LadybirdButton(WebView::IsPrivate is_private, QWidget* parent)
     , m_is_private(is_private)
 {
     setObjectName("LadybirdButton");
-    setAccessibleName(is_private == WebView::IsPrivate::Yes ? "Ladybird menu, private window" : "Ladybird menu");
-    setToolTip(is_private == WebView::IsPrivate::Yes ? "Ladybird menu, private window" : "Ladybird menu");
+    setAccessibleName(is_private == WebView::IsPrivate::Yes ? BROWSER_NAME " menu, private window" : BROWSER_NAME " menu");
+    setToolTip(is_private == WebView::IsPrivate::Yes ? BROWSER_NAME " menu, private window" : BROWSER_NAME " menu");
     setFocusPolicy(Qt::TabFocus);
     setPopupMode(QToolButton::InstantPopup);
     setFixedSize(sizeHint());
