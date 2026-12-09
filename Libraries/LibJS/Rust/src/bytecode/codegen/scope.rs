@@ -111,7 +111,7 @@ struct LocalSlot {
 /// The name that a function nested in the one being generated gets from around it.
 enum NestedFunctionName {
     None,
-    Identifier(IdentifierTableIndex),
+    Text(ak::Utf16FlyString),
     /// The initializer of a field, with what the field is called if that is known and whether that is a private name.
     Field(Option<ak::Utf16String>, bool),
 }
@@ -1827,13 +1827,10 @@ impl Generator<'_> {
     pub(super) fn value_of_function_with_text_name(
         &mut self,
         row: u32,
-        name: Option<IdentifierTableIndex>,
+        name: Option<ak::Utf16FlyString>,
         home_object: Option<Operand>,
     ) {
-        let index = self.register_nested_function(
-            row,
-            name.map_or(NestedFunctionName::None, NestedFunctionName::Identifier),
-        );
+        let index = self.register_nested_function(row, name.map_or(NestedFunctionName::None, NestedFunctionName::Text));
         self.value_of_function(index, home_object);
     }
 
@@ -2127,7 +2124,7 @@ impl Generator<'_> {
             let mut field_name = None;
             let name_override = match name {
                 NestedFunctionName::None => None,
-                NestedFunctionName::Identifier(name) => Some(self.context.names.identifier_fly_string(tree, name)),
+                NestedFunctionName::Text(name) => Some(name),
                 NestedFunctionName::Field(name, is_private) => {
                     field_name = name.map(|name| Box::new((name, is_private)));
                     Some(ak::Utf16FlyString::from_utf8("field"))
