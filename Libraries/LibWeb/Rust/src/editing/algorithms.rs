@@ -15,7 +15,7 @@ use ak::Utf16StringUnits;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability;
-use crate::dom::hooks::{self, ResolvedDisplay};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -23,6 +23,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
+use crate::html::directionality::directionality;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1969,6 +1970,134 @@ pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>
     }
 }
 
+/// The alignment of a block, as the justify commands have it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JustifyAlignment {
+    Center,
+    Justify,
+    Left,
+    Right,
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#alignment-value
+pub(crate) fn alignment_value_of_node(main_thread: &mut MainThread<'_>, mut node: Option<NodeRef>) -> JustifyAlignment {
+    // 1. While node is neither null nor an Element, or it is an Element but its "display" property has resolved value
+    //    "inline" or "none", set node to its parent.
+    let is_display_inline_or_none = |main_thread: &mut MainThread<'_>, node: NodeRef| {
+        let display = resolved_display(main_thread, node);
+        display.has_value && ((display.is_inline_outside && display.is_flow_inside) || display.is_none)
+    };
+    while let Some(current) = node
+        && (!current.is_element() || is_display_inline_or_none(main_thread, current))
+    {
+        node = current.parent();
+    }
+
+    // 2. If node is not an Element, return "left".
+    let Some(element) = node else {
+        return JustifyAlignment::Left;
+    };
+
+    // 3. If node's "text-align" property has resolved value "start", return "left" if the directionality of node is
+    //    "ltr", "right" if it is "rtl".
+    let Some(text_align_value) = resolved_keyword(main_thread, element, property_id::TEXT_ALIGN) else {
+        return JustifyAlignment::Left;
+    };
+    let is_ltr = |main_thread: &mut MainThread<'_>| directionality(main_thread, element) == DIRECTIONALITY_LTR;
+    if text_align_value == keyword::START {
+        return if is_ltr(main_thread) {
+            JustifyAlignment::Left
+        } else {
+            JustifyAlignment::Right
+        };
+    }
+
+    // 4. If node's "text-align" property has resolved value "end", return "right" if the directionality of node is
+    //    "ltr", "left" if it is "rtl".
+    if text_align_value == keyword::END {
+        return if is_ltr(main_thread) {
+            JustifyAlignment::Right
+        } else {
+            JustifyAlignment::Left
+        };
+    }
+
+    // 5. If node's "text-align" property has resolved value "center", "justify", "left", or "right", return that value.
+    // INTEROP: The align attribute maps to the internal "text-align" values that also align block-level descendants.
+    //          Browsers give these the alignment value of the matching regular "text-align" value.
+    match text_align_value {
+        keyword::CENTER | keyword::_WEBKIT_CENTER => JustifyAlignment::Center,
+        keyword::JUSTIFY => JustifyAlignment::Justify,
+        keyword::LEFT | keyword::_WEBKIT_LEFT => JustifyAlignment::Left,
+        keyword::RIGHT | keyword::_WEBKIT_RIGHT => JustifyAlignment::Right,
+        // 6. Return "left".
+        _ => JustifyAlignment::Left,
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-at-the-end-of
+pub(crate) fn remove_extraneous_line_breaks_at_the_end_of_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // 1. Let ref be node.
+    let mut reference = node;
+
+    // 2. While ref has children, set ref to its lastChild.
+    while let Some(last_child) = reference.last_child() {
+        reference = last_child;
+    }
+
+    // 3. While ref is invisible but not an extraneous line break, and ref does not equal node, set
+    //    ref to the node before it in tree order.
+    while is_invisible_node(main_thread, reference)
+        && !is_extraneous_line_break(main_thread, reference)
+        && reference != node
+    {
+        reference = previous_in_pre_order(reference).expect("a descendant of node has a node before it");
+    }
+
+    // 4. If ref is an editable extraneous line break:
+    if editability::is_editable(main_thread, reference) && is_extraneous_line_break(main_thread, reference) {
+        // 1. While ref's parent is editable and invisible, set ref to its parent.
+        while let Some(parent) = reference.parent()
+            && editability::is_editable(main_thread, parent)
+            && is_invisible_node(main_thread, parent)
+        {
+            reference = parent;
+        }
+
+        // 2. Remove ref from its parent.
+        hooks::editing_remove_node(main_thread, reference);
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-before
+pub(crate) fn remove_extraneous_line_breaks_before_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // 1. Let ref be the previousSibling of node.
+    // 2. If ref is null, abort these steps.
+    let Some(mut reference) = node.previous_sibling() else {
+        return;
+    };
+
+    // 3. While ref has children, set ref to its lastChild.
+    while let Some(last_child) = reference.last_child() {
+        reference = last_child;
+    }
+
+    // 4. While ref is invisible but not an extraneous line break, and ref does not equal node's
+    //    parent, set ref to the node before it in tree order.
+    while is_invisible_node(main_thread, reference)
+        && !is_extraneous_line_break(main_thread, reference)
+        && Some(reference) != node.parent()
+    {
+        reference = previous_in_pre_order(reference).expect("a node after node's parent has a node before it");
+    }
+
+    // 5. If ref is an editable extraneous line break, remove it from its parent.
+    if editability::is_editable(main_thread, reference) && is_extraneous_line_break(main_thread, reference) {
+        hooks::editing_remove_node(main_thread, reference);
+    }
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -2058,17 +2187,6 @@ pub unsafe extern "C" fn rust_editing_has_visible_children(node: &NodeCell) -> b
 pub unsafe extern "C" fn rust_editing_is_whitespace_node(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, is_whitespace_node) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#extraneous-line-break
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_extraneous_line_break(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_extraneous_line_break) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-line-break
@@ -2519,6 +2637,47 @@ pub unsafe extern "C" fn rust_editing_rebalance_whitespace_in_text_node(text: &N
     unsafe {
         with_node(text, |main_thread, text| {
             rebalance_whitespace_in_text_node(main_thread, text, offset);
+        });
+    }
+}
+
+/// The alignment value of the node, which may be null.
+/// https://w3c.github.io/editing/docs/execCommand/#alignment-value
+///
+/// # Safety
+///
+/// The node must be null or live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_alignment_value_of_node(node: *const NodeCell) -> JustifyAlignment {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live where it is not null.
+    let node = unsafe { node.as_ref() }.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    alignment_value_of_node(&mut main_thread, node)
+}
+
+/// Where the extraneous line breaks that C++ asks to remove are.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtraneousLineBreaks {
+    AtTheEndOf,
+    Before,
+}
+
+/// Removes the extraneous line breaks at the end of the node, or before it.
+/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-at-the-end-of
+/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-before
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_remove_extraneous_line_breaks(node: &NodeCell, which: ExtraneousLineBreaks) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| match which {
+            ExtraneousLineBreaks::AtTheEndOf => remove_extraneous_line_breaks_at_the_end_of_node(main_thread, node),
+            ExtraneousLineBreaks::Before => remove_extraneous_line_breaks_before_node(main_thread, node),
         });
     }
 }

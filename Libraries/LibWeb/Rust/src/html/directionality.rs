@@ -61,7 +61,7 @@ fn has_auto_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
-fn directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> Directionality {
+pub(crate) fn directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> Directionality {
     if let Some(directionality) = directionality_unless_from_parent(main_thread, element) {
         return directionality;
     }

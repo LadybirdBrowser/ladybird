@@ -2648,7 +2648,7 @@ bool command_italic_action(DOM::Document& document, Utf16View)
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-static bool justify_indeterminate(DOM::Document const& document, JustifyAlignment alignment)
+static bool justify_indeterminate(DOM::Document const& document, DOM::RustFFI::JustifyAlignment alignment)
 {
     // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
 
@@ -2667,14 +2667,14 @@ static bool justify_indeterminate(DOM::Document const& document, JustifyAlignmen
         return IterationDecision::Continue;
     });
     return any_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return alignment_value_of_node(node) == alignment;
+        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) == alignment;
     }) && any_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return alignment_value_of_node(node) != alignment;
+        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) != alignment;
     });
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-static bool justify_state(DOM::Document const& document, JustifyAlignment alignment)
+static bool justify_state(DOM::Document const& document, DOM::RustFFI::JustifyAlignment alignment)
 {
     // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
 
@@ -2693,7 +2693,7 @@ static bool justify_state(DOM::Document const& document, JustifyAlignment alignm
         return IterationDecision::Continue;
     });
     return !matching_nodes.is_empty() && all_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return alignment_value_of_node(node) == alignment;
+        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) == alignment;
     });
 }
 
@@ -2719,30 +2719,30 @@ static Utf16String justify_value(DOM::Document const& document)
         return IterationDecision::Continue;
     });
     if (first_match)
-        return justify_alignment_to_string(alignment_value_of_node(first_match));
+        return justify_alignment_to_string(DOM::RustFFI::rust_editing_alignment_value_of_node(first_match.ptr()));
 
     // If there is no such node, return "left".
-    return justify_alignment_to_string(JustifyAlignment::Left);
+    return justify_alignment_to_string(DOM::RustFFI::JustifyAlignment::Left);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 bool command_justify_center_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "center", then return true.
-    justify_the_selection(document, JustifyAlignment::Center);
+    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Center);
     return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 bool command_justify_center_indeterminate(DOM::Document const& document)
 {
-    return justify_indeterminate(document, JustifyAlignment::Center);
+    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Center);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 bool command_justify_center_state(DOM::Document const& document)
 {
-    return justify_state(document, JustifyAlignment::Center);
+    return justify_state(document, DOM::RustFFI::JustifyAlignment::Center);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
@@ -2755,20 +2755,20 @@ Utf16String command_justify_center_value(DOM::Document const& document)
 bool command_justify_full_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "justify", then return true.
-    justify_the_selection(document, JustifyAlignment::Justify);
+    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Justify);
     return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
 bool command_justify_full_indeterminate(DOM::Document const& document)
 {
-    return justify_indeterminate(document, JustifyAlignment::Justify);
+    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Justify);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
 bool command_justify_full_state(DOM::Document const& document)
 {
-    return justify_state(document, JustifyAlignment::Justify);
+    return justify_state(document, DOM::RustFFI::JustifyAlignment::Justify);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
@@ -2781,20 +2781,20 @@ Utf16String command_justify_full_value(DOM::Document const& document)
 bool command_justify_left_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "left", then return true.
-    justify_the_selection(document, JustifyAlignment::Left);
+    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Left);
     return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
 bool command_justify_left_indeterminate(DOM::Document const& document)
 {
-    return justify_indeterminate(document, JustifyAlignment::Left);
+    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Left);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
 bool command_justify_left_state(DOM::Document const& document)
 {
-    return justify_state(document, JustifyAlignment::Left);
+    return justify_state(document, DOM::RustFFI::JustifyAlignment::Left);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
@@ -2807,20 +2807,20 @@ Utf16String command_justify_left_value(DOM::Document const& document)
 bool command_justify_right_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "right", then return true.
-    justify_the_selection(document, JustifyAlignment::Right);
+    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Right);
     return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
 bool command_justify_right_indeterminate(DOM::Document const& document)
 {
-    return justify_indeterminate(document, JustifyAlignment::Right);
+    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Right);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
 bool command_justify_right_state(DOM::Document const& document)
 {
-    return justify_state(document, JustifyAlignment::Right);
+    return justify_state(document, DOM::RustFFI::JustifyAlignment::Right);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command

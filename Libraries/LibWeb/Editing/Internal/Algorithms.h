@@ -40,14 +40,6 @@ enum class SelectionsListState : u8 {
     None,
 };
 
-// https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
-enum class JustifyAlignment : u8 {
-    Center,
-    Justify,
-    Left,
-    Right,
-};
-
 using Selection::Selection;
 
 inline DOM::BoundaryPoint boundary_point_from_rust(DOM::RustFFI::EditingBoundaryPoint point)
@@ -64,7 +56,6 @@ inline DOM::RustFFI::EditingBoundaryPoint boundary_point_to_rust(DOM::BoundaryPo
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
 GC::Ptr<DOM::Range> active_range(DOM::Document const&);
-JustifyAlignment alignment_value_of_node(GC::Ptr<DOM::Node>);
 void autolink(DOM::BoundaryPoint);
 bool element_changes_formatting(DOM::Element&);
 void canonicalize_collapsed_selection_for_editing(Selection&);
@@ -86,7 +77,7 @@ Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
 bool is_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_modifiable_element(GC::Ref<DOM::Node>);
-void justify_the_selection(DOM::Document&, JustifyAlignment);
+void justify_the_selection(DOM::Document&, DOM::RustFFI::JustifyAlignment);
 Utf16String legacy_font_size(int, CSSPixels medium_font_size);
 void move_node_preserving_ranges(GC::Ref<DOM::Node>, GC::Ref<DOM::Node> new_parent, u32 new_index);
 void unwrap_node_preserving_ranges(GC::Ref<DOM::Node>);
@@ -97,8 +88,6 @@ Vector<RecordedOverride> record_current_overrides(DOM::Document const&);
 void restore_overrides_that_add_formatting(DOM::Document&, Vector<RecordedOverride> const&);
 Vector<RecordedOverride> record_current_states_and_values(DOM::Document const&);
 GC::RootVector<RecordedNodeValue> record_the_values_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
-void remove_extraneous_line_breaks_at_the_end_of_node(GC::Ref<DOM::Node>);
-void remove_extraneous_line_breaks_before_node(GC::Ref<DOM::Node>);
 void remove_node_preserving_its_descendants(GC::Ref<DOM::Node>);
 void reorder_modifiable_descendants(GC::Ref<DOM::Node>, Utf16FlyString const&, Optional<Utf16View>);
 void restore_states_and_values(DOM::Document&, Vector<RecordedOverride> const&);
@@ -125,7 +114,7 @@ GC::Ptr<DOM::Node> first_formattable_node_effectively_contained(GC::Ptr<DOM::Ran
 CSSPixels font_size_to_pixel_size(Utf16View const&, CSSPixels medium_font_size);
 CSSPixels medium_font_size_at(GC::Ref<DOM::Node>);
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
-Utf16String justify_alignment_to_string(JustifyAlignment);
+Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment);
 Array<Utf16View, 7> named_font_sizes();
 RefPtr<CSS::StyleValue const> property_in_style_attribute(GC::Ref<DOM::Element>, CSS::PropertyID);
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
