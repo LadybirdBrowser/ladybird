@@ -246,7 +246,7 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
-    traversable.did_commit_navigation(*committed_entry, move(committed_state), 1, navigation_id, {});
+    traversable.did_commit_navigation(*committed_entry, {}, move(committed_state), 1, navigation_id, {});
     EXPECT_EQ(&traversable.active_browsing_context(), destination_context);
     EXPECT(initial_group->browsing_context_set().is_empty());
     EXPECT(!traversable.ongoing_navigation_id().has_value());
@@ -294,7 +294,7 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
-    traversable.did_commit_navigation(*WebView::CanonicalSessionHistoryEntry::create(destination_document_state), move(committed_state), 1, navigation_id, {});
+    traversable.did_commit_navigation(*WebView::CanonicalSessionHistoryEntry::create(destination_document_state), {}, move(committed_state), 1, navigation_id, {});
 
     Web::HTML::ReplicatedContainerState embedder {};
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(destination_document.ptr(), embedder, *destination_group, {}, {}).document;
@@ -378,7 +378,7 @@ TEST_CASE(document_claimed_by_a_history_job_outlives_a_newer_navigation)
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
-    traversable.did_commit_navigation(*WebView::CanonicalSessionHistoryEntry::create(claimed_document_state), move(committed_state), 1, claimed_navigation_id, {});
+    traversable.did_commit_navigation(*WebView::CanonicalSessionHistoryEntry::create(claimed_document_state), {}, move(committed_state), 1, claimed_navigation_id, {});
     EXPECT_EQ(&traversable.active_document(), claimed_document.ptr());
     EXPECT(!claimed_document_state->populated_document);
     EXPECT_EQ(newer_document_state->populated_document.ptr(), newer_document.ptr());
@@ -403,7 +403,7 @@ TEST_CASE(populated_document_replaces_tracked_load_when_document_state_is_reused
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     };
-    traversable.did_commit_navigation(*entry, move(committed_state), 1, navigation_id, {});
+    traversable.did_commit_navigation(*entry, {}, move(committed_state), 1, navigation_id, {});
 
     EXPECT_EQ(traversable.active_document_load().navigation_id, navigation_id);
 }
@@ -425,11 +425,11 @@ TEST_CASE(same_document_traversal_commits_only_navigations_admitted_before_it)
 
     // A navigation admitted after the traversal was requested goes on past the traversal's activation.
     traversable.set_ongoing_navigation(navigation_for_testing(Utf16String::from_utf8("newer"sv), 2));
-    traversable.did_commit_navigation(*entry, committed_state(), 1, {}, {});
+    traversable.did_commit_navigation(*entry, {}, committed_state(), 1, {}, {});
     EXPECT(traversable.ongoing_navigation_id().has_value());
 
     // One admitted before it does not.
-    traversable.did_commit_navigation(*entry, committed_state(), 3, {}, {});
+    traversable.did_commit_navigation(*entry, {}, committed_state(), 3, {}, {});
     EXPECT(!traversable.ongoing_navigation_id().has_value());
 }
 
