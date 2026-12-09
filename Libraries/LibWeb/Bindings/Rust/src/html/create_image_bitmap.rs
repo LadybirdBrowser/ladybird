@@ -47,14 +47,15 @@ enum ScalingMode {
 
 unsafe extern "C" {
     /// A frame of the frame's bitmap scaled to the size with the scaling mode by the Compositor of the page of the
-    /// settings object, in the frame's color space, or null if it cannot be scaled. The frame is a
-    /// Gfx::DecodedImageFrame allocated with new.
+    /// settings object, flipped vertically if `flip`, in the frame's color space, or null if it cannot be scaled. The
+    /// frame is a Gfx::DecodedImageFrame allocated with new.
     fn web_html_scale_image_frame(
         settings: *mut c_void,
         frame: *const c_void,
         width: i32,
         height: i32,
         scaling_mode: ScalingMode,
+        flip: bool,
     ) -> *mut c_void;
 
     /// A frame that shares the pixels of the frame, reinterpreted in sRGB, or null if there is no memory for it. The
@@ -787,24 +788,35 @@ fn crop_to_the_source_rectangle_with_formatting(
         }
     }
     // NB: The pixels are scaled in the color space of input, which output keeps.
+    // Scaling to the same size keeps every pixel as it is.
+    let mut size = (output.width(), output.height());
+    scaling_passes.retain(|&(_, width, height)| {
+        let scales = (width, height) != size;
+        size = (width, height);
+        scales
+    });
     let settings = settings_object_of_realm(vm, realm);
-    for (scaling_mode, width, height) in scaling_passes {
-        // Scaling to the same size keeps every pixel as it is.
-        if output.width() == width && output.height() == height {
-            continue;
-        }
+    let pass_count = scaling_passes.len();
+    for (index, (scaling_mode, width, height)) in scaling_passes.into_iter().enumerate() {
+        // OPTIMIZATION: The flip of step 8 is applied as the last pass writes the scaled pixels.
+        let flip_pixels = flip && index + 1 == pass_count;
         // SAFETY: The settings object and the frame are live, and LibWeb hands over a frame it allocated with new, or
         //         null.
-        let scaled =
-            unsafe { web_html_scale_image_frame(settings.as_ptr(), output.as_raw(), width, height, scaling_mode) };
+        let scaled = unsafe {
+            web_html_scale_image_frame(
+                settings.as_ptr(),
+                output.as_raw(),
+                width,
+                height,
+                scaling_mode,
+                flip_pixels,
+            )
+        };
         output = (!scaled.is_null()).then(|| unsafe { ImageFrameHandle::adopt(scaled) })?;
     }
 
-    // NB: Steps 8 and 9 are above.
-    if is_scaled && flip {
-        let whole_output = (0, 0, output.width(), output.height());
-        output = copy_of_pixels(realm, &PixelView::of_frame(&output), whole_output, flip, in_srgb)?;
-    } else if is_scaled && in_srgb {
+    // NB: Steps 8 and 9 are above. Output is scaled if and only if a pass ran, which flipped it.
+    if is_scaled && in_srgb {
         // OPTIMIZATION: The scaled pixels are only relabeled as sRGB, not copied.
         // SAFETY: The handle keeps the frame live, and LibWeb hands over a frame it allocated with new, or null.
         let relabeled = unsafe { web_html_image_frame_reinterpreted_in_srgb(output.as_raw()) };
