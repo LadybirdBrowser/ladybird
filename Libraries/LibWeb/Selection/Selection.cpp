@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Page/Page.h>
@@ -139,7 +138,7 @@ void web_selection_range_did_change(Selection* selection, void* document_pointer
         GC::Ref new_editing_host = *range->start_container()->editing_host();
         if (document.focused_area() != new_editing_host) {
             // FIXME: Determine and propagate the right focus trigger.
-            HTML::run_focusing_steps(new_editing_host, nullptr, HTML::FocusTrigger::Other);
+            DOM::RustFFI::rust_html_run_focusing_steps(new_editing_host.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         }
     }
 }

@@ -24,7 +24,6 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -153,7 +152,7 @@ bool FormAssociatedElement::show_validation_message()
     auto& anchor = validation_anchor ? *validation_anchor : element;
     if (!anchor.check_visibility({}))
         return false;
-    run_focusing_steps(&anchor);
+    DOM::RustFFI::rust_html_run_focusing_steps(&anchor, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
     // A focus handler can hide the anchor. Keep the focus decision, and omit the prompt for the hidden field.
     if (!anchor.check_visibility({}))
         return true;

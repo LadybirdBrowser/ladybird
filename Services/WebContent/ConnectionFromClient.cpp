@@ -65,7 +65,6 @@
 #include <LibWeb/HTML/BroadcastChannel.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -410,8 +409,10 @@ void ConnectionFromClient::run_focusing_steps_for_navigable(Web::PageId page_id,
     auto page = this->page(page_id);
     if (!page.has_value())
         return;
-    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr()))
-        Web::HTML::run_focusing_steps(navigable->active_document(), nullptr, focus_trigger);
+    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr())) {
+        if (auto document = navigable->active_document())
+            document->run_focusing_steps(*document, focus_trigger);
+    }
 }
 
 void ConnectionFromClient::focus_window_of_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
@@ -2251,7 +2252,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
                 // A focusable element takes real DOM focus (FocusTrigger::Key so :focus-visible matches and the ring
                 // is drawn, same as tabbing). Drop any browse-mode accessibility focus ring so it does not linger.
                 element.document().set_accessibility_focus_target(nullptr);
-                Web::HTML::run_focusing_steps(&element, nullptr, Web::HTML::FocusTrigger::Key);
+                element.document().run_focusing_steps(element, Web::HTML::FocusTrigger::Key);
             } else {
                 // A non-focusable element (heading, paragraph, etc.) cannot take DOM focus. Show the accessibility
                 // focus ring instead of forcing focusability by writing a tabindex attribute, which was a permanent,

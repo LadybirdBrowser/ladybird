@@ -7,7 +7,6 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -77,6 +76,18 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::set_nonce(Utf16View nonce)
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
+static DOM::RustFFI::ScrollIntoViewOnFocus scroll_into_view_on_focus(FocusOptions const& options)
+{
+    return options.prevent_scroll ? DOM::RustFFI::ScrollIntoViewOnFocus::No : DOM::RustFFI::ScrollIntoViewOnFocus::Yes;
+}
+
+static DOM::RustFFI::RequestedFocusVisibility requested_focus_visibility(FocusOptions const& options)
+{
+    if (!options.focus_visible.has_value())
+        return DOM::RustFFI::RequestedFocusVisibility::Unspecified;
+    return *options.focus_visible ? DOM::RustFFI::RequestedFocusVisibility::Visible : DOM::RustFFI::RequestedFocusVisibility::NotVisible;
+}
+
 template<typename ElementBase>
 void HTMLOrSVGOrMathMLElement<ElementBase>::focus(FocusOptions const& options)
 {
@@ -93,7 +104,7 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::focus(FocusOptions const& options)
             if (auto* control = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_label_control(&element)); control && control != &element) {
                 // NB: The focusing steps run for the control directly rather than through its focus(), so labels that
                 //     label each other can't forward focus in a cycle.
-                run_focusing_steps(control, nullptr, FocusTrigger::Script, options.prevent_scroll ? ScrollIntoView::No : ScrollIntoView::Yes, options.focus_visible);
+                DOM::RustFFI::rust_html_run_focusing_steps(control, nullptr, DOM::RustFFI::FocusTrigger::Script, scroll_into_view_on_focus(options), requested_focus_visibility(options));
             }
             return;
         }
@@ -120,7 +131,7 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::focus(FocusOptions const& options)
     //    determines it would be best to do so, then indicate focus.
     // NB: The focusing steps record the option, and Element::should_indicate_focus() answers with it while the element
     //     stays focused.
-    run_focusing_steps(&element, nullptr, FocusTrigger::Script, options.prevent_scroll ? ScrollIntoView::No : ScrollIntoView::Yes, options.focus_visible);
+    DOM::RustFFI::rust_html_run_focusing_steps(&element, nullptr, DOM::RustFFI::FocusTrigger::Script, scroll_into_view_on_focus(options), requested_focus_visibility(options));
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-blur
@@ -129,7 +140,7 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::blur()
 {
     // 1. The user agent should run the unfocusing steps given this.
     //    User agents may instead selectively or uniformly do nothing, for usability reasons.
-    run_unfocusing_steps(static_cast<ElementBase*>(this));
+    DOM::RustFFI::rust_html_run_unfocusing_steps(static_cast<ElementBase*>(this));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce

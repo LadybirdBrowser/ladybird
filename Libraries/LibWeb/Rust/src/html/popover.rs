@@ -43,6 +43,9 @@ use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::details;
 use crate::html::dialog;
 use crate::html::focus;
+use crate::html::focus::FocusTrigger;
+use crate::html::focus::RequestedFocusVisibility;
+use crate::html::focus::ScrollIntoViewOnFocus;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
@@ -680,8 +683,7 @@ pub(crate) fn show_popover(
 
     // 17. Let originallyFocusedElement be document's focused area of the document's DOM anchor.
     // NB: A null focused area represents viewport focus.
-    let originally_focused_element =
-        hooks::popover_step(main_thread, document, PopoverStep::FocusedArea, None).unwrap_or(document);
+    let originally_focused_element = focus::focused_area(main_thread, document).unwrap_or(document);
 
     // 18. Add an element to the top layer given element.
     top_layer::add_an_element_to_the_top_layer(main_thread, element);
@@ -985,15 +987,17 @@ pub(crate) fn hide_popover(
         // 2. If focusPreviousElement is true and document's focused area of the document's DOM anchor is a
         //    shadow-including inclusive descendant of element, then run the focusing steps for
         //    previouslyFocusedElement; the viewport should not be scrolled by doing this step.
-        let focused_element = hooks::popover_step(main_thread, document, PopoverStep::FocusedArea, None);
+        let focused_element = focus::focused_area(main_thread, document);
         if focus_previous_element == FocusPreviousElement::Yes
             && focused_element.is_some_and(|focused| is_shadow_including_inclusive_descendant_of(focused, element))
         {
-            hooks::popover_step(
+            focus::run_focusing_steps(
                 main_thread,
-                previously_focused_element,
-                PopoverStep::RunFocusingStepsWithoutScrolling,
+                Some(previously_focused_element),
                 None,
+                FocusTrigger::Other,
+                ScrollIntoViewOnFocus::No,
+                RequestedFocusVisibility::Unspecified,
             );
         }
     }
