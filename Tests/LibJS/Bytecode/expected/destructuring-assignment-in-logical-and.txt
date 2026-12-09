@@ -14,7 +14,7 @@ block0:
   [  15] End value:reg5
 
 
-f$56d2da66 destructuring-assignment-in-logical-and.js:2:9
+f$9054670d destructuring-assignment-in-logical-and.js:2:9
   Registers: 12
   Blocks:    12
   Locals:    a~0, b~1
@@ -35,38 +35,36 @@ block1:
 
 block2:
   [  26] Mov dst:a~0, src:reg11
-  [  29] Mov dst:reg11, src:Undefined
-  [  2c] JumpTrue condition:reg10, target:block4
 
 block3:
-  [  32] IteratorNextUnpack dst_value:reg11, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
+  [  29] IteratorNextUnpack dst_value:reg11, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
 
 block4:
-  [  37] Mov dst:b~1, src:reg11
+  [  2e] Mov dst:b~1, src:reg11
 
 block5:
-  [  3a] JumpTrue condition:reg10, target:block10
+  [  31] JumpTrue condition:reg10, target:block10
 
 block6:
-  [  40] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
-  [  48] Jump target:block10
+  [  37] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
+  [  3f] Jump target:block10
 
 block7:
-  [  4d] Catch value_feedback:0, dst:reg11
-  [  51] JumpTrue condition:reg10, target:block9
+  [  44] Catch value_feedback:0, dst:reg11
+  [  48] JumpTrue condition:reg10, target:block9
 
 block8:
-  [  57] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg11
+  [  4e] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg11
 
 block9:
-  [  5f] Throw src:reg11
+  [  56] Throw src:reg11
 
 block10:
-  [  61] Mov dst:reg5, src:reg7
+  [  58] Mov dst:reg5, src:reg7
 
 block11:
-  [  64] End value:Undefined
+  [  5b] End value:Undefined
 
 Exception handlers:
-  [  26 ..   32] => handler block7
-  [  37 ..   3a] => handler block7
+  [  26 ..   29] => handler block7
+  [  2e ..   31] => handler block7

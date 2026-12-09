@@ -13,7 +13,7 @@ block0:
   [  15] End value:reg5
 
 
-f$779fd25f for-of-cond-rhs-block-order.js:2:15
+f$a6119ac6 for-of-cond-rhs-block-order.js:2:15
   Registers: 13
   Blocks:    18
   Locals:    r~0, n~1
@@ -53,47 +53,45 @@ block6:
 
 block7:
   [  59] Mov dst:r~0, src:reg12
-  [  5c] Mov dst:reg12, src:Undefined
-  [  5f] JumpTrue condition:reg11, target:block9
 
 block8:
-  [  65] IteratorNextUnpack dst_value:reg12, iterator_object:reg9, iterator_next:reg10, iterator_done:reg11
+  [  5c] IteratorNextUnpack dst_value:reg12, iterator_object:reg9, iterator_next:reg10, iterator_done:reg11
 
 block9:
-  [  6a] Mov dst:n~1, src:reg12
+  [  61] Mov dst:n~1, src:reg12
 
 block10:
-  [  6d] JumpTrue condition:reg11, target:block15
+  [  64] JumpTrue condition:reg11, target:block15
 
 block11:
-  [  73] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:Undefined
-  [  7b] Jump target:block15
+  [  6a] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:Undefined
+  [  72] Jump target:block15
 
 block12:
-  [  80] Catch value_feedback:1, dst:reg12
-  [  84] JumpTrue condition:reg11, target:block14
+  [  77] Catch value_feedback:1, dst:reg12
+  [  7b] JumpTrue condition:reg11, target:block14
 
 block13:
-  [  8a] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:reg12
+  [  81] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:reg12
 
 block14:
-  [  92] Throw src:reg12
+  [  89] Throw src:reg12
 
 block15:
-  [  94] JumpLoop target:block4
+  [  8b] JumpLoop target:block4
 
 block16:
-  [  99] Catch value_feedback:2, dst:reg9
-  [  9d] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  a5] Throw src:reg9
+  [  90] Catch value_feedback:2, dst:reg9
+  [  94] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
+  [  9c] Throw src:reg9
 
 block17:
-  [  a7] End value:Undefined
+  [  9e] End value:Undefined
 
 Exception handlers:
   [  4b ..   54] => handler block16
   [  54 ..   59] => handler block16
-  [  59 ..   65] => handler block12
-  [  65 ..   6a] => handler block16
-  [  6a ..   6d] => handler block12
-  [  6d ..   99] => handler block16
+  [  59 ..   5c] => handler block12
+  [  5c ..   61] => handler block16
+  [  61 ..   64] => handler block12
+  [  64 ..   90] => handler block16

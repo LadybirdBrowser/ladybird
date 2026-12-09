@@ -523,6 +523,12 @@ pub fn iterator_close_slow_path(
 }
 
 pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpackValues) -> SlowPathControl {
+    // NB: The earlier elements of a pattern can run out the iterator, whose later elements are then undefined.
+    if values.iterator_done.as_bool() {
+        values.dst_value = Value::UNDEFINED;
+        return SlowPathControl::continue_at(pc + op::IteratorNextUnpack::LENGTH);
+    }
+
     if let Some(index) = fast_array_mode_index(values.iterator_object) {
         let element = fast_array_mode_next(
             vm,
@@ -549,6 +555,11 @@ pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpac
 }
 
 pub fn iterator_step_slow_path(vm: &Vm, pc: u32, values: &mut op::IteratorStepValues) -> SlowPathControl {
+    // NB: The earlier elements of a pattern can run out the iterator, which then has no step left for a hole.
+    if values.iterator_done.as_bool() {
+        return SlowPathControl::continue_at(pc + op::IteratorStep::LENGTH);
+    }
+
     if let Some(index) = fast_array_mode_index(values.iterator_object) {
         let element = fast_array_mode_next(
             vm,
