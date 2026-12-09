@@ -39,6 +39,10 @@ public:
     // No event announces a change of the seekable ranges alone, so whoever changes them says so.
     void seekable_ranges_changed() { update_timeline(); }
 
+    // No event announces a change of the muted content attribute while the muted state is "default", so whoever
+    // changes it says so.
+    void muted_attribute_changed() { update_volume_and_mute_indicator(); }
+
 private:
     void create_shadow_tree();
 

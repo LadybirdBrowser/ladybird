@@ -75,7 +75,6 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::is_listed;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
-use crate::html::media::set_muted;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -537,22 +536,6 @@ unsafe extern "C" fn create_an_element_for_the_token(
         );
     }
 
-    // AD-HOC: The muted attribute on media elements is only set if the muted content attribute is present when the
-    //         element is first created.
-    // https://html.spec.whatwg.org/multipage/media.html#user-interface:attr-media-muted
-    // When a media element is created, if the element has a muted content attribute specified, then the muted IDL
-    // attribute should be set to true; otherwise, the user agents may set the value to the user's preferred value.
-    let class_id = element.class_id();
-    if class_id.is_a(NodeClassId::HTMLMediaElement)
-        && namespace_ == RustFfiHtmlNamespace::Html
-        && element
-            .read(&main_thread)
-            .as_element()
-            .is_some_and(|element| has_attribute(element, "muted"))
-    {
-        set_muted(&mut main_thread, element, true);
-    }
-
     // 19. If willExecuteScript is true:
     if let Some(reactions_stack) = reactions_stack {
         // 1. Let queue be the result of popping from document's relevant agent's custom element reactions stack.
@@ -576,6 +559,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // NB: C++ marks a media element blocked on the parser, sets up a script element and records a duplicate attribute,
     //     see web_html_parser_finish_creating_element().
+    let class_id = element.class_id();
     if had_duplicate_attribute
         || class_id.is_a(NodeClassId::HTMLMediaElement)
         || class_id == NodeClassId::HTMLScriptElement

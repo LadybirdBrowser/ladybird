@@ -29,6 +29,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
 use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
@@ -128,6 +129,9 @@ pub const MEDIA_HAS_SOURCE_SELECTION: u32 = 1 << 21;
 /// Whether the resource selection algorithm of the element in its children mode waits until the node after its pointer
 /// is a node other than the end of the list.
 pub const MEDIA_SOURCE_SELECTION_IS_WAITING: u32 = 1 << 22;
+/// Whether the muted state of the element is true or false, which MEDIA_MUTED then holds, rather than "default".
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-muted-state
+pub const MEDIA_MUTED_STATE_IS_SET: u32 = 1 << 23;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -157,6 +161,7 @@ const _: () = {
         MEDIA_PLAYS_MEDIA_STREAM,
         MEDIA_HAS_SOURCE_SELECTION,
         MEDIA_SOURCE_SELECTION_IS_WAITING,
+        MEDIA_MUTED_STATE_IS_SET,
     ];
     let mut seen = 0;
     let mut index = 0;
@@ -989,16 +994,67 @@ fn set_volume(main_thread: &mut MainThread<'_>, element: NodeRef, volume: f64) -
     MediaException::None
 }
 
-/// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
+/// https://html.spec.whatwg.org/multipage/media.html#set-the-muted-state
+/// NB: MEDIA_MUTED says whether the element is muted, by its muted state or, while that is "default", by its muted
+///     content attribute.
 pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, muted: bool) {
+    // 1. If element's muted state equals value, then return.
     let core = media_core(&element);
-    if core.has(MEDIA_MUTED) == muted {
+    if core.has(MEDIA_MUTED_STATE_IS_SET) && core.has(MEDIA_MUTED) == muted {
         return;
     }
 
+    // 2. Set element's muted state to value.
+    let was_muted = core.has(MEDIA_MUTED);
+    core.set(MEDIA_MUTED_STATE_IS_SET, true);
     core.set(MEDIA_MUTED, muted);
     step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+
+    // 3. If element is not allowed to play, then run the internal pause steps for element.
+    // 4. Queue a media element task given element to fire an event named volumechange at element.
     volume_or_muted_attribute_changed(main_thread, element);
+    if was_muted != muted {
+        invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
+    }
+}
+
+/// Follows a change to the muted content attribute of `element`.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_muted_attribute_changed(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    let main_thread = &mut main_thread;
+
+    // https://html.spec.whatwg.org/multipage/media.html#concept-media-muted
+    // NB: While the muted state of the element is "default", its muted content attribute says whether it is muted.
+    //     Only the muted and volume IDL setters fire volumechange.
+    let core = media_core(&element);
+    if core.has(MEDIA_MUTED_STATE_IS_SET) {
+        return;
+    }
+    let muted = attribute_in_no_namespace(
+        element
+            .read(main_thread)
+            .as_element()
+            .expect("a media element is an element"),
+        "muted",
+    )
+    .is_some();
+    if core.has(MEDIA_MUTED) == muted {
+        return;
+    }
+    core.set(MEDIA_MUTED, muted);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    // NB: As with the muted IDL attribute, an element that becomes audible while it is not allowed to play pauses.
+    if !step(main_thread, element, MediaStep::IsAllowedToPlay) {
+        pause_element(main_thread, element);
+    }
+    step(main_thread, element, MediaStep::UpdateVolume);
+    step(main_thread, element, MediaStep::UpdateAudioPlayState);
     invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
 }
 
