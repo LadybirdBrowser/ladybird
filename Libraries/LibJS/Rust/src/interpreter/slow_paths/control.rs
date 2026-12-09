@@ -31,7 +31,7 @@ use crate::runtime::disposable_resource_stack::{AsyncDisposeResourcesStep, Dispo
 use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::generator_object::GeneratorObject;
+use crate::runtime::generator_object::{GeneratorObject, PendingCompletion};
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
     get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_hint_from_bytecode,
@@ -742,17 +742,20 @@ pub fn async_dispose_resources_step(
 
 pub fn get_completion_fields(_vm: &Vm, pc: u32, values: &mut op::GetCompletionFieldsValues) -> SlowPathControl {
     let completion_source = values.completion.as_object();
-    if let Some(generator) = completion_source.downcast::<GeneratorObject>() {
-        values.value_dst = generator.pending_completion_value();
-        values.type_dst = Value::from_i32(generator.pending_completion_type() as i32);
-        return SlowPathControl::continue_at(pc + op::GetCompletionFields::LENGTH);
-    }
-
-    let async_generator = completion_source
-        .downcast::<AsyncGenerator>()
-        .expect("a completion source is a generator or an async generator");
-    values.value_dst = async_generator.pending_completion_value();
-    values.type_dst = Value::from_i32(async_generator.pending_completion_type() as i32);
+    let read = |pending_completion: &PendingCompletion| {
+        (pending_completion.value.get(), pending_completion.completion_type.get())
+    };
+    let (value, completion_type) = match completion_source.downcast::<GeneratorObject>() {
+        Some(generator) => read(generator.pending_completion()),
+        None => read(
+            completion_source
+                .downcast::<AsyncGenerator>()
+                .expect("a completion source is a generator or an async generator")
+                .pending_completion(),
+        ),
+    };
+    values.value_dst = value;
+    values.type_dst = Value::from_i32(completion_type as i32);
     SlowPathControl::continue_at(pc + op::GetCompletionFields::LENGTH)
 }
 

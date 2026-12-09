@@ -21,10 +21,11 @@ use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::completion::{Throw, ThrowCompletionOr};
+use crate::runtime::completion::{Completion, CompletionType, Throw, ThrowCompletionOr};
 use crate::runtime::environment::Environment;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::generator_object::PendingCompletion;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::promise::Promise;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -247,7 +248,23 @@ impl Vm {
     }
 
     /// Resumes the running generator frame at its suspended yield, with the generator in the accumulator.
-    pub fn resume_generator_bytecode(&self, generator: Value) -> Result<Value, Value> {
+    /// Resumes the code of `generator`, whose context is running, with `completion`, which the code reads from
+    /// `pending_completion`. Returns what the code yields or returns, or what it throws.
+    pub fn resume_generator(
+        &self,
+        generator: Value,
+        pending_completion: &PendingCompletion,
+        completion: Completion,
+    ) -> Result<Value, Value> {
+        pending_completion.value.set(completion.value());
+        pending_completion.completion_type.set(completion.completion_type());
+        let result = self.resume_generator_bytecode(generator);
+        pending_completion.value.set(Value::UNDEFINED);
+        pending_completion.completion_type.set(CompletionType::Normal);
+        result.map(|value| if value.is_empty() { Value::UNDEFINED } else { value })
+    }
+
+    fn resume_generator_bytecode(&self, generator: Value) -> Result<Value, Value> {
         let context = self
             .running_execution_context()
             .expect("the generator's context is running");

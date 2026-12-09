@@ -22,7 +22,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_prototype_from_constructor};
 use crate::runtime::async_generator_request::AsyncGeneratorRequest;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
-use crate::runtime::generator_object::GeneratingFunction;
+use crate::runtime::generator_object::{GeneratingFunction, PendingCompletion};
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -50,9 +50,7 @@ pub struct AsyncGenerator {
     generator_brand: Option<&'static str>,            // [[GeneratorBrand]]
 
     current_promise: Cell<Option<Gc<Promise>>>,
-    pending_completion_value: Cell<Value>,
-    #[gc(untraced)]
-    pending_completion_type: Cell<CompletionType>,
+    pending_completion: PendingCompletion,
 }
 
 define_cell!(AsyncGenerator, Object, extends: [Object], finalize: finalize);
@@ -100,8 +98,7 @@ impl AsyncGenerator {
             async_generator_queue: GcRefCell::new(VecDeque::new()),
             generator_brand: None,
             current_promise: Cell::new(None),
-            pending_completion_value: Cell::new(Value::UNDEFINED),
-            pending_completion_type: Cell::new(CompletionType::Normal),
+            pending_completion: PendingCompletion::default(),
         })
     }
 
@@ -145,22 +142,8 @@ impl AsyncGenerator {
         self.generator_brand
     }
 
-    pub fn set_pending_completion(&self, completion: Completion) {
-        self.pending_completion_value.set(completion.value());
-        self.pending_completion_type.set(completion.completion_type());
-    }
-
-    pub fn pending_completion_value(&self) -> Value {
-        self.pending_completion_value.get()
-    }
-
-    pub fn pending_completion_type(&self) -> CompletionType {
-        self.pending_completion_type.get()
-    }
-
-    pub fn clear_pending_completion(&self) {
-        self.pending_completion_value.set(Value::UNDEFINED);
-        self.pending_completion_type.set(CompletionType::Normal);
+    pub fn pending_completion(&self) -> &PendingCompletion {
+        &self.pending_completion
     }
 
     // 27.6.3.4 AsyncGeneratorEnqueue ( generator, completion, promiseCapability ), https://tc39.es/ecma262/#sec-asyncgeneratorenqueue
@@ -287,10 +270,8 @@ impl AsyncGenerator {
 
     fn execute(&self, vm: &Vm, mut completion: Completion) {
         loop {
-            self.set_pending_completion(completion);
-
-            let result_value = vm.resume_generator_bytecode(Value::from_object(self.as_gc()));
-            self.clear_pending_completion();
+            let result_value =
+                vm.resume_generator(Value::from_object(self.as_gc()), &self.pending_completion, completion);
 
             let value = match result_value {
                 Err(exception) => {
@@ -308,8 +289,6 @@ impl AsyncGenerator {
                 Ok(value) => value,
             };
 
-            let value = if value.is_empty() { Value::UNDEFINED } else { value };
-
             let context = self.async_generator_context_ref();
             if context.yield_is_await.get() {
                 if let Err(throw) = self.r#await(vm, value) {
@@ -319,7 +298,7 @@ impl AsyncGenerator {
                 return;
             }
 
-            let done = context.yield_continuation.get() == ExecutionContext::NO_YIELD_CONTINUATION;
+            let done = !context.is_suspended();
             if !done {
                 // 27.6.3.8 AsyncGeneratorYield ( value ), https://tc39.es/ecma262/#sec-asyncgeneratoryield
                 // 1. Let genContext be the running execution context.

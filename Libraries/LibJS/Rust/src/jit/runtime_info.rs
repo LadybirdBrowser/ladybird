@@ -286,8 +286,11 @@ fn runtime_layout() -> RuntimeLayout {
         array_iterator_kind_value: PropertyKind::Value as u8,
         generator_object_class: core::ptr::from_ref(GeneratorObject::CLASS) as u64,
         proxy_object_class: core::ptr::from_ref(ProxyObject::CLASS) as u64,
-        generator_object_pending_completion_value: offset(offset_of!(GeneratorObject, pending_completion_value)),
-        generator_object_pending_completion_type: offset(offset_of!(GeneratorObject, pending_completion_type)),
+        generator_object_pending_completion_value: offset(offset_of!(GeneratorObject, pending_completion.value)),
+        generator_object_pending_completion_type: offset(offset_of!(
+            GeneratorObject,
+            pending_completion.completion_type
+        )),
         declarative_environment_binding_values_size: offset(offset_of!(DeclarativeEnvironment, binding_count)),
         declarative_environment_inline_binding_capacity: offset(offset_of!(Environment, inline_binding_capacity)),
         environment_shape_binding_names: offset(offset_of!(EnvironmentShape, binding_names)),
