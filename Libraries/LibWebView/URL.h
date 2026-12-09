@@ -62,4 +62,8 @@ WEBVIEW_API ByteString image_filename_with_extension(ByteString filename, String
 // The URL that the browsing history records for a visit to the URL, if history records it at all.
 WEBVIEW_API Optional<String> normalize_url_for_history(URL::URL const&);
 
+WEBVIEW_API URL::URL favicon_page_url(URL::URL);
+WEBVIEW_API Optional<String> favicon_site_key(URL::URL const&);
+WEBVIEW_API bool is_root_favicon(URL::URL const& page_url, URL::URL const& icon_url);
+
 }

@@ -2213,12 +2213,13 @@ Vector<BookmarkItem::Bookmark> Application::bookmarks_for_all_tabs_in_active_win
                 .url = view.url(),
                 .title = view.title().is_empty() ? Optional<String> {} : view.title().to_utf8(),
                 .favicon_hash = view.favicon_hash(),
+                .favicon_is_site_fallback = view.favicon_is_root(),
             });
             continue;
         }
 
         // A tab that hasn't loaded shows the title browsing history has for its page, or else its URL, which isn't a
-        // title worth keeping. The bookmark store fills in the favicon on a later visit.
+        // title worth keeping.
         auto url = tab.url();
         auto title = tab.title();
         auto has_title = !title.isEmpty() && title != qstring_from_ak_string(url.serialize());
@@ -2829,7 +2830,6 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
     BookmarkDialog::Type dialog_type,
     Optional<URL::URL const&> current_url,
     Optional<String const&> current_title,
-    Optional<String> current_favicon_hash,
     Optional<String const&> selected_folder_id = {})
 {
     auto const& folders = Application::bookmark_store().root_items();
@@ -2837,7 +2837,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
     auto* dialog = new BookmarkDialog(parent, dialog_type, current_url, current_title, selected_folder_id, folders);
     auto promise = Application::BookmarkPromise::construct();
 
-    QObject::connect(dialog, &QDialog::finished, [promise, current_favicon_hash = move(current_favicon_hash), dialog = QPointer { dialog }](auto result) mutable {
+    QObject::connect(dialog, &QDialog::finished, [promise, dialog = QPointer { dialog }](auto result) {
         if (result != QDialog::Accepted || !dialog) {
             promise->reject(Error::from_errno(ECANCELED));
             return;
@@ -2861,7 +2861,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
             .data = BookmarkItem::Bookmark {
                 .url = url.release_value(),
                 .title = move(title),
-                .favicon_hash = move(current_favicon_hash),
+                .favicon_hash = {},
             },
             .target_folder_id = move(target_folder_id),
         });
@@ -2875,21 +2875,19 @@ NonnullRefPtr<Application::BookmarkPromise> Application::display_add_bookmark_di
 {
     Optional<URL::URL> current_url;
     Optional<String> current_title;
-    Optional<String> current_favicon_hash;
 
     if (auto* tab = active_tab(); tab && tab->is_loaded()) {
         auto const& view = tab->view();
         current_url = view.displayed_url();
         current_title = view.title().to_utf8();
-        current_favicon_hash = view.favicon_hash();
     }
 
-    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::AddBookmark, current_url, current_title, current_favicon_hash, target_folder_id);
+    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::AddBookmark, current_url, current_title, target_folder_id);
 }
 
 NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_dialog(BookmarkItem const& current_bookmark, Optional<String const&> parent_folder_id) const
 {
-    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::EditBookmark, current_bookmark.bookmark().url, current_bookmark.bookmark().title, current_bookmark.bookmark().favicon_hash, parent_folder_id);
+    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::EditBookmark, current_bookmark.bookmark().url, current_bookmark.bookmark().title, parent_folder_id);
 }
 
 static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_folder_dialog(

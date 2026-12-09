@@ -34,6 +34,7 @@ struct WEBVIEW_API HistoryEntry {
     double decayed_visit_score { 0 };
     double decayed_direct_score { 0 };
     UnixDateTime score_updated_at;
+    Optional<String> favicon_root_site {};
 };
 
 enum class RemoveHistoryEntryEngagements {
@@ -58,9 +59,10 @@ public:
 
     void record_visit(URL::URL const&, Optional<String> title = {}, UnixDateTime visited_at = UnixDateTime::now(), HistoryVisitTransition = HistoryVisitTransition::Link);
     void update_title(URL::URL const&, String const& title);
-    void update_favicon(URL::URL const&, String const& favicon_hash);
+    void update_favicon(URL::URL const&, String const& favicon_hash, bool is_root_favicon = false);
 
     Optional<HistoryEntry> entry_for_url(URL::URL const&);
+    Optional<ByteBuffer> root_favicon_for_url(URL::URL const&);
     // The favicon of the page of the URL's origin that the user visited last, which most pages of the origin share.
     Optional<ByteBuffer> favicon_for_origin(URL::URL const&);
     Vector<HistoryEntry> autocomplete_entries(StringView query, size_t limit = 8);
@@ -80,6 +82,7 @@ private:
         Database::StatementID update_title { 0 };
         Database::StatementID update_favicon { 0 };
         Database::StatementID get_entry { 0 };
+        Database::StatementID get_root_favicon { 0 };
         Database::StatementID get_favicon_for_urls_in_range { 0 };
         Database::StatementID search_entries { 0 };
         Database::StatementID list_entries { 0 };
@@ -103,9 +106,10 @@ private:
 
         virtual void record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition) = 0;
         virtual void update_title(String const& url, String const& title) = 0;
-        virtual void update_favicon(String const& url, String const& favicon_hash) = 0;
+        virtual void update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site) = 0;
 
         virtual Optional<HistoryEntry> entry_for_url(String const& url) = 0;
+        virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) = 0;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) = 0;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) = 0;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) = 0;
@@ -133,9 +137,10 @@ private:
         virtual void record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition) override;
         virtual void update_title(String const& url, String const& title) override;
 
-        virtual void update_favicon(String const& url, String const& favicon_hash) override;
+        virtual void update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site) override;
 
         virtual Optional<HistoryEntry> entry_for_url(String const& url) override;
+        virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) override;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) override;
@@ -163,9 +168,10 @@ private:
 
         virtual void record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition) override;
         virtual void update_title(String const& url, String const& title) override;
-        virtual void update_favicon(String const& url, String const& favicon_hash) override;
+        virtual void update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site) override;
 
         virtual Optional<HistoryEntry> entry_for_url(String const& url) override;
+        virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) override;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) override;
