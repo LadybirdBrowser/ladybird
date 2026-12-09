@@ -16351,59 +16351,40 @@ asm_handler_IteratorToArray:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    sub sp, sp, #32
-    ldrb w12, [x21, #2]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.value_ready_1:
-    mov x4, x11
-    ldrb w12, [x21, #3]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.value_ready_2:
-    mov x5, x11
-    ldrb w12, [x21, #4]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.value_ready_3:
-    mov x6, x11
+    ldrb w9, [x21, #2]
+    ldr x10, [x27, x9, lsl #3]
+.Lasm_IteratorToArray.scalar_value_ready_0:
+    mov x3, x10
+    ldrb w9, [x21, #3]
+    ldr x10, [x27, x9, lsl #3]
+.Lasm_IteratorToArray.scalar_value_ready_1:
+    mov x4, x10
+    ldrb w9, [x21, #4]
+    ldr x10, [x27, x9, lsl #3]
+.Lasm_IteratorToArray.scalar_value_ready_2:
+    mov x5, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
-    add x3, sp, #0
     bl CSYM(asm_slow_path_iterator_to_array)
-    tbnz x0, #63, .Lasm_IteratorToArray.values_exceptional_outputs_5
-    tbz x0, #32, .Lasm_IteratorToArray.values_exceptional_outputs_5
-    ldrb w12, [x21, #1]
-    ldr x11, [sp]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.skip_output_value_6:
-    ldrb w12, [x21, #4]
-    ldr x11, [sp, #24]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.skip_output_value_7:
-    add sp, sp, #32
+    tbnz x0, #63, .Lasm_IteratorToArray.scalar_result_done_3
+    tbz x0, #32, .Lasm_IteratorToArray.scalar_result_done_3
+    ldrb w9, [x21, #1]
+    str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_IteratorToArray.values_exceptional_outputs_5:
-    ldr x9, [x20]
-    cmp x9, x28
-    b.ne .Lasm_IteratorToArray.values_restore_stack_4
-    ldrb w12, [x21, #4]
-    ldr x11, [sp, #24]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorToArray.skip_exceptional_output_8:
-.Lasm_IteratorToArray.values_restore_stack_4:
-    add sp, sp, #32
-.Lasm_IteratorToArray.values_call_done_0:
+.Lasm_IteratorToArray.scalar_result_done_3:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_IteratorToArray.slow_path_transfer_9
+    tbz x0, #32, .Lasm_IteratorToArray.slow_path_transfer_4
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_IteratorToArray.slow_path_transfer_9:
+.Lasm_IteratorToArray.slow_path_transfer_4:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]

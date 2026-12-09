@@ -4545,7 +4545,7 @@ handler IteratorToArray(
     dst: out Operand,
     iterator_object: Operand,
     iterator_next_method: Operand,
-    iterator_done_property: inout Operand
+    iterator_done_property: Operand
 ) @cold = call_slow_path(iterator_to_array);
 
 handler CallConstruct(
