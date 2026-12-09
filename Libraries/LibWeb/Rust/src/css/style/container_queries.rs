@@ -184,6 +184,27 @@ struct RetainedContainerStyleContext<'a> {
     tree_counting: Option<(u64, u64)>,
 }
 
+/// Whether the value of a `style()` feature reads the attributes of the container.
+fn style_feature_reads_attributes(feature: &crate::css::parser::query_parser::StyleFeature) -> bool {
+    use crate::css::parser::arbitrary_substitution::contains_attr_function;
+    use crate::css::parser::query_parser::{StyleFeature, StyleRangeValue};
+    let range_value_reads = |value: &StyleRangeValue| match value {
+        StyleRangeValue::Components(values) => contains_attr_function(values),
+        StyleRangeValue::Property(_) => false,
+    };
+    match feature {
+        StyleFeature::Boolean(_) => false,
+        StyleFeature::Plain { value, .. } => contains_attr_function(value),
+        StyleFeature::Range {
+            left, middle, right, ..
+        } => {
+            range_value_reads(left)
+                || range_value_reads(middle)
+                || right.as_ref().is_some_and(|(_, value)| range_value_reads(value))
+        }
+    }
+}
+
 /// Whether one of the container conditions asks a `style()` question.
 pub(super) fn conditions_ask_container_style(
     containers: &[std::sync::Arc<crate::css::container_conditions::ContainerConditionsData>],
@@ -199,6 +220,14 @@ pub(super) fn conditions_ask_container_style(
 }
 
 impl RetainedState {
+    /// Whether a style() container query read the attributes of `node` as a container.
+    pub(super) fn style_queries_read_attributes_of(&self, node: StyleNodeID) -> bool {
+        self.containers_whose_attributes_style_queries_read
+            .lock()
+            .expect("the containers are never held across a panic")
+            .contains(&node)
+    }
+
     /// What lengths resolve against as a record computes them, as the host takes them from an
     /// element's computed style: the record's font metrics and writing mode, the root's font
     /// metrics and the viewport, with no container to resolve container-relative lengths
@@ -615,6 +644,8 @@ impl RetainedState {
                 });
             }
             let read_sibling_position = std::cell::Cell::new(false);
+            let read_attributes = std::cell::Cell::new(false);
+            let container_attributes = std::cell::OnceCell::new();
             let tree_counting = || {
                 read_sibling_position.set(true);
                 self.sibling_position(candidate)
@@ -693,6 +724,23 @@ impl RetainedState {
                         return MatchResult::Unknown;
                     };
                     let mut read = false;
+                    // https://drafts.csswg.org/css-conditional-5/#style-container
+                    // The query value is computed with respect to the container, so an `attr()` in it reads the
+                    // container's attributes.
+                    let attributes = style_feature_reads_attributes(feature).then(|| {
+                        read_attributes.set(true);
+                        container_attributes.get_or_init(|| {
+                            let attributes = super::custom_property_cascade::SubstitutionAttributes::of(
+                                &self.projection,
+                                candidate,
+                                self.html_element_namespace,
+                            );
+                            crate::css::custom_properties::ContainerAttributes {
+                                attributes: attributes.to_map(),
+                                names_are_ascii_case_insensitive: attributes.names_are_ascii_case_insensitive(),
+                            }
+                        })
+                    });
                     let result = crate::css::custom_properties::evaluate_retained_container_style_feature(
                         context.store,
                         context.registry,
@@ -700,6 +748,7 @@ impl RetainedState {
                         &length,
                         context.color,
                         context.tree_counting,
+                        attributes,
                         &mut read,
                     );
                     read_sibling_position.set(read_sibling_position.get() || read);
@@ -717,6 +766,13 @@ impl RetainedState {
                     candidate,
                     StructuralRead::SiblingPositionValue,
                 );
+            }
+            // NB: An attribute of the container changing is what moves the answer, which no record of it may read.
+            if read_attributes.get() {
+                self.containers_whose_attributes_style_queries_read
+                    .lock()
+                    .expect("the containers are never held across a panic")
+                    .insert(candidate);
             }
             if resolved_viewport_relative_length {
                 verdict

@@ -2809,8 +2809,15 @@ fn evaluate_named_style_feature(
     ConditionEvaluation::Match(normalized_component_values_equal(trim_whitespace(&computed), query))
 }
 
+/// The attributes of a query container, which an `attr()` in a style query value reads.
+pub(crate) struct ContainerAttributes {
+    pub(crate) attributes: HashMap<Vec<u16>, Vec<u16>>,
+    pub(crate) names_are_ascii_case_insensitive: bool,
+}
+
 /// Evaluate a container query's style feature against a container's retained style: its
-/// custom-property environment, and lengths and colors as its record computes them.
+/// custom-property environment, and lengths and colors as its record computes them, and its attributes.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_retained_container_style_feature(
     store: Option<&CustomPropertyStore>,
     registry: &CustomPropertyRegistry,
@@ -2818,10 +2825,14 @@ pub(crate) fn evaluate_retained_container_style_feature(
     length_resolution_context: &crate::css::style_compute::FfiLengthResolutionContext,
     color_resolution_input: crate::css::color_resolution::ColorResolutionInput<'_>,
     tree_counting: Option<(u64, u64)>,
+    attributes: Option<&ContainerAttributes>,
     read_sibling_position: &mut bool,
 ) -> MatchResult {
     let mut dependencies = None;
     let mut context = ASFResolutionContext {
+        attributes: attributes.map(|attributes| &attributes.attributes),
+        attribute_names_are_ascii_case_insensitive: attributes
+            .is_some_and(|attributes| attributes.names_are_ascii_case_insensitive),
         inheritance_store: store.and_then(|store| store.inheritance_parent.as_deref()),
         style_query_length_resolution_context: Some(length_resolution_context),
         style_query_color_resolution_input: Some(color_resolution_input),

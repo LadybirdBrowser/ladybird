@@ -28,6 +28,16 @@ const _: () = {
 };
 
 impl ContainerConditionsData {
+    /// Notes the attribute names an `attr()` in the value of one of the conditions' `style()` features reads, which
+    /// compute against the container.
+    pub(crate) fn note_attr_names_read(&self, host: &crate::render_state::DocumentHost) {
+        for query in self.conditions.iter().filter_map(|condition| condition.query.as_ref()) {
+            query.for_each_style_feature_value(&mut |values| {
+                crate::css::style::host_atoms::note_attr_names_read_by_tokens(host, values);
+            });
+        }
+    }
+
     // A scroll-state feature is answered from the container's post-layout snapshot, so a style that
     // asks one depends on its container the same way a size feature makes it.
     pub(crate) fn contains_size_feature(&self) -> bool {

@@ -1,0 +1,4 @@
+initial: rgb(0, 128, 0)
+after changing the attribute: rgb(0, 0, 0)
+after removing the attribute: rgb(0, 0, 0)
+after restoring the attribute: rgb(0, 128, 0)

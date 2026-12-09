@@ -1272,6 +1272,11 @@ impl Live {
                             for reader in readers {
                                 self.hints.add(reader, RESTYLE_SELF);
                             }
+                            // A style() query read the attributes of this element as a container: the elements below
+                            // it that read their containers read them anew.
+                            if state.style_queries_read_attributes_of(node) {
+                                self.hints.add(node, CONTAINERS_MOVED);
+                            }
                         }
                         LocalFeatureKey::CustomState(state) => {
                             add_trigger(by_element, node, Trigger::CustomState(state));
@@ -1978,6 +1983,7 @@ impl Live {
                         .into_iter()
                         .all(|name| name.is_none() || untested(Trigger::Attribute(name)))
                         && self.attribute_readers(state, node).next().is_none()
+                        && !state.style_queries_read_attributes_of(node)
                 }
                 LocalFeatureKey::CustomState(custom_state) => untested(Trigger::CustomState(custom_state)),
                 LocalFeatureKey::Emptiness => untested(Trigger::Emptiness),
