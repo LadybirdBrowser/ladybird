@@ -2276,6 +2276,7 @@ mod tests {
             tree,
             scroll_offsets: &[],
             viewport_rect: VIEWPORT,
+            still_canvases: &[],
         })
         .stack
     }
@@ -2364,6 +2365,7 @@ mod tests {
                 tree: &tree,
                 scroll_offsets: &[],
                 viewport_rect: viewport,
+                still_canvases: &[],
             })
             .stack;
             assert_eq!(stack.layers().len(), 3);

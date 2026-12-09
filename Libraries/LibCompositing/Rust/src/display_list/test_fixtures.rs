@@ -311,6 +311,7 @@ impl ListOfOneChunk {
             tree,
             scroll_offsets,
             viewport_rect: VIEWPORT,
+            still_canvases: &[],
         })
     }
 
