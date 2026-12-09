@@ -11,11 +11,11 @@ use core::ptr::NonNull;
 
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libjs_rust::api::{Gc, Object};
 
 /// The dictionary RTCErrorEventInit of WebRTC/RTCErrorEvent.idl.
 #[cfg_attr(
@@ -24,7 +24,7 @@ use libjs_rust::api::{Gc, Object};
 )]
 pub(crate) struct RTCErrorEventInit {
     pub(crate) parent: EventInit,
-    pub(crate) error: Gc<Object>,
+    pub(crate) error: StoredValue,
 }
 
 // https://w3c.github.io/webrtc-pc/#rtcerrorevent-interface

@@ -11,11 +11,12 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libhttp_rust::http::{is_forbidden_method, is_method, normalize_method};
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, create_promise, reject_promise_with_exception};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::body::{self, ConsumeBodyType};
@@ -144,7 +145,7 @@ pub(crate) struct RequestInit {
     pub(crate) signal: Option<Option<Ref<AbortSignal>>>,
     pub(crate) duplex: Option<RequestDuplex>,
     pub(crate) priority: Option<RequestPriority>,
-    pub(crate) window: Option<Value>,
+    pub(crate) window: Option<StoredValue>,
 }
 
 impl RequestInit {

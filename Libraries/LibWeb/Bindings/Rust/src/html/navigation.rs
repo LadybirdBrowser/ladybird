@@ -36,6 +36,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise, exception_value,
     mark_promise_as_handled, queue_a_global_task, reject_promise, resolve_promise, wait_for_all,
 };
+use crate::bindings::world::{StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
 use crate::dom::document::CppDocument;
@@ -118,38 +119,38 @@ pub(crate) enum NavigationHistoryBehavior {
 
 /// The dictionary NavigationUpdateCurrentEntryOptions of HTML/Navigation.idl.
 pub(crate) struct NavigationUpdateCurrentEntryOptions {
-    pub(crate) state: Value,
+    pub(crate) state: StoredValue,
 }
 
 /// The dictionary NavigationOptions of HTML/Navigation.idl.
 pub(crate) struct NavigationOptions {
-    pub(crate) info: Option<Value>,
+    pub(crate) info: Option<StoredValue>,
 }
 
 /// The dictionary NavigationNavigateOptions of HTML/Navigation.idl.
 pub(crate) struct NavigationNavigateOptions {
     pub(crate) parent: NavigationOptions,
     pub(crate) history: NavigationHistoryBehavior,
-    pub(crate) state: Option<Value>,
+    pub(crate) state: Option<StoredValue>,
 }
 
 /// The dictionary NavigationReloadOptions of HTML/Navigation.idl.
 pub(crate) struct NavigationReloadOptions {
     pub(crate) parent: NavigationOptions,
-    pub(crate) state: Option<Value>,
+    pub(crate) state: Option<StoredValue>,
 }
 
 /// The dictionary NavigationResult of HTML/Navigation.idl.
 pub(crate) struct NavigationResult {
-    pub(crate) committed: Option<WebIdlPromise>,
-    pub(crate) finished: Option<WebIdlPromise>,
+    pub(crate) committed: Option<StoredPromise>,
+    pub(crate) finished: Option<StoredPromise>,
 }
 
 impl NavigationResult {
     fn from_promises(committed: WebIdlPromise, finished: WebIdlPromise) -> Self {
         Self {
-            committed: Some(committed),
-            finished: Some(finished),
+            committed: Some(committed.into()),
+            finished: Some(finished.into()),
         }
     }
 }
@@ -496,7 +497,7 @@ impl Navigation {
         };
 
         // 3. Let serializedState be StructuredSerializeForStorage(options["state"]), rethrowing any exceptions.
-        let serialized_state = structured_serialize_session_history_state(cx, options.state)?;
+        let serialized_state = structured_serialize_session_history_state(cx, options.state.raw())?;
 
         // 4. Set current's session history entry's navigation API state to serializedState.
         current
@@ -635,7 +636,7 @@ impl Navigation {
         }
 
         // 6. Let state be options["state"], if it exists; otherwise, undefined.
-        let state = options.state.unwrap_or(Value::UNDEFINED);
+        let state = options.state.map_or(Value::UNDEFINED, StoredValue::raw);
 
         // 7. Let serializedState be StructuredSerializeForStorage(state). If this throws an exception, then return an early
         //    error result for that exception.
@@ -664,7 +665,7 @@ impl Navigation {
         }
 
         // 10. Let info be options["info"], if it exists; otherwise, undefined.
-        let info = options.parent.info.unwrap_or(Value::UNDEFINED);
+        let info = options.parent.info.map_or(Value::UNDEFINED, StoredValue::raw);
 
         // 11. Let apiMethodTracker be the result of setting up a navigate/reload API method tracker for this given info
         //     and serializedState.
@@ -725,7 +726,7 @@ impl Navigation {
         //    this throws an exception, then return an early error result for that exception.
         // NOTE: It is important to perform this step early, since serialization can invoke web developer code, which in
         //       turn might change various things we check in later steps.
-        if let Some(state) = options.state {
+        if let Some(state) = options.state.map(StoredValue::raw) {
             serialized_state = match structured_serialize_session_history_state(cx, state) {
                 Ok(serialized_state) => serialized_state,
                 Err(exception) => return Ok(self.early_error_result(vm, exception)),
@@ -752,7 +753,7 @@ impl Navigation {
         }
 
         // 7. Let info be options["info"], if it exists; otherwise, undefined.
-        let info = options.parent.info.unwrap_or(Value::UNDEFINED);
+        let info = options.parent.info.map_or(Value::UNDEFINED, StoredValue::raw);
 
         // 8. Let apiMethodTracker be the result of setting up a navigate/reload API method tracker for this given info
         //    and serializedState.
@@ -1099,7 +1100,7 @@ impl Navigation {
         }
 
         // 7. Let info be options["info"], if it exists; otherwise, undefined.
-        let info = options.info.unwrap_or(Value::UNDEFINED);
+        let info = options.info.map_or(Value::UNDEFINED, StoredValue::raw);
 
         // 8. Let apiMethodTracker be the result of adding an upcoming traverse API method tracker for navigation given key and info.
         let api_method_tracker = self.add_an_upcoming_traverse_api_method_tracker(vm, key.clone(), info);

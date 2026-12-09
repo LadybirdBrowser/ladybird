@@ -284,3 +284,9 @@ impl From<WebIdlPromise> for StoredPromise {
         Self(promise)
     }
 }
+
+impl ToJs for StoredPromise {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<raw::Value> {
+        Ok(cx.with_brand(|cx| raw::Value::from_object(self.load(cx).raw())))
+    }
+}

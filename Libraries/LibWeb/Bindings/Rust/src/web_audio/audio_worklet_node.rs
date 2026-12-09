@@ -43,6 +43,7 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -100,7 +101,7 @@ pub(crate) struct AudioWorkletNodeOptions {
     pub number_of_outputs: u32,
     pub output_channel_count: Option<Vec<u32>>,
     pub parameter_data: Option<Vec<(Utf16String, f64)>>,
-    pub processor_options: Option<Gc<Object>>,
+    pub processor_options: Option<StoredValue>,
 }
 
 struct AudioParamDescriptor {
@@ -320,7 +321,7 @@ impl AudioWorkletNode {
         if let Some(processor_options) = options.processor_options {
             // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize. Deserializing
             //     runs in the worklet's realm, in which it throws.
-            let serialized = structured_serialize_with_transfer(cx, Value::from_object(processor_options), &[])?;
+            let serialized = structured_serialize_with_transfer(cx, processor_options.raw(), &[])?;
             let deserialized = with_temporary_execution_context(worklet_realm, || {
                 let worklet_cx = CallContext::new(vm, worklet_realm);
                 structured_deserialize_with_transfer(&worklet_cx, serialized)
