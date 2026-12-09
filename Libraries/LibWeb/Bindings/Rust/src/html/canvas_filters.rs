@@ -13,8 +13,8 @@ use libcompositing_rust::filter_bytes::filter_functions_graph;
 use libgfx_rust::filter::Filter;
 
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::canvas_2d::canvas::CanvasFilterOperation;
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
+use libweb_rust::canvas_values::CanvasFilterEntry;
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filter
@@ -41,7 +41,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         //    property-independent style sheet syntax like 'inherit' or 'initial' is present, then this parsing must
         //    return failure.
         // 3. If parsedValue is failure, then return.
-        let Some(operations) = self.canvas_handle().parse_filter(&filter, self.font_metrics_source()) else {
+        let Some(operations) = self.canvas_handle().parse_filter(&filter, self.font_metrics()) else {
             return Ok(());
         };
 
@@ -49,13 +49,13 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         let mut state = self.drawing_state_mut(cx.vm());
         if operations
             .iter()
-            .any(|operation| matches!(operation, CanvasFilterOperation::Reference(_)))
+            .any(|operation| matches!(operation, CanvasFilterEntry::Reference(_)))
         {
             state.filter = None;
             state.filter_operations = Some(Rc::from(operations));
         } else {
             let graph = filter_functions_graph(operations.into_iter().map(|operation| {
-                let CanvasFilterOperation::Function(function) = operation else {
+                let CanvasFilterEntry::Function(function) = operation else {
                     unreachable!("the list contains only filter functions");
                 };
                 Filter::from(function)

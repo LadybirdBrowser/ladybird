@@ -21,7 +21,9 @@ use libgfx_rust::path::Path;
 use libgfx_rust::{AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, WindingRule};
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
-use super::canvas::{Canvas, FontMetricsSource, FontSelection, ResolvedFont, StyleValue, parse_color};
+use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasStyleValue, parse_color};
+
+use super::canvas::{Canvas, FontSelection, ResolvedFont, StyleValue, font_metrics_of};
 use super::drawing_state::{CanvasColor, DrawingState, FillOrStrokeStyle};
 use super::host::CompositorTransport;
 use crate::bindings::interface::Wrappable;
@@ -115,7 +117,7 @@ struct CachedReadback {
 /// entry with neither is a parse failure.
 struct ColorCacheEntry {
     input: Utf16String,
-    parsed_value: Option<StyleValue>,
+    parsed_value: Option<CanvasStyleValue>,
     resolved_color: Option<CanvasColor>,
 }
 
@@ -565,8 +567,8 @@ impl ContextState {
 
     /// What the font of the current drawing state is resolved with, for the CSS values that are resolved against the
     /// canvas.
-    pub(crate) fn font_metrics_source(&self) -> FontMetricsSource {
-        FontMetricsSource::of(self.drawing_state().font.as_ref())
+    pub(crate) fn font_metrics(&self) -> CanvasFontMetrics {
+        font_metrics_of(self.drawing_state().font.as_ref())
     }
 
     /// https://drafts.csswg.org/css-color-4/#parse-a-css-color-value
@@ -639,9 +641,9 @@ impl ContextState {
         //         lengths are absolutized (i.e. using the canvas' font rather than the element's) in other canvas values
         //         (e.g. letterSpacing) so we instead use a computation context based on the drawing state. See
         //         https://github.com/whatwg/html/issues/12505.
-        let used_color =
-            self.canvas
-                .resolve_color(&color, self.font_metrics_source(), self.context_attributes.color_space);
+        let used_color = self
+            .canvas
+            .resolve_color(&color, self.font_metrics(), self.context_attributes.color_space);
 
         // 3. Return used color.
         Some(used_color)
@@ -741,9 +743,7 @@ impl ContextState {
     pub(crate) fn resolved_word_spacing(&self) -> f32 {
         let word_spacing = self.drawing_state().word_spacing.clone();
         match word_spacing {
-            Some(word_spacing) => self
-                .canvas
-                .resolve_length(&word_spacing.length, self.font_metrics_source()),
+            Some(word_spacing) => self.canvas.resolve_length(&word_spacing.length, self.font_metrics()),
             None => 0.0,
         }
     }
@@ -779,9 +779,7 @@ impl ContextState {
     pub(crate) fn resolved_letter_spacing(&self) -> f32 {
         let letter_spacing = self.drawing_state().letter_spacing.clone();
         match letter_spacing {
-            Some(letter_spacing) => self
-                .canvas
-                .resolve_length(&letter_spacing.length, self.font_metrics_source()),
+            Some(letter_spacing) => self.canvas.resolve_length(&letter_spacing.length, self.font_metrics()),
             None => 0.0,
         }
     }

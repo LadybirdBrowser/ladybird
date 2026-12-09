@@ -10,9 +10,9 @@ use ak::Utf16String;
 
 use super::canvas_rendering_context2d::{CanvasDirection, CanvasTextAlign, CanvasTextBaseline};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::canvas_2d::canvas::parse_length;
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
 use crate::canvas_2d::drawing_state::Spacing;
+use libweb_rust::canvas_values::parse_length;
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#canvasfontkerning
 #[repr(u8)]

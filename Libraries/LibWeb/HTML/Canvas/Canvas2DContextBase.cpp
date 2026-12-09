@@ -11,9 +11,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Utf16StringBuilder.h>
 #include <LibCompositing/CanvasColorSpace.h>
-#include <LibCompositing/RustFFI.h>
 #include <LibCompositing/Video/VideoFrameHold.h>
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Bitmap.h>
@@ -27,16 +25,12 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/StyleValues/URLStyleValue.h>
-#include <LibWeb/CSS/ValueType.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/Canvas2DContextBase.h>
@@ -68,13 +62,6 @@
 namespace Web::HTML {
 
 namespace {
-
-// `FontMetricsSource` of Bindings/Rust/src/canvas_2d/canvas.rs: the font of the context, if it has one yet.
-struct FontMetricsSource {
-    Gfx::FontCascadeList const* cascade { nullptr };
-    // The computed size of the font in pixels, unrounded, which lengths relative to it scale.
-    double font_size { 0 };
-};
 
 // `ResolvedFontAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
 struct ResolvedFont {
@@ -146,12 +133,9 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas);
 bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas);
 CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen);
 void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CSS::StyleValue const* font, CanvasFontSelection, ResolvedFont* out_font);
-void web_canvas_2d_canvas_resolve_color(void* canvas_host, CSS::StyleValue const* color, FontMetricsSource, u8 color_space, Gfx::Color* out_color, Gfx::Color* out_color_in_color_space);
-float web_canvas_2d_canvas_resolve_length(void* canvas_host, CSS::StyleValue const* length, FontMetricsSource);
-bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMetricsSource, void* functions, void (*append_function)(void*, Compositing::RustFFI::FfiFilterFunction const*), void (*append_reference)(void*, CSS::StyleValue const*));
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, CSS::StyleValue const* reference, void* sink, bool* origin_clean, size_t* primitives_used);
-CSS::StyleValue const* web_canvas_2d_parse_color(FlatPtr color);
-CSS::StyleValue const* web_canvas_2d_parse_length(FlatPtr length, FlatPtr* out_serialized);
+void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
+void web_canvas_2d_default_font_metrics(float* out_metrics);
+bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
 void web_canvas_2d_style_value_ref(CSS::StyleValue const*);
 void web_canvas_2d_style_value_unref(CSS::StyleValue const*);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
@@ -163,9 +147,6 @@ bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-
-// What Bindings/Rust/src/html/canvas_gradient.rs asks of LibWeb.
-bool web_canvas_gradient_parse_color(FlatPtr color, Gfx::Color* out_colors);
 }
 
 static void* cell_of(Canvas2DContextBase const& context)
@@ -359,6 +340,16 @@ CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_off
     return &font_style_value.release_nonnull().leak_ref();
 }
 
+void web_canvas_2d_style_value_ref(CSS::StyleValue const* style_value)
+{
+    style_value->ref();
+}
+
+void web_canvas_2d_style_value_unref(CSS::StyleValue const* style_value)
+{
+    style_value->unref();
+}
+
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-font
 template<typename CanvasType>
 static void resolve_font(CanvasType& canvas_element, CSS::ShorthandStyleValue const& font_style_value, CanvasFontSelection font_selection, ResolvedFont& out_font)
@@ -522,141 +513,29 @@ void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* 
     resolve_font(*static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas)), font_style_value, font_selection, *out_font);
 }
 
-// What the CSS values of a context are resolved with: the viewport of the canvas, and the font of the context. The
-// canvas host is null for an OffscreenCanvas, which has no viewport.
-static CSS::ComputationContext computation_context_for(CanvasHost* canvas_host, FontMetricsSource font)
+// The viewport of the canvas element, and if asked, the computed style that its colors resolve against.
+void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
 {
-    auto font_metrics = [&]() {
-        // https://html.spec.whatwg.org/multipage/canvas.html#text-styles
-        // NB: We lazily initialize the font, so if it hasn't been set yet we generate the font metrics based on the default font
-        if (!font.cascade) {
-            // When the object implementing the CanvasTextDrawingStyles interface is created, the font of the context must be set to 10px sans-serif.
-            return CSS::Length::FontMetrics { 10, Platform::FontPlugin::the().default_font(8)->pixel_metrics(), CSS::InitialValues::line_height() };
-        }
-
-        auto const& first_font = font.cascade->first_available_font();
-        return CSS::Length::FontMetrics { font.font_size, first_font.pixel_metrics(), CSS::InitialValues::line_height() };
-    }();
-
-    return {
-        .length_resolution_context = {
-            .viewport_rect = canvas_host ? canvas_host->canvas_viewport_rect() : CSSPixelRect {},
-            .font_metrics = font_metrics,
-            .root_font_metrics = font_metrics },
-
-        // NB: We don't require an abstract element because tree counting and random() functions aren't allowed in
-        //     non-font canvas context values
-        .abstract_element = {},
-
-        // FIXME: The spec doesn't specify what color scheme should be used here but other browsers always use light so
-        //        we do too for compatibility. See https://github.com/whatwg/html/issues/12505
-        .color_scheme = CSS::PreferredColorScheme::Light
-    };
+    auto& host = host_from(canvas_host);
+    auto viewport_rect = host.canvas_viewport_rect();
+    *out_viewport_width = viewport_rect.width().to_double();
+    *out_viewport_height = viewport_rect.height().to_double();
+    if (with_color_style)
+        *out_color_style = host.canvas_color_resolution_style().to_ffi();
 }
 
-// NB: A color is converted to the color space of a context, and clipped to its gamut, as the 'relative-colorimetric'
-//     rendering intent does, which the conversions of the pixels of a context also use.
-static Gfx::Color used_color_in_predefined_color_space(CSS::StyleValue const& color, CSS::ColorResolutionStyle const& style, Bindings::PredefinedColorSpace color_space, Gfx::Color srgb_color)
+// The x-height, the cap height and the advance of the digit zero of the default font, which the font of a context
+// starts out as.
+void web_canvas_2d_default_font_metrics(float* out_metrics)
 {
-    if (color_space == Bindings::PredefinedColorSpace::Srgb)
-        return srgb_color;
-
-    auto ffi_style = style.to_ffi();
-    auto resolved = CSS::StyleValueFFI::rust_style_value_to_color_components(color.rust_style_value_data(), &ffi_style, to_underlying(css_color_type_for(color_space)));
-    if (!resolved.resolved)
-        return srgb_color;
-    auto quantize = [](float component) -> u8 {
-        if (isnan(component))
-            return 0;
-        return static_cast<u8>(clamp(roundf(component * 255.0f), 0.0f, 255.0f));
-    };
-    return Gfx::Color(quantize(resolved.components[0]), quantize(resolved.components[1]), quantize(resolved.components[2]), quantize(resolved.components[3]));
+    // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
+    auto const& metrics = Platform::FontPlugin::the().default_font(8)->pixel_metrics();
+    out_metrics[0] = metrics.x_height;
+    out_metrics[1] = metrics.cap_height;
+    out_metrics[2] = metrics.advance_of_ascii_zero;
 }
 
-// NB: The canvas host of each function below is null for an OffscreenCanvas, whose colors resolve against no element.
-static CSS::ColorResolutionStyle color_resolution_style_for(CanvasHost* canvas_host)
-{
-    if (!canvas_host)
-        return {};
-    return canvas_host->canvas_color_resolution_style();
-}
-
-void web_canvas_2d_canvas_resolve_color(void* canvas_host, CSS::StyleValue const* color, FontMetricsSource font, u8 color_space, Gfx::Color* out_color, Gfx::Color* out_color_in_color_space)
-{
-    auto* host = static_cast<CanvasHost*>(canvas_host);
-    auto computation_context = computation_context_for(host, font);
-    auto absolutized_color = color->absolutized(computation_context);
-    auto style = color_resolution_style_for(host);
-    *out_color = absolutized_color->to_color(style).value();
-    *out_color_in_color_space = used_color_in_predefined_color_space(*absolutized_color, style, predefined_color_space_from_underlying(color_space), *out_color);
-}
-
-float web_canvas_2d_canvas_resolve_length(void* canvas_host, CSS::StyleValue const* length, FontMetricsSource font)
-{
-    auto absolutized_length = CSS::Length::from_style_value(length->absolutized(computation_context_for(static_cast<CanvasHost*>(canvas_host), font)), {});
-    return static_cast<float>(absolutized_length.absolute_length_to_px().to_double());
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filter
-bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMetricsSource font, void* functions, void (*append_function)(void*, Compositing::RustFFI::FfiFilterFunction const*), void (*append_reference)(void*, CSS::StyleValue const*))
-{
-    auto* host = static_cast<CanvasHost*>(canvas_host);
-    auto filter_string = Utf16String::from_raw(filter);
-    CSS::Parser::Parser parser { CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue } };
-
-    // 2. Let parsedValue be the result of parsing the given values as a <filter-value-list>.
-    //    If any property-independent style sheet syntax like 'inherit' or 'initial' is present,
-    //    then this parsing must return failure.
-    auto style_value = parser.parse_as_css_value(filter_string.utf16_view(), CSS::PropertyID::Filter);
-    if (!style_value || !style_value->is_value_list())
-        return false;
-
-    auto absolutized_style_value = style_value->absolutized(computation_context_for(host, font));
-    for (auto& item : absolutized_style_value->as_value_list().values()) {
-        if (item->is_url()) {
-            append_reference(functions, item.ptr());
-            continue;
-        }
-
-        auto const& filter_value = item->as_filter();
-        Compositing::RustFFI::FfiFilterFunction function {};
-        switch (filter_value.kind()) {
-        case CSS::FilterStyleValue::Kind::Blur: {
-            auto const& blur_filter = static_cast<CSS::BlurFilterStyleValue const&>(filter_value);
-            function.kind = Compositing::RustFFI::FfiFilterFunctionKind::Blur;
-            function.amount = blur_filter.resolved_radius();
-            break;
-        }
-        case CSS::FilterStyleValue::Kind::Color: {
-            auto const& color = static_cast<CSS::ColorFilterStyleValue const&>(filter_value);
-            function.kind = Compositing::RustFFI::FfiFilterFunctionKind::Color;
-            function.color_operation = color.operation();
-            function.amount = color.resolved_amount();
-            break;
-        }
-        case CSS::FilterStyleValue::Kind::HueRotate: {
-            auto const& hue_rotate = static_cast<CSS::HueRotateFilterStyleValue const&>(filter_value);
-            function.kind = Compositing::RustFFI::FfiFilterFunctionKind::HueRotate;
-            function.amount = hue_rotate.angle_degrees();
-            break;
-        }
-        case CSS::FilterStyleValue::Kind::DropShadow: {
-            auto const& drop_shadow = static_cast<CSS::DropShadowFilterStyleValue const&>(filter_value);
-            function.kind = Compositing::RustFFI::FfiFilterFunctionKind::DropShadow;
-            function.offset_x = static_cast<float>(CSS::Length::from_style_value(drop_shadow.offset_x(), {}).absolute_length_to_px());
-            function.offset_y = static_cast<float>(CSS::Length::from_style_value(drop_shadow.offset_y(), {}).absolute_length_to_px());
-            if (drop_shadow.radius())
-                function.amount = static_cast<float>(CSS::Length::from_style_value(*drop_shadow.radius(), {}).absolute_length_to_px());
-            function.color = drop_shadow.color() ? drop_shadow.color()->to_color(color_resolution_style_for(host)).value_or(Gfx::Color::Black) : Gfx::Color::Black;
-            break;
-        }
-        }
-        append_function(functions, &function);
-    }
-    return true;
-}
-
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, CSS::StyleValue const* reference, void* sink, bool* origin_clean, size_t* primitives_used)
+bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url_string, void* sink, bool* origin_clean, size_t* primitives_used)
 {
     auto& host = host_from(canvas_host);
     auto* canvas = as_if<HTMLCanvasElement>(host.canvas_event_target());
@@ -664,12 +543,12 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, CSS::Style
         return false;
 
     auto& document = canvas->document();
-    auto const url = reference->as_url().url();
+    auto const url = Utf16String::from_raw(url_string);
     Utf16String fragment;
-    if (url.url().utf16_view().starts_with('#')) {
-        fragment = SVG::decode_fragment_identifier(url.url().utf16_view().substring_view(1));
+    if (url.utf16_view().starts_with('#')) {
+        fragment = SVG::decode_fragment_identifier(url.utf16_view().substring_view(1));
     } else {
-        auto parsed_url = document.encoding_parse_url(url.url());
+        auto parsed_url = document.encoding_parse_url(url);
         if (!parsed_url.has_value() || !parsed_url->fragment().has_value()
             || !parsed_url->equals(document.url(), URL::ExcludeFragment::Yes))
             return false;
@@ -705,38 +584,6 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, CSS::Style
     }
     filter->push_primitives(sink, host.bitmap_size_for_canvas());
     return true;
-}
-
-CSS::StyleValue const* web_canvas_2d_parse_color(FlatPtr color)
-{
-    auto color_string = Utf16String::from_raw(color);
-    auto parsed_color = parse_css_type(CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue }, color_string.utf16_view(), CSS::ValueType::Color);
-    if (!parsed_color)
-        return nullptr;
-    return &parsed_color.release_nonnull().leak_ref();
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-letterspacing
-CSS::StyleValue const* web_canvas_2d_parse_length(FlatPtr length, FlatPtr* out_serialized)
-{
-    auto length_string = Utf16String::from_raw(length);
-    auto parsed = parse_css_type(CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue }, length_string.utf16_view(), CSS::ValueType::Length);
-    if (!parsed)
-        return nullptr;
-    Utf16StringBuilder builder;
-    parsed->serialize(builder, CSS::SerializationMode::Normal);
-    *out_serialized = builder.to_string().into_raw();
-    return &parsed.release_nonnull().leak_ref();
-}
-
-void web_canvas_2d_style_value_ref(CSS::StyleValue const* style_value)
-{
-    style_value->ref();
-}
-
-void web_canvas_2d_style_value_unref(CSS::StyleValue const* style_value)
-{
-    style_value->unref();
 }
 
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space)
@@ -897,21 +744,6 @@ bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Can
 {
     auto& video = as<HTMLVideoElement>(*static_cast<GC::Cell*>(source));
     return transport_for(video.document().page(), out_transport);
-}
-
-// https://drafts.csswg.org/css-color/#parse-a-css-color-value
-// NB: The color is written in each predefined color space, in the order of Bindings::PredefinedColorSpace.
-bool web_canvas_gradient_parse_color(FlatPtr color, Gfx::Color* out_colors)
-{
-    auto color_string = Utf16String::from_raw(color);
-    auto const maybe_color = parse_css_value(CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue }, color_string.utf16_view(), CSS::PropertyID::Color);
-    if (maybe_color.is_null() || !maybe_color->has_color())
-        return false;
-    CSS::ColorResolutionStyle style;
-    auto srgb_color = maybe_color->to_color(style).value();
-    for (u8 color_space = 0; color_space <= to_underlying(Bindings::PredefinedColorSpace::DisplayP3Linear); ++color_space)
-        out_colors[color_space] = used_color_in_predefined_color_space(*maybe_color, style, predefined_color_space_from_underlying(color_space), srgb_color);
-    return true;
 }
 
 }

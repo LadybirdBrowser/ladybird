@@ -12,7 +12,9 @@ use ak::Utf16String;
 use libgfx_rust::{AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, JoinStyle};
 use libjs_rust::api::{Trace, Visitor};
 
-use super::canvas::{CanvasFilterOperation, ResolvedFont, StyleValue};
+use libweb_rust::canvas_values::{CanvasFilterEntry, CanvasStyleValue};
+
+use super::canvas::ResolvedFont;
 use crate::bindings::interface::Ref;
 use crate::html::canvas_gradient::CanvasGradient;
 use crate::html::canvas_pattern::CanvasPattern;
@@ -83,7 +85,7 @@ unsafe impl Trace for FillOrStrokeStyle {
 /// The letter spacing or the word spacing of a context, a CSS <length> as the context was given it.
 #[derive(Clone)]
 pub(crate) struct Spacing {
-    pub(crate) length: StyleValue,
+    pub(crate) length: CanvasStyleValue,
     pub(crate) serialized: Utf16String,
 }
 
@@ -100,7 +102,7 @@ pub(crate) struct DrawingState {
     /// The serialized filter graph of the current filter, which the states share.
     pub(crate) filter: Option<Rc<[u8]>>,
     /// The ordered operations of a filter containing references, resolved again for every draw.
-    pub(crate) filter_operations: Option<Rc<[CanvasFilterOperation]>>,
+    pub(crate) filter_operations: Option<Rc<[CanvasFilterEntry]>>,
     /// The value of the filter attribute, unless it is "none".
     pub(crate) filter_string: Option<Utf16String>,
     pub(crate) line_width: f32,
