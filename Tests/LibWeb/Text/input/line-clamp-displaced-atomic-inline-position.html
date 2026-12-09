@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../Ref/data/fonts/Ahem.ttf");
+    }
+    body { margin: 0; font: 20px/20px Ahem; }
+    div { width: 300px; }
+    .standard { line-clamp: 2; }
+    .webkit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    span { display: inline-block; width: 100%; }
+    #narrow { width: 250px; }
+</style>
+<div id="standard" class="standard"><span>a</span><span>b</span><span>c</span></div>
+<div id="webkit" class="webkit"><span>a</span><span>b</span><span>c</span></div>
+<div id="webkit-after-text" class="webkit">x<br>y <span id="narrow">b</span> c</div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        for (const id of ["standard", "webkit", "webkit-after-text"]) {
+            const container = document.getElementById(id);
+            const containerRect = container.getBoundingClientRect();
+            const span = container.querySelector("#narrow") ?? container.querySelectorAll("span")[1];
+            const spanRect = span.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(span);
+            const textRect = range.getBoundingClientRect();
+            println(`${id}: height ${containerRect.height}, displaced box at (${spanRect.left - containerRect.left}, ${spanRect.top - containerRect.top}), its text at (${textRect.left - containerRect.left}, ${textRect.top - containerRect.top})`);
+        }
+        done();
+    });
+</script>
