@@ -11,6 +11,7 @@
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Stream.h>
+#include <AK/Time.h>
 #include <LibCore/Export.h>
 #include <LibCore/Handle.h>
 #include <sys/stat.h>
@@ -76,6 +77,9 @@ public:
     }
 
     virtual ErrorOr<Bytes> read_some(Bytes) override;
+    // Reads at the offset rather than at the position of the file.
+    ErrorOr<Bytes> read_some_at(Bytes, u64 offset);
+    ErrorOr<void> read_until_filled_at(Bytes, u64 offset);
     virtual ErrorOr<ByteBuffer> read_until_eof(size_t block_size = 4096) override;
     virtual ErrorOr<size_t> write_some(ReadonlyBytes) override;
     virtual bool is_eof() const override;
@@ -91,6 +95,15 @@ public:
 
     static ErrorOr<struct stat> stat(StringView path);
     static ErrorOr<struct stat> fstat(Handle const&);
+
+    struct SizeAndModificationTime {
+        u64 size { 0 };
+        UnixDateTime modification_time;
+
+        bool operator==(SizeAndModificationTime const&) const = default;
+    };
+    // The size and modification time of the file, in full, which struct stat cannot hold on Windows.
+    static ErrorOr<SizeAndModificationTime> size_and_modification_time(Handle const&);
 
 #if !defined(AK_OS_WINDOWS)
     static ErrorOr<struct stat> fstat(int fd);

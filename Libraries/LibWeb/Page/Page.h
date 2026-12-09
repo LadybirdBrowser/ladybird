@@ -1073,6 +1073,8 @@ public:
     virtual void page_did_remove_blob_url_entries(HTML::EnvironmentSettingsObject const&, [[maybe_unused]] Vector<Utf16String> const& urls) { }
     virtual void page_did_retain_blob_url_token([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] URL::BlobURLEntry::Token token) { }
     virtual Optional<FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry([[maybe_unused]] Utf16String const& url, [[maybe_unused]] Optional<URL::BlobURLEntry::Token> token) { return {}; }
+    virtual Optional<IPC::File> page_did_request_granted_file([[maybe_unused]] u64 granted_file_id) { return {}; }
+    virtual void page_did_request_granted_file_asynchronously([[maybe_unused]] u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file) { on_file({}); }
     virtual void page_did_update_indexed_database([[maybe_unused]] String const& url, [[maybe_unused]] IndexedDB::TransactionChanges const&) { }
     virtual void page_did_update_resource_count(i32) { }
     struct NewWebViewResult {

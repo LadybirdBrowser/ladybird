@@ -8,11 +8,11 @@
 
 use std::collections::VecDeque;
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec,
-    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Vm,
+    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm, ref_cell_for_trace,
 };
 
 use crate::bindings::conversions::BufferSource;
@@ -242,6 +242,81 @@ impl ReadAllBytesIntoPromise {
     }
 }
 
+/// Steps that are given what they capture, and the bytes read, or none if reading them failed.
+trait BytesSteps: Trace {
+    fn run(&self, vm: &Vm, bytes: Option<Vec<u8>>);
+}
+
+struct CapturedBytesSteps<C> {
+    captures: C,
+    steps: fn(&Vm, C, Option<Vec<u8>>),
+}
+
+// SAFETY: The steps are a plain function, which holds no cells.
+unsafe impl<C: Trace> Trace for CapturedBytesSteps<C> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.captures.trace(visitor);
+    }
+}
+
+impl<C: Trace + Clone + 'static> BytesSteps for CapturedBytesSteps<C> {
+    fn run(&self, vm: &Vm, bytes: Option<Vec<u8>>) {
+        (self.steps)(vm, self.captures.clone(), bytes);
+    }
+}
+
+/// The cell that keeps steps of reading all bytes, and what they capture, alive until they run.
+struct PendingBytesSteps(RefCell<Option<Box<dyn BytesSteps>>>);
+
+// SAFETY: The steps that have not run are all the cells this reaches.
+unsafe impl Trace for PendingBytesSteps {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: Nothing takes the steps while a collection traces them.
+        if let Some(steps) = unsafe { ref_cell_for_trace(&self.0) } {
+            steps.trace(visitor);
+        }
+    }
+}
+
+static PENDING_BYTES_STEPS_CLASS: EmbedderClass<PendingBytesSteps> = EmbedderClass::new("PendingBytesSteps");
+
+impl EmbedderValue for PendingBytesSteps {
+    const CLASS: &'static EmbedderClass<Self> = &PENDING_BYTES_STEPS_CLASS;
+}
+
+/// The successSteps and the failureSteps of reading all bytes, which Rust gives as one function of the bytes, or of none
+/// if reading them failed, and what it captures. They run once.
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct RustReadAllBytesSteps(Gc<EmbedderCell<PendingBytesSteps>>);
+
+impl RustReadAllBytesSteps {
+    pub(crate) fn new<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C, Option<Vec<u8>>)) -> Self {
+        Self(PENDING_BYTES_STEPS_CLASS.allocate(vm, |_| {
+            let steps: Box<dyn BytesSteps> = Box::new(CapturedBytesSteps { captures, steps });
+            PendingBytesSteps(RefCell::new(Some(steps)))
+        }))
+    }
+
+    fn run(self, vm: &Vm, bytes: Option<Vec<u8>>) {
+        // The cell keeps what the steps capture alive while they run, and lets go of it once they have.
+        self.0
+            .0
+            .borrow()
+            .as_ref()
+            .expect("the steps of reading all bytes run once")
+            .run(vm, bytes);
+        self.0.0.take();
+    }
+
+    fn success_steps(self, vm: &Vm, bytes: Vec<u8>) {
+        self.run(vm, Some(bytes));
+    }
+
+    pub(crate) fn failure_steps(self, vm: &Vm) {
+        self.run(vm, None);
+    }
+}
+
 /// The successSteps and the failureSteps of reading all bytes, which C++ or Rust gives.
 #[derive(Trace)]
 pub(crate) enum ReadAllBytesSteps {
@@ -253,6 +328,7 @@ pub(crate) enum ReadAllBytesSteps {
     FullyRead(FullyReadSteps),
     /// The steps of reading all bytes into a promise.
     IntoPromise(ReadAllBytesIntoPromise),
+    Rust(RustReadAllBytesSteps),
 }
 
 impl ReadAllBytesSteps {
@@ -262,6 +338,7 @@ impl ReadAllBytesSteps {
             Self::Cpp { success_steps, .. } => success_steps.call(&bytes),
             Self::FullyRead(steps) => steps.success_steps(vm, bytes),
             Self::IntoPromise(steps) => steps.success_steps(vm, bytes),
+            Self::Rust(steps) => steps.success_steps(vm, bytes),
         }
     }
 
@@ -271,6 +348,7 @@ impl ReadAllBytesSteps {
             Self::Cpp { failure_steps, .. } => failure_steps.call(error),
             Self::FullyRead(steps) => steps.failure_steps(vm, error),
             Self::IntoPromise(steps) => steps.failure_steps(vm, error),
+            Self::Rust(steps) => steps.failure_steps(vm),
         }
     }
 }

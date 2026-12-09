@@ -7,8 +7,10 @@
 
 //! Clipboard, https://w3c.github.io/clipboard-apis/#clipboard
 
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -24,7 +26,10 @@ use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_if, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, spin_until_promise_is_settled};
+use crate::bindings::promise::{
+    TaskSource, deferred_invoke, queue_a_global_task, spin_until_promise_is_settled,
+    spin_until_promise_is_settled_or_window_is_inactive,
+};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
@@ -32,6 +37,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard_item::{ClipboardItem, Representation};
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
+use crate::file_api::file_range::FileReadError;
 
 #[repr(C)]
 struct SystemClipboardRepresentationAbi<'a> {
@@ -193,8 +199,42 @@ fn os_specific_well_known_format_of_string(mime_type_string: &str) -> String {
     os_specific_well_known_format(&mime_type)
 }
 
+/// The bytes of a Blob, which a read through its stream moves here before it resolves the promise.
+#[derive(Clone, Trace)]
+struct BytesRead {
+    settled: StoredPromise,
+    #[gc(untraced)]
+    bytes: Rc<RefCell<Option<Vec<u8>>>>,
+}
+
+/// The bytes of the Blob. Those of a file that the user chose are read through a stream, which the event loop spins
+/// for, as the write task does for the data of each representation.
+fn bytes_of_blob(vm: &Vm, realm: Gc<Realm>, blob: &AnyBlob) -> Result<Vec<u8>, FileReadError> {
+    if let Some(bytes) = blob.bytes_in_memory() {
+        return Ok(bytes.to_vec());
+    }
+    let read = BytesRead {
+        settled: StoredPromise::create(vm, realm),
+        bytes: Rc::new(RefCell::new(None)),
+    };
+    blob.read_all_bytes_then_run(vm, realm, read.clone(), |vm, read, bytes| {
+        *read.bytes.borrow_mut() = bytes;
+        read.settled.resolve(vm, world::Value::UNDEFINED);
+    });
+    spin_until_promise_is_settled_or_window_is_inactive(read.settled.raw());
+    read.bytes.take().ok_or(FileReadError)
+}
+
 // https://w3c.github.io/clipboard-apis/#write-blobs-and-option-to-the-clipboard
-fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], presentation_style: &str) {
+// AD-HOC: The spec does not say what happens when a Blob cannot be read, which one that refers to a file can fail to
+//         be. Nothing is written then, and this fails.
+fn write_blobs_and_option_to_clipboard(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    items: &[AnyBlob],
+    presentation_style: &str,
+) -> Result<(), FileReadError> {
+    let window = relevant_window(realm);
     let mut representations: Vec<SystemClipboardRepresentation> = Vec::new();
 
     // FIXME: 1. Let webCustomFormats be a sequence<Blob>.
@@ -222,7 +262,7 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
         // FIXME: Spec issue: UTF-8 decoding here does not make sense. This would make a simple clipboard.write ->
         //        clipboard.read sequence for PNG data corrupt.
         //        https://github.com/w3c/clipboard-apis/issues/217
-        let payload = item.raw_bytes().to_vec();
+        let payload = bytes_of_blob(vm, realm, item)?;
 
         // 4. Insert payload and presentationStyle into the system clipboard using formatString as the native clipboard format.
         representations.push(SystemClipboardRepresentation {
@@ -248,6 +288,7 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
     }
 
     // FIXME: 3. Write web custom formats given webCustomFormats.
+    Ok(())
 }
 
 // AD-HOC: Besides true and false, checking the clipboard read permission can allow reading only data that the reader's
@@ -642,7 +683,8 @@ impl Clipboard {
                     let option = "unspecified";
 
                     // 5. Write blobs and option to the clipboard with itemList and option.
-                    write_blobs_and_option_to_clipboard(&relevant_window(realm), &item_list.values(), option);
+                    write_blobs_and_option_to_clipboard(vm, realm, &item_list.values(), option)
+                        .expect("the bytes of a text Blob are in memory");
 
                     // 6. Resolve p.
                     with_temporary_execution_context(realm, || {
@@ -1035,7 +1077,10 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
         let option = clipboard_item.presentation_style.get().as_str();
 
         // 4. Write blobs and option to the clipboard with cleanItemList and option.
-        write_blobs_and_option_to_clipboard(&relevant_window(realm), &clean_item_list.values(), option);
+        if let Err(error) = write_blobs_and_option_to_clipboard(vm, realm, &clean_item_list.values(), option) {
+            promise.reject_with_exception(vm, error.into());
+            return;
+        }
     }
 
     // 5. Resolve p.

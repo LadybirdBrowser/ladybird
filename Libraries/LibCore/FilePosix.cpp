@@ -72,6 +72,17 @@ ErrorOr<Bytes> File::read_some(Bytes buffer)
     return buffer.trim(nread);
 }
 
+ErrorOr<Bytes> File::read_some_at(Bytes buffer, u64 offset)
+{
+    if (!has_flag(m_mode, OpenMode::Read))
+        return Error::from_errno(EBADF);
+
+    // macOS fails a read of more than INT_MAX bytes instead of reading part of it.
+    auto length = min<size_t>(buffer.size(), NumericLimits<i32>::max());
+    auto nread = TRY(System::pread(fd(), buffer.trim(length), static_cast<off_t>(offset)));
+    return buffer.trim(nread);
+}
+
 ErrorOr<size_t> File::write_some(ReadonlyBytes buffer)
 {
     if (!has_flag(m_mode, OpenMode::Write)) {
@@ -143,6 +154,17 @@ ErrorOr<struct stat> File::fstat(Handle const& handle)
 ErrorOr<struct stat> File::fstat(int fd)
 {
     return System::fstat(fd);
+}
+
+ErrorOr<File::SizeAndModificationTime> File::size_and_modification_time(Handle const& handle)
+{
+    auto status = TRY(System::fstat(handle.fd()));
+#if defined(AK_OS_MACOS)
+    auto modification_time = UnixDateTime::from_unix_timespec(status.st_mtimespec);
+#else
+    auto modification_time = UnixDateTime::from_unix_timespec(status.st_mtim);
+#endif
+    return SizeAndModificationTime { static_cast<u64>(status.st_size), modification_time };
 }
 
 ErrorOr<void> File::set_blocking(bool enabled)

@@ -754,7 +754,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
             });
 
             // NB: A body that carries its full contents as an in-memory source (data: URLs, cached responses, and such)
-            //     is read from that directly: Its stream may be populated thru the event loop (Blob::get_stream()
+            //     is read from that directly: Its stream may be populated thru the event loop (a Blob's stream
             //     enqueues from a queued global task, e.g.) — which can't happen while the loop is paused.
             auto const& network_transport = internal_response->network_transport();
             auto has_whole_body = network_transport.has_value() && network_transport->body_channel->whole_body().has_value();

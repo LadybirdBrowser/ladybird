@@ -14,6 +14,7 @@ use encoding_rs::UTF_8;
 use libjs_rust::api::{Gc, Realm, Vm};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
@@ -107,13 +108,15 @@ impl<'a> From<&'a XMLHttpRequestBodyInit> for Extractable<'a> {
 }
 
 /// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
-pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
+pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> WebIdlResult<BodyWithType> {
     // 1. If object is a ReadableStream object, then:
     //     1. Assert: object is neither disturbed nor locked.
     // NB: An XMLHttpRequestBodyInit is never a ReadableStream.
 
     // 2. Return the result of extracting object.
-    extract(realm, object.into(), false).must()
+    // AD-HOC: Extracting a Blob that refers to a file that cannot be read, or a FormData that holds one, throws, though
+    //         the spec has safely extracting never throw.
+    extract(realm, object.into(), false)
 }
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
@@ -134,6 +137,19 @@ pub extern "C" fn web_fetch_byte_sequence_as_body(stream: &InterfaceCell, bytes:
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
 fn extract(realm: Gc<Realm>, object: Extractable<'_>, keepalive: bool) -> WebIdlResult<BodyWithType> {
+    // AD-HOC: LibFetch sends a body from its source's bytes, so a Blob that refers to a file the user chose is read
+    //         here, and its body is that of the bytes, with the Blob's type. Extracting it throws if the file cannot be
+    //         read, where the spec would error the body's stream as it is read.
+    if let Extractable::Blob(blob) = &object
+        && blob.bytes_in_memory().is_none()
+    {
+        let bytes = blob.read_bytes(realm)?.into_vec();
+        let stream = new_stream_with_byte_reading_support(Vm::of_this_thread(), realm);
+        let mut body_with_type = extract_into_stream(stream, Extractable::ByteSequence(&bytes), keepalive)?;
+        body_with_type.r#type = (!blob.type_string().is_empty()).then(|| blob.type_string().clone());
+        return Ok(body_with_type);
+    }
+
     // 1. Let stream be null.
     // 2. If object is a ReadableStream object, then set stream to object.
     // 3. Otherwise, if object is a Blob object, set stream to the result of running object’s get stream.
@@ -179,7 +195,7 @@ fn extract_into_stream(
                 source = Some(BodySource::Blob(blob));
 
                 // Set length to object’s size.
-                length = Some(blob.raw_bytes().len() as u64);
+                length = Some(blob.size_in_bytes());
 
                 // If object’s type attribute is not the empty byte sequence, set type to its value.
                 if !blob.type_string().is_empty() {
@@ -203,7 +219,11 @@ fn extract_into_stream(
             Extractable::FormData(form_data) => {
                 // Set action to this step: run the multipart/form-data encoding algorithm, with object’s entry list
                 // and UTF-8.
-                let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8);
+                // AD-HOC: The spec does not say what happens when a file in the entry list cannot be read, which one
+                //         that the user chose can fail to be. Extracting the body throws then, as LibFetch sends a body
+                //         from its source's bytes.
+                let settings_object = settings_object_of_realm(vm, stream.realm());
+                let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8, &settings_object)?;
 
                 // Set source to object.
                 // NB: LibWeb runs the action here, and holds the source as the bytes that it gives.

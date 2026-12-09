@@ -25,28 +25,29 @@ SelectedFile::SelectedFile(Utf16String name, IPC::File file, Optional<i64> last_
 {
 }
 
-Optional<i64> SelectedFile::last_modified_time_of_file(Core::Handle const& file)
+SelectedFile::SelectedFile(Utf16String name, GrantedFile file, Optional<i64> last_modified)
+    : m_name(move(name))
+    , m_file_or_contents(file)
+    , m_last_modified(last_modified)
 {
-    auto status = Core::File::fstat(file);
-    if (status.is_error())
-        return {};
-#if defined(AK_OS_MACOS)
-    return UnixDateTime::from_unix_timespec(status.value().st_mtimespec).milliseconds_since_epoch();
-#elif !defined(AK_OS_WINDOWS)
-    return UnixDateTime::from_unix_timespec(status.value().st_mtim).milliseconds_since_epoch();
-#else
-    return UnixDateTime::from_seconds_since_epoch(status.value().st_mtime).milliseconds_since_epoch();
-#endif
 }
 
-static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const& other)
+Optional<i64> SelectedFile::last_modified_time_of_file(Core::Handle const& file)
+{
+    auto status = Core::File::size_and_modification_time(file);
+    if (status.is_error())
+        return {};
+    return status.value().modification_time.milliseconds_since_epoch();
+}
+
+static Variant<IPC::File, ByteBuffer, GrantedFile> copy_file_or_contents(SelectedFile const& other)
 {
     return other.file_or_contents().visit(
-        [](IPC::File const& file) -> Variant<IPC::File, ByteBuffer> {
+        [](IPC::File const& file) -> Variant<IPC::File, ByteBuffer, GrantedFile> {
             return MUST(file.clone());
         },
-        [](ByteBuffer const& contents) -> Variant<IPC::File, ByteBuffer> {
-            return contents;
+        [](auto const& contents_or_granted_file) -> Variant<IPC::File, ByteBuffer, GrantedFile> {
+            return contents_or_granted_file;
         });
 }
 
@@ -77,9 +78,30 @@ ErrorOr<ByteBuffer> SelectedFile::take_contents()
         [&](IPC::File& contents) -> ErrorOr<ByteBuffer> {
             auto file = TRY(Core::File::adopt_handle(contents.take_handle(), Core::File::OpenMode::Read));
             return file->read_until_eof();
+        },
+        [&](GrantedFile const&) -> ErrorOr<ByteBuffer> {
+            return Error::from_string_literal("A granted file is read through the Hub");
         });
 }
 
+}
+
+template<>
+ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::GrantedFile const& file)
+{
+    TRY(encoder.encode(file.id));
+    TRY(encoder.encode(file.snapshot.size));
+    TRY(encoder.encode(file.snapshot.modification_time));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::GrantedFile> IPC::decode(Decoder& decoder)
+{
+    auto id = TRY(decoder.decode<u64>());
+    auto size = TRY(decoder.decode<u64>());
+    auto modification_time = TRY(decoder.decode<UnixDateTime>());
+    return Web::HTML::GrantedFile { .id = id, .snapshot = { size, modification_time }, .grant = nullptr };
 }
 
 template<>
@@ -95,7 +117,7 @@ template<>
 ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
 {
     auto name = TRY(decoder.decode<Utf16String>());
-    auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer>>()));
+    auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer, Web::HTML::GrantedFile>>()));
     auto last_modified = TRY(decoder.decode<Optional<i64>>());
 
     // The Hub can forward the file to WebContent using the same handle.

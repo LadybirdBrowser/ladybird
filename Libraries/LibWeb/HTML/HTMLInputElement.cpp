@@ -70,6 +70,7 @@
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/FileAPI/FileGrant.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
@@ -553,12 +554,6 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
     auto files = FileAPI::FileList::create();
 
     for (auto& selected_file : selected_files) {
-        auto contents = selected_file.take_contents();
-        if (contents.is_error()) {
-            warnln("Unable to read selected file {}: {}", selected_file.name(), contents.error());
-            return;
-        }
-
         // FIXME: The FileAPI should use ByteString for file names.
         auto file_name = selected_file.name();
 
@@ -567,8 +562,20 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
         auto mime_type = Core::guess_mime_type_based_on_filename(file_name.to_utf8());
         if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
             mime_type = {};
+        auto type = Utf16String::from_ascii_without_validation(mime_type.bytes());
 
-        auto file = FileAPI::File::create(contents.value(), file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
+        if (auto const* granted_file = selected_file.file_or_contents().get_pointer<GrantedFile>()) {
+            files->add_file(FileAPI::File::create(*granted_file->grant, file_name, move(type), selected_file.last_modified()));
+            continue;
+        }
+
+        auto contents = selected_file.take_contents();
+        if (contents.is_error()) {
+            warnln("Unable to read selected file {}: {}", selected_file.name(), contents.error());
+            return;
+        }
+
+        auto file = FileAPI::File::create(contents.value(), file_name, move(type), selected_file.last_modified());
         files->add_file(file);
     }
 

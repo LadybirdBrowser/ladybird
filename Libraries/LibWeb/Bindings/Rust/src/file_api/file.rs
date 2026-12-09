@@ -12,6 +12,7 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace};
 
 use super::blob::{Blob, BlobPart, BlobPropertyBag, process_blob_parts, type_from_options};
+use super::file_range::FileRange;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Wrappable};
@@ -56,19 +57,42 @@ impl Inherits<Blob> for File {
 impl File {
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file
     pub(crate) fn construct(
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         file_bits: MarkedVec<'_, BlobPart>,
         file_name: UsvString,
         options: FilePropertyBag,
     ) -> WebIdlResult<Self> {
         // 1. Let bytes be the result of processing blob parts given fileBits and options.
-        let bytes = process_blob_parts(&file_bits, &options.parent);
+        let bytes = process_blob_parts(cx.realm(), &file_bits, &options.parent);
 
-        Ok(Self::create(bytes, file_name.into_utf16_string(), &options))
+        Ok(Self::create_with(
+            |r#type| Blob::of_processed_blob_parts(bytes, r#type),
+            file_name.into_utf16_string(),
+            &options,
+        ))
     }
 
     /// Steps 2 to 4 of the File constructor, given the bytes that step 1 results in.
     pub(crate) fn create(bytes: Vec<u8>, file_name: Utf16String, options: &FilePropertyBag) -> Self {
+        Self::create_with(|r#type| Blob::new(bytes, r#type), file_name, options)
+    }
+
+    /// A File of the bytes of the Blob, which refers to the file that the Blob refers to rather than reading it.
+    pub(crate) fn create_with_bytes_of(blob: &Blob, file_name: Utf16String, options: &FilePropertyBag) -> Self {
+        Self::create_with(|r#type| blob.with_same_bytes(r#type), file_name, options)
+    }
+
+    /// A File that refers to a range of a file the user chose.
+    pub(crate) fn create_with_file_range(range: FileRange, file_name: Utf16String, options: &FilePropertyBag) -> Self {
+        Self::create_with(|r#type| Blob::with_file_range(range, r#type), file_name, options)
+    }
+
+    /// Steps 2 to 4 of the File constructor, given the Blob of the bytes that step 1 results in, of the type.
+    fn create_with(
+        blob_of_type: impl FnOnce(Utf16String) -> Blob,
+        file_name: Utf16String,
+        options: &FilePropertyBag,
+    ) -> Self {
         // 2. Let n be the fileName argument to the constructor.
         //    NOTE: Underlying OS filesystems use differing conventions for file name; with constructed files, mandating
         //          UTF-16 lessens ambiquity when file names are converted to byte sequences.
@@ -95,7 +119,7 @@ impl File {
         //    5. F.type is set to t.
         //    6. F.lastModified is set to d.
         Self {
-            blob: Blob::new(bytes, r#type),
+            blob: blob_of_type(r#type),
             name,
             last_modified,
         }
@@ -123,13 +147,13 @@ impl File {
 impl Serializable for File {
     fn serialization_steps(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
         // 1. Set serialized.[[SnapshotState]] to value’s snapshot state.
         // 2. Set serialized.[[ByteSequence]] to value’s underlying byte sequence.
-        self.blob.serialize(serialized);
+        self.blob.serialize(cx.realm(), serialized)?;
 
         // 3. Set serialized.[[Name]] to the value of value’s name attribute.
         serialized.write_utf16_string(&self.name);

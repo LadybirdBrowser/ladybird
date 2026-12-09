@@ -213,7 +213,7 @@ impl RTCDataChannel {
     }
 
     // https://www.w3.org/TR/webrtc/#dom-rtcdatachannel-send
-    pub(crate) fn send(&self, _: &BrandedCallContext<'_>, data: USVStringOrBlobOrBufferSource) -> WebIdlResult<()> {
+    pub(crate) fn send(&self, cx: &BrandedCallContext<'_>, data: USVStringOrBlobOrBufferSource) -> WebIdlResult<()> {
         // 1. Let channel be the RTCDataChannel object on which data is to be sent.
         // 2. Set channel.[[IsTransferable]] to false.
         self.is_transferable.set(false);
@@ -245,7 +245,9 @@ impl RTCDataChannel {
                 send(encoded_string.as_bytes(), true)
             }
             // Blob object: Let data be the raw data represented by the Blob object.
-            USVStringOrBlobOrBufferSource::Blob(blob) => send(&blob.raw_bytes(), false),
+            // AD-HOC: The spec does not say what happens when a Blob cannot be read, which one that refers to a file can
+            //         fail to be. Sending it throws, before anything of it is queued.
+            USVStringOrBlobOrBufferSource::Blob(blob) => send(&blob.read_bytes(cx.realm())?, false),
             // ArrayBuffer object: Let data be the data stored in the buffer described by the ArrayBuffer object.
             // ArrayBufferView object: Let data be the data stored in the section of the buffer described by the
             //                         ArrayBuffer object that the ArrayBufferView object references.

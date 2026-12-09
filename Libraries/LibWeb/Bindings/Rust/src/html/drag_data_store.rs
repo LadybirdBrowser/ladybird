@@ -18,12 +18,14 @@ use libgfx_rust::IntPoint;
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
-use crate::file_api::blob::{BlobPropertyBag, EndingType};
+use crate::file_api::blob::{Blob, BlobBytes, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
+use crate::file_api::file_range::{FileRange, FileReadError};
 
 unsafe extern "C" {
     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
@@ -105,15 +107,24 @@ impl Drop for DragImage {
 }
 
 pub(super) enum FileBytes {
-    Rust(Vec<u8>),
+    /// The bytes of a File that script added, or a file that the user chose, which the Files made from the item refer
+    /// to rather than reading.
+    Blob(Blob),
     Native(NativeFileBytes),
 }
 
 impl FileBytes {
-    fn as_slice(&self) -> &[u8] {
+    /// The bytes of a file that the user chose, which stay on disk until they are read.
+    pub(super) fn of_file(range: FileRange, type_string: &Utf16FlyString) -> Self {
+        Self::Blob(Blob::with_file_range(range, Utf16String::from(type_string)))
+    }
+
+    /// The bytes, which are read from the file the user chose, if they are those of one, over the connection to the
+    /// Hub of the settings object's agent.
+    fn read_for(&self, settings_object: &CppEnvironmentSettingsObject) -> Result<Vec<u8>, FileReadError> {
         match self {
-            Self::Rust(data) => data,
-            Self::Native(data) => data.as_slice(),
+            Self::Blob(blob) => blob.read_bytes_for(settings_object).map(BlobBytes::into_vec),
+            Self::Native(data) => Ok(data.as_slice().to_vec()),
         }
     }
 }
@@ -255,7 +266,7 @@ impl DragDataStore {
         let type_string = Utf16FlyString::from_utf16_string(&blob.type_string().to_ascii_lowercase());
         self.add_file_data(
             type_string,
-            FileBytes::Rust(blob.raw_bytes().to_vec()),
+            FileBytes::Blob(blob.with_same_bytes(blob.type_string().clone())),
             file.name_string().clone(),
         );
     }
@@ -279,7 +290,10 @@ impl DragDataStore {
                 // FIXME: Fill in other fields (e.g. last_modified).
                 last_modified: None,
             };
-            File::create(data.as_slice().to_vec(), name.clone(), &options)
+            match data {
+                FileBytes::Blob(blob) => File::create_with_bytes_of(blob, name.clone(), &options),
+                FileBytes::Native(data) => File::create(data.as_slice().to_vec(), name.clone(), &options),
+            }
         };
         allocate(vm, |_| file)
     }
@@ -362,15 +376,22 @@ pub(super) extern "C" fn web_rust_drag_data_store_item(store: &DragDataStore, in
 pub(super) extern "C" fn web_rust_drag_data_store_file_data_as_base64(
     store: &DragDataStore,
     index: usize,
+    settings_object: *mut c_void,
     result: &mut Base64Result,
-) {
+) -> bool {
+    // SAFETY: C++ passes a live settings object.
+    let settings_object = unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) };
     let items = store.item_list.borrow();
     let bytes = match &items[index].data {
-        DragDataStoreItemData::Text(_) => &[],
-        DragDataStoreItemData::File { data, .. } => data.as_slice(),
+        DragDataStoreItemData::Text(_) => Vec::new(),
+        DragDataStoreItemData::File { data, .. } => match data.read_for(&settings_object) {
+            Ok(bytes) => bytes,
+            Err(_) => return false,
+        },
     };
     // SAFETY: The encoder reads the bytes during this call and writes the result to the C++ caller.
-    unsafe { web_drag_data_store_encode_file_data(Span::new(bytes), result) };
+    unsafe { web_drag_data_store_encode_file_data(Span::new(&bytes), result) };
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -394,4 +415,23 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
         FileBytes::Native(data),
         name.to_utf16_string(),
     );
+}
+
+/// Adds a file that the user chose, whose grant C++ hands over.
+///
+/// # Safety
+///
+/// `grant` must be a reference to a live FileGrant that C++ hands over.
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn web_rust_drag_data_store_add_granted_file(
+    store: &DragDataStore,
+    type_string: LentUtf16FlyString<'_>,
+    grant: *mut c_void,
+    name: LentUtf16String<'_>,
+) {
+    let type_string = type_string.to_utf16_fly_string();
+    // SAFETY: The caller hands the grant over.
+    let range = unsafe { FileRange::of_whole_file(grant) };
+    let data = FileBytes::of_file(range, &type_string);
+    store.add_file_data(type_string, data, name.to_utf16_string());
 }

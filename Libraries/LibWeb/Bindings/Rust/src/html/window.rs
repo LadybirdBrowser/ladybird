@@ -181,7 +181,8 @@ pub(crate) fn window_post_message_steps(
         // NB: targetWindow lives in the process hosting this navigable's document, so the task is a request to the UI
         //     process, which forwards it there. That process represents the source's navigable, which names the source.
         //     A source whose [[Window]] has no navigable is null there.
-        let serialize_with_transfer_result = TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm());
+        let serialize_with_transfer_result =
+            TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm(), cx.realm());
         FfiOrigin::with_origin(&origin, |origin| {
             let send = |target_origin| {
                 // SAFETY: Every cell and origin is live, and the call takes over the record's contents.

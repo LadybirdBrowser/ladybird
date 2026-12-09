@@ -10,9 +10,9 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::{MustNotThrow, WebIdlResult};
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
@@ -285,5 +285,7 @@ pub(crate) fn extract_json_body(vm: &Vm, realm: Gc<Realm>, data: Value) -> WebId
 
     // 2. Let body be the result of extracting bytes.
     // NB: Extracting a byte sequence cannot throw.
-    Ok(safely_extract_body(realm, &XMLHttpRequestBodyInit::Bytes(bytes)).body)
+    Ok(safely_extract_body(realm, &XMLHttpRequestBodyInit::Bytes(bytes))
+        .must()
+        .body)
 }
