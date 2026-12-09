@@ -127,15 +127,15 @@ CrossOriginPropertyDescriptorMap* web_html_create_cross_origin_property_descript
     return GC::Heap::the().allocate<CrossOriginPropertyDescriptorMap>().ptr();
 }
 
-// NB: For a Window hosted by another process, O is the WindowProxy object, whose RemoteWindow holds the map.
+// NB: For a Window hosted by another process, O is the WindowProxy object, which holds the map of its wrapper world.
 CrossOriginPropertyDescriptorMap* web_html_window_proxy_remote_cross_origin_property_descriptor_map(WindowProxy* window_proxy)
 {
-    return &window_proxy->remote_window()->cross_origin_property_descriptor_map();
+    return &window_proxy->remote_cross_origin_property_descriptor_map();
 }
 
 // 1. Let crossOriginKey be a tuple consisting of the current settings object, O's relevant settings object, and P.
 // NB: The relevant settings object of a Window hosted by another process lives there. It is the same for every entry of
-//     the RemoteWindow's map, which the Rust bindings pass as null.
+//     the WindowProxy's map, which the Rust bindings pass as null.
 static CrossOriginKey cross_origin_key(EnvironmentSettingsObject* relevant_settings_object, u8 property)
 {
     return CrossOriginKey {

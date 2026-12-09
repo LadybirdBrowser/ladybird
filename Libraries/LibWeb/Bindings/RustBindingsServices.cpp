@@ -571,9 +571,7 @@ HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_
 {
     if (!window_proxy)
         return nullptr;
-    if (auto browsing_context = window_proxy->associated_browsing_context())
-        return browsing_context->window_proxy_for(*wrapper_world);
-    return window_proxy;
+    return &window_proxy->main_world_window_proxy().window_proxy_for(*wrapper_world);
 }
 
 // Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a
