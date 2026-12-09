@@ -40,6 +40,12 @@ if (CMAKE_OSX_DEPLOYMENT_TARGET)
     string(APPEND EXTRA_VCPKG_VARIABLES "set(VCPKG_OSX_DEPLOYMENT_TARGET ${CMAKE_OSX_DEPLOYMENT_TARGET})\n")
 endif()
 
+# The distribution triplets compile static libraries to bitcode where LLD links them. On Windows, ports link with the
+# linker of MSVC. Keep in sync with extra_vcpkg_variables() in Meta/Utils/vcpkg_deps.py.
+if (LADYBIRD_ENABLE_LTO AND LAGOM_USE_LINKER STREQUAL "lld" AND NOT WIN32)
+    string(APPEND EXTRA_VCPKG_VARIABLES "set(LADYBIRD_VCPKG_LTO ON)\n")
+endif()
+
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/build-vcpkg-variables.cmake" "${EXTRA_VCPKG_VARIABLES}")
 
 # Munge the VCPKG_TRIPLET to correspond to the right one for our presets

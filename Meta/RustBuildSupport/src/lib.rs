@@ -63,6 +63,8 @@ pub fn find_in_vcpkg_dependencies(paths: &[&str]) -> Option<PathBuf> {
         let Ok(triplets) = fs::read_dir(build.path().join("vcpkg_installed")) else {
             continue;
         };
+        let compiles_to_bitcode = fs::read_to_string(build.path().join("build-vcpkg-variables.cmake"))
+            .is_ok_and(|variables| variables.contains("set(LADYBIRD_VCPKG_LTO ON)"));
         for triplet in triplets.flatten() {
             if !triplet.file_name().to_str().is_some_and(is_triplet_for_target) {
                 continue;
@@ -72,12 +74,12 @@ pub fn find_in_vcpkg_dependencies(paths: &[&str]) -> Option<PathBuf> {
                 .map(|path| triplet.path().join(path))
                 .find(|path| path.exists())
             {
-                candidates.push(path);
+                candidates.push((compiles_to_bitcode, path));
             }
         }
     }
     candidates.sort();
-    candidates.into_iter().next()
+    candidates.into_iter().next().map(|(_, path)| path)
 }
 
 /// Places `library` and the files it loads at runtime where binaries that cargo runs find them.
