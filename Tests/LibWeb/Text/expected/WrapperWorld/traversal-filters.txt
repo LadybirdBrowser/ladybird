@@ -1,7 +1,7 @@
 main currentTarget is the body: true
 currentTarget is the body of this world: true
-TreeWalker.filter: a function of the world of main
+TreeWalker.filter: null
 the main walker still walks: true
 TreeWalker.filter of this world: a function of this world
-NodeIterator.filter: a function of the world of main
+NodeIterator.filter: null
 main TreeWalker.filter is its own: true

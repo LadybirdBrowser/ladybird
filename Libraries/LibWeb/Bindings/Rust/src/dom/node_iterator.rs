@@ -27,6 +27,7 @@ use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrap_node, wrap_node_in_realm};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world_value::is_of_another_world;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// The node that the wrapper of a Node, which the bindings converted the value to, wraps.
@@ -41,8 +42,14 @@ pub(super) fn node_to_js<T>(cx: &CallContext, _holder: &T, node: &NodeCell) -> C
 }
 
 /// https://dom.spec.whatwg.org/#concept-traversal-filter
-pub(super) fn filter_to_js(filter: Option<&CallbackInterface>) -> Option<Gc<Object>> {
-    filter.map(CallbackInterface::callback_object)
+/// NB: Script of a wrapper world other than that of the filter gets null, as it must never get an object of another
+///     world, which would give it the global of that world.
+pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&CallbackInterface>) -> Option<Gc<Object>> {
+    let filter = filter?.callback_object();
+    if is_of_another_world(cx.vm(), cx.realm(), filter.shape().realm()) {
+        return None;
+    }
+    Some(filter)
 }
 
 /// Runs `traversal` with the traverser's filter, `filter`, and returns the node that it returns, or throws what it
@@ -170,8 +177,8 @@ impl NodeIterator {
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-filter
-    pub(crate) fn filter(&self, _: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
-        Ok(filter_to_js(self.filter.as_ref()))
+    pub(crate) fn filter(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+        Ok(filter_to_js(cx, self.filter.as_ref()))
     }
 
     fn traverse(&self, cx: &mut CallContext, direction: NodeIteratorDirection) -> WebIdlResult<Option<CppInterface>> {
