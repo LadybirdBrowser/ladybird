@@ -436,6 +436,17 @@ pub enum WantedAccessorParts {
     Neither,
 }
 
+/// What Object::known_own_property() knows of an own property.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KnownOwnProperty {
+    /// Only [[GetOwnProperty]] can tell.
+    Unknown,
+    /// A data property with [[Writable]] true and [[Configurable]] false.
+    WritableData,
+    /// No property, or one with [[Configurable]] true.
+    ConfigurableOrAbsent,
+}
+
 /// Takes the intrinsic accessor of a property that has not been read yet, which is used at most once.
 fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<IntrinsicAccessor> {
     if !property_key.is_string() {
@@ -1127,6 +1138,54 @@ impl Object {
                 methods.internal_get_own_property,
                 ORDINARY_OBJECT_METHODS.internal_get_own_property,
             )
+    }
+
+    /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.
+    #[inline]
+    pub fn is_ordinary_extensible(&self) -> bool {
+        !self.shape().is_non_extensible()
+            && core::ptr::fn_addr_eq(
+                self.methods().internal_is_extensible,
+                ORDINARY_OBJECT_METHODS.internal_is_extensible,
+            )
+    }
+
+    /// What this object's storage says `self.[[GetOwnProperty]](property_key)` gives, for the objects whose storage
+    /// decides that and whose [[GetOwnProperty]] has no side effects.
+    pub fn known_own_property(&self, vm: &Vm, property_key: &PropertyKey) -> KnownOwnProperty {
+        // NB: Only dictionary storage holds indexed properties that are not configurable.
+        if self.has_unimplemented_properties() || self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            return KnownOwnProperty::Unknown;
+        }
+        let internal_get_own_property = self.methods().internal_get_own_property;
+        if core::ptr::fn_addr_eq(
+            internal_get_own_property,
+            ARRAY_OBJECT_METHODS.internal_get_own_property,
+        ) {
+            // NB: The "length" of an array is not in its shape, and never configurable.
+            if *property_key == vm.names.length {
+                return if cast_ref::<_, Array>(self).length_is_writable() {
+                    KnownOwnProperty::WritableData
+                } else {
+                    KnownOwnProperty::Unknown
+                };
+            }
+        } else if !core::ptr::fn_addr_eq(
+            internal_get_own_property,
+            ORDINARY_OBJECT_METHODS.internal_get_own_property,
+        ) {
+            return KnownOwnProperty::Unknown;
+        }
+        if !self.shape().has_non_configurable_properties() {
+            return KnownOwnProperty::ConfigurableOrAbsent;
+        }
+        match self.shape().lookup(property_key) {
+            None => KnownOwnProperty::ConfigurableOrAbsent,
+            Some(metadata) if metadata.attributes.is_configurable() => KnownOwnProperty::ConfigurableOrAbsent,
+            // NB: Accessor properties are never writable.
+            Some(metadata) if metadata.attributes.is_writable() => KnownOwnProperty::WritableData,
+            Some(_) => KnownOwnProperty::Unknown,
+        }
     }
 
     /// Whether [[GetOwnProperty]] of this object is OrdinaryGetOwnProperty for `property_key`, so that the object's

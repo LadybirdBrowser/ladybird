@@ -51,8 +51,10 @@ mod shape_flag {
     pub const HAS_WATCHED_SLOTS: u8 = 1 << 2;
     /// See `Shape::is_non_extensible()`.
     pub const NON_EXTENSIBLE: u8 = 1 << 3;
+    /// At least one property of the shape was added or reconfigured with `configurable: false`.
+    pub const HAS_NON_CONFIGURABLE_PROPERTIES: u8 = 1 << 4;
     /// The flags a shape gets from the shape it comes from.
-    pub const INHERITED: u8 = HAS_PARAMETER_MAP | NON_EXTENSIBLE;
+    pub const INHERITED: u8 = HAS_PARAMETER_MAP | NON_EXTENSIBLE | HAS_NON_CONFIGURABLE_PROPERTIES;
     /// An object may have left the shape (see `Shape::is_stable()`).
     pub const UNSTABLE: u8 = 1 << 6;
     /// JIT code depends on the shape staying stable.
@@ -839,6 +841,9 @@ impl Shape {
         let new_shape = vm
             .heap()
             .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Increment));
+        if !attributes.is_configurable() {
+            new_shape.set_has_non_configurable_properties();
+        }
 
         let property_count = self.property_count();
         let metadata = PropertyMetadata {
@@ -880,6 +885,9 @@ impl Shape {
         let new_shape = vm
             .heap()
             .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Preserve));
+        if !attributes.is_configurable() {
+            new_shape.set_has_non_configurable_properties();
+        }
         let descriptors = self.copy_descriptors(vm);
         new_shape.set_descriptors(Some(descriptors));
         descriptors.set_attributes(vm, property_key, attributes, self.property_count());
@@ -1039,6 +1047,9 @@ impl Shape {
 
     pub fn add_property_without_transition(&self, vm: &Vm, property_key: &PropertyKey, attributes: PropertyAttributes) {
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
+        if !attributes.is_configurable() {
+            self.set_has_non_configurable_properties();
+        }
         let property_count = self.property_count();
         let metadata = PropertyMetadata {
             offset: property_count,
@@ -1078,6 +1089,9 @@ impl Shape {
     ) {
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         assert!(self.is_dictionary());
+        if !attributes.is_configurable() {
+            self.set_has_non_configurable_properties();
+        }
         self.with_property_table(vm, |property_table| {
             property_table
                 .get_mut(property_key)
@@ -1354,6 +1368,16 @@ impl Shape {
     /// that caches of additions to objects of the shape it had no longer apply to it.
     pub fn is_non_extensible(&self) -> bool {
         self.flags.get() & shape_flag::NON_EXTENSIBLE != 0
+    }
+
+    #[inline]
+    pub fn has_non_configurable_properties(&self) -> bool {
+        self.flags.get() & shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES != 0
+    }
+
+    fn set_has_non_configurable_properties(&self) {
+        self.flags
+            .set(self.flags.get() | shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES);
     }
 
     pub fn has_parameter_map(&self) -> bool {
