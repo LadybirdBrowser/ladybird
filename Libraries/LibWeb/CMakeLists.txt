@@ -265,7 +265,6 @@ set(SOURCES
     Gamepad/NavigatorGamepad.cpp
     Geolocation/Geolocation.cpp
     Geolocation/GeolocationCoordinates.cpp
-    Geometry/DOMMatrix.cpp
     Geometry/DOMMatrixReadOnly.cpp
     Geometry/DOMPoint.cpp
     Geometry/DOMPointReadOnly.cpp

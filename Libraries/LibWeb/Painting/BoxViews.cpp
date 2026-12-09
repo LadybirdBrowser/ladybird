@@ -213,22 +213,10 @@ static bool is_inline_paintable(Layout::Node const& node)
     return has_committed_box(node) && node.is_fragmented_inline();
 }
 
-bool has_accumulated_visual_context(Layout::Node const& node)
-{
-    auto row = committed_row(node);
-    return row.has_value() && row->has_accumulated_visual_context;
-}
-
 Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)
 {
     auto row = committed_row(node);
     return row.has_value() ? row->accumulated_visual_context : Compositing::ContextRef {};
-}
-
-Compositing::ContextRef accumulated_visual_context_for_descendants(Layout::Node const& node)
-{
-    auto row = committed_row(node);
-    return row.has_value() ? row->accumulated_visual_context_for_descendants : Compositing::ContextRef {};
 }
 
 Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
@@ -249,21 +237,6 @@ Vector<Layout::RustFFI::FfiSvgTextCharacterCell> svg_text_character_cells(Layout
     for (size_t index = 0; index < result.count; ++index)
         cells.unchecked_append(result.cells[index]);
     return cells;
-}
-
-Optional<Gfx::AffineTransform> svg_viewport_transform(Layout::Node const& node)
-{
-    auto result = Layout::RustFFI::render_state_paintable_svg_viewport_transform(node.document_host(), committed_row_slot(node));
-    if (!result.has_value)
-        return {};
-    auto const& transform = result.transform;
-    return Gfx::AffineTransform { transform.a, transform.b, transform.c, transform.d, transform.e, transform.f };
-}
-
-Gfx::AffineTransform svg_element_transform(Layout::Node const& node)
-{
-    auto transform = Layout::RustFFI::render_state_paintable_svg_element_transform(node.document_host(), committed_row_slot(node));
-    return { transform.a, transform.b, transform.c, transform.d, transform.e, transform.f };
 }
 
 CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node, CSS::PropertyID property)

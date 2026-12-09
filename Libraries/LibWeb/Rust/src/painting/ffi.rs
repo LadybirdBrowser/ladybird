@@ -280,42 +280,6 @@ pub extern "C" fn render_state_svg_geometry(
     true
 }
 
-#[repr(C)]
-pub struct FfiOptionalAffineTransform {
-    pub has_value: bool,
-    pub transform: svg_formatting_context::FfiAffineTransform,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_svg_viewport_transform(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-) -> FfiOptionalAffineTransform {
-    read_arena(host, node_read(), slot, |arena, slot| {
-        let transform = if arena.paintable_row_is_populated(slot) {
-            crate::painting::paintable_geometry::committed_svg_viewport_transform(arena, slot)
-        } else {
-            None
-        };
-        FfiOptionalAffineTransform {
-            has_value: transform.is_some(),
-            transform: transform.unwrap_or_default(),
-        }
-    })
-}
-
-/// The transform an SVG element's box was laid out with: its own CSS transform about its transform origin, reduced to
-/// 2D, with a <use> element's x/y translation multiplied in.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_svg_element_transform(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-) -> svg_formatting_context::FfiAffineTransform {
-    let mut geometry = svg_formatting_context::SvgGeometry::default();
-    render_state_svg_geometry(host, slot, &mut geometry);
-    geometry.local_transform
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_paintable_transform_reference_box(
     host: &DocumentHost,

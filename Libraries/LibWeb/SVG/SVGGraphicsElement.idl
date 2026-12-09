@@ -10,9 +10,9 @@ dictionary SVGBoundingBoxOptions {
 interface SVGGraphicsElement : SVGElement {
     [ImplementedIn=Rust] readonly attribute SVGAnimatedTransformList transform;
 
-    DOMRect getBBox(optional SVGBoundingBoxOptions options = {});
-    DOMMatrix? getCTM();
-    DOMMatrix? getScreenCTM();
+    [ImplementedIn=Rust] DOMRect getBBox(optional SVGBoundingBoxOptions options = {});
+    [ImplementedIn=Rust] DOMMatrix? getCTM();
+    [ImplementedIn=Rust] DOMMatrix? getScreenCTM();
 };
 
 SVGGraphicsElement includes SVGTests;

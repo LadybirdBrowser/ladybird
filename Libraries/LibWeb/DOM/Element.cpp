@@ -2971,6 +2971,15 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::ElementSetScrollLeft:
         document.update_layout(UpdateLayoutReason::ElementSetScrollLeft);
         break;
+    case RustFFI::GeometryRead::SVGGraphicsElementGetBBox:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::SVGGraphicsElementGetBBox);
+        break;
+    case RustFFI::GeometryRead::SVGGraphicsElementGetScreenCTM:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::SVGGraphicsElementGetScreenCTM);
+        break;
+    case RustFFI::GeometryRead::SVGGraphicsElementGetCTM:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::SVGGraphicsElementGetCTM);
+        break;
     case RustFFI::GeometryRead::RangeClientRects:
         if (document.navigable())
             document.update_layout(UpdateLayoutReason::RangeGetClientRects);

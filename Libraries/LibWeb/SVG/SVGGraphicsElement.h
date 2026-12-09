@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibGfx/Matrix4x4.h>
 #include <LibWeb/CSS/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/SVG/AttributeParsing.h>
@@ -16,23 +15,12 @@
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
-namespace Web::Bindings {
-
-struct SVGBoundingBoxOptions;
-
-}
-
 namespace Web::SVG {
 
 class WEB_API SVGGraphicsElement : public SVGElement {
     WEB_WRAPPABLE(SVGGraphicsElement, SVGElement);
 
 public:
-    WebIDL::ExceptionOr<GC::Ref<Geometry::DOMRect>> get_b_box(Bindings::SVGBoundingBoxOptions const&);
-
-    GC::Ptr<Geometry::DOMMatrix> get_ctm();
-    GC::Ptr<Geometry::DOMMatrix> get_screen_ctm();
-
     GC::Ptr<DOM::Element> resolve_url_to_element(CSS::URL const& url) const;
 
 protected:

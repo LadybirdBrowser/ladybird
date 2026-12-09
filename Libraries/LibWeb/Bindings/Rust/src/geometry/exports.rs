@@ -18,7 +18,7 @@ use super::dom_point::DOMPoint;
 use super::dom_point_read_only::DOMPointReadOnly;
 use super::dom_rect::DOMRect;
 use super::dom_rect_read_only::DOMRectReadOnly;
-use super::matrix::{ColumnMajor, Matrix4};
+use super::matrix::ColumnMajor;
 use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
 
 /// The matrix of a DOMMatrixReadOnly or a DOMMatrix whose cell C++ lends.
@@ -51,14 +51,6 @@ pub extern "C" fn web_dom_rect_read_only_create(x: f64, y: f64, width: f64, heig
 pub extern "C" fn web_dom_rect_create(x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
     let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMRect::new(x, y, width, height)))
-}
-
-/// A new DOMMatrix whose elements m11, m12, m13, m14, m21, ..., m44 are the values, in that order.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_create(elements: &[f64; 16], is_2d: bool) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let matrix = DOMMatrixReadOnly::new(Matrix4::from_column_major(*elements), is_2d);
-    cell_into_abi(allocate(vm, |_| DOMMatrix::from_read_only(matrix)))
 }
 
 /// Stores the elements m11, m12, m13, m14, m21, ..., m44 of the matrix, in that order.

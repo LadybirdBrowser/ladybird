@@ -388,8 +388,8 @@ TEST_CASE(geometry_serializables_encode_to_frozen_bytes)
         auto record = serializable_storage_record("DOMMatrixReadOnly"sv, 1, body);
         expect_storage_encoding(MUST(storage_deserialize(record)), record);
 
-        auto mutable_matrix = Web::Geometry::DOMMatrix::create();
-        expect_storage_encoding(mutable_matrix, serializable_storage_record("DOMMatrix"sv, 1, body));
+        auto mutable_record = serializable_storage_record("DOMMatrix"sv, 1, body);
+        expect_storage_encoding(MUST(storage_deserialize(mutable_record)), mutable_record);
     }
 
     {

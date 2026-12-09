@@ -58,6 +58,7 @@ pub mod shadow_root;
 pub mod slots;
 mod steps;
 pub mod strings;
+pub mod svg_graphics_element;
 #[cfg(test)]
 pub(crate) mod test_tree;
 pub mod top_layer;
