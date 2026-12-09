@@ -851,6 +851,7 @@ impl ZipIterator {
 fn iterator_zip(vm: &Vm, realm: Gc<Realm>, zip_iterator: Gc<ZipIterator>) -> Gc<IteratorHelper> {
     // 1. Let iterCount be the number of elements in iters.
     // 2. Let openIters be a copy of iters.
+    // OPTIMIZATION: The occupied slots of iters represent openIters. Finishing an iterator clears its slot.
 
     // 3. Let closure be a new Abstract Closure with no parameters that captures iters, iterCount, openIters, mode,
     //    padding, and finishResults, and performs the following steps when called:
