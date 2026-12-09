@@ -433,6 +433,30 @@ impl<'a> Utf16View<'a> {
         self.substring_view(substring_start, substring_end - substring_start)
     }
 
+    /// The index an array-index string stands for, if it is one: the canonical decimal form of an integer below u32::MAX,
+    /// which a PropertyKey stores as a number.
+    pub fn as_array_index(self) -> Option<u32> {
+        let length = self.length_in_code_units();
+        if length == 0 || length > 10 {
+            return None;
+        }
+        let first_code_unit = self.code_unit_at(0);
+        let is_ascii_digit = |code_unit: u16| (u16::from(b'0')..=u16::from(b'9')).contains(&code_unit);
+        if !is_ascii_digit(first_code_unit) || (first_code_unit == u16::from(b'0') && length > 1) {
+            return None;
+        }
+        let mut index: u32 = 0;
+        for code_unit in self.code_units() {
+            if !is_ascii_digit(code_unit) {
+                return None;
+            }
+            index = index
+                .checked_mul(10)?
+                .checked_add(u32::from(code_unit - u16::from(b'0')))?;
+        }
+        (index < u32::MAX).then_some(index)
+    }
+
     /// The text in lowercase, with ICU's full case mapping in the root locale, which no language tailors.
     #[cfg(not(test))]
     pub fn to_lowercase(self) -> Utf16String {

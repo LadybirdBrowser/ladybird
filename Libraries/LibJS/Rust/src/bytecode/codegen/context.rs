@@ -343,14 +343,12 @@ impl<'t> Generator<'t> {
         let ConstantValue::String(string) = context.constants.get(operand)? else {
             return None;
         };
-        if crate::bytecode::constant_fold::is_array_index(&string.to_utf16()) {
+        // NB: An array-index string is a number as a property key, so it can't be accessed by name.
+        let text = Utf16View::of_string(string);
+        if text.as_array_index().is_some() {
             return None;
         }
-        Some(
-            context
-                .names
-                .intern_property_key_text(self.tree, Utf16View::of_string(string)),
-        )
+        Some(context.names.intern_property_key_text(self.tree, text))
     }
 
     // --- Instruction emission ---
