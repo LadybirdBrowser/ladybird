@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<style>
+    .row { color: rgb(0, 128, 0); padding: 4px; }
+</style>
+<div id="list"></div>
+<script>
+    // An inline style set through script holds values of its own, which no other element's style names. Elements
+    // that declare equal values compute the same, and the later ones take the computed style of the first.
+    function addRows(prefix, count, declare) {
+        const rows = [];
+        for (let i = 0; i < count; ++i) {
+            const row = document.createElement("div");
+            row.className = "row";
+            row.id = prefix + i;
+            declare(row, i);
+            list.append(row);
+            rows.push(row);
+        }
+        return rows;
+    }
+    function outcomesOf(work) {
+        const counts = {};
+        for (const event of work.events) {
+            if (event.event !== "restyle" || !event.element.includes("#")) continue;
+            counts[event.outcome ?? "computed"] = (counts[event.outcome ?? "computed"] ?? 0) + 1;
+        }
+        return Object.entries(counts)
+            .sort()
+            .map(([outcome, count]) => `${outcome} x${count}`)
+            .join(", ");
+    }
+    function describe(row) {
+        const style = getComputedStyle(row);
+        return `${style.display} ${style.width} ${style.marginLeft} ${style.color} ${style.getPropertyValue("--gap")}`;
+    }
+
+    test(() => {
+        // The first rows settle what the engine keeps to reuse.
+        addRows("first", 2, row => {
+            row.style.display = "inline-block";
+            row.style.width = "calc(10px + 5%)";
+        });
+        getComputedStyle(list).color;
+
+        let same;
+        const sameWork = styleWork(() => {
+            same = addRows("same", 4, row => {
+                row.style.display = "inline-block";
+                row.style.width = "calc(10px + 5%)";
+            });
+        });
+        println(`equal values: ${outcomesOf(sameWork)}`);
+        for (const row of same) println(`  ${describe(row)}`);
+
+        let different;
+        const differentWork = styleWork(() => {
+            different = addRows("different", 3, (row, i) => {
+                row.style.display = "inline-block";
+                row.style.width = `calc(${i + 1}px + 5%)`;
+            });
+        });
+        println(`other values: ${outcomesOf(differentWork)}`);
+        for (const row of different) println(`  ${describe(row)}`);
+
+        addRows("customfirst", 2, row => {
+            row.style.setProperty("--gap", "3px");
+            row.style.marginLeft = "var(--gap)";
+        });
+        getComputedStyle(list).color;
+        let custom;
+        const customWork = styleWork(() => {
+            custom = addRows("custom", 3, (row, i) => {
+                row.style.setProperty("--gap", i === 2 ? "4px" : "3px");
+                row.style.marginLeft = "var(--gap)";
+            });
+        });
+        println(`custom properties: ${outcomesOf(customWork)}`);
+        for (const row of custom) println(`  ${describe(row)}`);
+
+        // A row whose value changes later no longer computes what the others do.
+        same[1].style.width = "70px";
+        println(`after a change: ${describe(same[1])} / ${describe(same[2])}`);
+        println(`self check: [${internals.styleSelfCheck().join("; ")}]`);
+    });
+</script>
