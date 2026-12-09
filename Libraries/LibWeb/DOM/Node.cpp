@@ -73,6 +73,7 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
@@ -4029,6 +4030,17 @@ public:
         return as<Document>(*document).style_computer().node_for_style_node(CSS::StyleNodeID { style_node }).ptr();
     }
 
+    static bool unstyled_element_is_block_node(Node* element)
+    {
+        return Editing::is_block_node(*element);
+    }
+
+    static bool unstyled_element_preserves_newlines(Node* element)
+    {
+        auto white_space = Editing::resolved_keyword(*element, CSS::PropertyID::WhiteSpaceCollapse);
+        return white_space.has_value() && first_is_one_of(*white_space, CSS::Keyword::Preserve, CSS::Keyword::PreserveBreaks, CSS::Keyword::BreakSpaces);
+    }
+
     static void fire_an_untrusted_synthetic_click_event(Node* element)
     {
         HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, as<Element>(*element), HTML::HTMLElement::NotTrusted::Yes);
@@ -4898,6 +4910,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
         .node_for_style_node = RustDOMHooks::node_for_style_node,
+        .unstyled_element_is_block_node = RustDOMHooks::unstyled_element_is_block_node,
+        .unstyled_element_preserves_newlines = RustDOMHooks::unstyled_element_preserves_newlines,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,

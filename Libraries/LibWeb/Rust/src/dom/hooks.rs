@@ -631,6 +631,10 @@ pub struct ElementStepHooks {
     pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`node_for_style_node`].
     pub node_for_style_node: unsafe extern "C" fn(document: RawNodeRef, style_node: u32) -> RawNullableNodeRef,
+    /// See [`unstyled_element_is_block_node`].
+    pub unstyled_element_is_block_node: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`unstyled_element_preserves_newlines`].
+    pub unstyled_element_preserves_newlines: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`fire_an_untrusted_synthetic_click_event`].
     pub fire_an_untrusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`focus_step`].
@@ -1610,6 +1614,27 @@ pub(crate) fn node_for_style_node(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).element_steps.node_for_style_node)(document, style_node) }.into()
+}
+
+/// Whether `element`, which has no computed style installed, is a block node, as the resolved value of its 'display'
+/// that the editing algorithms resolve on demand says.
+/// https://w3c.github.io/editing/docs/execCommand/#block-node
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn unstyled_element_is_block_node(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.unstyled_element_is_block_node)(element) }
+}
+
+/// Whether `element`, which has no computed style installed, preserves newlines, as the resolved value of its
+/// 'white-space-collapse' that the editing algorithms resolve on demand says.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn unstyled_element_preserves_newlines(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.unstyled_element_preserves_newlines)(element) }
 }
 
 /// Fires a synthetic pointer event named click at `element`, with the not trusted flag set.

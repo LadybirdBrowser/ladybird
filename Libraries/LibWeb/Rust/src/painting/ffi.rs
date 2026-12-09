@@ -834,8 +834,7 @@ fn has_rendered_text_matching(
     found
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_has_rendered_text_before(
+pub(crate) fn render_state_text_has_rendered_text_before(
     host: &DocumentHost,
     primary: NodeSlotId,
     offset: usize,
@@ -849,8 +848,7 @@ pub extern "C" fn render_state_text_has_rendered_text_before(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_has_rendered_text_after(
+pub(crate) fn render_state_text_has_rendered_text_after(
     host: &DocumentHost,
     primary: NodeSlotId,
     offset: usize,
