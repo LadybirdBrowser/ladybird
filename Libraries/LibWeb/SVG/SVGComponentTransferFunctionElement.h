@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <AK/ByteBuffer.h>
-#include <AK/Optional.h>
 #include <LibWeb/SVG/SVGAnimatedEnumeration.h>
 #include <LibWeb/SVG/SVGAnimatedNumber.h>
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
@@ -42,16 +40,11 @@ public:
     GC::Ref<SVGAnimatedNumber> exponent();
     GC::Ref<SVGAnimatedNumber> offset();
 
-    Vector<float> table_float_values();
-    ReadonlyBytes color_table();
-
 protected:
     explicit SVGComponentTransferFunctionElement(DOM::RustMadePrefix);
 
 private:
     virtual void visit_edges(Cell::Visitor&) override;
-
-    Type type_from_attribute() const;
 
     GC::Ptr<SVGAnimatedNumberList> m_table_values;
     GC::Ptr<SVGAnimatedNumber> m_slope;
@@ -59,8 +52,6 @@ private:
     GC::Ptr<SVGAnimatedNumber> m_amplitude;
     GC::Ptr<SVGAnimatedNumber> m_exponent;
     GC::Ptr<SVGAnimatedNumber> m_offset;
-
-    Optional<ByteBuffer> m_cached_color_table;
 };
 
 }

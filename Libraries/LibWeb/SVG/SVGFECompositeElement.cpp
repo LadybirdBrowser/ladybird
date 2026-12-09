@@ -26,38 +26,6 @@ void SVGFECompositeElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_k4);
 }
 
-static SVGFECompositeElement::CompositingOperator string_to_compositing_operator(Utf16View string)
-{
-    if (string == "over"sv)
-        return SVGFECompositeElement::CompositingOperator::Over;
-    if (string == "in"sv)
-        return SVGFECompositeElement::CompositingOperator::In;
-    if (string == "out"sv)
-        return SVGFECompositeElement::CompositingOperator::Out;
-    if (string == "atop"sv)
-        return SVGFECompositeElement::CompositingOperator::Atop;
-    if (string == "xor"sv)
-        return SVGFECompositeElement::CompositingOperator::Xor;
-    if (string == "arithmetic"sv)
-        return SVGFECompositeElement::CompositingOperator::Arithmetic;
-    return SVGFECompositeElement::CompositingOperator::Unknown;
-}
-
-void SVGFECompositeElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, new_value, namespace_);
-
-    if (name == SVG::AttributeNames::operator_) {
-        auto parse_compositing_operator = [](Optional<Utf16String> const& value) -> Optional<CompositingOperator> {
-            if (!value.has_value())
-                return {};
-            return string_to_compositing_operator(*value);
-        };
-
-        m_operator = parse_compositing_operator(new_value);
-    }
-}
-
 GC::Ref<SVGAnimatedString> SVGFECompositeElement::in1()
 {
     if (!m_in1)
@@ -108,11 +76,6 @@ GC::Ref<SVGAnimatedNumber> SVGFECompositeElement::k4()
         m_k4 = SVGAnimatedNumber::create(*this, AttributeNames::k4, 0.f);
 
     return *m_k4;
-}
-
-SVGFECompositeElement::CompositingOperator SVGFECompositeElement::operator_() const
-{
-    return m_operator.value_or(CompositingOperator::Over);
 }
 
 // https://drafts.fxtf.org/filter-effects/#element-attrdef-fecomposite-operator

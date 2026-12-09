@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <LibGfx/CompositingAndBlendingOperator.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGAnimatedLength.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFilterPrimitiveStandardAttributes.h>
@@ -43,19 +41,14 @@ public:
     GC::Ref<SVGAnimatedString> in1();
     GC::Ref<SVGAnimatedString> in2();
 
-    Gfx::CompositingAndBlendingOperator mode() const;
     GC::Ref<SVGAnimatedEnumeration> mode_for_bindings();
 
 private:
     explicit SVGFEBlendElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_) override;
-
     GC::Ptr<SVGAnimatedString> m_in1;
     GC::Ptr<SVGAnimatedString> m_in2;
-
-    Optional<CSS::MixBlendMode> m_mode;
 };
 
 }

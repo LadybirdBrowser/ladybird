@@ -6,9 +6,6 @@
 
 #pragma once
 
-#include <AK/Vector.h>
-#include <LibGfx/Forward.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGAnimatedEnumeration.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGURIReference.h>
@@ -23,10 +20,6 @@ class SVGFilterElement final
 
 public:
     virtual ~SVGFilterElement() override = default;
-
-    // Hands every supported child primitive to the Rust primitive list behind `sink` as attribute
-    // facts, with the frame an feImage draws for the list to retain.
-    void push_primitives(void* sink, Gfx::IntSize dest_size);
 
     GC::Ref<SVGAnimatedEnumeration> filter_units();
     GC::Ref<SVGAnimatedEnumeration> primitive_units();

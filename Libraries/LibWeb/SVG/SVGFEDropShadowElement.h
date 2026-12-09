@@ -30,9 +30,6 @@ public:
     GC::Ref<SVGAnimatedNumber> std_deviation_x();
     GC::Ref<SVGAnimatedNumber> std_deviation_y();
 
-    Gfx::Color flood_color();
-    float flood_opacity() const;
-
 private:
     explicit SVGFEDropShadowElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;

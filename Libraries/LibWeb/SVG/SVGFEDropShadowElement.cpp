@@ -24,22 +24,6 @@ void SVGFEDropShadowElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_std_deviation_y);
 }
 
-// https://www.w3.org/TR/filter-effects-1/#FloodColorProperty
-Gfx::Color SVGFEDropShadowElement::flood_color()
-{
-    auto style = computed_style();
-    VERIFY(style);
-    return style->flood_color();
-}
-
-// https://www.w3.org/TR/filter-effects-1/#FloodOpacityProperty
-float SVGFEDropShadowElement::flood_opacity() const
-{
-    auto style = computed_style();
-    VERIFY(style);
-    return style->flood_opacity();
-}
-
 // https://drafts.csswg.org/filter-effects-1/#dom-svgfedropshadowelement-in1
 GC::Ref<SVGAnimatedString> SVGFEDropShadowElement::in1()
 {

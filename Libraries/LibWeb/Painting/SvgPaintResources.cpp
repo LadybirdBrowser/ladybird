@@ -56,7 +56,7 @@ FfiSvgPaintResourceResolution push_svg_filter_reference(Layout::BegunRead const&
     }
 
     auto dest_size = Gfx::enclosing_int_rect(absolute_rect(layout_node).to_type<float>()).size();
-    filter_element->push_primitives(sink, dest_size);
+    Layout::RustFFI::rust_svg_filter_push_primitives(filter_element.ptr(), sink, dest_size.width(), dest_size.height());
     return FfiSvgPaintResourceResolution::Resolved;
 }
 

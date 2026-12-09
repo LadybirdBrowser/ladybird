@@ -5,11 +5,14 @@
  */
 
 #include "SVGFEImageElement.h"
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/SVGFEImageElement.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
+#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Namespace.h>
 
 namespace Web::SVG {
@@ -103,6 +106,33 @@ GC::Ptr<HTML::DecodedImageData> SVGFEImageElement::image_data() const
     if (!m_resource_request)
         return {};
     return m_resource_request->image_data();
+}
+
+}
+
+namespace Web::Layout::RustFFI {
+
+// NB: The filter graph that Rust builds draws the image of an feImage with these, see Rust/src/svg/filter.rs.
+bool web_svg_fe_image_natural_size(DOM::Node const* node, float* width, float* height, float* aspect_ratio)
+{
+    auto image_data = as<SVG::SVGFEImageElement>(*node).image_data();
+    if (!image_data)
+        return false;
+    *width = image_data->intrinsic_width().map([](auto width) { return width.to_float(); }).value_or(0);
+    *height = image_data->intrinsic_height().map([](auto height) { return height.to_float(); }).value_or(0);
+    *aspect_ratio = image_data->intrinsic_aspect_ratio().map([](auto ratio) { return ratio.to_float(); }).value_or(0);
+    return true;
+}
+
+void* web_svg_fe_image_frame(DOM::Node const* node, i32 width, i32 height)
+{
+    auto image_data = as<SVG::SVGFEImageElement>(*node).image_data();
+    if (!image_data)
+        return nullptr;
+    auto frame = image_data->default_frame({ width, height });
+    if (!frame.has_value())
+        return nullptr;
+    return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
 }
