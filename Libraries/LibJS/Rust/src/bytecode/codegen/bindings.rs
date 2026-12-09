@@ -82,44 +82,21 @@ pub(super) fn emit_get_binding_at(
     }
 }
 
-pub(super) fn emit_get_callee_and_this_from_environment(
+pub(super) fn emit_dynamic_get_callee_and_this_from_environment(
     generator: &mut Generator<'_>,
     callee: Operand,
     this_value: Operand,
     identifier: IdentifierTableIndex,
 ) {
-    match location_for_instructions(generator.binding_location_for_identifier(identifier)) {
-        Some(BindingLocation::Environment(cache)) => {
-            let value_feedback = generator.next_value_feedback();
-            generator.put(op::GetCalleeAndThisFromEnvironment {
-                value_feedback,
-                callee,
-                this_value,
-                identifier,
-                cache,
-            });
-        }
-        Some(BindingLocation::Import(import_index)) => {
-            generator.put(op::GetImport {
-                dst: callee,
-                identifier,
-                import_index,
-            });
-            let undefined = generator.add_constant_undefined();
-            generator.emit_mov(this_value, undefined);
-        }
-        None => {
-            let cache = generator.next_environment_coordinate_cache();
-            let value_feedback = generator.next_value_feedback();
-            generator.put(op::DynamicGetCalleeAndThisFromEnvironment {
-                value_feedback,
-                callee,
-                this_value,
-                identifier,
-                cache,
-            });
-        }
-    }
+    let cache = generator.next_environment_coordinate_cache();
+    let value_feedback = generator.next_value_feedback();
+    generator.put(op::DynamicGetCalleeAndThisFromEnvironment {
+        value_feedback,
+        callee,
+        this_value,
+        identifier,
+        cache,
+    });
 }
 
 pub(super) fn emit_initialize_lexical_binding(

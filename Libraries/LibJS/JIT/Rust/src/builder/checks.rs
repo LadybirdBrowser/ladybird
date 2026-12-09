@@ -41,7 +41,6 @@ impl<'a> GraphBuilder<'a, '_> {
         match *instruction {
             Instruction::GetBinding { .. }
             | Instruction::GetInitializedBinding { .. }
-            | Instruction::GetCalleeAndThisFromEnvironment { .. }
             | Instruction::SetLexicalBinding { .. }
             | Instruction::SetVariableBinding { .. }
             | Instruction::InitializeLexicalBinding { .. }

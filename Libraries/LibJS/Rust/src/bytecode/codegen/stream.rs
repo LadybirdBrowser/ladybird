@@ -54,6 +54,7 @@ use super::emitter::BlockEncoder;
 use super::emitter::FIRST_WIDE_SLOT;
 use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
+use super::environment::location_for_instructions;
 use super::generators::CompletionRegisters;
 use super::generators::DisposalKind;
 use super::generators::emit_dispose_resources;
@@ -2300,9 +2301,17 @@ impl Generator<'_> {
         if !ident.is_local() && !ident.is_global {
             self.current_source_offset = position;
             let callee = self.temporary();
-            let this_value = self.temporary();
             let identifier = self.intern_identifier(ident.name);
-            emit_get_callee_and_this_from_environment(self, callee, this_value, identifier);
+            let location = location_for_instructions(self.binding_location_for_identifier(identifier));
+            if location.is_some() {
+                emit_get_binding_at(self, callee, identifier, location, ident.is_known_initialized());
+                let undefined = self.context.constants.add_undefined();
+                self.push_callee(callee, undefined, first_temporary);
+                return;
+            }
+            // NB: Inside `with`, the object that the binding is found in is the this value.
+            let this_value = self.temporary();
+            emit_dynamic_get_callee_and_this_from_environment(self, callee, this_value, identifier);
             self.push_callee(callee, this_value, first_temporary);
             return;
         }

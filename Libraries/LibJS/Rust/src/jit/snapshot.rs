@@ -1659,8 +1659,7 @@ fn captured_binding_accesses(executable: &Executable, zone: &mut Zone) -> Captur
             }
             match decoded.instruction {
                 Instruction::GetBinding { cache: coordinate, .. }
-                | Instruction::GetInitializedBinding { cache: coordinate, .. }
-                | Instruction::GetCalleeAndThisFromEnvironment { cache: coordinate, .. } => {
+                | Instruction::GetInitializedBinding { cache: coordinate, .. } => {
                     loads.push((coordinate, decoded.pc));
                 }
                 Instruction::SetLexicalBinding { cache: coordinate, .. } => stores.push(coordinate),

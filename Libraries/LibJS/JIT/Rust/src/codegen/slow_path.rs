@@ -122,7 +122,6 @@ pub fn slow_path_symbol(opcode: OpCode) -> Option<SlowPathSymbol> {
         SlowPathCall::JumpValues | SlowPathCall::BinaryValues => SlowPathSymbol::Values(base),
         SlowPathCall::Record => match opcode {
             OpCode::ThrowIfTDZ => SlowPathSymbol::Named("asm_slow_path_throw_if_tdz"),
-            OpCode::GetCalleeAndThisFromEnvironment => SlowPathSymbol::Named("asm_slow_path_get_callee_and_this"),
             OpCode::DynamicGetCalleeAndThisFromEnvironment => {
                 SlowPathSymbol::Named("asm_slow_path_dynamic_get_callee_and_this")
             }

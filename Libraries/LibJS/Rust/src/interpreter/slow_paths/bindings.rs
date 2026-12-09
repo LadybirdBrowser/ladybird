@@ -746,31 +746,6 @@ pub fn dynamic_get_initialized_binding(
     advance_or_continue(pc, next_pc, op::DynamicGetInitializedBinding::LENGTH)
 }
 
-pub fn get_callee_and_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetCalleeAndThisFromEnvironment,
-    values: &mut op::GetCalleeAndThisFromEnvironmentValues,
-) -> SlowPathControl {
-    let cache = instruction.cache.get();
-    assert!(cache.is_valid());
-
-    let environment = environment_at_hops(running_lexical_environment(vm), cache.hops);
-
-    let callee = asm_try!(
-        vm,
-        pc,
-        as_declarative(&environment).get_binding_value_direct(vm, cache.index as usize)
-    );
-    values.callee = callee;
-    let mut this_value = Value::UNDEFINED;
-    if let Some(base_object) = environment.with_base_object() {
-        this_value = Value::from_object(base_object);
-    }
-    values.this_value = this_value;
-    SlowPathControl::continue_at(pc + op::GetCalleeAndThisFromEnvironment::LENGTH)
-}
-
 pub fn dynamic_get_callee_and_this(
     vm: &Vm,
     pc: u32,
