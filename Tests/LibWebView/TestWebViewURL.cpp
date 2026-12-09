@@ -201,6 +201,11 @@ TEST_CASE(http_url)
     compare_url_parts("http://abc.def.com/path"sv, { "http://abc."sv, "def.com"sv, "/path"sv });
     compare_url_parts("http://abc.def.com#anchor"sv, { "http://abc."sv, "def.com"sv, "#anchor"sv });
     compare_url_parts("http://abc.def.com?query"sv, { "http://abc."sv, "def.com"sv, "?query"sv });
+
+    compare_url_parts("http://ABC.DEF.COM"sv, { "http://ABC."sv, "DEF.COM"sv, {} });
+    compare_url_parts("http://abc.bücher.de/pfad"sv, { "http://abc."sv, "bücher.de"sv, "/pfad"sv });
+    compare_url_parts("http://abc.пример.рф/путь"sv, { "http://abc."sv, "пример.рф"sv, "/путь"sv });
+    compare_url_parts("http://рф"sv, { "http://"sv, "рф"sv, {} });
 }
 
 TEST_CASE(about_url)

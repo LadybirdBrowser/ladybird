@@ -1494,43 +1494,37 @@ void LocationEdit::highlight_location()
     highlight_attributes.setForeground(text_color);
 
     auto append_attributes = [&](StringView scheme_and_subdomain, StringView effective_tld_plus_one, StringView remainder) {
+        auto scheme_and_subdomain_length = static_cast<int>(qstring_from_ak_string(scheme_and_subdomain).length());
+        auto effective_tld_plus_one_length = static_cast<int>(qstring_from_ak_string(effective_tld_plus_one).length());
+        auto remainder_length = static_cast<int>(qstring_from_ak_string(remainder).length());
+
         attributes.append({
             QInputMethodEvent::TextFormat,
             -cursorPosition(),
-            static_cast<int>(scheme_and_subdomain.length()),
+            scheme_and_subdomain_length,
             dark_attributes,
         });
 
         attributes.append({
             QInputMethodEvent::TextFormat,
-            static_cast<int>(scheme_and_subdomain.length() - cursorPosition()),
-            static_cast<int>(effective_tld_plus_one.length()),
+            scheme_and_subdomain_length - cursorPosition(),
+            effective_tld_plus_one_length,
             highlight_attributes,
         });
 
         attributes.append({
             QInputMethodEvent::TextFormat,
-            static_cast<int>(scheme_and_subdomain.length() + effective_tld_plus_one.length() - cursorPosition()),
-            static_cast<int>(remainder.length()),
+            scheme_and_subdomain_length + effective_tld_plus_one_length - cursorPosition(),
+            remainder_length,
             dark_attributes,
         });
     };
 
     if (m_url.has_value() && text() == display_url() && m_url->scheme().is_one_of("http"sv, "https"sv)) {
-        auto serialized_url = m_url->serialize();
-        if (auto url_parts = WebView::break_url_into_parts(serialized_url); url_parts.has_value()) {
-            auto scheme_and_subdomain = url_parts->scheme_and_subdomain;
-            auto remainder = url_parts->remainder;
-
-            auto scheme_prefix_length = m_url->scheme().length() + "://"sv.length();
-            if (scheme_and_subdomain.length() >= scheme_prefix_length)
-                scheme_and_subdomain = scheme_and_subdomain.substring_view(scheme_prefix_length);
-            if (scheme_and_subdomain.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
-                scheme_and_subdomain = scheme_and_subdomain.substring_view(4);
-            if (remainder == "/"sv || m_shows_host_only)
-                remainder = {};
-
-            append_attributes(scheme_and_subdomain, url_parts->effective_tld_plus_one, remainder);
+        auto url_with_scheme = MUST(String::formatted("{}://{}", m_url->scheme(), url));
+        if (auto url_parts = WebView::break_url_into_parts(url_with_scheme); url_parts.has_value()) {
+            auto subdomain = url_parts->scheme_and_subdomain.substring_view(m_url->scheme().length() + "://"sv.length());
+            append_attributes(subdomain, url_parts->effective_tld_plus_one, url_parts->remainder);
         }
     } else if (auto url_parts = WebView::break_url_into_parts(url); url_parts.has_value()) {
         append_attributes(url_parts->scheme_and_subdomain, url_parts->effective_tld_plus_one, url_parts->remainder);
