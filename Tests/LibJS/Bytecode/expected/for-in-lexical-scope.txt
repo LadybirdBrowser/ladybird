@@ -1,4 +1,4 @@
-$fd301ad4 for-in-lexical-scope.js:1:5
+$5cd79cb2 for-in-lexical-scope.js:1:5
   Registers: 12
   Blocks:    5
   Locals:    probeDecl~0
@@ -32,10 +32,10 @@ block3:
   [  53] CreateLexicalEnvironment dst:reg11, parent:reg4, capacity:1, is_catch_environment:false
   [  5f] CreateVariable `x`, is_immutable:false, is_global:false, is_strict:false
   [  66] InitializeLexicalBinding `x`, src:reg6
-  [  6d] NewFunction dst:probeDecl~0, shared_function_data_index:0
-  [  74] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, candidate:0
-  [  7c] SetLexicalEnvironment environment:reg4
-  [  7e] JumpLoop target:block2
+  [  6d] NewFunction dst:probeDecl~0, shared_function_data_index:0 (probeDecl)
+  [  72] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, candidate:0
+  [  7a] SetLexicalEnvironment environment:reg4
+  [  7c] JumpLoop target:block2
 
 block4:
-  [  83] End value:reg5
+  [  81] End value:reg5

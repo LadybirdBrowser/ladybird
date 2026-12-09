@@ -1,4 +1,4 @@
-$a09e8ac1 logical-assignment-register-order.js:2:1
+$40f708e3 logical-assignment-register-order.js:2:1
   Registers: 9
   Blocks:    3
   Constants:
@@ -13,8 +13,8 @@ block0:
 
 block1:
   [  15] NewFunction dst:reg7, shared_function_data_index:0 (value)
-  [  1c] SetGlobal `value`, src:reg7
+  [  1a] SetGlobal `value`, src:reg7
 
 block2:
-  [  22] Mov dst:reg5, src:reg7
-  [  25] End value:reg5
+  [  20] Mov dst:reg5, src:reg7
+  [  23] End value:reg5

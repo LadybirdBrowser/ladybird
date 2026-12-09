@@ -478,6 +478,13 @@ fn generate_instruction_dump_from_bytes(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_number(\"{label}\", {rname}));"
                 )?,
+                _ if rname == "shared_function_data_index" => {
+                    writeln!(
+                        w,
+                        "            dumper.append_piece(|dumper| dumper.append_number(\"{label}\", {rname}));"
+                    )?;
+                    writeln!(w, "            dumper.append_function_name({rname});")?;
+                }
                 _ if (ty == "i32" || ty == "u32" || ty == "u64" || ty == "u8" || ty == "u16")
                     && !count_fields.contains(f.name.as_str()) =>
                 {

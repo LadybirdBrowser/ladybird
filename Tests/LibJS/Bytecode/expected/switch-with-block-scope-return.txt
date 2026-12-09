@@ -13,7 +13,7 @@ block0:
   [  14] End value:reg5
 
 
-f$db486fcd switch-with-block-scope-return.js:2:13
+f$b98df923 switch-with-block-scope-return.js:2:13
   Registers: 8
   Blocks:    6
   Constants:
@@ -45,10 +45,10 @@ block3:
 block4:
   [  3c] InitializeLexicalBinding `y`, src:String("two")
   [  43] NewFunction dst:reg7, shared_function_data_index:0
-  [  4a] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
-  [  51] SetLexicalEnvironment environment:reg4
-  [  53] Return value:reg7
+  [  48] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
+  [  4f] SetLexicalEnvironment environment:reg4
+  [  51] Return value:reg7
 
 block5:
-  [  55] SetLexicalEnvironment environment:reg4
-  [  57] Return value:String("other")
+  [  53] SetLexicalEnvironment environment:reg4
+  [  55] Return value:String("other")

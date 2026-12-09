@@ -1834,7 +1834,7 @@ impl Generator<'_> {
             row,
             name.map_or(NestedFunctionName::None, NestedFunctionName::Identifier),
         );
-        self.value_of_function(index, name, home_object);
+        self.value_of_function(index, home_object);
     }
 
     /// The function expression at `row`, which sees `name` as a binding of its own, in an environment only it sees.

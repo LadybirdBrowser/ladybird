@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$0b19db8c arguments-with-arguments-fn.js:1:12
+f$ab7259ae arguments-with-arguments-fn.js:1:12
   Registers: 5
   Blocks:    3
   Locals:    arguments~0
@@ -29,5 +29,5 @@ block1:
 
 block2:
   [   e] Mov dst:arguments~0, src:Undefined
-  [  11] NewFunction dst:arguments~0, shared_function_data_index:0
-  [  18] End value:Undefined
+  [  11] NewFunction dst:arguments~0, shared_function_data_index:0 (arguments)
+  [  16] End value:Undefined

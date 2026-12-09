@@ -16,7 +16,7 @@ block0:
   [  2a] End value:reg5
 
 
-checked$39107072 tdz-reset-in-loop.js:5:10
+checked$98b7f250 tdz-reset-in-loop.js:5:10
   Registers: 8
   Blocks:    4
   Locals:    i~0, value~1, plain~2
@@ -34,21 +34,21 @@ block1:
   [   9] Mov dst:value~1, src:<Empty>
   [   c] GetByValue keyed_feedback:0, dst:reg5, base:arg0, property:i~0
   [  14] NewFunction dst:reg6, shared_function_data_index:0
-  [  1b] ThrowIfTDZ src:value~1
-  [  1d] Typeof dst:reg7, src:value~1
-  [  20] Call call_feedback:0, dst:reg5, callee:reg5, this_value:arg0, arguments:[reg6, reg7]
-  [  29] Mov dst:value~1, src:i~0
-  [  2c] AddRhsInt32 arith_feedback:0, dst:plain~2, lhs:value~1, rhs:1
-  [  35] GetByValue keyed_feedback:1, dst:reg5, base:arg0, property:i~0
-  [  3d] Call call_feedback:1, dst:reg5, callee:reg5, this_value:arg0, arguments:[plain~2]
-  [  45] Increment arith_feedback:1, dst:i~0
+  [  19] ThrowIfTDZ src:value~1
+  [  1b] Typeof dst:reg7, src:value~1
+  [  1e] Call call_feedback:0, dst:reg5, callee:reg5, this_value:arg0, arguments:[reg6, reg7]
+  [  27] Mov dst:value~1, src:i~0
+  [  2a] AddRhsInt32 arith_feedback:0, dst:plain~2, lhs:value~1, rhs:1
+  [  33] GetByValue keyed_feedback:1, dst:reg5, base:arg0, property:i~0
+  [  3b] Call call_feedback:1, dst:reg5, callee:reg5, this_value:arg0, arguments:[plain~2]
+  [  43] Increment arith_feedback:1, dst:i~0
 
 block2:
-  [  49] GetLength keyed_feedback:2, dst:reg5, base:arg0
-  [  50] JumpLessThanLoop arith_feedback:2, lhs:i~0, rhs:reg5, true_target:block1, false_target:block3
+  [  47] GetLength keyed_feedback:2, dst:reg5, base:arg0
+  [  4e] JumpLessThanLoop arith_feedback:2, lhs:i~0, rhs:reg5, true_target:block1, false_target:block3
 
 block3:
-  [  5d] End value:Undefined
+  [  5b] End value:Undefined
 
 
 nested$b443aa38 tdz-reset-in-loop.js:14:5

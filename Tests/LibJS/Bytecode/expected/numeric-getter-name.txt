@@ -1,4 +1,4 @@
-$f94fc631 numeric-getter-no-lhs-name.js:1:5
+$5e7f2a2f numeric-getter-name.js:1:5
   Registers: 8
   Blocks:    1
   Constants:
@@ -10,14 +10,14 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] NewObject dst:reg6
   [   8] NewFunction dst:reg7, shared_function_data_index:0 (get 0), home_object:reg6
-  [   f] PutByValue keyed_feedback:0, base:reg6, property:Int32(0), src:reg7, kind:Getter
-  [  18] SetGlobal `obj`, src:reg6
-  [  1e] GetGlobal value_feedback:0, dst:reg6, `obj`
-  [  26] GetByValue keyed_feedback:1, dst:reg5, base:reg6, property:Int32(0)
-  [  2e] End value:reg5
+  [   d] PutByValue keyed_feedback:0, base:reg6, property:Int32(0), src:reg7, kind:Getter
+  [  16] SetGlobal `obj`, src:reg6
+  [  1c] GetGlobal value_feedback:0, dst:reg6, `obj`
+  [  24] GetByValue keyed_feedback:1, dst:reg5, base:reg6, property:Int32(0)
+  [  2c] End value:reg5
 
 
-get 0$1dbd230a numeric-getter-no-lhs-name.js:3:9
+get 0$1dbd230a numeric-getter-name.js:3:9
   Registers: 5
   Blocks:    1
   Constants:

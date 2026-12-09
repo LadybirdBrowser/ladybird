@@ -15,7 +15,7 @@ block0:
   [  16] End value:reg5
 
 
-f$e608883e parameter-createvariable-order.js:2:9
+f$45b00a1c parameter-createvariable-order.js:2:9
   Registers: 6
   Blocks:    1
   Locals:    inner~0
@@ -32,8 +32,8 @@ block0:
   [  24] InitializeLexicalBinding `c`, src:arg2
   [  2b] Mov dst:inner~0, src:Undefined
   [  2e] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
-  [  35] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
-  [  3c] Return value:reg5
+  [  33] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
+  [  3a] Return value:reg5
 
 
 inner$b7faaecb parameter-createvariable-order.js:3:9

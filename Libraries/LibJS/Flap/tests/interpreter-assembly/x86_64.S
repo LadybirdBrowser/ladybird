@@ -17992,7 +17992,7 @@ asm_handler_GetTemplateObject_cold_end:
 asm_handler_NewFunction:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 6]
+    movzx r10d, BYTE PTR [r11 + 4]
     movabs rax, 9221964661971222528
     cmp r10d, 255
     je .Lasm_NewFunction.scalar_value_ready_0
@@ -18038,7 +18038,7 @@ asm_handler_NewFunction_cold_end:
 asm_handler_NewFunctionWide:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 8]
+    movzx r10d, BYTE PTR [r11 + 6]
     movabs rax, 9221964661971222528
     cmp r10d, 255
     je .Lasm_NewFunctionWide.scalar_value_ready_0

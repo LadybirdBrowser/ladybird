@@ -285,6 +285,17 @@ impl BytecodeDumper<'_> {
         Utf16View::of_fly_string(&self.executable.identifier_table()[index as usize]).append_as_wtf8_to(self.output);
     }
 
+    /// The name of the function at `index` among the executable's functions, if it has one.
+    pub fn append_function_name(&mut self, index: impl Into<u32>) {
+        let name = self.executable.shared_function_data(index.into()).name();
+        if name.is_empty() {
+            return;
+        }
+        self.append(" \u{1b}[37;1m(");
+        Utf16View::of_fly_string(&name).append_as_wtf8_to(self.output);
+        self.append(")\u{1b}[0m");
+    }
+
     /// A PropertyKey is the text it was made from, since only canonical index strings become numbers.
     pub fn append_property_key_quoted(&mut self, index: u32) {
         let key = self.executable.property_key(index as usize).to_utf16_string();

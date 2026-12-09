@@ -18461,7 +18461,7 @@ asm_handler_NewFunction:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #6]
+    ldrb w9, [x21, #4]
     movz x10, #0x7ffb, lsl #48
     mov w11, #255
     cmp w9, w11
@@ -18508,7 +18508,7 @@ asm_handler_NewFunctionWide:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #8]
+    ldrb w9, [x21, #6]
     movz x10, #0x7ffb, lsl #48
     mov w11, #255
     cmp w9, w11

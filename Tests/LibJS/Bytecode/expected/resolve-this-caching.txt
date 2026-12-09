@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-foo$64f06765 resolve-this-caching.js:2:5
+foo$4335f0bb resolve-this-caching.js:2:5
   Registers: 6
   Blocks:    1
   Constants:
@@ -21,8 +21,8 @@ foo$64f06765 resolve-this-caching.js:2:5
 block0:
   [   0] Enter
   [   1] NewFunction dst:reg5, shared_function_data_index:0
-  [   8] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [   f] Return value:reg5
+  [   6] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [   d] Return value:reg5
 
 
 $1d5376e2 resolve-this-caching.js:2:13

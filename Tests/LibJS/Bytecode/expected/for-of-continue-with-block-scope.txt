@@ -13,7 +13,7 @@ block0:
   [  17] End value:reg5
 
 
-f$969657f9 for-of-continue-with-block-scope.js:2:15
+f$36eed61b for-of-continue-with-block-scope.js:2:15
   Registers: 12
   Blocks:    7
   Locals:    t~0, o~1
@@ -50,19 +50,19 @@ block3:
 block4:
   [  7d] GetById dst:reg10, base:t~0, `find`
   [  84] NewFunction dst:reg11, shared_function_data_index:0
-  [  8b] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  93] Mov dst:o~1, src:reg10
-  [  96] SetLexicalEnvironment environment:reg4
-  [  98] JumpLoop target:block1
+  [  89] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  91] Mov dst:o~1, src:reg10
+  [  94] SetLexicalEnvironment environment:reg4
+  [  96] JumpLoop target:block1
 
 block5:
-  [  9d] Catch value_feedback:2, dst:reg9
-  [  a1] SetLexicalEnvironment environment:reg4
-  [  a3] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  ab] Throw src:reg9
+  [  9b] Catch value_feedback:2, dst:reg9
+  [  9f] SetLexicalEnvironment environment:reg4
+  [  a1] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
+  [  a9] Throw src:reg9
 
 block6:
-  [  ad] Return value:t~0
+  [  ab] Return value:t~0
 
 Exception handlers:
-  [  32 ..   9d] => handler block5
+  [  32 ..   9b] => handler block5

@@ -1,4 +1,4 @@
-$742eb53d invalid-lhs-assignment-no-dead-code.js:8:1
+$55382fa3 invalid-lhs-assignment-no-dead-code.js:8:1
   Registers: 8
   Blocks:    4
   Constants:
@@ -12,19 +12,19 @@ block0:
 block1:
   [   7] GetGlobal value_feedback:0, dst:reg6, `f`
   [   f] NewFunction dst:reg7, shared_function_data_index:0
-  [  16] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
-  [  1e] Jump target:block3
+  [  14] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  1c] Jump target:block3
 
 block2:
-  [  23] Catch value_feedback:1, dst:reg6
-  [  27] Mov dst:reg5, src:Undefined
-  [  2a] Jump target:block3
+  [  21] Catch value_feedback:1, dst:reg6
+  [  25] Mov dst:reg5, src:Undefined
+  [  28] Jump target:block3
 
 block3:
-  [  2f] End value:reg5
+  [  2d] End value:reg5
 
 Exception handlers:
-  [   7 ..   23] => handler block2
+  [   7 ..   21] => handler block2
 
 
 f$1fead696 invalid-lhs-assignment-no-dead-code.js:5:6

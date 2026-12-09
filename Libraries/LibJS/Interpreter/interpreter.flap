@@ -4819,7 +4819,6 @@ handler GetTemplateObject(
 handler NewFunction(
     dst: out Operand,
     shared_function_data_index: u16,
-    lhs_name: Optional<IdentifierTableIndex>,
     home_object: Optional<Operand>
 ) @cold = call_slow_path(new_function);
 
@@ -4827,7 +4826,6 @@ handler NewFunction(
 handler NewFunctionWide(
     dst: out Operand,
     shared_function_data_index: u32,
-    lhs_name: Optional<IdentifierTableIndex>,
     home_object: Optional<Operand>
 ) @cold = call_slow_path(new_function_wide);
 
