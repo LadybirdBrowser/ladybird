@@ -1,0 +1,12 @@
+When a wheel listener scrolls a snap container without canceling the
+event, Ladybird now moves the box there first, and then scrolls it by
+the wheel step. Run with Playwright’s mouse.wheel(), Firefox 151, WebKit
+26.5, and Chrome 158 agree for a 120px step: A listener’s scroll to
+where the box is, then the step, ends at the next snap position (200); a
+listener’s scroll to 400, then the step, ends at 600. (For a 10px step,
+Chrome moves the box nowhere at all.) From reading their source: Gecko’s
+APZ never lets a relative scroll update of zero cancel an animation, and
+lets a running animation take in an update it can handle, in its
+AsyncPanZoomController::ShouldCancelAnimationForScrollUpdate(). And
+WebKit tags each scroll request it hands its scrolling tree with an
+identifier, in RequestedScrollData::identifier.
