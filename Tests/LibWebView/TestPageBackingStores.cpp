@@ -89,3 +89,23 @@ TEST_CASE(a_refused_addition_changes_nothing)
     // A refused addition doesn't refuse the installation it adds to.
     EXPECT(backing_stores.present(2, { 4, 4 }, 1).did_swap);
 }
+
+TEST_CASE(a_retired_front_backing_store_leaves_no_frame_to_display)
+{
+    WebView::PageBackingStores backing_stores;
+    TRY_OR_FAIL(backing_stores.install({ 1, 2 }, images({ true, true })));
+    EXPECT(backing_stores.present(2, { 4, 4 }, 1).did_swap);
+
+    backing_stores.retire(Vector<i32> { 1, 2 });
+    EXPECT(!backing_stores.has_usable_front_bitmap());
+    EXPECT(!backing_stores.displayed_frame().has_value());
+    EXPECT(backing_stores.shared_image_buffers().is_empty());
+
+    // The backing stores installed next have no frame to keep as a backup.
+    TRY_OR_FAIL(backing_stores.install({ 3, 4 }, images({ true, true })));
+    EXPECT(!backing_stores.displayed_frame().has_value());
+    auto result = backing_stores.present(4, { 4, 4 }, 1);
+    EXPECT(result.did_swap);
+    EXPECT_EQ(result.bitmap_id_to_release, 3);
+    EXPECT_EQ(backing_stores.displayed_frame()->bitmap_id, 4);
+}
