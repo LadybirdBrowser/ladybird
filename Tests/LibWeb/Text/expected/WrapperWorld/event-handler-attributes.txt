@@ -1,0 +1,11 @@
+extension reads the onclick of the main world: a function of the world of main
+main reads onclick after the extension set it: a function of the world of extension
+extension reads its own onclick: a function of this world
+extension: extension handler ran
+main onclick after the extension cleared its own: null
+extension reads a content attribute handler: a function of the world of main
+content attribute handler ran
+main reads window.onblur after the extension set body.onblur: a function of the world of extension
+extension reads window.onblur: a function of this world
+main reads AbortSignal.onabort after the extension set it: a function of the world of extension
+extension AbortSignal: read: a function of the world of main, extension abort handler ran

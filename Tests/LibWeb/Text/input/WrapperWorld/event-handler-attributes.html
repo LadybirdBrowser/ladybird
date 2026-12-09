@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<div id="inline" onclick="println('content attribute handler ran');"></div>
+<script>
+    // An event handler IDL attribute is of the world of the script that sets it: script of another world never gets
+    // the handler function of a world, which would give it that world's global through
+    // handler.constructor.constructor("return this")(), and each world's handler runs on dispatch.
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        window.marker = "main";
+        inWorld(`
+            globalThis.marker = "extension";
+            var describe = value => {
+                if (value === null)
+                    return "null";
+                if (value instanceof Function)
+                    return "a function of this world";
+                return "a function of the world of " + value.constructor.constructor("return this")().marker;
+            };
+        `);
+        const describe = value => {
+            if (value === null)
+                return "null";
+            if (value instanceof Function)
+                return "a function of this world";
+            return "a function of the world of " + value.constructor.constructor("return this")().marker;
+        };
+
+        const target = document.getElementById("target");
+        target.onclick = () => println("main handler ran");
+        println(`extension reads the onclick of the main world: ${inWorld(`describe(document.getElementById("target").onclick)`)}`);
+
+        inWorld(`document.getElementById("target").onclick = () => { lines.push("extension handler ran"); }; var lines = [];`);
+        println(`main reads onclick after the extension set it: ${describe(target.onclick)}`);
+        println(`extension reads its own onclick: ${inWorld(`describe(document.getElementById("target").onclick)`)}`);
+        target.click();
+        println(`extension: ${inWorld(`lines.join(", ")`)}`);
+
+        inWorld(`document.getElementById("target").onclick = null;`);
+        println(`main onclick after the extension cleared its own: ${describe(target.onclick)}`);
+        target.click();
+
+        const inline = document.getElementById("inline");
+        println(`extension reads a content attribute handler: ${inWorld(`describe(document.getElementById("inline").onclick)`)}`);
+        inline.click();
+
+        inWorld(`document.body.onblur = () => {};`);
+        println(`main reads window.onblur after the extension set body.onblur: ${describe(window.onblur)}`);
+        println(`extension reads window.onblur: ${inWorld(`describe(window.onblur)`)}`);
+
+        const controller = new AbortController();
+        controller.signal.onabort = () => println("main abort handler ran");
+        inWorld(`document.body.addEventListener("signal", event => { var signal = event.detail; lines = ["read: " + describe(signal.onabort)]; signal.onabort = () => lines.push("extension abort handler ran"); });`);
+        document.body.dispatchEvent(new CustomEvent("signal", { detail: controller.signal }));
+        println(`main reads AbortSignal.onabort after the extension set it: ${describe(controller.signal.onabort)}`);
+        controller.abort();
+        println(`extension AbortSignal: ${inWorld(`lines.join(", ")`)}`);
+    });
+</script>
