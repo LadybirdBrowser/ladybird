@@ -24,6 +24,7 @@ set(SOURCES
     RelativeTimeFormat.cpp
     RelativeTimeFormatExports.cpp
     Segmenter.cpp
+    SpoofChecks.cpp
     String.cpp
     TimeZone.cpp
     UnicodeKeywords.cpp

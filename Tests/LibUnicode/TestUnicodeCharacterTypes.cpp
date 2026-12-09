@@ -12,6 +12,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <LibUnicode/CharacterTypes.h>
+#include <LibUnicode/SpoofChecks.h>
 
 TEST_CASE(forced_line_breaks_use_line_break_class)
 {
@@ -500,4 +501,21 @@ TEST_CASE(ranges_equal_ignoring_case)
 
     EXPECT(Unicode::ranges_equal_ignoring_case(Utf8View("K"sv), Utf8View("K"sv), true));
     EXPECT(!Unicode::ranges_equal_ignoring_case(Utf8View("K"sv), Utf8View("K"sv), false));
+}
+
+TEST_CASE(passes_identifier_spoof_checks)
+{
+    EXPECT(Unicode::passes_identifier_spoof_checks("bücher"sv));
+    EXPECT(Unicode::passes_identifier_spoof_checks("пример"sv));
+    EXPECT(Unicode::passes_identifier_spoof_checks("hello中国"sv));
+    EXPECT(Unicode::passes_identifier_spoof_checks("eコマース"sv));
+
+    EXPECT(!Unicode::passes_identifier_spoof_checks("аpple"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("helloமி"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("१2"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("i\u0307"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("aĸb"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("ㄒㄚ"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("ԛԝ"sv));
+    EXPECT(!Unicode::passes_identifier_spoof_checks("੨੩"sv));
 }

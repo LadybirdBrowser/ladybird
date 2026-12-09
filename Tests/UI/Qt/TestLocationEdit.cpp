@@ -152,3 +152,21 @@ TEST_CASE(selection_made_while_clicking_into_the_field_is_kept_in_the_edited_add
     select_while_clicking_into_the_field(QStringLiteral("example.com"));
     EXPECT(field.selectedText() == QStringLiteral("example.com"));
 }
+
+TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+    field.set_shows_host_only(true);
+
+    field.set_url(URL::Parser::basic_parse("https://www.example.com/path"sv));
+    EXPECT(field.text() == QStringLiteral("example.com"));
+
+    field.set_url(URL::Parser::basic_parse("https://xn--mgbh0fb.example.com/path"sv));
+    EXPECT(field.text() == QStringLiteral("https://مثال.example.com/path"));
+}
