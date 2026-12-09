@@ -13,7 +13,7 @@
 #![allow(unsafe_code)]
 
 use crate::receive_queue::PayloadBytes;
-use crate::shared_memory::create_anonymous_file;
+use libcore_rust::system::create_anonymous_file;
 
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -307,7 +307,7 @@ mod tests {
             );
         }
 
-        let sparse = std::fs::File::from(crate::shared_memory::create_anonymous_file().unwrap());
+        let sparse = std::fs::File::from(create_anonymous_file().unwrap());
         sparse.set_len(7).unwrap();
         crate::shared_memory::seal(&sparse).unwrap();
         assert_eq!(
