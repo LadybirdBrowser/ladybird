@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Test :pseudo-class syntax is supported without throwing a SyntaxError
+Pass	Test :muted pseudo-class
+Pass	Test :muted matches .muted for content attribute default
+Pass	Test :muted matches .muted for content attribute set
+Pass	Test :muted matches .muted for content attribute set, and overridden
