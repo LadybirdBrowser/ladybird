@@ -28,6 +28,7 @@ pub use crate::css::color_resolution::FfiColorResolutionStyle;
 use crate::css::color_resolution::{
     ColorResolutionInput, PREFERRED_COLOR_SCHEME_LIGHT, Rgba, resolve_color_for_interpolation, to_color,
 };
+use crate::css::computed_value_types::{InheritedTextValues, InheritedUIValues};
 use crate::css::css_enums::{font_style_keyword, keyword};
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_tokenizer::TokenizerInput;
@@ -152,16 +153,44 @@ pub struct CanvasEnvironment<'a> {
     pub viewport_width: f64,
     pub viewport_height: f64,
     pub font: CanvasFontMetrics,
-    /// Finds the computed style that colors resolve against, whose group payloads stay live until the next style
-    /// update. It is only asked for when a color is resolved.
-    pub color_style: &'a dyn Fn() -> FfiColorResolutionStyle,
+    /// Finds the computed style that colors resolve against. It is only asked for when a color is resolved.
+    pub color_style: &'a dyn Fn() -> CanvasColorStyle<'a>,
 }
 
-/// The style of no element, which colors of an OffscreenCanvas resolve against.
-pub fn no_color_style() -> FfiColorResolutionStyle {
-    FfiColorResolutionStyle {
-        inherited_ui_values: core::ptr::null(),
-        inherited_text_values: core::ptr::null(),
+/// The computed style that the colors of a canvas resolve against, which borrows the group payloads of the style.
+#[derive(Clone, Copy)]
+pub struct CanvasColorStyle<'a> {
+    inherited_ui_values: Option<&'a InheritedUIValues>,
+    inherited_text_values: Option<&'a InheritedTextValues>,
+}
+
+impl CanvasColorStyle<'_> {
+    /// The style of no element, which colors of an OffscreenCanvas resolve against.
+    pub const NONE: CanvasColorStyle<'static> = CanvasColorStyle {
+        inherited_ui_values: None,
+        inherited_text_values: None,
+    };
+}
+
+impl<'a> CanvasColorStyle<'a> {
+    /// The style that C++ names with `style`.
+    ///
+    /// # Safety
+    ///
+    /// Each group payload of `style` must be null, or live and unchanged for `'a`.
+    pub unsafe fn from_ffi(style: FfiColorResolutionStyle) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        unsafe {
+            CanvasColorStyle {
+                inherited_ui_values: style.inherited_ui_values.cast::<InheritedUIValues>().as_ref(),
+                inherited_text_values: style.inherited_text_values.cast::<InheritedTextValues>().as_ref(),
+            }
+        }
+    }
+
+    /// What a color resolves against in the style.
+    fn color_resolution_input(self) -> ColorResolutionInput<'a> {
+        ColorResolutionInput::for_style_groups(self.inherited_ui_values, self.inherited_text_values)
     }
 }
 
@@ -211,13 +240,6 @@ impl CanvasEnvironment<'_> {
     }
 }
 
-/// What a color resolves against in the style.
-fn color_resolution_input(style: &FfiColorResolutionStyle) -> ColorResolutionInput<'_> {
-    // SAFETY: The environment finds a style whose group payloads stay live while no style update runs, which no
-    //         resolution of a color does.
-    unsafe { ColorResolutionInput::for_ffi_style(style) }
-}
-
 fn gfx_color(color: Rgba) -> Color {
     Color::from_rgba(color.r, color.g, color.b, color.a)
 }
@@ -253,8 +275,7 @@ fn color_in_predefined_color_space(
 /// (the underlying value of a Web::Bindings::PredefinedColorSpace).
 pub fn resolve_color(value: &CanvasStyleValue, environment: &CanvasEnvironment, color_space: u8) -> (Color, Color) {
     let absolutized = environment.absolutize(value);
-    let style = (environment.color_style)();
-    let input = color_resolution_input(&style);
+    let input = (environment.color_style)().color_resolution_input();
     let srgb = to_color(absolutized.data(), &input).map_or(Color::default(), gfx_color);
     (
         srgb,
@@ -377,7 +398,7 @@ pub fn parse_filter(text: &ak::Utf16String, environment: &CanvasEnvironment) -> 
                         offset_y: css_pixels_of(offset_y.data()),
                         color: color
                             .optional_data()
-                            .and_then(|color| to_color(color, &color_resolution_input(&(environment.color_style)())))
+                            .and_then(|color| to_color(color, &(environment.color_style)().color_resolution_input()))
                             .map_or(Color::from_rgb(0, 0, 0), gfx_color),
                         color_operation: ColorFilterType::Brightness,
                     }
@@ -563,7 +584,7 @@ pub unsafe fn resolve_font(
     // FIXME: We will need to absolutize this once we support ident() functions
     let font_family = longhand(property_id::FONT_FAMILY).clone_retained();
 
-    let no_style = no_color_style;
+    let no_style = || CanvasColorStyle::NONE;
     let offscreen_length = CanvasEnvironment {
         viewport_width: 0.0,
         viewport_height: 0.0,
