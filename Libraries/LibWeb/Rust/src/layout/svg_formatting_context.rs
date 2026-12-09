@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
 use ak::unicode_utils::{
     code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
@@ -1724,38 +1725,38 @@ impl SvgShapeGeometry {
     }
 }
 
-/// A shape element whose geometry the DOM measures: the shape `geometry` names, the computed style in `payloads`, the
-/// points of a polyline or polygon, and the size of the viewport the element sits in. Only the `geometry_kind` and
-/// `line_*` fields of `geometry` are read.
-#[derive(Clone, Copy)]
+/// A shape element whose geometry the DOM measures: the element, whose attributes name its shape, the computed style in
+/// `style`, and the size of the viewport the element sits in.
 #[repr(C)]
 pub struct FfiSvgGeometryElementShape {
-    pub geometry: FfiSvgAttributeFacts,
+    pub element: NodeRef,
     pub style: *const c_void,
-    pub points: *const FfiFloatPoint,
-    pub point_count: usize,
     pub viewport_size: FfiCssPixelSize,
 }
 
 impl FfiSvgGeometryElementShape {
     /// What `measure` answers of the geometry the element draws, in the user units of its viewport, built by the same
-    /// shape builders layout uses, and of the element's style.
+    /// shape builders layout uses, of the element's style, and of what its attributes give its geometry.
     ///
     /// # Safety
-    /// `style` must point at the groups of a live style record, and `points` to `point_count` points.
-    unsafe fn measure<R>(&self, measure: impl FnOnce(&libgfx_rust::path::Path, StyleValues<'_>) -> R) -> R {
+    /// `element` must be live, `style` must point at the groups of a live style record, and the call must be made on
+    /// the main thread.
+    unsafe fn measure<R>(
+        &self,
+        measure: impl FnOnce(&libgfx_rust::path::Path, StyleValues<'_>, &FfiSvgAttributeFacts) -> R,
+    ) -> R {
         // SAFETY: Guaranteed by the caller.
         let style = unsafe { crate::layout::node_data::LayoutStyleRef::from_raw(self.style) }
             .expect("an SVG geometry element's style record is not null");
         // SAFETY: Guaranteed by the caller.
-        let points = unsafe { ak::slice_from_raw_parts(self.points, self.point_count) };
+        let (geometry, points) = unsafe { crate::svg::geometry::shape_of(self.element) };
         let shape_geometry = SvgShapeGeometry {
             viewport_width: self.viewport_size.width,
             viewport_height: self.viewport_size.height,
         };
         // SAFETY: Guaranteed by the caller.
         let style = StyleValues::new(unsafe { style.view() });
-        measure(&shape_geometry.path(&self.geometry, style, Some(points)), style)
+        measure(&shape_geometry.path(&geometry, style, Some(&points)), style, &geometry)
     }
 }
 
@@ -1809,7 +1810,7 @@ pub unsafe extern "C" fn svg_geometry_element_fill_contains(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        shape.measure(|path, style| {
+        shape.measure(|path, style, _| {
             let winding_rule = if style.inherited_svg().fill_rule == crate::css::css_enums::fill_rule::EVENODD {
                 libgfx_rust::WindingRule::EvenOdd
             } else {
@@ -1827,7 +1828,7 @@ pub unsafe extern "C" fn svg_geometry_element_fill_contains(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn svg_geometry_element_total_length(shape: &FfiSvgGeometryElementShape) -> f32 {
     // SAFETY: Guaranteed by the caller.
-    unsafe { shape.measure(|path, _| path.length()) }
+    unsafe { shape.measure(|path, _, _| path.length()) }
 }
 
 /// Writes the point at `distance` along the geometry of a shape element to `point`, with the distance clamped to the
@@ -1842,7 +1843,7 @@ pub unsafe extern "C" fn svg_geometry_element_point_at_length(
     point: &mut FfiFloatPoint,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let Some([x, y, _, _]) = (unsafe { shape.measure(|path, _| path.point_at_length(distance)) }) else {
+    let Some([x, y, _, _]) = (unsafe { shape.measure(|path, _, _| path.point_at_length(distance)) }) else {
         return false;
     };
     *point = FfiFloatPoint { x, y };
@@ -1861,7 +1862,7 @@ pub unsafe extern "C" fn svg_geometry_element_vertices(
     push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
 ) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { shape.measure(|path, _| push_path_vertices(path, context, push)) }
+    unsafe { shape.measure(|path, _, _| push_path_vertices(path, context, push)) }
 }
 
 /// Calls `push` once with the vertices of polylines through the path that `path` draws (see [`push_path_vertices`]).
@@ -1879,15 +1880,14 @@ pub unsafe extern "C" fn svg_path_data_vertices(
 }
 
 /// Whether the point is inside the area that stroking the geometry of a shape element covers, with the stroke drawn
-/// from the element's computed style. Distances along the path are scaled by the dash scale. The host scale is the
-/// scale from the element's user space to its host coordinate space, in which a non-scaling stroke is drawn.
+/// from the element's computed style. The host scale is the scale from the element's user space to its host coordinate
+/// space, in which a non-scaling stroke is drawn.
 ///
 /// # Safety
 /// As for [`FfiSvgGeometryElementShape::measure`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn svg_geometry_element_stroke_contains(
     shape: &FfiSvgGeometryElementShape,
-    dash_scale: f32,
     host_scale: f32,
     x: f32,
     y: f32,
@@ -1895,7 +1895,18 @@ pub unsafe extern "C" fn svg_geometry_element_stroke_contains(
     let viewport_size = shape.viewport_size;
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        shape.measure(|path, style| {
+        shape.measure(|path, style, geometry| {
+            // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
+            // The user agent will scale all distance-along-a-path computations by the ratio of ‘pathLength’ to the
+            // user agent's own computed value for total path length.
+            // A value of zero is valid and must be treated as a scaling factor of infinity.
+            let dash_scale = if !geometry.has_path_length || geometry.path_length < 0.0 {
+                1.0
+            } else if geometry.path_length == 0.0 {
+                f32::INFINITY
+            } else {
+                path.length() / geometry.path_length
+            };
             let stroke = crate::svg::stroke_style::svg_stroke_style_for_percentage_basis(
                 &style,
                 crate::svg::stroke_style::percentage_basis(viewport_size),

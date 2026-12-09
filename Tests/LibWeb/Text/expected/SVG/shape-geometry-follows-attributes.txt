@@ -1,0 +1,8 @@
+points is the same object: true
+length before: 34.14213562011719, 3 points
+length after: 68.28427124023438, 3 points
+point 1 after: 20,0
+line length with a percentage: 100
+in stroke at 7 without pathLength: false
+in stroke at 7 with pathLength 40: true
+in stroke at 7 with pathLength 0: true

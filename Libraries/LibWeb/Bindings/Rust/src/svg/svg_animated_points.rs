@@ -7,17 +7,17 @@
 //! The members of SVGAnimatedPoints, https://svgwg.org/svg2-draft/shapes.html#InterfaceSVGAnimatedPoints
 
 use core::ffi::c_void;
-use core::ptr::null_mut;
+use core::ptr::NonNull;
 
-use ak::Utf16FlyString;
+use libjs_rust::api::Vm;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 use crate::svg::svg_point_list::SVGPointList;
 
-/// The lists of SVGAnimatedPoints, as SVGPointList.h numbers them.
+/// The lists of SVGAnimatedPoints, which number them among the objects that reflect the points attribute.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum PointsList {
@@ -25,60 +25,40 @@ enum PointsList {
     AnimatedPoints = 1,
 }
 
-/// The elements that have the members of SVGAnimatedPoints, as SVGPointList.cpp numbers them.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum AnimatedPointsElement {
-    Polyline = 0,
-    Polygon = 1,
-}
-
-unsafe extern "C" {
-    fn web_svg_animated_points_list(
-        element: *mut c_void,
-        kind: AnimatedPointsElement,
-        which: PointsList,
-        list_to_keep: *mut c_void,
-    ) -> *mut c_void;
+/// Synchronizes the SVGPointList whose cell starts at `cell` with its reflected attribute.
+/// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
+fn synchronize_cell(cell: NonNull<c_void>) {
+    // SAFETY: The element passes the cell of an SVGPointList that it keeps.
+    let list = unsafe { cell_from_abi::<SVGPointList>(cell.as_ptr()) };
+    SVGPointList::synchronize(&list, Vm::of_this_thread());
 }
 
 /// The list that reflects the points attribute of the element. The element keeps the list, so it is the same object
 /// each time.
-fn points_list(this: &DomNode, cx: &CallContext, kind: AnimatedPointsElement, which: PointsList) -> Ref<SVGPointList> {
-    // SAFETY: The node is a live element of the kind, which returns the live cell of the list that it keeps, or null.
-    let list = unsafe { web_svg_animated_points_list(this.as_ptr(), kind, which, null_mut()) };
-    if !list.is_null() {
-        // SAFETY: As above.
-        return unsafe { cell_from_abi(list) };
-    }
-    // SAFETY: The node is a live element.
-    let element = unsafe { CppElement::from_raw(this.as_ptr()) };
-    let read_only = matches!(which, PointsList::AnimatedPoints);
-    let list = SVGPointList::create(cx.vm(), element, Utf16FlyString::from_utf8("points"), read_only);
-    // SAFETY: The node is a live element of the kind, which keeps the new list.
-    unsafe { web_svg_animated_points_list(this.as_ptr(), kind, which, cell_into_abi(list)) };
-    list
+fn points_list(this: &DomNode, which: PointsList) -> Ref<SVGPointList> {
+    reflected_object(
+        this,
+        "points",
+        which as u8,
+        Some(synchronize_cell),
+        |vm, element, reflected_attribute| {
+            let read_only = matches!(which, PointsList::AnimatedPoints);
+            SVGPointList::create(vm, element, reflected_attribute, read_only)
+        },
+    )
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__points
-pub(crate) fn points(
-    this: &DomNode,
-    cx: &mut CallContext,
-    kind: AnimatedPointsElement,
-) -> WebIdlResult<Ref<SVGPointList>> {
+pub(crate) fn points(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGPointList>> {
     // On getting points, an SVGPointList object is returned that reflects the base value of the reflected attribute.
-    Ok(points_list(this, cx, kind, PointsList::Points))
+    Ok(points_list(this, PointsList::Points))
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__animatedPoints
-pub(crate) fn animated_points(
-    this: &DomNode,
-    cx: &mut CallContext,
-    kind: AnimatedPointsElement,
-) -> WebIdlResult<Ref<SVGPointList>> {
+pub(crate) fn animated_points(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGPointList>> {
     // On getting animatedPoints, an SVGPointList object is returned that reflects the animated value of the reflected
     // attribute.
     // NB: List interface objects reflected through the animVal IDL attribute are always read only.
     // FIXME: Reflect the animated value once SMIL animation can affect it.
-    Ok(points_list(this, cx, kind, PointsList::AnimatedPoints))
+    Ok(points_list(this, PointsList::AnimatedPoints))
 }

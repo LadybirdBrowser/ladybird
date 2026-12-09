@@ -574,14 +574,10 @@ set(SOURCES
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
     SVG/SVGLinearGradientElement.cpp
-    SVG/SVGLineElement.cpp
     SVG/SVGMarkerElement.cpp
     SVG/SVGMaskElement.cpp
     SVG/SVGMPathElement.cpp
     SVG/SVGPatternElement.cpp
-    SVG/SVGPointList.cpp
-    SVG/SVGPolygonElement.cpp
-    SVG/SVGPolylineElement.cpp
     SVG/SVGRadialGradientElement.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGScriptElement.cpp
@@ -848,8 +844,11 @@ sync_rust_crate_ffi_headers(
         SVG/SVGFETurbulenceElement.h
         SVG/SVGFilterElement.h
         SVG/SVGGElement.h
+        SVG/SVGLineElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h
+        SVG/SVGPolygonElement.h
+        SVG/SVGPolylineElement.h
         SVG/SVGRectElement.h
         SVG/SVGSwitchElement.h
 )

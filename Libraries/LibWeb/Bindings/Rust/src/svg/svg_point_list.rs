@@ -11,7 +11,7 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::parse_svg_points;
 use libweb_rust::typed_om::serialize_a_number;
 
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::dom::element::CppElement;
 use crate::geometry::dom_point::DOMPoint;
 use crate::svg::svg_list::{SVGList, SVGListInterface, svg_list_members, synchronize_items};
@@ -86,7 +86,7 @@ impl SVGPointList {
     }
 
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
-    fn synchronize(this: &Ref<Self>, vm: &Vm) {
+    pub(crate) fn synchronize(this: &Ref<Self>, vm: &Vm) {
         // NB: The list does not need to be synchronized with a value that it has just reserialized itself.
         if this.list.is_reserializing() {
             return;
@@ -106,11 +106,4 @@ impl SVGPointList {
             |item, [x, y]| item.set_x_and_y(f64::from(*x), f64::from(*y)),
         );
     }
-}
-
-/// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_point_list_synchronize(list: &InterfaceCell) {
-    let vm = list.vm();
-    SVGPointList::synchronize(&list.object::<SVGPointList>(), vm);
 }
