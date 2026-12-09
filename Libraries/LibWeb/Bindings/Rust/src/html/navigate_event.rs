@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Value, Vm};
+use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Vm};
 
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::conversions::CppInterface;
@@ -360,8 +360,8 @@ impl NavigateEvent {
         self.user_initiated
     }
 
-    pub(crate) fn set_info(&self, info: Value) {
-        self.info.set(info.into());
+    pub(crate) fn set_info(&self, info: StoredValue) {
+        self.info.set(info);
     }
 
     // The navigationType, destination, canIntercept, userInitiated, hashChange, signal, formData, downloadRequest,

@@ -286,13 +286,11 @@ Libraries/LibWeb/Bindings/Rust/src/web_locks/lock_request.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_data_channel.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_error_event.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_peer_connection.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_rtp_script_transform.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_rtp_script_transformer.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_session_description.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_stats_report.rs
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/s_frame_transform_error_event.rs
 Libraries/LibWeb/Bindings/Rust/src/web_sockets/web_socket.rs
 Libraries/LibWeb/Bindings/Rust/src/webdriver/bidi.rs
 Libraries/LibWeb/Bindings/Rust/src/webdriver/execute_script.rs

@@ -102,7 +102,7 @@ impl NavigationPrecommitController {
         if let Some(state) = options.state {
             // 1. Let serializedState be the result of calling StructuredSerializeForStorage(options["state"]). This may
             //    throw an exception.
-            let serialized_state = structured_serialize_session_history_state(cx, state)?;
+            let serialized_state = structured_serialize_session_history_state(cx, state.raw())?;
 
             // 2. Set this's event's destination's state to serializedState.
             event.destination_object().set_state(serialized_state.clone());

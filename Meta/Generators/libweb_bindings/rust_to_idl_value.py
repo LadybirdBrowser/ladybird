@@ -168,6 +168,8 @@ def rust_to_idl_value(
             return f"record_from_js(vm, {value}, MarkedVec::new(vm), |key| {key}, |value| {record_value})"
         return rust_record_to_idl_value(idl_type, value, identifier, context, what)
     if isinstance(idl_type, IDLParameterizedType) and idl_type.name == "Promise":
+        if stores_script_values():
+            return f"to_promise(vm, {value}).map(crate::bindings::world::StoredPromise::from)"
         return f"to_promise(vm, {value})"
     if isinstance(idl_type, IDLParameterizedType):
         raise UnsupportedByRustBindings(

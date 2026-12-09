@@ -598,10 +598,13 @@ def implementation_method_signatures(
         return "<'w>(&self, cx: &mut BrandedCallContext<'w>" if branded else "(&self, cx: &mut CallContext"
 
     def check_not_branded(idl_types: List[IDLType], what: str) -> None:
-        if brands_script_values(interface.name, idl_types) and any(is_branded_type(idl_type) for idl_type in idl_types):
+        if not brands_script_values(interface.name, idl_types):
+            return
+        if any(is_branded_type(idl_type) for idl_type in idl_types):
             raise UnsupportedByRustBindings(
                 f"{what} takes or returns script values, which the Rust bindings do not brand for such a member yet"
             )
+        check_branded_types_are_supported(idl_types, what, context)
 
     for constructor in members.constructors:
         check_not_branded([parameter.type for parameter in constructor.constructor.parameters], interface.name)
@@ -637,7 +640,7 @@ def implementation_method_signatures(
             if attribute.setter_method is not None:
                 signatures.append(f"fn {attribute.setter_method}(&self, cx: &mut CallContext, value: Value)")
             continue
-        branded = brands_member(interface, [attribute.attribute.type], what)
+        branded = brands_member(interface, [attribute.attribute.type], what, context)
         if not attribute.attribute.inherit:
             result_type = (
                 "Value"
@@ -664,7 +667,7 @@ def implementation_method_signatures(
                 continue
             written_methods.add(overload.method)
             what = f"{interface.name}.{operation_set.name}()"
-            branded = brands_member(interface, operation_value_types(overload.operation), what)
+            branded = brands_member(interface, operation_value_types(overload.operation), what, context)
             if overload.implementation_parameters is not None:
                 parameters = "".join(
                     f", {rust_identifier(parameter.name)}: "
@@ -984,13 +987,13 @@ CALLER_REALM_CONTEXT = (
 BRANDED_CALLER_REALM_CONTEXT = CALLER_REALM_CONTEXT.replace("let mut cx", "let cx")
 
 
-def brands_member(interface: Interface, idl_types: List[IDLType], what: str) -> bool:
+def brands_member(interface: Interface, idl_types: List[IDLType], what: str, context: GenerationContext) -> bool:
     """Whether the bindings of a member whose implementation takes and returns values of the types brand those script
     values with the wrapper world of the call, see Libraries/LibWeb/Bindings/Rust/src/bindings/world.rs: a type is any,
     object or a promise type, and the interface brands_script_values()."""
     if not brands_script_values(interface.name, idl_types):
         return False
-    check_branded_types_are_supported(idl_types, what)
+    check_branded_types_are_supported(idl_types, what, context)
     return any(is_branded_type(idl_type) for idl_type in idl_types)
 
 
@@ -1236,7 +1239,7 @@ def write_rust_attributes(
             not has_cpp_steps(attribute.attribute)
             and not is_cpp_getter(attribute.attribute)
             and not attribute.attribute.inherit
-            and brands_member(interface, [attribute.attribute.type], f"{interface.name}.{name}")
+            and brands_member(interface, [attribute.attribute.type], f"{interface.name}.{name}", context)
         ):
             receiver = receiver.replace("mut cx", "cx")
             caller_realm_context = caller_realm_context and BRANDED_CALLER_REALM_CONTEXT
@@ -2456,7 +2459,7 @@ def write_rust_attribute_setter_function(
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::UNDEFINED)
 """
-    if not has_cpp_steps(attribute.attribute) and brands_member(interface, [attribute.attribute.type], what):
+    if not has_cpp_steps(attribute.attribute) and brands_member(interface, [attribute.attribute.type], what, context):
         receiver = receiver.replace("mut cx", "cx")
         caller_realm_context = caller_realm_context and BRANDED_CALLER_REALM_CONTEXT
         call = call.replace("&mut cx", "cx")
@@ -2582,7 +2585,7 @@ def write_rust_operation_function(
     then the arguments are counted and converted, with the type errors of the conversions in the realm of the object."""
     operation = overload.operation
     what = f"{interface.name}.{name}()"
-    branded = not has_cpp_steps(operation) and brands_member(interface, operation_value_types(operation), what)
+    branded = not has_cpp_steps(operation) and brands_member(interface, operation_value_types(operation), what, context)
     steps = StringIO()
     if "NeedsCallerRealm" in operation.extended_attributes and not has_cpp_steps(operation):
         steps.write(
@@ -2958,7 +2961,7 @@ def write_rust_definition_conversions(
     """The conversions of the dictionaries, enumerations and unions, in the directions that their uses need."""
     for name, directions in dictionaries.items():
         dictionary = context.dictionaries[name]
-        with stored_script_values(dictionary_stores_script_values(dictionary)):
+        with stored_script_values(dictionary_stores_script_values(dictionary, context)):
             if directions.from_js:
                 write_dictionary_from_js(out, context, dictionary)
             if directions.to_js:

@@ -5,7 +5,6 @@
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 AbortController
 AbortSignal
-AudioWorkletNodeOptions
 BaseAudioContext
 Blob
 BroadcastChannel
@@ -50,12 +49,7 @@ MediaMetadata
 MessagePort
 NavigationDestination
 NavigationHistoryEntry
-NavigationNavigateOptions
-NavigationOptions
 NavigationPreloadManager
-NavigationReloadOptions
-NavigationResult
-NavigationUpdateCurrentEntryOptions
 Notification
 NotificationOptions
 OffscreenCanvas
@@ -69,16 +63,13 @@ ReadableStreamBYOBReader
 ReadableStreamDefaultController
 ReadableStreamDefaultReader
 ReadableStreamReadResult
-RequestInit
 Response
-RTCErrorEventInit
 RTCRtpScriptTransformer
 ScreenOrientation
 ServiceWorker
 ServiceWorkerContainer
 ServiceWorkerGlobalScope
 ServiceWorkerRegistration
-SFrameTransformErrorEventInit
 ShadowRoot
 StorageManager
 StructuredSerializeOptions
