@@ -1050,22 +1050,24 @@ void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
     // the way it caches others, and a layer costs a render pass of its own.
     auto& canvas = surface().canvas();
     for (auto const& layer : layers) {
-        auto glyph_rect = command.rect.translated(layer.rounded_offset);
-        auto glyph_translation = command.translation + layer.offset;
         SkPaint shadow_paint;
         // The kSrcIn blend also turns color glyphs, which Skia paints in their own colors, into a flat silhouette.
         shadow_paint.setColorFilter(SkColorFilters::Blend(to_skia_color(layer.color), SkBlendMode::kSrcIn));
+        // The offset moves the shadow on the page, so it applies outside the turn that sets a vertical run.
+        canvas.save();
+        canvas.translate(layer.offset.x(), layer.offset.y());
         if (layer.blur_radius > 0) {
             auto sigma = layer.blur_radius / 2;
             auto const& matrix = canvas.getTotalMatrix();
             if (!matrix.hasPerspective() && matrix.mapRadius(sigma) > Gfx::max_mask_filter_blur_sigma) {
                 shadow_paint.setImageFilter(SkImageFilters::Blur(sigma, sigma, nullptr));
             } else {
-                auto glyph_bounds = glyph_run_bounds_including_antialiasing(*blob, glyph_rect, glyph_translation, command.orientation);
+                auto glyph_bounds = glyph_run_bounds_including_antialiasing(*blob, command.rect, command.translation, command.orientation);
                 shadow_paint.setMaskFilter(blur_mask_filter(canvas, sigma, glyph_bounds.center()));
             }
         }
-        draw_glyph_run(canvas, *blob, glyph_rect, glyph_translation, command.orientation, shadow_paint);
+        draw_glyph_run(canvas, *blob, command.rect, command.translation, command.orientation, shadow_paint);
+        canvas.restore();
     }
 }
 
