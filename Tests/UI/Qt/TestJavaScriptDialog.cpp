@@ -391,6 +391,21 @@ TEST_CASE(dialog_takes_its_views_size_when_it_opens)
     dialog.dismiss();
 }
 
+TEST_CASE(dialog_dims_the_page_by_painting_over_it)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::JavaScriptDialog dialog(&web_view);
+    dialog.show_alert("https://example.com", "Alert message");
+    QApplication::processEvents();
+
+    // A native window can't blend its translucent dim with the page under it.
+    EXPECT(!dialog.testAttribute(Qt::WA_NativeWindow));
+    dialog.dismiss();
+}
+
 TEST_CASE(dialog_visibility_and_state_follow_the_owning_tab)
 {
     QStackedWidget tabs;
