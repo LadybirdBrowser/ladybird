@@ -6,10 +6,10 @@ function elementCenter(element) {
     };
 }
 
-// WebDriver delivers a click after the task that asked for it, so a test that asks for a click before it adds its
-// listeners still sees it.
+// A click goes out once the calling script has run, so a test can ask for one before its promise_test adds the
+// listeners. A later task would be too late: by then, a click from a script in the head can land on the parsed body.
 window.test_driver_internal.click = async function(element) {
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.resolve();
     const centerPoint = elementCenter(element);
     window.internals.click(centerPoint.x, centerPoint.y);
 };
