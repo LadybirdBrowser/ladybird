@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-spaced-dark-strips-dark-ref.html">
+<meta name="fuzzy" content="maxDifference=0-2;totalPixels=0-12000">
+<style>
+    #box { width: 76px; height: 200px; background: black url(../data/force-dark-dark-gradient-strip.png) space no-repeat; background-size: 10px 60px; }
+</style>
+<div id="box"></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    body { margin: 0; }
+    div { width: 8px; height: 160px; background: url(../data/force-dark-dark-icon-8x16.png) no-repeat 0 0 / 8px 160px; }
+</style>
+<div></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

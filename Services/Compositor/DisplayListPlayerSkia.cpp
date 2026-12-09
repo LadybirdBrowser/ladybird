@@ -583,7 +583,7 @@ void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& comm
     auto dst_rect = to_skia_rect(command.dst_rect);
     auto& canvas = surface().canvas();
     auto sampling = to_skia_sampling_options(command.scaling_mode);
-    auto should_force_dark = command.apply_force_dark && registered_frame.should_force_dark();
+    auto should_force_dark = command.apply_force_dark && registered_frame.should_force_dark(command.force_dark_as_fill);
     auto src_rect = command.src_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image->width()), static_cast<float>(image->height()) });
     auto gain_map_shader = [&]() -> sk_sp<SkShader> {
         if (m_gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
@@ -655,7 +655,7 @@ void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& co
 
     SkPaint paint;
     paint.setAntiAlias(true);
-    auto should_force_dark = command.apply_force_dark && image_frame(command.frame_id).should_force_dark();
+    auto should_force_dark = command.apply_force_dark && image_frame(command.frame_id).should_force_dark(command.force_dark_as_fill);
     if (should_force_dark)
         shader = shader->makeWithColorFilter(force_dark_image_color_filter());
     set_blended_shader(paint, move(shader), command);

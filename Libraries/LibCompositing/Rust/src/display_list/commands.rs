@@ -667,6 +667,8 @@ pub struct DrawScaledDecodedImageFrame {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
     pub apply_force_dark: bool,
+    /// The image is drawn as a background fill, which force-dark inverts only when it's light.
+    pub force_dark_as_fill: bool,
 }
 display_list_record_fields!(DrawScaledDecodedImageFrame {
     dst_rect,
@@ -675,7 +677,8 @@ display_list_record_fields!(DrawScaledDecodedImageFrame {
     scaling_mode,
     compositing_and_blending_operator,
     isolated_backdrop_color,
-    apply_force_dark
+    apply_force_dark,
+    force_dark_as_fill
 });
 
 impl DisplayListCommand for DrawScaledDecodedImageFrame {
@@ -696,6 +699,8 @@ pub struct DrawRepeatedDecodedImageFrame {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
     pub isolated_backdrop_color: OptionalColor,
     pub apply_force_dark: bool,
+    /// The image is drawn as a background fill, which force-dark inverts only when it's light.
+    pub force_dark_as_fill: bool,
 }
 display_list_record_fields!(DrawRepeatedDecodedImageFrame {
     dst_rect,
@@ -705,7 +710,8 @@ display_list_record_fields!(DrawRepeatedDecodedImageFrame {
     repeat,
     compositing_and_blending_operator,
     isolated_backdrop_color,
-    apply_force_dark
+    apply_force_dark,
+    force_dark_as_fill
 });
 
 impl DisplayListCommand for DrawRepeatedDecodedImageFrame {

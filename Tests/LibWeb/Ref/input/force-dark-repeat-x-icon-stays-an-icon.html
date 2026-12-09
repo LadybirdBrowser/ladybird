@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-repeat-x-icon-stays-an-icon-ref.html">
+<style>
+    body { margin: 0; }
+    #icons { width: 32px; height: 300px; background: url(../data/force-dark-dark-icon-8x16.png) repeat-x; }
+</style>
+<div id="icons"></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="mismatch" href="../expected/force-dark-narrow-img-is-not-a-fill-ref.html">
+<style>
+    body { margin: 0; }
+    img { display: block; width: 8px; height: 160px; }
+</style>
+<img src="../data/force-dark-dark-icon-8x16.png">
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

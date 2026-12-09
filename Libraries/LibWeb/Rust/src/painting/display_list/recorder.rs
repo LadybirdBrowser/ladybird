@@ -954,6 +954,7 @@ impl DisplayListRecorder {
                 compositing_and_blending_operator: blend.operator,
                 isolated_backdrop_color,
                 apply_force_dark,
+                force_dark_as_fill: force_dark_role == ForceDarkRole::BackgroundFill,
             },
             &[],
         );
@@ -989,6 +990,7 @@ impl DisplayListRecorder {
                 compositing_and_blending_operator: blend.operator,
                 isolated_backdrop_color,
                 apply_force_dark,
+                force_dark_as_fill: force_dark_role == ForceDarkRole::BackgroundFill,
             },
             &[],
         );

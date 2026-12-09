@@ -43,11 +43,17 @@ pub enum ForceDarkRole {
     Svg,
     Border,
     Selection,
+    /// A background image drawn as a fill: a narrow strip stretched or repeated past icon size, which force-dark
+    /// darkens only when it's light, as it does a background color.
+    BackgroundFill,
 }
 
 impl ForceDarkRole {
     fn classifies_as_background(self) -> bool {
-        matches!(self, ForceDarkRole::Background | ForceDarkRole::Selection)
+        matches!(
+            self,
+            ForceDarkRole::Background | ForceDarkRole::Selection | ForceDarkRole::BackgroundFill
+        )
     }
 }
 
@@ -370,6 +376,26 @@ pub fn image_size_allows_classification(dest_width_css: f32, dest_height_css: f3
     source_size.0 <= MAX_SEPARATOR_SOURCE_LENGTH || source_size.1 <= MAX_SEPARATOR_SOURCE_LENGTH
 }
 
+/// The role of a background image repeated across an area this size: A narrow image repeated past icon size is a
+/// fill, even when each of its tiles is small enough to be an icon.
+pub fn role_for_repeated_background(
+    tile_role: ForceDarkRole,
+    painted_device_width: f32,
+    painted_device_height: f32,
+    device_pixels_per_css_pixel: f64,
+    source_size: (i32, i32),
+) -> ForceDarkRole {
+    let scale = device_pixels_per_css_pixel as f32;
+    let narrow = source_size.0 <= MAX_SEPARATOR_SOURCE_LENGTH || source_size.1 <= MAX_SEPARATOR_SOURCE_LENGTH;
+    let icon_sized =
+        painted_device_width / scale <= MAX_ICON_LENGTH_CSS && painted_device_height / scale <= MAX_ICON_LENGTH_CSS;
+    if tile_role == ForceDarkRole::Background && scale > 0.0 && narrow && !icon_sized {
+        ForceDarkRole::BackgroundFill
+    } else {
+        tile_role
+    }
+}
+
 /// Whether the content of an SVG root with a border box this size may be darkened: Only an icon-sized one's is, as for
 /// images. The size is in CSS pixels, so page zoom can't flip it.
 pub fn svg_root_size_allows_darkening(width_css: f32, height_css: f32) -> bool {
@@ -386,12 +412,18 @@ pub fn role_for_image(
     source_size: (i32, i32),
 ) -> ForceDarkRole {
     let scale = device_pixels_per_css_pixel as f32;
-    if scale > 0.0
-        && image_size_allows_classification(dest_device_width / scale, dest_device_height / scale, source_size)
-    {
-        role
+    if scale <= 0.0 {
+        return ForceDarkRole::None;
+    }
+    let (width_css, height_css) = (dest_device_width / scale, dest_device_height / scale);
+    if !image_size_allows_classification(width_css, height_css, source_size) {
+        return ForceDarkRole::None;
+    }
+    let icon_sized = width_css <= MAX_ICON_LENGTH_CSS && height_css <= MAX_ICON_LENGTH_CSS;
+    if role == ForceDarkRole::Background && !icon_sized {
+        ForceDarkRole::BackgroundFill
     } else {
-        ForceDarkRole::None
+        role
     }
 }
 
@@ -509,6 +541,20 @@ pub fn features_from_samples(samples: &[Color], transparency_ratio: f32) -> Imag
     }
 }
 
+/// The brightness above which a pixel of a fill reads as light: the default threshold above which force-dark darkens a
+/// background color.
+const LIGHT_FILL_BRIGHTNESS: i32 = 205;
+
+/// Whether force-dark should invert an image drawn as a fill: Only one that's mostly light, the way a background color
+/// is, so that a dark or mid-gray gradient a page drew on purpose doesn't turn lighter.
+pub fn should_filter_fill(samples: &[Color], features: &ImageFeatures) -> bool {
+    let light_samples = samples
+        .iter()
+        .filter(|sample| brightness(**sample) > LIGHT_FILL_BRIGHTNESS)
+        .count();
+    should_filter(features) && light_samples as f32 > samples.len() as f32 * HIGH_LUMINANCE_RATIO
+}
+
 pub fn should_filter(features: &ImageFeatures) -> bool {
     // Light pixels floating on transparency would darken into whatever dark backdrop sits behind them, so the image
     // would sink out of view rather than adapt.
@@ -589,6 +635,59 @@ mod tests {
             ForceDarkRole::Foreground,
             &settings
         ));
+    }
+
+    #[test]
+    fn a_fill_is_inverted_only_when_it_is_light() {
+        let dark_strip: Vec<Color> = (0..60).map(|value| Color::from_rgb(value, value, value)).collect();
+        let light_strip: Vec<Color> = (0..60)
+            .map(|value| Color::from_rgb(255 - value, 255 - value, 255 - value))
+            .collect();
+        let gray_strip: Vec<Color> = (0..60).map(|_| Color::from_rgb(100, 100, 100)).collect();
+        let dark = features_from_samples(&dark_strip, 0.0);
+        let light = features_from_samples(&light_strip, 0.0);
+        let gray = features_from_samples(&gray_strip, 0.0);
+        assert!(should_filter(&dark));
+        assert!(!should_filter_fill(&dark_strip, &dark));
+        assert!(should_filter(&gray));
+        assert!(!should_filter_fill(&gray_strip, &gray));
+        assert!(should_filter_fill(&light_strip, &light));
+    }
+
+    #[test]
+    fn only_a_background_image_past_icon_size_is_a_fill() {
+        assert_eq!(
+            role_for_image(ForceDarkRole::Background, 300.0, 200.0, 1.0, (1, 60)),
+            ForceDarkRole::BackgroundFill
+        );
+        assert_eq!(
+            role_for_image(ForceDarkRole::Background, 300.0, 200.0, 2.0, (1, 60)),
+            ForceDarkRole::BackgroundFill
+        );
+        assert_eq!(
+            role_for_image(ForceDarkRole::Background, 32.0, 32.0, 1.0, (16, 16)),
+            ForceDarkRole::Background
+        );
+        assert_eq!(
+            role_for_image(ForceDarkRole::Background, 300.0, 200.0, 1.0, (300, 200)),
+            ForceDarkRole::None
+        );
+        assert_eq!(
+            role_for_image(ForceDarkRole::Foreground, 300.0, 2.0, 1.0, (300, 2)),
+            ForceDarkRole::Foreground
+        );
+        assert_eq!(
+            role_for_repeated_background(ForceDarkRole::Background, 300.0, 200.0, 1.0, (1, 60)),
+            ForceDarkRole::BackgroundFill
+        );
+        assert_eq!(
+            role_for_repeated_background(ForceDarkRole::Background, 300.0, 200.0, 1.0, (16, 16)),
+            ForceDarkRole::Background
+        );
+        assert_eq!(
+            role_for_repeated_background(ForceDarkRole::Background, 48.0, 48.0, 1.0, (1, 16)),
+            ForceDarkRole::Background
+        );
     }
 
     #[test]

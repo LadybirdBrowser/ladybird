@@ -205,15 +205,14 @@ pub(crate) fn paint_replaced_image_content<O: Observer>(
     dest_rect: FloatRect,
     image_rendering: u8,
 ) {
-    let accumulated_scale = recorder.accumulated_2d_scale_at(recorder.recorder.accumulated_visual_context().spatial);
     paint_image_content(
         recorder,
         crate::painting::record::vector_images::VectorImageSource::ReplacedContent { owner: paintable },
         content,
         dest_rect,
         image_rendering,
-        accumulated_scale,
         ImageBlend::NORMAL,
+        ForceDarkRole::Foreground,
     );
 }
 
