@@ -2070,16 +2070,14 @@ impl Generator<'_> {
         self.restore_lexical_environment(parent);
     }
 
-    /// Finishes the function: what the functions nested in it need, what the function object needs, and the code.
-    pub(super) fn finish_function(&mut self) -> PrecompiledFunction {
+    /// Assembles the bytecode and the tables used to link it, including the functions nested in this code.
+    pub(super) fn finish_executable(&mut self) -> ExecutableData {
         let tree: &SyntaxTree<'_> = self.tree;
         let script = &tree.script;
         let index = &script.index;
         let row = self.context.scope.row;
-        let flags = self.context.scope.flags;
         let is_program = self.context.scope.program.is_some();
         let has_direct_eval = self.has_direct_eval();
-        let contains_eval = flags & function_flag::CONTAINS_EVAL != 0;
 
         // NB: All bindings are known by now, so that all nested functions share what they see of this function.
         let enclosing_environment_scope = self.capture_environment_coordinate_scopes();
@@ -2176,22 +2174,6 @@ impl Generator<'_> {
                     }
                 }),
         );
-        let environment_binding_count = scope.environment_binding_count;
-        let function_environment_binding_count = scope
-            .function_environment_binding_count
-            .unwrap_or(environment_binding_count);
-        let has_mapped_parameters = scope.has_mapped_parameters;
-        let has_function_environment = scope.has_function_environment;
-        assert!(has_function_environment || environment_binding_count == 0 || is_program);
-        let parameter_names: Box<[ak::Utf16FlyString]> = if has_mapped_parameters {
-            let names = &context.scope.simple_parameters;
-            names
-                .iter()
-                .map(|parameter| context.names.fly_string_of(tree, parameter.name))
-                .collect()
-        } else {
-            Box::default()
-        };
         let class_blueprints = link_block.slice(std::mem::take(&mut self.class_blueprints).into_iter());
         let mut executable = ExecutableData::new(
             assembled.bytecode,
@@ -2215,25 +2197,43 @@ impl Generator<'_> {
             link_block.finish(),
         );
         executable.rest_parameter_is_only_forwarded = assembled.rest_parameter_is_only_forwarded;
+        executable
+    }
+
+    pub(super) fn finish_function(&mut self) -> PrecompiledFunction {
+        let executable = Arc::new(self.finish_executable());
+        let context = &mut *self.context;
+        let scope = &context.scope;
+        let flags = scope.flags;
+        let environment_binding_count = scope.environment_binding_count;
+        let function_environment_binding_count = scope
+            .function_environment_binding_count
+            .unwrap_or(environment_binding_count);
+        assert!(scope.has_function_environment || environment_binding_count == 0);
+        let parameter_names: Box<[ak::Utf16FlyString]> = if scope.has_mapped_parameters {
+            scope
+                .simple_parameters
+                .iter()
+                .map(|parameter| context.names.fly_string_of(self.tree, parameter.name))
+                .collect()
+        } else {
+            Box::default()
+        };
         let this_from_environment = this_comes_from_environment(flags);
         PrecompiledFunction {
-            executable: Arc::new(executable),
+            executable,
             metadata: FunctionSfdMetadata {
-                parameter_names: if has_mapped_parameters {
-                    parameter_names
-                } else {
-                    Box::default()
-                },
+                parameter_names,
                 uses_this: this_from_environment
                     || flags & (function_flag::SCOPE_USES_THIS | function_flag::INSIGHT_USES_THIS) != 0,
                 this_value_needs_environment_resolution: this_from_environment,
-                function_environment_needed: has_function_environment,
+                function_environment_needed: scope.has_function_environment,
                 creates_environment: self.creates_environment,
                 function_environment_bindings_count: function_environment_binding_count as usize,
                 var_environment_bindings_count: (environment_binding_count - function_environment_binding_count)
                     as usize,
                 might_need_arguments: flags & function_flag::MIGHT_NEED_ARGUMENTS != 0,
-                contains_eval,
+                contains_eval: flags & function_flag::CONTAINS_EVAL != 0,
             },
         }
     }
