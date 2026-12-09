@@ -1009,8 +1009,9 @@ JsonValue Settings::serialize_json() const
     content_blockers.set(CONTENT_BLOCKER_CUSTOM_FILTERS_KEY, m_custom_content_blocker_filters);
     settings.set(CONTENT_BLOCKERS_KEY, move(content_blockers));
 
-    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls", forciblyEnabled: bool, dnssec: bool })
+    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls" | "https", path?: string, forciblyEnabled: bool, dnssec: bool })
     //                & { proxy?: { server: string, resolvesAllHostnames: bool } }
+    // The path is where a server of type "https" takes queries.
     JsonObject dns_settings;
     m_dns_settings.visit(
         [&](SystemDNS) {
@@ -1030,6 +1031,15 @@ JsonValue Settings::serialize_json() const
             dns_settings.set("port"sv, dns.port);
             dns_settings.set("type"sv, "udp"sv);
             dns_settings.set("dnssec"sv, dns.validate_dnssec_locally);
+            dns_settings.set("forciblyEnabled"sv, m_dns_override_by_command_line);
+        },
+        [&](DNSOverHTTPS const& doh) {
+            dns_settings.set("mode"sv, "custom"sv);
+            dns_settings.set("server"sv, doh.server_address.view());
+            dns_settings.set("port"sv, doh.port);
+            dns_settings.set("type"sv, "https"sv);
+            dns_settings.set("path"sv, doh.path.view());
+            dns_settings.set("dnssec"sv, doh.validate_dnssec_locally);
             dns_settings.set("forciblyEnabled"sv, m_dns_override_by_command_line);
         });
 
@@ -1593,6 +1603,9 @@ DNSSettings Settings::parse_dns_settings(JsonValue const& dns_settings)
                     return DNSOverTLS { .server_address = server->to_byte_string(), .port = *port, .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
                 if (*type == "udp"sv)
                     return DNSOverUDP { .server_address = server->to_byte_string(), .port = *port, .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
+                // RFC 8484, 4.1. The HTTP Request: the server takes queries at the path of its URI.
+                if (auto path = dns_settings_object.get_string("path"sv); *type == "https"sv && path.has_value() && path->starts_with('/'))
+                    return DNSOverHTTPS { .server_address = server->to_byte_string(), .port = *port, .path = path->to_byte_string(), .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
             }
         }
     }
