@@ -1,2 +1,2 @@
-acceptNode that is not callable: an object of the world of main
-revoked Proxy: an object of the world of main
+acceptNode that is not callable: TypeError, an Error of this world
+revoked Proxy: TypeError, an Error of this world

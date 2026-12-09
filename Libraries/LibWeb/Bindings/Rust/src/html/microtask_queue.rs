@@ -29,7 +29,8 @@ use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
-    prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
+    prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, run_in_realm_of_world,
+    set_up_agent_data,
 };
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
 use crate::html::host_hooks::{
@@ -301,28 +302,13 @@ fn run_promise_job(vm: &Vm, job: &PromiseJob) {
         dummy_execution_context = Some(context);
     }
 
-    // NB: The settings object of the realm of another world than the main one is that of the realm of the main world,
-    //     whose realm execution context it pushed. The job gets an execution context of the realm of its own world on
-    //     top, so that what the job creates in the current realm, as the TypeError of a revoked Proxy that it resolves
-    //     a promise with, is of that world.
-    let world_execution_context = job
-        .realm
-        .zip(job_settings.as_ref())
-        .filter(|(realm, job_settings)| job_settings.realm() != *realm)
-        .map(|(realm, _)| {
-            let context = OwnedExecutionContext::create(0, 0, 0);
-            context.set_realm(Some(realm));
-            context.set_script_or_module(job.script_or_module);
-            vm.push_execution_context(context.as_non_null());
-            context
-        });
-
     // 2. Let result be job().
-    let result = HeapFunction::call(job.job, vm);
-
-    if let Some(context) = world_execution_context {
-        assert_eq!(vm.pop_execution_context(), context.as_non_null());
-    }
+    let result = match job.realm.zip(job_settings.as_ref()) {
+        Some((realm, job_settings)) => run_in_realm_of_world(vm, realm, job_settings, job.script_or_module, || {
+            HeapFunction::call(job.job, vm)
+        }),
+        None => HeapFunction::call(job.job, vm),
+    };
 
     // 3. If job settings is not null, then clean up after running script with job settings.
     if let Some(job_settings) = &job_settings {
