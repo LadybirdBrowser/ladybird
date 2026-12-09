@@ -635,6 +635,11 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
         for param in &shape.params {
             let source = location(param);
             let start = parameter_slots - param.home - param.slots;
+            // OPTIMIZATION: Only a vector has more than one slot, and one slot needs no loop.
+            if param.slots == 1 {
+                arguments[start] = slot_bits(param.ty, *source);
+                continue;
+            }
             for slot in 0..param.slots {
                 arguments[start + slot] = slot_bits(param.ty, *source.add(slot));
             }
@@ -680,6 +685,10 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
                 Place::Memory(slot) => area.add(slot as usize),
             };
             let start = result_slots - result.home - result.slots;
+            if result.slots == 1 {
+                *destination = slot_bits(result.ty, results[start]);
+                continue;
+            }
             for slot in 0..result.slots {
                 *destination.add(slot) = slot_bits(result.ty, results[start + slot]);
             }
