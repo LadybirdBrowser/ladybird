@@ -460,6 +460,29 @@ static URLParts break_file_url_into_parts(URL::URL const& url, StringView url_st
     return URLParts { scheme, path, {} };
 }
 
+struct LabelSeparator {
+    size_t offset { 0 };
+    size_t length { 0 };
+};
+
+static Optional<LabelSeparator> last_label_separator(StringView domain)
+{
+    static constexpr auto full_stop = "."sv;
+    static constexpr auto percent_encoded_full_stop = "%2E"sv;
+    static constexpr auto ideographic_full_stop = "\u3002"sv;
+    static constexpr auto fullwidth_full_stop = "\uFF0E"sv;
+    static constexpr auto halfwidth_ideographic_full_stop = "\uFF61"sv;
+
+    for (auto offset = domain.length(); offset-- > 0;) {
+        auto remaining_domain = domain.substring_view(offset);
+        for (auto separator : { full_stop, percent_encoded_full_stop, ideographic_full_stop, fullwidth_full_stop, halfwidth_ideographic_full_stop }) {
+            if (remaining_domain.starts_with(separator, CaseSensitivity::CaseInsensitive))
+                return LabelSeparator { offset, separator.length() };
+        }
+    }
+    return {};
+}
+
 static URLParts break_web_url_into_parts(URL::URL const& url, StringView url_string)
 {
     auto scheme = url_string.substring_view(0, url.scheme().length() + "://"sv.length());
@@ -476,14 +499,26 @@ static URLParts break_web_url_into_parts(URL::URL const& url, StringView url_str
     }
 
     auto public_suffix = URL::PublicSuffixData::find_matching_public_suffix(domain, URL::PublicSuffixData::IncludeStarRule::No);
-    if (!public_suffix.has_value() || !domain.ends_with(*public_suffix))
+    if (!public_suffix.has_value())
         return { scheme, domain, remainder };
 
-    auto subdomain = domain.substring_view(0, domain.length() - public_suffix->bytes_as_string_view().length());
-    subdomain = subdomain.trim("."sv, TrimMode::Right);
+    // The public suffix is in its ASCII form, which a domain written in Unicode does not end with.
+    auto subdomain = domain;
+    auto public_suffix_label_count = public_suffix->bytes_as_string_view().count('.') + 1;
+    for (size_t i = 0; i < public_suffix_label_count; ++i) {
+        auto separator = last_label_separator(subdomain);
+        subdomain = subdomain.substring_view(0, separator.has_value() ? separator->offset : 0);
+    }
 
-    if (auto index = subdomain.find_last('.'); index.has_value()) {
-        subdomain = subdomain.substring_view(0, *index + 1);
+    auto ends_with_separator = [&] {
+        auto separator = last_label_separator(subdomain);
+        return separator.has_value() && separator->offset + separator->length == subdomain.length();
+    };
+    while (ends_with_separator())
+        subdomain = subdomain.substring_view(0, last_label_separator(subdomain)->offset);
+
+    if (auto separator = last_label_separator(subdomain); separator.has_value()) {
+        subdomain = subdomain.substring_view(0, separator->offset + separator->length);
         domain = domain.substring_view(subdomain.length());
     } else {
         subdomain = {};
