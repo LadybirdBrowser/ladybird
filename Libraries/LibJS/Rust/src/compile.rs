@@ -950,19 +950,13 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDesc
 // Builtin files
 // =============================================================================
 
-/// A file of builtin functions written in JavaScript, parsed: what its parse found of the named functions that it
-/// declares at its top level, in source order.
-pub struct ParsedBuiltinFile {
-    functions: Vec<SharedFunctionDescription>,
-}
-
-/// Parses a file of builtin functions written in JavaScript, which is strict code, and runs scope analysis on it.
-/// Builtin files ship with the engine, so a syntax error in one stops the process.
-pub fn parse_builtin_file(source: &ak::Utf16String) -> ParsedBuiltinFile {
+/// Parses a file of builtin functions written in JavaScript, which is strict code, and returns its named
+/// top-level functions in source order. Builtin files ship with the engine, so a syntax error stops the process.
+pub fn parse_builtin_file(source: &ak::Utf16String) -> Vec<SharedFunctionDescription> {
     let mut options = ParseOptions::new(ProgramType::Script);
     options.starts_in_strict_mode = true;
     match with_parsed_tree(source, &options, |tree, _| describe_named_functions(tree)) {
-        Ok(functions) => ParsedBuiltinFile { functions },
+        Ok(functions) => functions,
         Err(errors) => {
             let errors: Vec<String> = errors
                 .iter()
@@ -989,25 +983,6 @@ fn describe_named_functions(tree: &SyntaxTree<'_>) -> Vec<SharedFunctionDescript
         }
     }
     descriptions
-}
-
-/// Describes the named functions that a parsed builtin file declares at its top level, in source order. Each call
-/// gives the functions payloads of their own.
-pub fn describe_builtin_file_functions(parsed: &ParsedBuiltinFile) -> Vec<SharedFunctionDescription> {
-    parsed
-        .functions
-        .iter()
-        .map(|description| {
-            let payload = &description.payload;
-            SharedFunctionDescription::new(
-                &payload.script,
-                payload.row,
-                description.name.clone(),
-                payload.enclosing_environment_scope.clone(),
-                &payload.enclosing_code,
-            )
-        })
-        .collect()
 }
 
 // =============================================================================
