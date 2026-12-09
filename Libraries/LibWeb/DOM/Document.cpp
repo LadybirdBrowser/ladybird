@@ -1072,7 +1072,7 @@ void Document::finalize()
     CSS::ComputedValuesFFI::rust_custom_property_registry_destroy(m_rust_custom_property_registry);
     if (auto* state = exchange(m_html_parser_end_state, nullptr))
         HTML::Parser::rust_html_the_end_release(state);
-    if (auto const* images = exchange(m_list_of_available_images, nullptr))
+    if (auto* images = exchange(m_list_of_available_images, nullptr))
         DOM::RustFFI::rust_html_available_images_destroy(images);
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
@@ -1990,7 +1990,7 @@ void Document::tear_down_layout_tree()
     set_needs_full_layout_tree_update();
 }
 
-void Document::tear_down_layout_tree_for_svg_image_document(Badge<SVG::SVGDecodedImageData>)
+void Document::tear_down_layout_tree_for_svg_image_document()
 {
     tear_down_layout_tree();
 }

@@ -17,8 +17,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/HTML/AnimatedBitmapDecodedImageData.h>
-#include <LibWeb/HTML/BitmapDecodedImageData.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -256,7 +254,7 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
 
         // NB: The decode waits for the image's document to load completely, which it may never do, and its promise keeps
         //     both handlers. So they hold this request weakly: its document keeps it alive for as long as it is needed.
-        SVG::SVGDecodedImageData::decode(document().page(), url_string, data)
+        SVG::decode_svg_image(document().page(), url_string, data)
             ->when_resolved([weak_this = GC::Weak { *this }, image_data_is_cors_cross_origin](auto& image_data) {
                 auto self = weak_this.ptr();
                 if (!self)
@@ -287,24 +285,18 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
     auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, may_decode_at_reduced_sizes, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
         if (result.session_id != 0) {
-            // Streaming animated decode: create AnimatedBitmapDecodedImageData.
+            // Streaming animated decode, which the compositor moves through.
             auto first_frame = Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space);
             if (first_frame.is_error()) {
                 Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
                 return first_frame.release_error();
             }
-            image_data = AnimatedBitmapDecodedImageData::create(
-                strong_this->document(),
-                result.session_id,
-                result.loop_count,
-                move(result.color_space),
-                move(result.all_durations),
-                first_frame.release_value());
+            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, first_frame.release_value());
         } else {
-            // Single-shot decode: create BitmapDecodedImageData, which keeps only the first frame.
+            // Single-shot decode, which keeps only the first frame.
             VERIFY(!result.frames.is_empty());
             auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
-            image_data = BitmapDecodedImageData::create(first_frame, result.frames.size(), move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes);
+            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes);
         }
         image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         web_rust_shared_resource_request_did_load(strong_this.ptr(), image_data.ptr());

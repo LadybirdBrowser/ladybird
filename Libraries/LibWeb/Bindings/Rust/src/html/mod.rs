@@ -96,6 +96,8 @@ pub(crate) mod data_transfer_item_list;
 #[cfg(not(test))]
 pub(crate) mod debug_output;
 #[cfg(not(test))]
+pub(crate) mod decoded_image_data;
+#[cfg(not(test))]
 pub(crate) mod dedicated_worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod devtools_console;

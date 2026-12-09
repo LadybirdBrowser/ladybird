@@ -21,84 +21,15 @@
 
 namespace Web::SVG {
 
-class SVGDecodedImageData final : public HTML::DecodedImageData {
-    GC_CELL(SVGDecodedImageData, HTML::DecodedImageData);
-    GC_DECLARE_ALLOCATOR(SVGDecodedImageData);
+// Decodes an SVG image: parses its document into a page of its own, which the SVG images of the host page share, and
+// resolves once the document has loaded completely.
+using SVGImageDecodePromise = Core::Promise<GC::Root<HTML::DecodedImageData>>;
+NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page>, URL::URL const&, ReadonlyBytes encoded_svg);
 
-public:
-    class SVGPageClient;
-    using DecodePromise = Core::Promise<GC::Root<SVGDecodedImageData>>;
-    static NonnullRefPtr<DecodePromise> decode(GC::Ref<Page>, URL::URL const&, ReadonlyBytes encoded_svg);
-    virtual ~SVGDecodedImageData() override;
-
-    virtual Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize = {}) const override;
-    virtual Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize = {}) const override;
-
-    virtual Optional<CSSPixels> intrinsic_width() const override;
-    virtual Optional<CSSPixels> intrinsic_height() const override;
-    virtual Optional<CSSPixelFraction> intrinsic_aspect_ratio() const override;
-    u64 vector_content_identity() const { return m_vector_content_identity; }
-
-    // Has the image's document keep a rendering of the image for `key`, laid out at the key's CSS size and recorded at
-    // css × raster_scale resolution, and answers the document's host, which keeps it, or none where the image has
-    // nothing to show.
-    Layout::RustFFI::DocumentHost const* render_at_scale(Painting::VectorImageKey const&) const;
-    void classify_for_force_dark(Painting::VectorImageKey const&) const;
-
-    // FIXME: Support SVG animations. :^)
-    DOM::Document const& svg_document() const { return *m_document; }
-
-    virtual void visit_edges(Cell::Visitor& visitor) override;
-    virtual void finalize() override;
-    virtual size_t external_memory_size() const override;
-
-    virtual Optional<Painting::ImagePaint> image_paint(Painting::ImagePaintRequest const&) const override;
-    bool has_active_view_box() const;
-
-    // The scheme the SVG document currently answers `prefers-color-scheme` with. Held on the image
-    // rather than on the page, because the page is shared with every other image.
-    CSS::PreferredColorScheme color_scheme() const { return m_color_scheme; }
-
-private:
-    static GC::Ref<SVGDecodedImageData> create(GC::Ref<Page>, GC::Ref<SVGPageClient>, GC::Ref<DOM::Document>, GC::Ref<SVG::SVGSVGElement>);
-    SVGDecodedImageData(GC::Ref<Page>, GC::Ref<SVGPageClient>, GC::Ref<DOM::Document>, GC::Ref<SVG::SVGSVGElement>);
-
-    virtual void on_client_registered() override;
-
-    CSS::SizeWithAspectRatio const& natural_size() const;
-    Compositor::CompositorHost* host_compositor() const;
-    RefPtr<Gfx::Bitmap> render_frame(Gfx::IntSize) const;
-    void did_request_frame();
-    void invalidate_cached_rendering();
-    static u64 next_vector_content_identity();
-
-    mutable HashMap<Gfx::IntSize, Gfx::DecodedImageFrame> m_cached_rendered_frames;
-    struct ForceDarkVerdict {
-        CSSPixelSize css_size;
-        float raster_scale { 1 };
-        CSS::PreferredColorScheme color_scheme;
-        bool should_invert { false };
-    };
-    mutable Vector<ForceDarkVerdict> m_force_dark_verdicts;
-
-    mutable CSS::PreferredColorScheme m_color_scheme { CSS::PreferredColorScheme::Auto };
-
-    mutable Optional<CSS::SizeWithAspectRatio> m_natural_size;
-
-    GC::Ref<Page> m_page;
-    GC::Ref<SVGPageClient> m_page_client;
-
-    GC::Ref<DOM::Document> m_document;
-    GC::Ref<SVG::SVGSVGElement> m_root_element;
-    u64 m_vector_content_identity { 0 };
-
-    mutable bool m_is_recording_display_list { false };
-    bool m_has_pending_client_notification { false };
-};
-
-class SVGDecodedImageData::SVGPageClient final : public PageClient {
-    GC_CELL(SVGDecodedImageData::SVGPageClient, PageClient);
-    GC_DECLARE_ALLOCATOR(SVGDecodedImageData::SVGPageClient);
+// The client of the page of the documents of SVG images, see decode_svg_image().
+class SVGPageClient final : public PageClient {
+    GC_CELL(SVGPageClient, PageClient);
+    GC_DECLARE_ALLOCATOR(SVGPageClient);
 
     friend class ScopedSVGImageDocument;
 
@@ -141,11 +72,11 @@ public:
     virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager&) override;
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Audio::RecordStream>>> create_audio_record_stream(StringView device_id, Function<void(ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime captured_at)>) override;
 
-    void register_svg_image_data(SVGDecodedImageData&);
+    void register_svg_image_data(HTML::DecodedImageData&);
     HTML::Window& window() const;
 
-    GC::Ptr<SVGDecodedImageData> current_svg_image_data() const { return m_current_svg_image_data.ptr(); }
-    void set_current_svg_image_data(GC::Ptr<SVGDecodedImageData>);
+    GC::Ptr<HTML::DecodedImageData> current_svg_image_data() const { return m_current_svg_image_data.ptr(); }
+    void set_current_svg_image_data(GC::Ptr<HTML::DecodedImageData>);
     void suppress_frame_requests() { ++m_frame_request_suppression_count; }
     void unsuppress_frame_requests()
     {
@@ -164,8 +95,8 @@ private:
     virtual void visit_edges(Visitor&) override;
 
     double m_device_pixels_per_css_pixel { 1.0 };
-    GC::WeakHashSet<SVGDecodedImageData> m_svg_image_data;
-    GC::Weak<SVGDecodedImageData> m_current_svg_image_data;
+    GC::WeakHashSet<HTML::DecodedImageData> m_svg_image_data;
+    GC::Weak<HTML::DecodedImageData> m_current_svg_image_data;
     size_t m_frame_request_suppression_count { 0 };
 };
 
@@ -185,11 +116,11 @@ public:
     [[nodiscard]] static Optional<ScopedSVGImageDocument> create_if_needed(GC::Ptr<DOM::Document const>, FrameRequests);
 
 private:
-    GC::Ref<SVGDecodedImageData::SVGPageClient> m_page_client;
+    GC::Ref<SVGPageClient> m_page_client;
     GC::Ref<HTML::LocalNavigable> m_navigable;
     GC::Ref<HTML::Window> m_window;
     GC::Ref<DOM::Document> m_previous_document;
-    GC::Weak<SVGDecodedImageData> m_previous_current_image_data;
+    GC::Weak<HTML::DecodedImageData> m_previous_current_image_data;
     bool m_should_unsuppress_frame_requests { false };
     bool m_is_active { true };
 };
@@ -197,4 +128,4 @@ private:
 }
 
 // NB: The promise resolves to a root, and keeps the callbacks of whoever waits for it.
-GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::SVG::SVGDecodedImageData::DecodePromise);
+GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::SVG::SVGImageDecodePromise);

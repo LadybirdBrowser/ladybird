@@ -492,7 +492,7 @@ impl Image<'_> {
         self,
         main_thread: &mut MainThread<'_>,
         document: NodeRef,
-        f: impl FnOnce(&AvailableImages) -> R,
+        f: impl FnOnce(&mut AvailableImages) -> R,
     ) -> R {
         let images = hooks::image_request_step(
             main_thread,
@@ -502,9 +502,10 @@ impl Image<'_> {
             0,
             0.0,
             Some(document),
-        ) as *const AvailableImages;
-        // SAFETY: A live document owns its list of available images, which no step that `f` takes destroys.
-        f(unsafe { &*images })
+        ) as *mut AvailableImages;
+        // SAFETY: A live document owns its list of available images, which no step that `f` takes destroys, and which
+        //         nothing else borrows while it runs: `f` only calls the methods of the list, which call no other code.
+        f(unsafe { &mut *images })
     }
 
     fn prune_image_resource_caches(self, main_thread: &mut MainThread<'_>, document: NodeRef) {

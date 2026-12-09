@@ -99,7 +99,7 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
     if (auto const* element = as_if<DOM::Element>(node); element && element->shadow_root())
         dump_tree(builder, *element->shadow_root());
     if (auto const* image = as_if<HTML::HTMLImageElement>(node)) {
-        if (auto const* svg_data = as_if<SVG::SVGDecodedImageData>(image->decoded_image_data().ptr())) {
+        if (auto svg_data = image->decoded_image_data(); svg_data && svg_data->is_vector()) {
             ++indent;
             for (int i = 0; i < indent; ++i)
                 builder.append("  "sv);

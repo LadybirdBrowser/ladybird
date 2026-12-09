@@ -3117,6 +3117,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         "ToggleAttributeForce".to_string(),
         "LocatedNamespace".to_string(),
         "LocatedNamespaceKind".to_string(),
+        "DecodedImageKind".to_string(),
+        "DecodedImageDataFacts".to_string(),
+        "VectorSizing".to_string(),
+        "VectorNaturalSize".to_string(),
+        "VectorImagePaint".to_string(),
+        "DocumentStateChange".to_string(),
+        "AnimatedImageFactsForTesting".to_string(),
     ];
     for (rust_name, cpp_name) in [
         ("NodeCell", "Web::DOM::Node"),
@@ -3262,6 +3269,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/autocomplete.rs"),
             manifest_dir.join("src/html/available_images.rs"),
             manifest_dir.join("src/html/bitmap_image.rs"),
+            manifest_dir.join("src/html/decoded_image.rs"),
             manifest_dir.join("src/html/inner_text.rs"),
             manifest_dir.join("src/html/microsyntaxes.rs"),
             manifest_dir.join("src/html/text_directive.rs"),

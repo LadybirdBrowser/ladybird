@@ -697,7 +697,7 @@ public:
 
     void invalidate_layout_tree(InvalidateLayoutTreeReason);
 
-    void tear_down_layout_tree_for_svg_image_document(Badge<SVG::SVGDecodedImageData>);
+    void tear_down_layout_tree_for_svg_image_document();
 
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
 
@@ -2427,7 +2427,7 @@ private:
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.
-    DOM::RustFFI::AvailableImages const* m_list_of_available_images { nullptr };
+    DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
 
     // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
     // FIXME: Entries leak until document destruction if a <link rel=preload> is never consumed.
