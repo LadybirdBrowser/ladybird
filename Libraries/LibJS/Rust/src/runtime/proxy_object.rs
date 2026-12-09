@@ -189,16 +189,16 @@ impl<'list, 'vm> UncheckedResultKeys<'list, 'vm> {
 
 impl ProxyObject {
     pub fn create(vm: &Vm, realm: Gc<Realm>, target: Gc<Object>, handler: Gc<Object>) -> Gc<ProxyObject> {
-        realm.create_object(vm, |_| Self::new(vm, realm, target, handler, realm.object_prototype()))
+        realm.create_object(vm, |_| Self::new(vm, realm, target, handler))
     }
 
-    fn new(vm: &Vm, realm: Gc<Realm>, target: Gc<Object>, handler: Gc<Object>, prototype: Gc<Object>) -> ProxyObject {
+    fn new(vm: &Vm, realm: Gc<Realm>, target: Gc<Object>, handler: Gc<Object>) -> ProxyObject {
         let proxy_object = ProxyObject {
-            base: FunctionObject::new_with_prototype(
-                vm,
+            // NB: Property lookup caches trust that objects of one shape answer [[Get]] and [[Set]] alike, so a Proxy
+            //     object must not share its shape with an ordinary object.
+            base: FunctionObject::new_with_shape(
                 Self::CLASS,
-                realm,
-                Some(prototype),
+                realm.intrinsics().proxy_object_shape(vm),
                 MayInterfereWithIndexedPropertyAccess::Yes,
             ),
             target: Member::new(target),

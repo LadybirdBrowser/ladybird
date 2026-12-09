@@ -198,6 +198,7 @@ define_intrinsics! {
     new_regexp_object_shape: NullableMember<Shape>,
     new_array_shape: NullableMember<Shape>,
     bound_function_shape: NullableMember<Shape>,
+    proxy_object_shape: NullableMember<Shape>,
 
     iterator_result_object_shape: NullableMember<Shape>,
     iterator_result_object_value_offset: Cell<u32>,
@@ -1581,6 +1582,17 @@ impl Intrinsics {
             .create_put_transition(vm, &vm.names.length, attributes)
             .create_put_transition(vm, &vm.names.name, attributes);
         self.bound_function_shape.set(Some(shape));
+        shape
+    }
+
+    /// The shape of every Proxy object. No other object has it and no transition leads to or from it, so that a
+    /// property lookup cache entry for the shape of an ordinary object can never match a Proxy object.
+    pub fn proxy_object_shape(&self, vm: &Vm) -> Gc<Shape> {
+        if let Some(shape) = self.proxy_object_shape.get() {
+            return shape;
+        }
+        let shape = Shape::create(vm, self.realm);
+        self.proxy_object_shape.set(Some(shape));
         shape
     }
 
