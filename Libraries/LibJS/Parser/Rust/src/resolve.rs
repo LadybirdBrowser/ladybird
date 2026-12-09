@@ -1473,16 +1473,16 @@ impl<'t, 'z> Resolver<'t, 'z> {
         let super_class = self.extra(extra);
         let elements = self.list(self.extra(extra + 1));
         let row = self.extra(extra + 2);
-        let constructor = self.extra(extra + 3);
+        let constructor_index = self.extra(extra + 3);
 
         self.note_creates_environment();
         self.push_frame(FrameKind::Class, row);
         if super_class != 0 {
             self.expression(super_class);
         }
-        for &element in elements {
-            if self.tag(element) == tag::METHOD && self.b(element) == constructor && constructor != 0 {
-                self.expression(constructor);
+        for (index, &element) in elements.iter().enumerate() {
+            if index as u32 == constructor_index {
+                self.expression(self.b(element));
                 continue;
             }
             self.class_element(element);

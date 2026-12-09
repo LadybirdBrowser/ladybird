@@ -363,15 +363,13 @@ impl SyntaxTree<'_> {
         let name = self.node_a(class);
         let extra = self.node_b(class);
         let super_class = self.extra_at(extra);
-        let constructor = self.extra_at(extra + 3);
         let elements = self.node_list(self.extra_at(extra + 1));
-        let constructor_index = elements.iter().position(|element| {
-            constructor != 0 && self.node_tag(element) == tag::METHOD && self.node_b(element) == constructor
-        });
+        let constructor_index = self.extra_at(extra + 3);
+        let constructor_index = (constructor_index != NONE).then_some(constructor_index as usize);
         ClassData {
             name: (name != NONE).then_some(Name(name)),
             super_class: (super_class != 0).then(|| self.skip_parens(NodeId(super_class))),
-            constructor: constructor_index.map(|_| NodeId(constructor)),
+            constructor: constructor_index.map(|index| NodeId(self.node_b(elements.at(index)))),
             elements,
             constructor_index,
             source_text_start: self.node_pos(class),
