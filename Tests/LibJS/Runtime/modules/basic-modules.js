@@ -181,6 +181,7 @@ describe("in- and exports", () => {
         const result = expectModulePassed("./module-with-default.mjs");
         expect(result).toHaveProperty("defaultValue");
         expect(result.default).toBe(result.defaultValue);
+        expect(result.liveValue).toBe("updated");
     });
 
     test("an import or re-export can have an empty module specifier", () => {

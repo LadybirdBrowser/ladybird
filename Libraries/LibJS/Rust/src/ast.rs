@@ -1976,7 +1976,6 @@ pub struct ExportStatementData<'a> {
     tree: &'a SyntaxTree<'a>,
     node: u32,
     pub statement: Option<Statement<'a>>,
-    pub is_default_export: bool,
 }
 
 impl ExportStatementData<'_> {
@@ -2825,28 +2824,22 @@ impl<'a> Statement<'a> {
         let tree = self.tree;
         let node = self.node;
         let (a, b) = (tree.a(node), tree.b(node));
-        let (statement, is_default_export) = match tree.tag(node) {
-            tag::EXPORT_ALL => (None, false),
+        let statement = match tree.tag(node) {
+            tag::EXPORT_ALL => None,
             tag::EXPORT_DEFAULT => {
                 let inner_tag = tree.tag(a);
-                let statement = if inner_tag == tag::FUNCTION && b != 0 {
+                Some(if inner_tag == tag::FUNCTION && b != 0 {
                     Statement::with_form(tree, a, StatementForm::ExportedFunction)
                 } else if inner_tag == tag::CLASS_DECL {
                     Statement::new(tree, a)
                 } else {
                     Statement::with_form(tree, a, StatementForm::ExportedExpression)
-                };
-                (Some(statement), true)
+                })
             }
-            _ if a != 0 => (None, false),
-            _ => (Some(Statement::new(tree, b)), false),
+            _ if a != 0 => None,
+            _ => Some(Statement::new(tree, b)),
         };
-        StatementKind::Export(ExportStatementData {
-            tree,
-            node,
-            statement,
-            is_default_export,
-        })
+        StatementKind::Export(ExportStatementData { tree, node, statement })
     }
 
     pub fn kind(&self) -> StatementKind<'a> {

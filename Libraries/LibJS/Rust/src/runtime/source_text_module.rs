@@ -96,7 +96,6 @@ pub struct SourceTextModule {
     var_declared_names: Vec<Utf16FlyString>,
     lexical_bindings: Vec<LexicalBinding>,
     functions_to_initialize: Vec<FunctionToInitialize>,
-    default_export_binding_name: Option<Utf16FlyString>,
 
     executable: Cell<Option<Gc<Executable>>>,
     tla_shared_data: Option<Gc<SharedFunctionInstanceData>>,
@@ -222,7 +221,6 @@ impl SourceTextModule {
         let ModuleDeclarations {
             has_top_level_await,
             import_entries,
-            default_export_binding_name,
             local_export_entries,
             indirect_export_entries,
             star_export_entries,
@@ -299,7 +297,6 @@ impl SourceTextModule {
                 .zip(function_names)
                 .map(|(&shared_data, name)| FunctionToInitialize { shared_data, name })
                 .collect(),
-            default_export_binding_name: default_export_binding_name.as_ref().map(fly_string_of),
             executable: Cell::new(executable),
             tla_shared_data,
             source_code,
@@ -639,15 +636,6 @@ impl SourceTextModule {
                     )
                     .must();
             }
-        }
-
-        // NOTE: The default export name is also part of the local lexical declarations but instead of making that a special
-        //       case in the parser we just check it here. This is only needed for things which are not declarations. For more
-        //       info check Parser::parse_export_statement. Furthermore, that declaration is not constant. so we take 24.a.ii.
-        if let Some(default_export_binding_name) = &self.default_export_binding_name {
-            environment
-                .create_mutable_binding(vm, default_export_binding_name, false)
-                .must();
         }
 
         // AD-HOC: Steps 7.b.ii-iii and 7.c.iii.2-3 are performed here. The bytecode generator places the module's own
