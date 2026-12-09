@@ -415,6 +415,12 @@ impl NameTables {
         &self.script_names.texts[id as usize]
     }
 
+    /// The fly string of a text that has no hash yet.
+    pub(super) fn fly_string_of_any_text(&mut self, text: Utf16View<'_>) -> Utf16FlyString {
+        self.fly_string_of_text(text, super::constants::hash_of_units(text))
+            .clone()
+    }
+
     /// The fly string of a name, which only takes the global table once per name of a script on this thread.
     pub(super) fn fly_string_of(&mut self, tree: &SyntaxTree<'_>, name: Name) -> Utf16FlyString {
         self.script_names.fly_string(tree, name).clone()

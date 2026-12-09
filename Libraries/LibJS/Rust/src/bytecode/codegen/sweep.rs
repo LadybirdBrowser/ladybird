@@ -571,9 +571,11 @@ impl Generator<'_> {
                 prefixed.append_ascii(if method_tag == tag::GETTER { "get " } else { "set " });
                 prefixed.append(text.view());
                 let prefixed = prefixed.to_utf16_string();
-                self.intern_identifier_text(crate::utf16::Utf16View::of_string(&prefixed))
+                self.context
+                    .names
+                    .fly_string_of_any_text(crate::utf16::Utf16View::of_string(&prefixed))
             }
-            _ => self.intern_identifier_text(text.view()),
+            _ => self.context.names.fly_string_of_any_text(text.view()),
         };
         let object = self.object_below(0);
         self.value_of_function_with_text_name(function_row, Some(name), Some(object));
@@ -607,6 +609,7 @@ impl Generator<'_> {
             None
         } else {
             self.name_of_anonymous_definition(row, row + 1)
+                .map(|name| self.context.names.identifier_fly_string(tree, name))
         };
         self.value_of_function_with_text_name(function_row, name, None);
     }
