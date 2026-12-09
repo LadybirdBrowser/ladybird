@@ -127,6 +127,10 @@ namespace WebContent {
 ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transport, bool enable_test_mode)
     : IPC::ConnectionFromClient<WebContentClientEndpoint, WebContentServerEndpoint>(*this, move(transport), 1)
     , m_page_host(PageHost::create(*this))
+    , m_file_grant_releaser(Web::FileAPI::FileGrantReleaser::create([connection = make_weak_ptr<ConnectionFromClient>()](u64 granted_file_id) {
+        if (connection)
+            connection->async_did_release_granted_file(granted_file_id);
+    }))
     , m_enable_test_mode(enable_test_mode)
 {
     // The UI process started this process, and die() ends it. So, once the UI process has closed the connection, shut
@@ -1111,6 +1115,7 @@ void ConnectionFromClient::enqueue_mouse_event(Web::PageId page_id, Optional<Web
 
 void ConnectionFromClient::drag_event(Web::PageId page_id, Web::DragEvent event)
 {
+    take_grants_of(event.files);
     enqueue_input_event({ page_id, move(event), {}, {} });
 }
 
@@ -3307,6 +3312,7 @@ void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
 
 void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data)
 {
+    take_grants_of(system_clipboard_data);
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto navigable = page->page().hosted_focused_navigable())
             navigable->paste_from_clipboard(move(system_clipboard_data));
@@ -3703,6 +3709,41 @@ void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest fi
     async_did_request_file(page_id, path, id);
 }
 
+void ConnectionFromClient::request_granted_file(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file)
+{
+    auto request_id = m_next_granted_file_request_id++;
+    m_granted_file_requests.set(request_id, move(on_file));
+    async_did_request_granted_file_asynchronously(granted_file_id, request_id);
+}
+
+void ConnectionFromClient::handle_granted_file(u64 request_id, Optional<IPC::File> file)
+{
+    if (auto on_file = m_granted_file_requests.take(request_id); on_file.has_value())
+        on_file.value()(move(file));
+}
+
+void ConnectionFromClient::take_grant_of(Web::HTML::SelectedFile& selected_file)
+{
+    if (auto* granted_file = selected_file.file_or_contents().get_pointer<Web::HTML::GrantedFile>())
+        granted_file->grant = Web::FileAPI::FileGrant::create(granted_file->id, granted_file->snapshot, m_file_grant_releaser);
+}
+
+void ConnectionFromClient::take_grants_of(Vector<Web::HTML::SelectedFile>& selected_files)
+{
+    for (auto& selected_file : selected_files)
+        take_grant_of(selected_file);
+}
+
+void ConnectionFromClient::take_grants_of(Vector<Web::Clipboard::SystemClipboardItem>& items)
+{
+    for (auto& item : items) {
+        for (auto& representation : item.system_clipboard_representations) {
+            if (auto* selected_file = representation.data.get_pointer<Web::HTML::SelectedFile>())
+                take_grant_of(*selected_file);
+        }
+    }
+}
+
 void ConnectionFromClient::request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest file_request)
 {
     i32 const id = last_id++;
@@ -3830,6 +3871,7 @@ void ConnectionFromClient::date_picker_closed(Web::PageId page_id, Optional<Utf1
 
 void ConnectionFromClient::file_picker_closed(Web::PageId page_id, Vector<Web::HTML::SelectedFile> selected_files)
 {
+    take_grants_of(selected_files);
     if (auto page = this->page(page_id); page.has_value())
         page->page().file_picker_closed(selected_files);
 }
@@ -3842,6 +3884,7 @@ void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, u64 reque
 
 void ConnectionFromClient::retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Vector<Web::Clipboard::SystemClipboardItem> items)
 {
+    take_grants_of(items);
     if (auto page = this->page(page_id); page.has_value())
         page->page().retrieved_clipboard_entries(request_id, move(items));
 }

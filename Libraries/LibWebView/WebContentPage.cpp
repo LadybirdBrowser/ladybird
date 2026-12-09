@@ -2087,6 +2087,22 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
     pending_extension_messages().remove(it);
 }
 
+void WebContentPage::grant_selected_files(Vector<Web::HTML::SelectedFile>& selected_files)
+{
+    if (auto* client = routed_connection())
+        client->grant_selected_files(selected_files);
+    else
+        selected_files.clear();
+}
+
+void WebContentPage::grant_selected_files(Vector<Web::Clipboard::SystemClipboardItem>& items)
+{
+    if (auto* client = routed_connection())
+        client->grant_selected_files(items);
+    else
+        items.clear();
+}
+
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
 //     those files and no others.
 void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id)
@@ -3018,6 +3034,13 @@ void WebContentPage::did_insert_clipboard_item(Web::Clipboard::SystemClipboardIt
             return;
     }
 
+    // A grant names a file of the process it was made for, so one that a page writes goes on as an empty file.
+    for (auto& representation : item.system_clipboard_representations) {
+        auto* selected_file = representation.data.get_pointer<Web::HTML::SelectedFile>();
+        if (selected_file && selected_file->file_or_contents().has<Web::HTML::GrantedFile>())
+            selected_file->file_or_contents() = ByteBuffer {};
+    }
+
     if (writing_document_id.has_value()) {
         if (auto document = hosted_document_with_id(*writing_document_id))
             view().did_insert_clipboard_item_written_by(document->origin(), item);
@@ -3445,6 +3468,7 @@ void WebContentPage::did_request_clipboard_entries_for_paste(u64 request_id)
         Vector<Web::Clipboard::SystemClipboardItem> items;
         if (!item.system_clipboard_representations.is_empty())
             items.append(move(item));
+        page->grant_selected_files(items);
         page->async_retrieved_clipboard_entries(request_id, items);
     });
 }
@@ -5170,6 +5194,13 @@ void WebContentPage::did_request_traverse_history_by_delta_for_testing(i32 delta
 {
     if (displays_tab())
         view().traverse_the_history_by_delta(delta);
+}
+
+// A drop of files from outside the page, as the user makes one, which the test runner makes from files it creates.
+void WebContentPage::did_request_file_drop_for_testing(Web::DevicePixelPoint position, Vector<String> extensions)
+{
+    if (displays_tab() && view().on_request_file_drop_for_testing)
+        view().on_request_file_drop_for_testing(position, extensions);
 }
 
 void WebContentPage::reset_state_for_testing()

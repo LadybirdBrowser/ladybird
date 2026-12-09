@@ -2358,6 +2358,12 @@ void PageClient::traverse_history_by_delta_through_ui_process_for_testing(i32 de
         test_connection->async_did_request_traverse_history_by_delta_for_testing(m_id, delta);
 }
 
+void PageClient::drop_files_through_ui_process_for_testing(Web::DevicePixelPoint position, Vector<String> const& extensions)
+{
+    if (auto* test_connection = client().test_connection())
+        test_connection->async_did_request_file_drop_for_testing(m_id, position, extensions);
+}
+
 void PageClient::send_bad_ipc_message_for_testing(StringView kind, URL::URL const& active_document_url)
 {
     if (kind == "cookie-request-unknown-page-id"sv)
@@ -2465,6 +2471,19 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> PageClient::page_did_request_blob
         return {};
     }
     return response->take_entry();
+}
+
+Optional<IPC::File> PageClient::page_did_request_granted_file(u64 granted_file_id)
+{
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestGrantedFile>(granted_file_id);
+    if (!response)
+        return {};
+    return response->take_file();
+}
+
+void PageClient::page_did_request_granted_file_asynchronously(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file)
+{
+    client().request_granted_file(granted_file_id, move(on_file));
 }
 
 void PageClient::page_did_request_color_picker(Color current_color)

@@ -49,6 +49,7 @@ public:
 
     void request_file(Web::FileRequest);
     void request_extension_resource(URL::URL const&, Web::PageClient::ExtensionResourceCallback);
+    void request_granted_file(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file);
 
     DedicatedWorkerThreadLink* dedicated_worker_thread_link() { return m_dedicated_worker_thread_link.ptr(); }
     NonnullRefPtr<Web::HTML::ScriptAbortHandle> script_abort_handle() const { return m_script_abort_handle; }
@@ -92,6 +93,7 @@ private:
     virtual void connect_shared_worker(Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject) override;
     virtual void handle_file_return(i32 error, Optional<IPC::File> file, i32 request_id) override;
     virtual void handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) override;
+    virtual void handle_granted_file(u64 request_id, Optional<IPC::File> file) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) override;
     virtual void report_violation_of_environment(Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) override;
@@ -131,6 +133,8 @@ private:
 
     HashMap<int, Web::FileRequest> m_requested_files {};
     HashMap<int, Web::PageClient::ExtensionResourceCallback> m_requested_extension_resources {};
+    HashMap<u64, Function<void(Optional<IPC::File>)>> m_granted_file_requests;
+    u64 m_next_granted_file_request_id { 1 };
     int last_id { 0 };
 
     RefPtr<DedicatedWorkerThreadLink> m_dedicated_worker_thread_link;

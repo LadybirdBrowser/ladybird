@@ -837,6 +837,8 @@ public:
     Function<void(PasskeyMessage, String const& rp_id)> on_show_passkey_message;
     Function<void(TabIndicator, bool visible)> on_tab_indicator_change;
     Function<void(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles)> on_request_file_picker;
+    // Asked for by a test page, to drop files of the extensions on the page at the position.
+    Function<void(Web::DevicePixelPoint position, Vector<String> const& extensions)> on_request_file_drop_for_testing;
     Function<void(Gfx::IntPoint position, Utf16String const& message)> on_show_validation_message;
     Function<void(u64 request_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)> on_request_select_dropdown;
     Function<void()> on_close_select_dropdown;

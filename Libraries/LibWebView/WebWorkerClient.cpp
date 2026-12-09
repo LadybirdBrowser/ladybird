@@ -289,6 +289,22 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, i32 request_i
     });
 }
 
+Messages::WebWorkerClient::DidRequestGrantedFileResponse WebWorkerClient::did_request_granted_file(u64 granted_file_id)
+{
+    // A worker is one trust domain with the process its thread runs in, so it reads what that process was granted.
+    if (auto host = m_host.strong_ref())
+        return host->open_granted_file(granted_file_id);
+    return Optional<IPC::File> {};
+}
+
+void WebWorkerClient::did_request_granted_file_asynchronously(u64 granted_file_id, u64 request_id)
+{
+    Optional<IPC::File> file;
+    if (auto host = m_host.strong_ref())
+        file = host->open_granted_file(granted_file_id);
+    async_handle_granted_file(request_id, move(file));
+}
+
 void WebWorkerClient::did_request_file(ByteString path, i32 request_id)
 {
     if (!m_inside_settings)

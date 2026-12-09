@@ -1,0 +1,9 @@
+large.chunked: size 2098181
+stream(): 2098181 bytes, which match: true, in more than one chunk: true
+bytes(): 2098181 bytes, which match: true
+slice across a megabyte: 6 bytes, which match: true
+slice(3).stream(): 2098178 bytes, which match: true
+renamed.chunked: 2098181 bytes, which match: true
+before a rewrite: 1048576 bytes, which match: true
+after the rewrite: rejected with NotReadableError
+renamed.chunked after the rewrite: rejected with NotReadableError

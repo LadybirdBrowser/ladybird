@@ -721,6 +721,15 @@ void Internals::send_key_through_ui_process(Utf16String const& key_name)
     }
 }
 
+void Internals::drop_files_through_ui_process(double x, double y, Vector<Utf16String> const& extensions)
+{
+    auto position = page().css_to_device_point(window().navigable()->to_page_position({ x, y }));
+    Vector<String> extensions_in_utf8;
+    for (auto const& extension : extensions)
+        extensions_in_utf8.append(extension.to_utf8());
+    page().client().drop_files_through_ui_process_for_testing(position, extensions_in_utf8);
+}
+
 void Internals::grant_transient_activation()
 {
     window().notify_about_user_activation();

@@ -153,6 +153,12 @@ public:
     // False once the page can no longer host work: the page is unregistered or the process is gone. A page
     // awaiting a detached close remains open; it still coordinates its own close.
     bool is_open() const { return m_is_open; }
+
+    // The files that the user chose for the page go to its process as grants. Those of a page that has closed go
+    // nowhere.
+    void grant_selected_files(Vector<Web::HTML::SelectedFile>&);
+    void grant_selected_files(Vector<Web::Clipboard::SystemClipboardItem>&);
+
     // Whether the AudioServer has recently heard the page, muted or not.
     Audio::Audibility audibility() const { return m_audibility; }
     void set_audibility(Audio::Audibility);
@@ -515,6 +521,7 @@ private:
     virtual void did_request_stop_loading_for_testing() override;
     virtual void did_request_reload_for_testing(bool bypass_cache) override;
     virtual void did_request_traverse_history_by_delta_for_testing(i32 delta) override;
+    virtual void did_request_file_drop_for_testing(Web::DevicePixelPoint position, Vector<String> extensions) override;
     virtual void did_reset_state_for_testing(Web::HTML::SessionHistoryEntryDescriptor) override;
     virtual void reset_gamepad_access_for_testing() override;
     Messages::WebContentTestClient::DidRequestHasPopulatedDocumentForTestingResponse did_request_has_populated_document_for_testing(Web::HTML::CrossProcessId navigable_id) const;

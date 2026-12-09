@@ -263,6 +263,7 @@ void ConnectionFromClient::release_agent_state()
     m_requested_files.clear();
     // NB: The callbacks of extension file reads still pending hold roots in the heap, which goes away next.
     m_requested_extension_resources.clear();
+    m_granted_file_requests.clear();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -429,6 +430,19 @@ void ConnectionFromClient::handle_file_return(i32 error, Optional<IPC::File> fil
     VERIFY(file_request.value().on_file_request_finish);
 
     file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
+}
+
+void ConnectionFromClient::request_granted_file(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file)
+{
+    auto request_id = m_next_granted_file_request_id++;
+    m_granted_file_requests.set(request_id, move(on_file));
+    async_did_request_granted_file_asynchronously(granted_file_id, request_id);
+}
+
+void ConnectionFromClient::handle_granted_file(u64 request_id, Optional<IPC::File> file)
+{
+    if (auto on_file = m_granted_file_requests.take(request_id); on_file.has_value())
+        on_file.value()(move(file));
 }
 
 void ConnectionFromClient::broadcast_channel_message(Web::HTML::BroadcastChannelMessage message)

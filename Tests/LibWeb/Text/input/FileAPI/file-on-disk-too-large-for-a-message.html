@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<input id="input" type="file" accept=".huge,.ondisk" multiple />
+<script src="../include.js"></script>
+<script>
+    // The frame reads the start of each File that it receives, and says what that gave.
+    const FRAME = `<!DOCTYPE html><script>
+        addEventListener("message", ({ data: { port } }) => {
+            port.onmessage = async ({ data: files }) => {
+                const results = [];
+                for (const file of files) {
+                    const text = await file.slice(0, 26).text().then(
+                        text => \`read "\${text}"\`,
+                        error => \`rejected with \${error.name}\`
+                    );
+                    results.push(\`\${file.name}: size \${file.size}, text(): \${text}\`);
+                }
+                port.postMessage(results);
+            };
+            port.postMessage("ready");
+        });
+        parent.postMessage("ready", "*");
+    <\/script>`;
+
+    async function pickFiles() {
+        const input = document.getElementById("input");
+        await new Promise(resolve => {
+            input.addEventListener("change", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+        return [...input.files];
+    }
+
+    const nextWindowMessage = () =>
+        new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+    const nextPortMessage = port => new Promise(resolve => (port.onmessage = event => resolve(event.data)));
+
+    promiseTest(async () => {
+        const files = await pickFiles();
+        const huge = files.find(file => file.name === "huge.huge");
+        const onDisk = files.find(file => file.name === "on-disk.ondisk");
+        println(`${huge.name}: size ${huge.size}`);
+
+        const httpServer = httpTestServer();
+        const frameUrl = new URL(
+            await httpServer.createEcho("GET", `/file-on-disk-too-large-for-a-message-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: FRAME,
+            })
+        );
+        frameUrl.hostname = uniqueLocalhostHostname("file-on-disk-too-large-for-a-message");
+        const frameReady = nextWindowMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = frameUrl;
+        document.body.appendChild(iframe);
+        await frameReady;
+        println(`frame: ${internals.dumpSiteIsolationProcessTree().includes("remote") ? "in another process" : "in this process"}`);
+
+        const channel = new MessageChannel();
+        const portReady = nextPortMessage(channel.port1);
+        iframe.contentWindow.postMessage({ port: channel.port2 }, "*", [channel.port2]);
+        await portReady;
+        println(`port: ${internals.messagePortEntanglementKind(channel.port1)}`);
+
+        // A copy of the huge file would take the message past what IPC carries, so it goes as unreadable bytes, and
+        // the file after it in the same message as a copy.
+        const reply = nextPortMessage(channel.port1);
+        channel.port1.postMessage([huge, onDisk]);
+        for (const line of await reply)
+            println(line);
+    });
+</script>

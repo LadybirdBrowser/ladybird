@@ -32,6 +32,7 @@
 #include <LibWebCommon/CSS/PreferredContrast.h>
 #include <LibWebCommon/CSS/PreferredMotion.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/FileAPI/FileGrant.h>
 #include <LibWebCommon/Forward.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/Gamepad/GamepadStateBuffer.h>
@@ -72,6 +73,7 @@ public:
 
     PageHost& page_host() { return *m_page_host; }
     PageHost const& page_host() const { return *m_page_host; }
+    void request_granted_file(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file);
     Web::Compositor::CompositorConnection* compositor_process_connection() const;
     void did_destroy_compositor_context(Web::CompositorContextId);
 
@@ -305,6 +307,7 @@ private:
     virtual void deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json) override;
     virtual void deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json) override;
     virtual void retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token) override;
+    virtual void handle_granted_file(u64 request_id, Optional<IPC::File> file) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void did_delete_all_cookies(Web::PageId page_id, u64 request_id) override;
     virtual void set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState) override;
@@ -425,6 +428,7 @@ private:
     RefPtr<TestConnection> m_test_connection;
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
     NonnullOwnPtr<PageHost> m_page_host;
+    NonnullRefPtr<Web::FileAPI::FileGrantReleaser> m_file_grant_releaser;
     OwnPtr<DevToolsDebugger> m_devtools_debugger;
 
     HashMap<int, Web::FileRequest> m_requested_files {};
@@ -433,11 +437,20 @@ private:
         Web::PageClient::ExtensionResourceCallback on_complete {};
     };
     HashMap<int, RequestedExtensionResource> m_requested_extension_resources {};
+
+    HashMap<u64, Function<void(Optional<IPC::File>)>> m_granted_file_requests;
+    u64 m_next_granted_file_request_id { 1 };
     int last_id { 0 };
 
     void enqueue_input_event(Web::QueuedInputEvent);
     void enqueue_mouse_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::MouseEvent);
     void enqueue_pinch_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::PinchEvent);
+
+    // A file that the Hub granted this process is released once nothing refers to it, from the moment the message
+    // carrying it arrives.
+    void take_grant_of(Web::HTML::SelectedFile&);
+    void take_grants_of(Vector<Web::HTML::SelectedFile>&);
+    void take_grants_of(Vector<Web::Clipboard::SystemClipboardItem>&);
 
     Queue<Web::QueuedInputEvent> m_input_event_queue;
     bool m_enable_test_mode { false };

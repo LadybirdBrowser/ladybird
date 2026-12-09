@@ -1762,6 +1762,7 @@ void ViewImplementation::send_input_event(size_t index)
         [&](Web::DragEvent& event) {
             auto cloned_event = event.clone_without_browser_data();
             cloned_event.files = move(event.files);
+            pending.endpoint->grant_selected_files(cloned_event.files);
 
             pending.endpoint->async_drag_event(cloned_event);
         },
@@ -3788,6 +3789,7 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
 {
     NonnullRefPtr<WebContentPage> target = m_file_picker_page ? *m_file_picker_page : page();
     m_file_picker_page.clear();
+    target->grant_selected_files(selected_files);
     target->async_file_picker_closed(move(selected_files));
 }
 
@@ -3849,6 +3851,7 @@ void ViewImplementation::paste_from_clipboard(Web::Clipboard::PasteMode paste_mo
             system_clipboard_data.append(move(item));
 
         host->give_user_activation();
+        host->grant_selected_files(system_clipboard_data);
         host->async_paste_from_clipboard(move(system_clipboard_data));
     });
 }
