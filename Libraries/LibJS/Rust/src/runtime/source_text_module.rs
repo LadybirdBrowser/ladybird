@@ -11,9 +11,11 @@ use std::rc::Rc;
 use ak::{ScopeGuard, Utf16FlyString};
 use libgc_api::Trace;
 
+use crate::ast::ExportEntryKind;
 use crate::ast::ProgramType;
 use crate::bytecode::executable::Executable;
 use crate::compile::{CompiledModule, ModuleDeclarations, ParsedProgram, compile_module, parse};
+use crate::compile::{ModuleExportEntry, ModuleImportEntry, ModuleLexicalBinding};
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -37,22 +39,12 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::{
     ExportStarSet, Module, ModuleMethods, ResolveSet, ResolvedBinding, ResolvedBindingType, copy_of_resolve_set,
 };
-use crate::runtime::module_entry::{ExportEntry, ExportEntryKind, ImportEntry};
 use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunctionInstanceData};
 use crate::source_code::SourceCode;
-use crate::utf16::to_utf16_fly_string;
-
-/// SourceTextModule::LexicalBinding: `function_index` refers to the function it is initialized with.
-#[derive(Clone, Trace)]
-pub struct LexicalBinding {
-    pub name: Utf16FlyString,
-    pub is_constant: bool,
-    pub function_index: Option<usize>,
-}
 
 /// The binding an import entry resolves to, which GetImport reads.
 #[derive(Clone, Trace)]
@@ -76,13 +68,13 @@ pub struct SourceTextModule {
     execution_context: OwnedExecutionContext, // [[Context]]
     import_meta: Cell<Option<Gc<Object>>>,    // [[ImportMeta]]
     #[gc(untraced)]
-    import_entries: Vec<ImportEntry>, // [[ImportEntries]]
+    import_entries: Vec<ModuleImportEntry>, // [[ImportEntries]]
     #[gc(untraced)]
-    local_export_entries: Vec<ExportEntry>, // [[LocalExportEntries]]
+    local_export_entries: Vec<ModuleExportEntry>, // [[LocalExportEntries]]
     #[gc(untraced)]
-    indirect_export_entries: Vec<ExportEntry>, // [[IndirectExportEntries]]
+    indirect_export_entries: Vec<ModuleExportEntry>, // [[IndirectExportEntries]]
     #[gc(untraced)]
-    star_export_entries: Vec<ExportEntry>, // [[StarExportEntries]]
+    star_export_entries: Vec<ModuleExportEntry>, // [[StarExportEntries]]
 
     // The binding each import entry resolves to, indexed like import_entries.
     imported_bindings: GcRefCell<Vec<ImportedBinding>>,
@@ -91,7 +83,8 @@ pub struct SourceTextModule {
     // These are extracted from the AST at construction time so that
     // initialize_environment() can run without walking the AST.
     var_declared_names: Vec<Utf16FlyString>,
-    lexical_bindings: Vec<LexicalBinding>,
+    #[gc(untraced)]
+    lexical_bindings: Vec<ModuleLexicalBinding>,
     functions_to_initialize: Vec<Gc<SharedFunctionInstanceData>>,
 
     executable: Cell<Option<Gc<Executable>>>,
@@ -128,18 +121,6 @@ fn as_source_text_module(module: &Module) -> &SourceTextModule {
     module
         .downcast_ref::<SourceTextModule>()
         .expect("only Source Text Module Records have the methods of source text modules")
-}
-
-fn export_entries_of(entries: &[crate::compile::ModuleExportEntry]) -> Vec<ExportEntry> {
-    entries
-        .iter()
-        .map(|entry| ExportEntry {
-            kind: entry.kind,
-            export_name: entry.export_name.as_ref().map(to_utf16_fly_string),
-            local_or_import_name: entry.local_or_import_name.as_ref().map(to_utf16_fly_string),
-            module_request_index: entry.module_request_index,
-        })
-        .collect()
 }
 
 impl SourceTextModule {
@@ -224,15 +205,6 @@ impl SourceTextModule {
         } = &*declarations;
         let has_top_level_await = *has_top_level_await;
 
-        let import_entries = import_entries
-            .iter()
-            .map(|entry| ImportEntry {
-                import_name: entry.import_name.as_ref().map(to_utf16_fly_string),
-                local_name: to_utf16_fly_string(&entry.local_name),
-                module_request_index: entry.module_request_index,
-            })
-            .collect();
-
         // The functions stay rooted until the module that holds them is allocated.
         let rooted_shared_data = MarkedVec::with_capacity(vm, functions_to_initialize.len());
         for description in functions_to_initialize {
@@ -243,15 +215,6 @@ impl SourceTextModule {
                 Some(&source_code),
             ));
         }
-
-        let lexical_bindings = lexical_bindings
-            .iter()
-            .map(|binding| LexicalBinding {
-                name: to_utf16_fly_string(&binding.name),
-                is_constant: binding.is_constant,
-                function_index: binding.function_index,
-            })
-            .collect();
 
         let requested_modules = requested_modules.iter().map(ModuleRequest::from_frontend).collect();
         let executable = Executable::create_with_source_code(vm, executable, Some(&source_code));
@@ -274,13 +237,13 @@ impl SourceTextModule {
             ),
             execution_context: OwnedExecutionContext::create(0, 0, 0),
             import_meta: Cell::new(None),
-            import_entries,
-            local_export_entries: export_entries_of(local_export_entries),
-            indirect_export_entries: export_entries_of(indirect_export_entries),
-            star_export_entries: export_entries_of(star_export_entries),
+            import_entries: import_entries.clone(),
+            local_export_entries: local_export_entries.clone(),
+            indirect_export_entries: indirect_export_entries.clone(),
+            star_export_entries: star_export_entries.clone(),
             imported_bindings: GcRefCell::new(Vec::new()),
-            var_declared_names: var_names.iter().map(to_utf16_fly_string).collect(),
-            lexical_bindings,
+            var_declared_names: var_names.clone(),
+            lexical_bindings: lexical_bindings.clone(),
             functions_to_initialize: rooted_shared_data.to_vec(),
             executable: Cell::new(executable),
             tla_shared_data,

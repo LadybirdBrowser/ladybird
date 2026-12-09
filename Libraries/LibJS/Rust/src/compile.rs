@@ -498,10 +498,6 @@ pub(crate) fn utf16_string_memory_size(string: &Utf16String) -> usize {
     }
 }
 
-fn utf16_strings_memory_size(strings: &[Utf16String]) -> usize {
-    size_of_val(strings) + strings.iter().map(utf16_string_memory_size).sum::<usize>()
-}
-
 /// How the code an eval runs relates to the code that calls it, as PerformEval works it out.
 #[derive(Clone, Copy, Default)]
 pub struct EvalContext {
@@ -517,7 +513,7 @@ pub struct CompiledEval {
     pub executable: Arc<ExecutableData>,
     pub declarations: ScriptDeclarations,
     pub is_strict: bool,
-    pub private_names: Vec<Utf16String>,
+    pub private_names: Vec<ak::Utf16FlyString>,
 }
 
 /// Parse and compile an eval, or return its syntax errors and then its early errors.
@@ -533,7 +529,11 @@ pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Co
         executable: Arc::new(compile_program(tree, top_level_rows, None)),
         declarations: collect_script_declarations(tree),
         is_strict: tree.is_strict_mode(),
-        private_names: tree.eval_referenced_private_names(),
+        private_names: tree
+            .eval_referenced_private_names()
+            .iter()
+            .map(to_utf16_fly_string)
+            .collect(),
     })
 }
 
@@ -541,24 +541,48 @@ pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Co
 // Modules
 // =============================================================================
 
-/// An ImportEntry Record of a module: `import_name` is None for a namespace import.
+/// An ImportEntry Record of a module, https://tc39.es/ecma262/#table-importentry-record-fields
+#[derive(Clone)]
 pub struct ModuleImportEntry {
-    pub import_name: Option<Utf16String>,
-    pub local_name: Utf16String,
+    /// [[ImportName]], or None for NAMESPACE-OBJECT.
+    pub import_name: Option<ak::Utf16FlyString>,
+    /// [[LocalName]]
+    pub local_name: ak::Utf16FlyString,
+    /// [[ModuleRequest]], as an index into the module's requested modules.
     pub module_request_index: usize,
 }
 
-/// An ExportEntry Record of a module.
+impl ModuleImportEntry {
+    pub fn is_namespace(&self) -> bool {
+        self.import_name.is_none()
+    }
+}
+
+/// An ExportEntry Record of a module, https://tc39.es/ecma262/#table-exportentry-records
+/// NB: ExportEntryKind::EmptyNamedExport is a special kind for export {} from "module", which should import the module
+///     without getting any of the exports, without giving it a fake export name that may be a duplicate.
+#[derive(Clone)]
 pub struct ModuleExportEntry {
     pub kind: ast::ExportEntryKind,
-    pub export_name: Option<Utf16String>,
-    pub local_or_import_name: Option<Utf16String>,
+    /// [[ExportName]]
+    pub export_name: Option<ak::Utf16FlyString>,
+    /// Either [[ImportName]] or [[LocalName]].
+    pub local_or_import_name: Option<ak::Utf16FlyString>,
+    /// [[ModuleRequest]], as an index into the module's requested modules.
     pub module_request_index: Option<usize>,
 }
 
+impl ModuleExportEntry {
+    pub fn module_request_index(&self) -> usize {
+        self.module_request_index
+            .expect("an export entry from another module has a module request")
+    }
+}
+
 /// A lexical declaration of a module; `function_index` refers to the function it is initialized with.
+#[derive(Clone)]
 pub struct ModuleLexicalBinding {
-    pub name: Utf16String,
+    pub name: ak::Utf16FlyString,
     pub is_constant: bool,
     pub function_index: Option<usize>,
 }
@@ -571,7 +595,7 @@ pub struct ModuleDeclarations {
     pub local_export_entries: Vec<ModuleExportEntry>,
     pub indirect_export_entries: Vec<ModuleExportEntry>,
     pub star_export_entries: Vec<ModuleExportEntry>,
-    pub var_names: Vec<Utf16String>,
+    pub var_names: Vec<ak::Utf16FlyString>,
     pub functions_to_initialize: Vec<SharedFunctionDescription>,
     pub lexical_bindings: Vec<ModuleLexicalBinding>,
     /// In source order.
@@ -580,35 +604,17 @@ pub struct ModuleDeclarations {
 
 impl ModuleDeclarations {
     fn memory_size(&self) -> usize {
-        let optional_string_size = |string: &Option<Utf16String>| string.as_ref().map_or(0, utf16_string_memory_size);
-        let entries = [
-            &self.local_export_entries,
-            &self.indirect_export_entries,
-            &self.star_export_entries,
-        ];
-        let export_entries_size = entries.iter().flat_map(|entries| entries.iter()).map(|entry| {
-            size_of::<ModuleExportEntry>()
-                + optional_string_size(&entry.export_name)
-                + optional_string_size(&entry.local_or_import_name)
-        });
-        let import_entries_size = self.import_entries.iter().map(|entry| {
-            size_of::<ModuleImportEntry>()
-                + optional_string_size(&entry.import_name)
-                + utf16_string_memory_size(&entry.local_name)
-        });
-        let functions_size = self.functions_to_initialize.len()
-            * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>());
-        let lexical_bindings_size = self
-            .lexical_bindings
-            .iter()
-            .map(|binding| size_of::<ModuleLexicalBinding>() + utf16_string_memory_size(&binding.name));
+        // NB: The names are interned, so only the records that refer to them count.
         size_of::<Self>()
-            + utf16_strings_memory_size(&self.var_names)
+            + size_of_val(&*self.import_entries)
+            + size_of_val(&*self.local_export_entries)
+            + size_of_val(&*self.indirect_export_entries)
+            + size_of_val(&*self.star_export_entries)
+            + size_of_val(&*self.var_names)
+            + self.functions_to_initialize.len()
+                * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>())
+            + size_of_val(&*self.lexical_bindings)
             + size_of_val(&*self.requested_modules)
-            + export_entries_size.sum::<usize>()
-            + import_entries_size.sum::<usize>()
-            + functions_size
-            + lexical_bindings_size.sum::<usize>()
     }
 }
 
@@ -651,8 +657,8 @@ fn collect_module_declarations(
                 let module_request_index = request_index(import.module_request());
                 for entry in import.entries() {
                     declarations.import_entries.push(ModuleImportEntry {
-                        import_name: entry.import_name,
-                        local_name: entry.local_name,
+                        import_name: entry.import_name.as_ref().map(to_utf16_fly_string),
+                        local_name: to_utf16_fly_string(&entry.local_name),
                         module_request_index,
                     });
                 }
@@ -672,31 +678,33 @@ fn collect_module_declarations(
             if entry.kind == ExportEntryKind::EmptyNamedExport {
                 break;
             }
+            let export_name = entry.export_name.as_ref().map(to_utf16_fly_string);
+            let local_or_import_name = entry.local_or_import_name.as_ref().map(to_utf16_fly_string);
             let Some(module_request_index) = module_request_index else {
                 let matching_import = declarations
                     .import_entries
                     .iter()
-                    .find(|import_entry| entry.local_or_import_name.as_ref() == Some(&import_entry.local_name));
+                    .find(|import_entry| local_or_import_name.as_ref() == Some(&import_entry.local_name));
                 let export_entry = match matching_import {
                     // Re-exporting an imported module namespace object is an indirect namespace export.
                     Some(import_entry) if import_entry.import_name.is_none() => ModuleExportEntry {
                         kind: ExportEntryKind::ModuleRequestAll,
-                        export_name: entry.export_name,
+                        export_name,
                         local_or_import_name: None,
                         module_request_index: Some(import_entry.module_request_index),
                     },
                     // Re-exporting an imported binding is an indirect export of it.
                     Some(import_entry) => ModuleExportEntry {
                         kind: ExportEntryKind::NamedExport,
-                        export_name: entry.export_name,
+                        export_name,
                         local_or_import_name: import_entry.import_name.clone(),
                         module_request_index: Some(import_entry.module_request_index),
                     },
                     None => {
                         declarations.local_export_entries.push(ModuleExportEntry {
                             kind: entry.kind,
-                            export_name: entry.export_name,
-                            local_or_import_name: entry.local_or_import_name,
+                            export_name,
+                            local_or_import_name,
                             module_request_index: None,
                         });
                         continue;
@@ -707,8 +715,8 @@ fn collect_module_declarations(
             };
             let export_entry = ModuleExportEntry {
                 kind: entry.kind,
-                export_name: entry.export_name,
-                local_or_import_name: entry.local_or_import_name,
+                export_name,
+                local_or_import_name,
                 module_request_index: Some(module_request_index),
             };
             if entry.kind == ExportEntryKind::ModuleRequestAllButDefault {
@@ -722,7 +730,7 @@ fn collect_module_declarations(
     let mut var_names = indexmap::IndexSet::new();
     for child in &scope.children {
         collect_module_var_names(&child, &mut |name| {
-            var_names.insert(Utf16String::from(name));
+            var_names.insert(name.to_utf16_fly_string());
         });
     }
     declarations.var_names = var_names.into_iter().collect();
@@ -740,7 +748,7 @@ fn collect_module_declarations(
             // An export default AssignmentExpression binds its value to "*default*".
             StatementKind::Expression(_) if is_exported => {
                 declarations.lexical_bindings.push(ModuleLexicalBinding {
-                    name: Utf16String::from_utf16(utf16!("*default*")),
+                    name: ak::Utf16FlyString::from_utf8("*default*"),
                     is_constant: false,
                     function_index: None,
                 });
@@ -755,7 +763,7 @@ fn collect_module_declarations(
                     binding_name.to_utf16_fly_string()
                 };
                 declarations.lexical_bindings.push(ModuleLexicalBinding {
-                    name: binding_name.into(),
+                    name: binding_name.to_utf16_fly_string(),
                     is_constant: false,
                     function_index: Some(functions.len()),
                 });
@@ -764,7 +772,7 @@ fn collect_module_declarations(
             StatementKind::ClassDeclaration(class_data) => {
                 if let Some(name) = class_data.name {
                     declarations.lexical_bindings.push(ModuleLexicalBinding {
-                        name: name.text().into(),
+                        name: name.text().to_utf16_fly_string(),
                         is_constant: false,
                         function_index: None,
                     });
@@ -777,7 +785,7 @@ fn collect_module_declarations(
                 for declarator in &variable_declaration.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
                         declarations.lexical_bindings.push(ModuleLexicalBinding {
-                            name: name.into(),
+                            name: name.to_utf16_fly_string(),
                             is_constant,
                             function_index: None,
                         });
@@ -788,7 +796,7 @@ fn collect_module_declarations(
                 for declarator in &using_declarations.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
                         declarations.lexical_bindings.push(ModuleLexicalBinding {
-                            name: name.into(),
+                            name: name.to_utf16_fly_string(),
                             is_constant: true,
                             function_index: None,
                         });
@@ -804,11 +812,8 @@ fn collect_module_declarations(
         .var_names
         .iter()
         .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
-        .map(to_utf16_fly_string);
-    let import_names = declarations
-        .import_entries
-        .iter()
-        .map(|entry| to_utf16_fly_string(&entry.local_name));
+        .cloned();
+    let import_names = declarations.import_entries.iter().map(|entry| entry.local_name.clone());
     let module_environment_scope =
         bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
     let enclosing_code = EnclosingCode::of_program(tree);
@@ -1131,8 +1136,9 @@ pub fn compile_function(
 // =============================================================================
 
 /// A `let`, `const`, `using` or `class` binding that declaration instantiation creates.
+#[derive(Clone)]
 pub struct LexicalBinding {
-    pub name: Utf16String,
+    pub name: ak::Utf16FlyString,
     pub is_constant: bool,
 }
 
@@ -1140,11 +1146,11 @@ pub struct LexicalBinding {
 /// https://tc39.es/ecma262/#sec-globaldeclarationinstantiation
 /// https://tc39.es/ecma262/#sec-evaldeclarationinstantiation
 pub struct ScriptDeclarations {
-    pub var_names: Vec<Utf16String>,
+    pub var_names: Vec<ak::Utf16FlyString>,
     /// The last declaration of each function name, in source order.
     pub functions_to_initialize: Vec<PendingSharedFunctionData>,
-    pub var_scoped_names: Vec<Utf16String>,
-    pub annex_b_candidate_names: Vec<Utf16String>,
+    pub var_scoped_names: Vec<ak::Utf16FlyString>,
+    pub annex_b_candidate_names: Vec<ak::Utf16FlyString>,
     pub lexical_bindings: Vec<LexicalBinding>,
 }
 
@@ -1154,16 +1160,13 @@ impl ScriptDeclarations {
             .functions_to_initialize
             .iter()
             .map(PendingSharedFunctionData::memory_size);
-        let lexical_bindings_size = self
-            .lexical_bindings
-            .iter()
-            .map(|binding| size_of::<LexicalBinding>() + utf16_string_memory_size(&binding.name));
+        // NB: The names are interned, so only the records that refer to them count.
         size_of::<Self>()
-            + utf16_strings_memory_size(&self.var_names)
-            + utf16_strings_memory_size(&self.var_scoped_names)
-            + utf16_strings_memory_size(&self.annex_b_candidate_names)
+            + size_of_val(&*self.var_names)
+            + size_of_val(&*self.var_scoped_names)
+            + size_of_val(&*self.annex_b_candidate_names)
             + functions_size.sum::<usize>()
-            + lexical_bindings_size.sum::<usize>()
+            + size_of_val(&*self.lexical_bindings)
     }
 }
 
@@ -1178,13 +1181,14 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     let mut var_scoped_names = Vec::new();
     for child in &scope.children {
         collect_var_declared_names(child, &mut |name| {
-            var_names.push(name.into());
-            var_scoped_names.push(name.into());
+            let name = name.to_utf16_fly_string();
+            var_names.push(name.clone());
+            var_scoped_names.push(name);
         });
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
         {
-            var_names.push(name.text().into());
+            var_names.push(name.text().to_utf16_fly_string());
         }
     }
 
@@ -1224,7 +1228,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
                 for declarator in &declaration.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
                         lexical_bindings.push(LexicalBinding {
-                            name: name.into(),
+                            name: name.to_utf16_fly_string(),
                             is_constant,
                         });
                     });
@@ -1234,7 +1238,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
                 for declarator in &declaration.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
                         lexical_bindings.push(LexicalBinding {
-                            name: name.into(),
+                            name: name.to_utf16_fly_string(),
                             is_constant: true,
                         });
                     });
@@ -1243,7 +1247,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
             StatementKind::ClassDeclaration(class_data) => {
                 if let Some(name) = class_data.name {
                     lexical_bindings.push(LexicalBinding {
-                        name: name.text().into(),
+                        name: name.text().to_utf16_fly_string(),
                         is_constant: false,
                     });
                 }
@@ -1259,7 +1263,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
         annex_b_candidate_names: scope
             .annexb_function_names()
             .iter()
-            .map(|&name| tree.name_text(name).into())
+            .map(|&name| tree.name_text(name).to_utf16_fly_string())
             .collect(),
         lexical_bindings,
     }
@@ -1343,7 +1347,7 @@ mod tests {
         let module = compile_module(parse(&source, ProgramType::Module, 1));
         assert_eq!(
             module.declarations.var_names,
-            ["a", "b", "c"].map(Utf16String::from_utf8)
+            ["a", "b", "c"].map(ak::Utf16FlyString::from_utf8)
         );
     }
 
