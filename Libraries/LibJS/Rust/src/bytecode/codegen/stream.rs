@@ -234,13 +234,7 @@ impl Stream {
             ..*position
         }));
         noted.sort_unstable_by_key(|position| position.offset);
-        let slot_of = |field: &SpilledField, temporaries: u32| match field.operand_type {
-            OperandType::Register if field.index < Register::RESERVED_COUNT => field.index,
-            OperandType::Register => field.index + temporaries,
-            operand_type => frame.start_of(operand_type) + temporaries + field.index,
-        };
-
-        let (instructions, fields) = spilled_instructions(&bytes, &noted, new_constant_indices);
+        let (instructions, fields) = spilled_instructions(&bytes, &noted, frame, new_constant_indices);
         let fields_of = |instruction: &SpilledInstruction| &fields[instruction.fields.clone()];
 
         // NB: More temporaries push more slots out of reach, which can take more temporaries. This ends, because an
@@ -252,7 +246,7 @@ impl Stream {
                 .map(|instruction| {
                     let wide = fields_of(instruction)
                         .iter()
-                        .filter(|field| slot_of(field, temporaries) >= FIRST_WIDE_SLOT);
+                        .filter(|field| field.slot_with_temporaries(temporaries) >= FIRST_WIDE_SLOT);
                     u32_from_usize(wide.count())
                 })
                 .max()
@@ -273,7 +267,7 @@ impl Stream {
             let mut next_temporary = Register::RESERVED_COUNT;
             slots.clear();
             for field in fields {
-                let slot = slot_of(field, temporaries);
+                let slot = field.slot_with_temporaries(temporaries);
                 if slot < FIRST_WIDE_SLOT {
                     slots.push(slot);
                     continue;
@@ -389,8 +383,17 @@ struct SpilledField {
     at: u32,
     reads: bool,
     writes: bool,
-    operand_type: OperandType,
-    index: u32,
+    slot: u32,
+}
+
+impl SpilledField {
+    fn slot_with_temporaries(&self, temporaries: u32) -> u32 {
+        if self.slot < Register::RESERVED_COUNT {
+            self.slot
+        } else {
+            self.slot + temporaries
+        }
+    }
 }
 
 /// An instruction that got moves around it, and how far the code moved.
@@ -416,6 +419,7 @@ struct SpilledInstruction {
 fn spilled_instructions(
     bytes: &[u8],
     noted: &[OperandPosition],
+    frame: FrameLayout,
     new_constant_indices: &[u32],
 ) -> (Vec<SpilledInstruction>, Vec<SpilledField>) {
     let mut instructions = Vec::new();
@@ -438,25 +442,21 @@ fn spilled_instructions(
             while noted.get(next_noted).is_some_and(|position| position.offset < field_at) {
                 next_noted += 1;
             }
-            let (operand_type, index) = match noted.get(next_noted).filter(|position| position.offset == field_at) {
-                Some(position) if position.operand_type == OperandType::Constant => {
-                    (OperandType::Constant, new_constant_indices[position.index as usize])
-                }
-                Some(position) => (position.operand_type, position.index),
+            let slot = match noted.get(next_noted).filter(|position| position.offset == field_at) {
+                Some(position) => frame.slot_of(position.operand, new_constant_indices),
                 None => {
-                    let raw = read_slot(bytes, field_at);
-                    if optional && raw == FIRST_WIDE_SLOT {
+                    let slot = read_slot(bytes, field_at);
+                    if optional && slot == FIRST_WIDE_SLOT {
                         return;
                     }
-                    (OperandType::Register, raw)
+                    slot
                 }
             };
             fields.push(SpilledField {
                 at: field_at,
                 reads,
                 writes,
-                operand_type,
-                index,
+                slot,
             });
         });
         let start = wide_name_indices_at.take().unwrap_or(at);
@@ -932,8 +932,7 @@ impl Generator<'_> {
             .operand_positions
             .extend(head.operand_positions.iter().map(|position| OperandPosition {
                 offset: position.offset + start.offset,
-                operand_type: position.operand_type,
-                index: position.index,
+                ..*position
             }));
         current.strict_ranges.splice(
             start.strict_ranges..start.strict_ranges,
@@ -1662,8 +1661,7 @@ impl Generator<'_> {
             if !dst.is_register() || dst.index() >= FIRST_WIDE_SLOT {
                 stream.current.operand_positions.push(OperandPosition {
                     offset: last.position,
-                    operand_type: dst.operand_type(),
-                    index: dst.index(),
+                    operand: dst,
                 });
             }
             if dst.is_argument() {
@@ -4316,9 +4314,9 @@ impl Generator<'_> {
             .iter()
             .chain(&stream.current.operand_positions)
         {
-            if position.operand_type == OperandType::Constant {
-                constant_uses[position.index as usize] += 1;
-            } else if position.operand_type == OperandType::Argument && Some(position.index) == stream.rest_parameter {
+            if position.operand.is_constant() {
+                constant_uses[position.operand.index() as usize] += 1;
+            } else if position.operand.is_argument() && Some(position.operand.index()) == stream.rest_parameter {
                 rest_parameter_uses += 1;
             }
         }
@@ -4415,11 +4413,7 @@ impl Generator<'_> {
             .iter()
             .map(|position| (position.offset + head_size, *position));
         for (offset, position) in head_positions.chain(positions) {
-            let index = match position.operand_type {
-                OperandType::Constant => new_constant_indices[position.index as usize],
-                _ => position.index,
-            };
-            let slot = index + frame.start_of(position.operand_type);
+            let slot = frame.slot_of(position.operand, &new_constant_indices);
             bytecode[offset as usize] = u8::try_from(slot).expect("frame slots that instructions name fit in 8 bits");
         }
         for position in &segment.label_positions {
