@@ -1921,6 +1921,9 @@ dependencies = [
 [[package]]
 name = "libcore_rust"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "libcrypto_rust"
@@ -2032,6 +2035,7 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "libc",
+ "libcore_rust",
  "libipc_rust_macros",
  "rustc-demangle",
  "windows-sys 0.61.2",

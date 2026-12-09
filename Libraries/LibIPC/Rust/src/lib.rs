@@ -82,7 +82,7 @@ pub use connection::{
 };
 pub use dispatcher_slot::{ArrivedMessages, DispatcherSlot};
 #[cfg(unix)]
-pub use shared_memory::create_anonymous_file;
+pub use libcore_rust::system::create_anonymous_file;
 #[cfg(windows)]
 pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
