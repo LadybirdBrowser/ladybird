@@ -1024,7 +1024,7 @@ mod tests {
         assert_eq!(
             lines_of(page_with_frosted_glass()),
             [
-                "composited e2 space=document reads=[73,73 254x154]: it reads what its own layer does not hold",
+                "composited e2 space=document reads=[85,85 230x130]: it reads what its own layer does not hold",
                 "e1 is not composited: it reads only its own layer",
             ]
         );

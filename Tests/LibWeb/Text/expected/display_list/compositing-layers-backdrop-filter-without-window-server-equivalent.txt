@@ -18,5 +18,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L1] painted space=scroller@s2 in document composited within [20,20 200x100] of document held by the frame: it is under a layer the frame holds
   [L2] vertical scroll bar #0 space=document region=[202,17 21x106] held by the frame: it is under a layer the frame holds
   [L3] painted space=viewport inside e1 held by the frame: it is inside an effect the compositor composites
-  composited e1 space=viewport reads=[65,5 270x110]: its backdrop filter reads past the edge of the frame, composited by the compositor: its backdrop filter has a function the window server has no equivalent of
+  composited e1 space=viewport reads=[81,21 238x78]: its backdrop filter reads past the edge of the frame, composited by the compositor: its backdrop filter has a function the window server has no equivalent of
 

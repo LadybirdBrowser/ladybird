@@ -48,9 +48,11 @@ pub(crate) fn filter_read_reach_in_device_pixels(filter: &[u8], effect_to_device
     .into_iter()
     .fold(0.0f32, f32::max);
     let affine = effect_to_device.extract_2d_affine();
-    let largest_stretch = affine.a().abs() + affine.b().abs() + affine.c().abs() + affine.d().abs();
-    let reach_in_device_pixels =
-        (reach_in_effect_space * largest_stretch).ceil() + ANTIALIASING_MARGIN_IN_DEVICE_PIXELS as f32;
+    // A point of the effect's space lands at the device x of a·x + c·y and at the device y of b·x + d·y.
+    let largest_stretch_along_a_device_axis =
+        (affine.a().abs() + affine.c().abs()).max(affine.b().abs() + affine.d().abs());
+    let reach_in_device_pixels = (reach_in_effect_space * largest_stretch_along_a_device_axis).ceil()
+        + ANTIALIASING_MARGIN_IN_DEVICE_PIXELS as f32;
     (reach_in_device_pixels.is_finite() && reach_in_device_pixels <= LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS)
         .then_some(reach_in_device_pixels as i32)
 }

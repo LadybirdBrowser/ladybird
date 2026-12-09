@@ -12,7 +12,7 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L1] canvas #0 space=viewport region=[17,17 206x126] can be shown by the window server: clip=[0,0 800x600]
   [L2] canvas #0 space=viewport region=[397,17 206x126] can be shown by the window server: clip=[0,0 800x600]
   [L3] painted space=viewport inside e2
-  composited e2 space=viewport reads=[559,9 202x142]: it reads what its own layer does not hold, can be composited by the window server
+  composited e2 space=viewport reads=[583,33 154x94]: it reads what its own layer does not hold, can be composited by the window server
   e1 is not composited: it reads only its own layer
 
 DisplayList:
