@@ -34,7 +34,7 @@ use crate::runtime::module_request::LoadedModuleRequest;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::source_code::SourceCode;
-use ak::Utf16String;
+use crate::utf16::{to_utf16_fly_string, to_utf16_fly_strings};
 use indexmap::IndexSet;
 
 /// Script::LexicalBinding.
@@ -74,14 +74,6 @@ pub struct Script {
 }
 
 define_cell!(Script, Other);
-
-fn fly_string_of(name: &Utf16String) -> Utf16FlyString {
-    crate::utf16::Utf16View::of_string(name).to_utf16_fly_string()
-}
-
-fn fly_strings_of(names: &[Utf16String]) -> Vec<Utf16FlyString> {
-    names.iter().map(fly_string_of).collect()
-}
 
 impl Script {
     // 16.1.5 ParseScript ( sourceText, realm, hostDefined ), https://tc39.es/ecma262/#sec-parse-script
@@ -203,7 +195,7 @@ impl Script {
             .lexical_bindings
             .iter()
             .map(|binding| LexicalBinding {
-                name: fly_string_of(&binding.name),
+                name: to_utf16_fly_string(&binding.name),
                 is_constant: binding.is_constant,
             })
             .collect();
@@ -221,11 +213,11 @@ impl Script {
             host_defined,
             executable: Cell::new(Some(executable)),
             source_code,
-            var_names: fly_strings_of(&declarations.var_names),
+            var_names: to_utf16_fly_strings(&declarations.var_names),
             functions_to_initialize: rooted_shared_data.to_vec(),
             declared_function_names,
-            var_scoped_names: fly_strings_of(&declarations.var_scoped_names),
-            annex_b_candidate_names: fly_strings_of(&declarations.annex_b_candidate_names),
+            var_scoped_names: to_utf16_fly_strings(&declarations.var_scoped_names),
+            annex_b_candidate_names: to_utf16_fly_strings(&declarations.annex_b_candidate_names),
             lexical_bindings,
             filename: filename.to_string(),
         })

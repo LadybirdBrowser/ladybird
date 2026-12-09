@@ -44,7 +44,7 @@ use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunctionInstanceData};
 use crate::source_code::SourceCode;
-use crate::utf16::Utf16View;
+use crate::utf16::to_utf16_fly_string;
 
 /// SourceTextModule::LexicalBinding: `function_index` refers to the function it is initialized with.
 #[derive(Clone, Trace)]
@@ -126,17 +126,13 @@ fn as_source_text_module(module: &Module) -> &SourceTextModule {
         .expect("only Source Text Module Records have the methods of source text modules")
 }
 
-fn fly_string_of(name: &ak::Utf16String) -> Utf16FlyString {
-    Utf16View::of_string(name).to_utf16_fly_string()
-}
-
 fn export_entries_of(entries: &[crate::compile::ModuleExportEntry]) -> Vec<ExportEntry> {
     entries
         .iter()
         .map(|entry| ExportEntry {
             kind: entry.kind,
-            export_name: entry.export_name.as_ref().map(fly_string_of),
-            local_or_import_name: entry.local_or_import_name.as_ref().map(fly_string_of),
+            export_name: entry.export_name.as_ref().map(to_utf16_fly_string),
+            local_or_import_name: entry.local_or_import_name.as_ref().map(to_utf16_fly_string),
             module_request: entry.module_request.as_ref().map(ModuleRequest::from_frontend),
         })
         .collect()
@@ -227,8 +223,8 @@ impl SourceTextModule {
         let import_entries = import_entries
             .iter()
             .map(|entry| ImportEntry {
-                import_name: entry.import_name.as_ref().map(fly_string_of),
-                local_name: fly_string_of(&entry.local_name),
+                import_name: entry.import_name.as_ref().map(to_utf16_fly_string),
+                local_name: to_utf16_fly_string(&entry.local_name),
                 module_request: Some(ModuleRequest::from_frontend(&entry.module_request)),
             })
             .collect();
@@ -247,7 +243,7 @@ impl SourceTextModule {
         let lexical_bindings = lexical_bindings
             .iter()
             .map(|binding| LexicalBinding {
-                name: fly_string_of(&binding.name),
+                name: to_utf16_fly_string(&binding.name),
                 is_constant: binding.is_constant,
                 function_index: binding.function_index,
             })
@@ -279,7 +275,7 @@ impl SourceTextModule {
             indirect_export_entries: export_entries_of(indirect_export_entries),
             star_export_entries: export_entries_of(star_export_entries),
             imported_bindings: GcRefCell::new(Vec::new()),
-            var_declared_names: var_names.iter().map(fly_string_of).collect(),
+            var_declared_names: var_names.iter().map(to_utf16_fly_string).collect(),
             lexical_bindings,
             functions_to_initialize: rooted_shared_data.to_vec(),
             executable: Cell::new(executable),
