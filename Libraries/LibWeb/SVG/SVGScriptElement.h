@@ -8,14 +8,12 @@
 
 #include <LibWeb/HTML/HTMLOrSVGScriptElement.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 // https://www.w3.org/TR/SVG/interact.html#InterfaceSVGScriptElement
 class SVGScriptElement
     : public SVGElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes>
     , public HTML::HTMLOrSVGScriptElement {
     WEB_WRAPPABLE(SVGScriptElement, SVGElement);
 

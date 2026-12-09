@@ -20,16 +20,8 @@ class WEB_API SVGAnimatedString final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(SVGAnimatedString, svg_animated_string)
 
 public:
-    enum class ReflectsXLinkHref : u8 {
-        No,
-        Yes,
-    };
-
-    // An SVGAnimatedString of the attribute of the element with the name, which can additionally reflect the
-    // deprecated ‘xlink:href’ attribute.
-    [[nodiscard]] static GC::Ref<SVGAnimatedString> create(SVGElement&, Utf16FlyString const& reflected_attribute, ReflectsXLinkHref = ReflectsXLinkHref::No);
-
-    Utf16String base_val() const;
+    // An SVGAnimatedString of the attribute of the element with the name.
+    [[nodiscard]] static GC::Ref<SVGAnimatedString> create(SVGElement&, Utf16FlyString const& reflected_attribute);
 };
 
 }

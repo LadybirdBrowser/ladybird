@@ -1,12 +1,12 @@
 // https://drafts.fxtf.org/filter-effects/#InterfaceSVGFESpecularLightingElement
 [Exposed=Window]
 interface SVGFESpecularLightingElement : SVGElement {
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber surfaceScale;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber specularConstant;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber specularExponent;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber kernelUnitLengthX;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber kernelUnitLengthY;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber surfaceScale;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber specularConstant;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber specularExponent;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber kernelUnitLengthX;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber kernelUnitLengthY;
 };
 
 SVGFESpecularLightingElement includes SVGFilterPrimitiveStandardAttributes;

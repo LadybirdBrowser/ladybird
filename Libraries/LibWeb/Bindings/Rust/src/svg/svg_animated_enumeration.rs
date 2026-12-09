@@ -11,9 +11,11 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 use crate::svg::svg_angle;
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__SVG_MARKER_ORIENT_ANGLE
@@ -28,7 +30,19 @@ pub struct Keyword {
     value: u16,
 }
 
+// SAFETY: A keyword points at static, immutable characters.
+unsafe impl Sync for Keyword {}
+
 impl Keyword {
+    /// The keyword `keyword`, which maps to the numeric type value `value`.
+    pub(crate) const fn new(keyword: &'static str, value: u16) -> Self {
+        Self {
+            characters: keyword.as_ptr(),
+            length: keyword.len(),
+            value,
+        }
+    }
+
     fn keyword(&self) -> &'static [u8] {
         // SAFETY: The keyword is a string literal of a static C++ table.
         unsafe { ak::slice_from_raw_parts(self.characters, self.length) }
@@ -55,6 +69,27 @@ pub(crate) struct SVGAnimatedEnumeration {
 }
 
 impl Wrappable for SVGAnimatedEnumeration {}
+
+impl SVGAnimatedEnumeration {
+    /// The SVGAnimatedEnumeration of the reflecting IDL attribute of `this` that reflects `attribute`, whose values are
+    /// `keywords`, and whose initial value is `initial_value`.
+    pub(crate) fn reflect(
+        this: &DomNode,
+        attribute: &'static str,
+        keywords: &'static [Keyword],
+        initial_value: u16,
+    ) -> Ref<Self> {
+        reflected_object(this, attribute, 0, None, |vm, element, reflected_attribute| {
+            allocate(vm, |_| Self {
+                element,
+                reflected_attribute,
+                keywords,
+                initial_value,
+                reflects_orient_type: false,
+            })
+        })
+    }
+}
 
 impl SVGAnimatedEnumeration {
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedEnumeration__baseVal

@@ -6,19 +6,18 @@
 
 //! SVGAnimatedInteger, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedInteger
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 use libweb_rust::parse_svg_integer;
 
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 
 /// Which integer of an attribute that takes an integer followed by an optional second integer an SVGAnimatedInteger
 /// reflects.
-#[expect(dead_code, reason = "C++ constructs the variants")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ValueRepresented {
@@ -39,6 +38,35 @@ pub(crate) struct SVGAnimatedInteger {
 }
 
 impl Wrappable for SVGAnimatedInteger {}
+
+impl SVGAnimatedInteger {
+    /// The SVGAnimatedInteger of the reflecting IDL attribute of `this` that reflects `attribute`, whose initial value
+    /// is `initial_value`. An attribute that takes an integer followed by an optional second integer has one for each,
+    /// which `second_value` names.
+    pub(crate) fn reflect(
+        this: &DomNode,
+        attribute: &'static str,
+        initial_value: i32,
+        second_value: Option<ValueRepresented>,
+    ) -> Ref<Self> {
+        let value_represented = second_value.unwrap_or(ValueRepresented::First);
+        reflected_object(
+            this,
+            attribute,
+            value_represented as u8,
+            None,
+            |vm, element, reflected_attribute| {
+                allocate(vm, |_| Self {
+                    element,
+                    reflected_attribute,
+                    initial_value,
+                    supports_second_value: second_value.is_some(),
+                    value_represented,
+                })
+            },
+        )
+    }
+}
 
 /// The strings of the value that are separated by U+0020 SPACE characters, leaving out empty ones.
 fn split_on_spaces(value: &[u16]) -> Vec<&[u16]> {
@@ -157,39 +185,4 @@ impl SVGAnimatedInteger {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }
-}
-
-/// A new SVGAnimatedInteger of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over,
-/// whose initial value is `initial_value`. An attribute that supports a second value takes an integer followed by an
-/// optional second integer, of which the object reflects the one that `value_represented` names.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_integer_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    initial_value: i32,
-    supports_second_value: bool,
-    value_represented: ValueRepresented,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    cell_into_abi(allocate(vm, |_| SVGAnimatedInteger {
-        element,
-        reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        initial_value,
-        supports_second_value,
-        value_represented,
-    }))
-}
-
-/// The baseVal of the SVGAnimatedInteger that `animated_integer` is.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_integer_base_val(animated_integer: &InterfaceCell) -> i32 {
-    animated_integer
-        .implementation::<SVGAnimatedInteger>()
-        .get_base_or_anim_value()
 }

@@ -12,15 +12,13 @@
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGStopElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 class SVGAnimatedTransformList;
 
 class SVGGradientElement
-    : public SVGElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    : public SVGElement {
     WEB_WRAPPABLE(SVGGradientElement, SVGElement);
 
 public:

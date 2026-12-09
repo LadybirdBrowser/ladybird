@@ -11,9 +11,11 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
@@ -50,6 +52,20 @@ pub(crate) struct SVGAnimatedString {
 }
 
 impl Wrappable for SVGAnimatedString {}
+
+impl SVGAnimatedString {
+    /// The SVGAnimatedString of the reflecting IDL attribute of `this` that reflects `attribute`, which additionally
+    /// reflects the deprecated ‘xlink:href’ attribute if `reflects_xlink_href` is true.
+    pub(crate) fn reflect(this: &DomNode, attribute: &'static str, reflects_xlink_href: bool) -> Ref<Self> {
+        reflected_object(this, attribute, 0, None, |vm, element, reflected_attribute| {
+            allocate(vm, |_| Self {
+                element,
+                reflected_attribute,
+                deprecated_reflected_attribute: reflects_xlink_href.then(DeprecatedReflectedAttribute::xlink_href),
+            })
+        })
+    }
+}
 
 impl SVGAnimatedString {
     fn reflected_attribute_value(&self) -> Option<Utf16String> {
@@ -115,8 +131,7 @@ impl SVGAnimatedString {
     }
 }
 
-/// A new SVGAnimatedString of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over,
-/// which additionally reflects the deprecated ‘xlink:href’ attribute if `reflects_xlink_href` is true.
+/// A new SVGAnimatedString of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over.
 ///
 /// # Safety
 ///
@@ -125,7 +140,6 @@ impl SVGAnimatedString {
 pub unsafe extern "C" fn web_rust_svg_animated_string_create(
     element: *mut c_void,
     reflected_attribute: Utf16String,
-    reflects_xlink_href: bool,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
@@ -133,12 +147,6 @@ pub unsafe extern "C" fn web_rust_svg_animated_string_create(
     cell_into_abi(allocate(vm, |_| SVGAnimatedString {
         element,
         reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        deprecated_reflected_attribute: reflects_xlink_href.then(DeprecatedReflectedAttribute::xlink_href),
+        deprecated_reflected_attribute: None,
     }))
-}
-
-/// The baseVal of the SVGAnimatedString that `animated_string` is, with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_string_base_val(animated_string: &InterfaceCell) -> usize {
-    animated_string.implementation::<SVGAnimatedString>().value().into_raw()
 }

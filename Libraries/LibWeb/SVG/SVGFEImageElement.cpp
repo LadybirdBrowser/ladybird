@@ -25,8 +25,6 @@ SVGFEImageElement::SVGFEImageElement(DOM::RustMadePrefix prefix)
 void SVGFEImageElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGFilterPrimitiveStandardAttributes::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
     visitor.visit(m_resource_request);
     visitor.visit(m_preserve_aspect_ratio);
 }

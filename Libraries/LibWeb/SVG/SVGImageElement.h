@@ -17,7 +17,6 @@ namespace Web::SVG {
 
 class SVGImageElement final
     : public SVGGraphicsElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes>
     , public Layout::ImageProvider {
     WEB_WRAPPABLE(SVGImageElement, SVGGraphicsElement);
 

@@ -59,7 +59,6 @@ void SVGUseElement::initialize_element()
 void SVGUseElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
     visitor.visit(m_document_observer);
     visitor.visit(m_resource_document);
 }

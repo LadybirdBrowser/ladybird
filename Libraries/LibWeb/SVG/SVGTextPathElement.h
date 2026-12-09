@@ -8,14 +8,12 @@
 
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGTextContentElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/text.html#TextPathElement
 class SVGTextPathElement
-    : public SVGTextContentElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    : public SVGTextContentElement {
     WEB_WRAPPABLE(SVGTextPathElement, SVGTextContentElement);
 
 public:

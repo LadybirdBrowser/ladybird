@@ -34,7 +34,6 @@ Optional<Utf16String> SVGTextPathElement::href_attribute_value() const
 void SVGTextPathElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextPathElement__method

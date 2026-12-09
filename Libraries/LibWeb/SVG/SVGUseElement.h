@@ -11,13 +11,11 @@
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 class SVGUseElement final
-    : public SVGGraphicsElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGUseElement, SVGGraphicsElement);
 
 public:

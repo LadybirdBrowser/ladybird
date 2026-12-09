@@ -6,14 +6,14 @@
 
 //! SVGAnimatedBoolean, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedBoolean
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
-use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedBoolean
 #[derive(Trace)]
@@ -25,6 +25,20 @@ pub(crate) struct SVGAnimatedBoolean {
 }
 
 impl Wrappable for SVGAnimatedBoolean {}
+
+impl SVGAnimatedBoolean {
+    /// The SVGAnimatedBoolean of the reflecting IDL attribute of `this` that reflects `attribute`, whose initial value
+    /// is `initial_value`.
+    pub(crate) fn reflect(this: &DomNode, attribute: &'static str, initial_value: bool) -> Ref<Self> {
+        reflected_object(this, attribute, 0, None, |vm, element, reflected_attribute| {
+            allocate(vm, |_| Self {
+                element,
+                reflected_attribute,
+                initial_value,
+            })
+        })
+    }
+}
 
 impl SVGAnimatedBoolean {
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedBoolean__baseVal
@@ -62,26 +76,4 @@ impl SVGAnimatedBoolean {
     pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<bool> {
         Ok(self.base_or_anim_value())
     }
-}
-
-/// A new SVGAnimatedBoolean of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over,
-/// whose initial value is `initial_value`.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_boolean_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    initial_value: bool,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    cell_into_abi(allocate(vm, |_| SVGAnimatedBoolean {
-        element,
-        reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        initial_value,
-    }))
 }

@@ -10,13 +10,13 @@ interface SVGFECompositeElement : SVGElement {
     const unsigned short SVG_FECOMPOSITE_OPERATOR_XOR = 5;
     const unsigned short SVG_FECOMPOSITE_OPERATOR_ARITHMETIC = 6;
 
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in2;
-    [ImplementedAs=operator_for_bindings, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration operator;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber k2;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber k3;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber k1;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber k4;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in2;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration operator;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber k2;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber k3;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber k1;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber k4;
 };
 
 SVGFECompositeElement includes SVGFilterPrimitiveStandardAttributes;

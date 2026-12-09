@@ -47,7 +47,6 @@ const SVG_LENGTHTYPE_PC: u16 = 10;
 const LENGTH_UNIT_TYPE_UNITS: [&str; 8] = ["em", "ex", "px", "cm", "mm", "in", "pt", "pc"];
 
 /// The directionality of an SVGLength, as SVG::SVGLength::Directionality has it.
-#[expect(dead_code, reason = "C++ constructs the variants")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Directionality {
@@ -85,6 +84,11 @@ const _: () = assert!(
 impl LengthValue {
     pub(crate) fn new(kind: LengthKind, unit: u8, value: f64) -> Self {
         Self { kind, unit, value }
+    }
+
+    /// The percentage `value`, as SVG::SVGLengthValue::percentage() makes it.
+    pub(crate) fn percentage(value: f64) -> Self {
+        Self::new(LengthKind::Percentage, length_unit("px"), value)
     }
 
     fn number(value: f64) -> Self {

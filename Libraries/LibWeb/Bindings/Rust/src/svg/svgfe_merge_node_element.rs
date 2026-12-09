@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The members of SVGFEMergeNodeElement that are implemented in Rust,
+//! https://drafts.fxtf.org/filter-effects/#InterfaceSVGFEMergeNodeElement
+
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::Ref;
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::svg::svg_animated_string::SVGAnimatedString;
+
+/// https://drafts.fxtf.org/filter-effects/#dom-svgfemergenodeelement-in1
+pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+    Ok(SVGAnimatedString::reflect(this, "in", false))
+}

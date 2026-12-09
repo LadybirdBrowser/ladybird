@@ -1174,6 +1174,9 @@ pub const ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST: u8 = 1 << 5;
 /// Whether the element has a DOMTokenList of a reflected IDL attribute in its rarer extras, which Rust sets as it makes
 /// one, and never clears, see html/reflected_token_lists.rs.
 pub const ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS: u8 = 1 << 6;
+/// Whether the element has an object of a reflecting IDL attribute of SVG in its rarer extras, which Rust sets as it
+/// makes one, and never clears, see svg/reflected_objects.rs.
+pub const ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS: u8 = 1 << 7;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.

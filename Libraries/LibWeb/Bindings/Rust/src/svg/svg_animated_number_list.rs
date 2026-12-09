@@ -7,13 +7,16 @@
 //! SVGAnimatedNumberList, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumberList
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 use crate::svg::svg_number_list::SVGNumberList;
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumberList
@@ -24,6 +27,36 @@ pub(crate) struct SVGAnimatedNumberList {
 }
 
 impl Wrappable for SVGAnimatedNumberList {}
+
+/// A new SVGAnimatedNumberList that reflects `reflected_attribute` of `element`.
+fn create(vm: &Vm, element: CppElement, reflected_attribute: Utf16FlyString) -> Ref<SVGAnimatedNumberList> {
+    // On getting baseVal or animVal, an SVGNumberList object is returned that reflects the base value of the reflected
+    // attribute.
+    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
+    let base_val = SVGNumberList::create(vm, element.clone(), reflected_attribute.clone(), false);
+    let anim_val = SVGNumberList::create(vm, element, reflected_attribute, true);
+    allocate(vm, |_| SVGAnimatedNumberList { base_val, anim_val })
+}
+
+impl SVGAnimatedNumberList {
+    /// The SVGAnimatedNumberList of the reflecting IDL attribute of `this` that reflects `attribute`.
+    pub(crate) fn reflect(this: &DomNode, attribute: &'static str) -> Ref<Self> {
+        reflected_object(this, attribute, 0, Some(synchronize_cell), create)
+    }
+
+    /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
+    fn synchronize(&self, vm: &Vm) {
+        SVGNumberList::synchronize(&self.base_val, vm);
+        SVGNumberList::synchronize(&self.anim_val, vm);
+    }
+}
+
+/// Synchronizes the SVGAnimatedNumberList whose cell starts at `cell` with its reflected attribute.
+fn synchronize_cell(cell: NonNull<c_void>) {
+    // SAFETY: The element passes the cell of an SVGAnimatedNumberList that it keeps.
+    let animated_list = unsafe { cell_from_abi::<SVGAnimatedNumberList>(cell.as_ptr()) };
+    animated_list.synchronize(Vm::of_this_thread());
+}
 
 impl SVGAnimatedNumberList {
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumberList__baseVal
@@ -52,38 +85,12 @@ pub unsafe extern "C" fn web_rust_svg_animated_number_list_create(
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     let reflected_attribute = Utf16FlyString::from_utf16_string(&reflected_attribute);
-
-    // On getting baseVal or animVal, an SVGNumberList object is returned that reflects the base value of the reflected
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    let base_val = SVGNumberList::create(vm, element.clone(), reflected_attribute.clone(), false);
-    let anim_val = SVGNumberList::create(vm, element, reflected_attribute, true);
-    cell_into_abi(allocate(vm, |_| SVGAnimatedNumberList { base_val, anim_val }))
+    cell_into_abi(create(vm, element, reflected_attribute))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_svg_animated_number_list_synchronize(animated_list: &InterfaceCell) {
     let vm = animated_list.vm();
-    let animated_list = animated_list.implementation::<SVGAnimatedNumberList>();
-    SVGNumberList::synchronize(&animated_list.base_val, vm);
-    SVGNumberList::synchronize(&animated_list.anim_val, vm);
-}
-
-/// Calls `callback` with the value of each number of the baseVal of the SVGAnimatedNumberList, in order.
-///
-/// # Safety
-///
-/// `context` must be valid for `callback`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_number_list_for_each_base_val_value(
-    animated_list: &InterfaceCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, f32),
-) {
-    let base_val = animated_list.implementation::<SVGAnimatedNumberList>().base_val;
-    for number in base_val.items().iter() {
-        // SAFETY: The caller passes a context that is valid for the callback.
-        unsafe { callback(context, number.number()) };
-    }
+    animated_list.implementation::<SVGAnimatedNumberList>().synchronize(vm);
 }

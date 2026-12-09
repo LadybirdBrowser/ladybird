@@ -552,9 +552,7 @@ set(SOURCES
     SVG/SMILTimeContainer.cpp
     SVG/SVGAElement.cpp
     SVG/SVGAngle.cpp
-    SVG/SVGAnimatedBoolean.cpp
     SVG/SVGAnimatedEnumeration.cpp
-    SVG/SVGAnimatedInteger.cpp
     SVG/SVGAnimatedLength.cpp
     SVG/SVGAnimatedLengthList.cpp
     SVG/SVGAnimatedNumber.cpp
@@ -568,32 +566,10 @@ set(SOURCES
     SVG/SVGAnimationElement.cpp
     SVG/SVGCircleElement.cpp
     SVG/SVGClipPathElement.cpp
-    SVG/SVGComponentTransferFunctionElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGEllipseElement.cpp
-    SVG/SVGFEBlendElement.cpp
-    SVG/SVGFEColorMatrixElement.cpp
-    SVG/SVGFEComponentTransferElement.cpp
-    SVG/SVGFECompositeElement.cpp
-    SVG/SVGFEConvolveMatrixElement.cpp
-    SVG/SVGFEDiffuseLightingElement.cpp
-    SVG/SVGFEDisplacementMapElement.cpp
-    SVG/SVGFEDistantLightElement.cpp
-    SVG/SVGFEDropShadowElement.cpp
-    SVG/SVGFEFloodElement.cpp
-    SVG/SVGFEGaussianBlurElement.cpp
     SVG/SVGFEImageElement.cpp
-    SVG/SVGFEMergeElement.cpp
-    SVG/SVGFEMergeNodeElement.cpp
-    SVG/SVGFEMorphologyElement.cpp
-    SVG/SVGFEOffsetElement.cpp
-    SVG/SVGFEPointLightElement.cpp
-    SVG/SVGFESpecularLightingElement.cpp
-    SVG/SVGFESpotLightElement.cpp
-    SVG/SVGFETurbulenceElement.cpp
-    SVG/SVGFilterElement.cpp
-    SVG/SVGFilterPrimitiveStandardAttributes.cpp
     SVG/SVGFitToViewBox.cpp
     SVG/SVGForeignObjectElement.cpp
     SVG/SVGGeometryElement.cpp
@@ -851,10 +827,30 @@ sync_rust_crate_ffi_headers(
         MathML/MathMLMspaceElement.h
         SVG/SVGDefsElement.h
         SVG/SVGDescElement.h
+        SVG/SVGFEBlendElement.h
+        SVG/SVGFEColorMatrixElement.h
+        SVG/SVGFEComponentTransferElement.h
+        SVG/SVGFECompositeElement.h
+        SVG/SVGFEConvolveMatrixElement.h
+        SVG/SVGFEDiffuseLightingElement.h
+        SVG/SVGFEDisplacementMapElement.h
+        SVG/SVGFEDistantLightElement.h
+        SVG/SVGFEDropShadowElement.h
+        SVG/SVGFEFloodElement.h
         SVG/SVGFEFuncAElement.h
         SVG/SVGFEFuncBElement.h
         SVG/SVGFEFuncGElement.h
         SVG/SVGFEFuncRElement.h
+        SVG/SVGFEGaussianBlurElement.h
+        SVG/SVGFEMergeElement.h
+        SVG/SVGFEMergeNodeElement.h
+        SVG/SVGFEMorphologyElement.h
+        SVG/SVGFEOffsetElement.h
+        SVG/SVGFEPointLightElement.h
+        SVG/SVGFESpecularLightingElement.h
+        SVG/SVGFESpotLightElement.h
+        SVG/SVGFETurbulenceElement.h
+        SVG/SVGFilterElement.h
         SVG/SVGGElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h
