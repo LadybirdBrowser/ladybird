@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Noncopyable.h>
+#include <AK/kmalloc.h>
 #include <LibGC/Forward.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Forward.h>
@@ -20,6 +21,7 @@ enum class DocumentLoadEventDelayerReason {
 
 class DocumentLoadEventDelayer {
     AK_MAKE_NONCOPYABLE(DocumentLoadEventDelayer);
+    AK_ALLOC_WITH_KMALLOC;
 
 public:
     explicit DocumentLoadEventDelayer(Document&, DocumentLoadEventDelayerReason = DocumentLoadEventDelayerReason::Other);
