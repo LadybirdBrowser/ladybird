@@ -2517,8 +2517,7 @@ void restore_states_and_values(DOM::Document& document, Vector<RecordedOverride>
                 // 1. Convert override to an integer number of pixels, and set override to the legacy font size for the
                 //    result.
                 auto medium_font_size = medium_font_size_at(*node);
-                auto override_pixel_size = font_size_to_pixel_size(override.value.get<Utf16String>(), medium_font_size);
-                override.value = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(override_pixel_size.to_int(), medium_font_size.raw_value()));
+                override.value = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(move(override.value.get<Utf16String>()).into_raw(), medium_font_size.raw_value()));
 
                 // 2. Take the action for "fontSize", with value equal to override.
                 take_the_action_for_command(document, CommandNames::fontSize, override.value.get<Utf16String>());
@@ -3456,12 +3455,10 @@ bool values_are_loosely_equivalent(Utf16FlyString const& command, Optional<Utf16
         auto resolved_value_index = [&](Utf16View quantity) -> Optional<size_t> {
             if (!quantity.ends_with(u"px"sv))
                 return {};
-            auto pixel_size = font_size_to_pixel_size(quantity, medium_font_size).to_float();
-            for (size_t index = 0; index < 7; ++index) {
-                if (fabsf(font_size_to_pixel_size(Utf16String::number(index + 1), medium_font_size).to_float() - pixel_size) < 0.05f)
-                    return index;
-            }
-            return {};
+            auto index = DOM::RustFFI::rust_editing_legacy_font_size_index_of(Utf16String::from_utf16(quantity).into_raw(), medium_font_size.raw_value());
+            if (index < 0)
+                return {};
+            return static_cast<size_t>(index);
         };
         auto a_named_index = named_quantities.first_index_of(a.value());
         auto b_named_index = named_quantities.first_index_of(b.value());
@@ -3676,39 +3673,6 @@ CSSPixels medium_font_size_at(GC::Ref<DOM::Node> node)
             return 13;
     }
     return CSS::StyleComputer::default_user_font_size();
-}
-
-CSSPixels font_size_to_pixel_size(Utf16View const& font_size, CSSPixels medium_font_size)
-{
-    // If the font size ends in 'px', interpret the preceding as a number and return it.
-    if (font_size.ends_with(u"px"sv)) {
-        auto optional_number = font_size.substring_view(0, font_size.length_in_code_units() - 2).to_number<float>();
-        if (optional_number.has_value())
-            return CSSPixels::nearest_value_for(optional_number.value());
-    }
-
-    // Try to map the font size directly to a keyword (e.g. medium or x-large)
-    auto keyword = CSS::keyword_from_string(font_size);
-
-    // If that failed, try to interpret it as a legacy font size (e.g. 1 through 7)
-    if (!keyword.has_value()) {
-        u16 legacy_font_size = 0;
-        CSS::ComputedValuesFFI::FfiUtf16View view {
-            .latin1 = font_size.has_latin1_storage() ? font_size.latin1_span().data() : nullptr,
-            .utf16 = font_size.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(font_size.utf16_span().data()),
-            .length = font_size.length_in_code_units(),
-        };
-        if (CSS::ComputedValuesFFI::rust_parse_legacy_font_size(view, &legacy_font_size))
-            keyword = static_cast<CSS::Keyword>(legacy_font_size);
-    }
-
-    // If that also failed, give up
-    auto pixel_size = medium_font_size;
-    if (!keyword.has_value())
-        return pixel_size;
-
-    // Return scaled pixel size, or give up if the keyword is not an absolute-size
-    return CSSPixels::from_raw(CSS::ComputedValuesFFI::rust_absolute_size_font_mapping(to_underlying(keyword.value()), pixel_size.raw_value()));
 }
 
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM::RustFFI::EffectivelyContainedFilter filter, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)

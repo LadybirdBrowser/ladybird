@@ -818,11 +818,9 @@ Utf16String command_font_size_value(DOM::Document const& document)
     GC::Ptr<DOM::Node> first_formattable_node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable);
     GC::Ref<DOM::Node> node = first_formattable_node ? *first_formattable_node : *range->start_container();
     auto value = effective_command_value(node, CommandNames::fontSize);
-    auto medium_font_size = medium_font_size_at(node);
-    auto pixel_size = font_size_to_pixel_size(value.value_or({}), medium_font_size);
 
     // 3. Return the legacy font size for pixel size.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(pixel_size.to_int(), medium_font_size.raw_value()));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(value.value_or({}).into_raw(), medium_font_size_at(node).raw_value()));
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
