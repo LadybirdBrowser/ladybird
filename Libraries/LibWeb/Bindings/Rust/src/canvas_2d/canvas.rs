@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
+use libcompositing_rust::css_pixels::CssPixels;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libcompositing_rust::filter_bytes::filter_functions_graph;
 use libgfx_rust::IntSize;
@@ -84,26 +85,11 @@ unsafe extern "C" {
         color_space: ColorSpace,
     ) -> *mut c_void;
 
-    fn web_canvas_2d_check_usability_of_image(
+    fn web_canvas_2d_image_source_facts(
         source: *mut c_void,
         source_kind: CanvasImageSourceKind,
-        out_message: *mut usize,
-    ) -> u8;
-    fn web_canvas_2d_image_source_size(
-        source: *mut c_void,
-        source_kind: CanvasImageSourceKind,
-        default_width: i32,
-        default_height: i32,
-        out_width: *mut i32,
-        out_height: *mut i32,
+        out_facts: *mut ImageSourceFacts,
     );
-    fn web_canvas_2d_image_natural_size(
-        source: *mut c_void,
-        source_kind: CanvasImageSourceKind,
-        out_width: *mut i32,
-        out_height: *mut i32,
-    ) -> bool;
-    fn web_canvas_2d_image_is_not_origin_clean(source: *mut c_void, source_kind: CanvasImageSourceKind) -> bool;
     fn web_canvas_2d_image_source_canvas_id(
         source: *mut c_void,
         source_kind: CanvasImageSourceKind,
@@ -289,10 +275,65 @@ pub(crate) enum CanvasImageSourceKind {
     HTMLCanvasElement,
 }
 
-/// The values of the C++ enum `CanvasImageSourceUsability`, and an exception.
-const USABILITY_GOOD: u8 = 0;
-const USABILITY_BAD: u8 = 1;
-const USABILITY_INVALID_STATE: u8 = 2;
+/// What the checks and the sizing of an image source read of it, which `ImageSourceFacts` of
+/// Canvas2DContextBase.cpp mirrors.
+#[repr(C)]
+#[derive(Default)]
+struct ImageSourceFacts {
+    /// The natural dimensions and aspect ratio of the image of an image element, as raw CSSPixels.
+    has_natural_width: bool,
+    natural_width: i32,
+    has_natural_height: bool,
+    natural_height: i32,
+    has_natural_aspect_ratio: bool,
+    natural_aspect_ratio_numerator: i32,
+    natural_aspect_ratio_denominator: i32,
+    /// Whether an image element has image data.
+    has_image_data: bool,
+    /// Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
+    is_cors_cross_origin: bool,
+    /// Whether the bitmap of a canvas element is origin-clean.
+    origin_clean: bool,
+    /// The state of the current request of an img element, as the C++ enum ImageRequest::State has it.
+    current_request_state: u8,
+    /// The readyState of a video, as the C++ enum HTMLMediaElement::ReadyState has it.
+    ready_state: u8,
+    /// The width and the height of a video, or of a canvas element.
+    width: i32,
+    height: i32,
+    /// Whether a canvas element has an ImageBitmapRenderingContext with a valid output bitmap, which has the size of
+    /// the bitmap of the canvas.
+    has_valid_bitmap_renderer_output: bool,
+    bitmap_width: i32,
+    bitmap_height: i32,
+}
+
+/// The values of the C++ enum ImageRequest::State that the checks read.
+const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
+const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
+
+/// The values of the C++ enum HTMLMediaElement::ReadyState that the checks read.
+const READY_STATE_HAVE_NOTHING: u8 = 0;
+const READY_STATE_HAVE_METADATA: u8 = 1;
+
+impl ImageSourceFacts {
+    fn natural_width(&self) -> Option<i32> {
+        self.has_natural_width.then_some(self.natural_width)
+    }
+
+    fn natural_height(&self) -> Option<i32> {
+        self.has_natural_height.then_some(self.natural_height)
+    }
+
+    /// Whether an image element is usable: it has image data, and no natural dimension of zero. An image without a
+    /// natural width or height, such as an SVG image without an absolute width and height, is usable, as drawing it
+    /// uses its concrete object size instead.
+    fn image_is_usable(&self) -> bool {
+        self.has_image_data
+            && self.natural_width().is_none_or(|width| width > 0)
+            && self.natural_height().is_none_or(|height| height > 0)
+    }
+}
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#check-the-usability-of-the-image-argument
 pub(crate) enum Usability {
@@ -643,47 +684,122 @@ pub(crate) unsafe fn image_frame_from_pixels(
 
 // SAFETY (of every call below): The wrapper is live and of the interface that the kind names.
 impl CanvasImageSourceKind {
+    /// What the checks and the sizing of the image read of it.
+    fn facts(self, source: CppInterface) -> ImageSourceFacts {
+        let mut facts = ImageSourceFacts::default();
+        unsafe {
+            web_canvas_2d_image_source_facts(source.cell_ptr().as_ptr(), self, &raw mut facts);
+        }
+        facts
+    }
+
     /// https://html.spec.whatwg.org/multipage/canvas.html#check-the-usability-of-the-image-argument
     pub(crate) fn check_usability(self, source: CppInterface) -> Usability {
-        let mut message = 0;
-        let usability =
-            unsafe { web_canvas_2d_check_usability_of_image(source.cell_ptr().as_ptr(), self, &raw mut message) };
-        match usability {
-            USABILITY_GOOD => Usability::Good,
-            USABILITY_BAD => Usability::Bad,
-            // SAFETY: LibWeb hands over the message of the exception.
-            USABILITY_INVALID_STATE => Usability::InvalidState(unsafe { Utf16String::from_raw_owned(message) }),
-            unknown => unreachable!("LibWeb returned {unknown} for the usability of an image"),
+        let facts = self.facts(source);
+        // 1. Switch on image:
+        match self {
+            // HTMLOrSVGImageElement
+            Self::HTMLImageElement => {
+                // If image's current request's state is broken, then throw an "InvalidStateError" DOMException.
+                if facts.current_request_state == IMAGE_REQUEST_STATE_BROKEN {
+                    return Usability::InvalidState(Utf16String::from_ascii(b"Image element state is broken"));
+                }
+
+                // If image is not fully decodable, then return bad.
+                // If image has a natural width or natural height (or both) equal to zero, then return bad.
+                // NB: An image whose current request is not completely available is not fully decodable, even while
+                //     the request still holds image data.
+                if facts.current_request_state != IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE || !facts.image_is_usable() {
+                    return Usability::Bad;
+                }
+            }
+            Self::SVGImageElement => {
+                // FIXME: If image's current request's state is broken, then throw an "InvalidStateError" DOMException.
+
+                // If image is not fully decodable, then return bad.
+                // If image has a natural width or natural height (or both) equal to zero, then return bad.
+                if !facts.image_is_usable() {
+                    return Usability::Bad;
+                }
+            }
+            // HTMLVideoElement
+            Self::HTMLVideoElement => {
+                // If image's readyState attribute is either HAVE_NOTHING or HAVE_METADATA, then return bad.
+                if matches!(facts.ready_state, READY_STATE_HAVE_NOTHING | READY_STATE_HAVE_METADATA) {
+                    return Usability::Bad;
+                }
+            }
+            // HTMLCanvasElement
+            Self::HTMLCanvasElement => {
+                // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an
+                // "InvalidStateError" DOMException.
+                // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
+                let has_zero_dimension = if facts.has_valid_bitmap_renderer_output {
+                    facts.bitmap_width <= 0 || facts.bitmap_height <= 0
+                } else {
+                    facts.width == 0 || facts.height == 0
+                };
+                if has_zero_dimension {
+                    return Usability::InvalidState(Utf16String::from_ascii(b"Canvas width or height is zero"));
+                }
+            }
         }
+
+        // 2. Return good.
+        Usability::Good
     }
 
     /// The width and the height of the image, as the operations that do not take its size use them. An image without a
     /// natural size is sized against the default object size, the size of the canvas it is drawn into.
     pub(crate) fn size(self, source: CppInterface, default_object_size: IntSize) -> (i32, i32) {
-        let (mut width, mut height) = (0, 0);
-        unsafe {
-            web_canvas_2d_image_source_size(
-                source.cell_ptr().as_ptr(),
-                self,
-                default_object_size.width,
-                default_object_size.height,
-                &raw mut width,
-                &raw mut height,
-            );
+        let facts = self.facts(source);
+        match self {
+            // https://html.spec.whatwg.org/multipage/canvas.html#drawing-images
+            // If the image has no natural dimensions, then the concrete object size must be used instead, as
+            // determined using the CSS "Concrete Object Size Resolution" algorithm, with the specified size having
+            // neither a definite width nor height, nor any additional constraints, the object's natural properties
+            // being those of the image argument, and the default object size being the size of the output bitmap.
+            Self::HTMLImageElement | Self::SVGImageElement => libweb_rust::concrete_object_size_without_specified_size(
+                facts.natural_width(),
+                facts.natural_height(),
+                facts.has_natural_aspect_ratio.then_some((
+                    facts.natural_aspect_ratio_numerator,
+                    facts.natural_aspect_ratio_denominator,
+                )),
+                (default_object_size.width, default_object_size.height),
+            ),
+            // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
+            Self::HTMLCanvasElement if facts.has_valid_bitmap_renderer_output => {
+                (facts.bitmap_width, facts.bitmap_height)
+            }
+            Self::HTMLCanvasElement | Self::HTMLVideoElement => (facts.width, facts.height),
         }
-        (width, height)
     }
 
     /// The natural width and height of the media data of an image element, if it has both.
     pub(crate) fn natural_size(self, source: CppInterface) -> Option<(i32, i32)> {
-        let (mut width, mut height) = (0, 0);
-        unsafe { web_canvas_2d_image_natural_size(source.cell_ptr().as_ptr(), self, &raw mut width, &raw mut height) }
-            .then_some((width, height))
+        debug_assert!(matches!(self, Self::HTMLImageElement | Self::SVGImageElement));
+        let facts = self.facts(source);
+        // NB: The natural dimensions are raw CSSPixels, of which the pixels are the whole part.
+        let whole_pixels = |raw: i32| CssPixels::from_raw(raw).to_int();
+        Some((
+            whole_pixels(facts.natural_width()?),
+            whole_pixels(facts.natural_height()?),
+        ))
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
     pub(crate) fn is_not_origin_clean(self, source: CppInterface) -> bool {
-        unsafe { web_canvas_2d_image_is_not_origin_clean(source.cell_ptr().as_ptr(), self) }
+        let facts = self.facts(source);
+        // An object image is not origin-clean if, switching on image's type:
+        match self {
+            // HTMLOrSVGImageElement: image's current request's image data is CORS-cross-origin.
+            // NB: WebGL asks before it knows that the image has image data.
+            // HTMLVideoElement: image's media data is CORS-cross-origin.
+            Self::HTMLImageElement | Self::SVGImageElement | Self::HTMLVideoElement => facts.is_cors_cross_origin,
+            // HTMLCanvasElement: image's bitmap's origin-clean flag is false.
+            Self::HTMLCanvasElement => !facts.origin_clean,
+        }
     }
 
     /// The id of the canvas that a canvas or an OffscreenCanvas draws into, readied to be drawn, and whether a 2D
