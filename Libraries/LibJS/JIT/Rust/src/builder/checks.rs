@@ -78,40 +78,27 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             Instruction::ResolveThisBinding => self.build_resolve_this_binding(),
             Instruction::GetIterator {
-                dst_iterator_object,
-                dst_iterator_next,
-                dst_iterator_done,
                 iterable,
                 hint,
                 fast_array_mode_allowed,
                 ..
-            } => match self.try_build_get_iterator(
-                dst_iterator_object,
-                dst_iterator_next,
-                dst_iterator_done,
-                iterable,
-                hint,
-                fast_array_mode_allowed,
-            )? {
+            } => match self.try_build_get_iterator(iterable, hint, fast_array_mode_allowed)? {
                 Some(flow) => Ok(flow),
                 None => self.build_generic(instruction, info),
             },
             Instruction::IteratorNextUnpack {
-                dst_value,
                 iterator_object,
                 iterator_next,
                 iterator_done,
-            } => match self.try_build_iterator_next_unpack(dst_value, iterator_object, iterator_next, iterator_done)? {
-                Some(flow) => Ok(flow),
-                None => self.build_generic(instruction, info),
-            },
+                ..
+            } => self.build_iterator_next_unpack(iterator_object, iterator_next, iterator_done),
             Instruction::ObjectPropertyIteratorNext {
                 dst_value,
-                dst_done,
                 receiver,
                 keys,
                 cursor,
-            } => self.build_object_property_iterator_next(dst_value, dst_done, receiver, keys, cursor),
+                ..
+            } => self.build_object_property_iterator_next(dst_value, receiver, keys, cursor),
             Instruction::GetByValue { .. } => self.build_get_by_value(instruction, info),
             Instruction::PutByValue { .. } => self.build_put_by_value(instruction, info),
             Instruction::GetLength { .. } => self.build_get_length(instruction),
@@ -582,6 +569,21 @@ impl<'a> GraphBuilder<'a, '_> {
         self.release_node_list(inputs);
         self.release_node_list(slow_paths.inputs);
         phis.into_slice()
+    }
+
+    /// Writes the values joined after a successful instruction in its declared output order.
+    pub(super) fn write_joined_outputs(&mut self, values: &[NodeId]) -> Result<Flow, CompileFailure> {
+        let instruction = &self.function.instructions[self.function.instruction_index].instruction;
+        let mut values = values.iter();
+        let mut result = Ok(());
+        instruction.for_each_operand(|operand, role| {
+            if role.is_written() {
+                let value = *values.next().expect("each output has a joined value");
+                result = result.and_then(|()| self.write(operand, value));
+            }
+        });
+        assert!(values.next().is_none(), "each joined value has an output");
+        result.map(|()| Flow::Continue)
     }
 
     /// The block running the slow path of `slow_paths`, which every cold

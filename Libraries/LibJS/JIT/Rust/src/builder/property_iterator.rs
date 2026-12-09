@@ -26,7 +26,6 @@ impl GraphBuilder<'_, '_> {
     pub(super) fn build_object_property_iterator_next(
         &mut self,
         dst_value: Operand,
-        dst_done: Operand,
         receiver: Operand,
         keys: Operand,
         cursor: Operand,
@@ -76,9 +75,6 @@ impl GraphBuilder<'_, '_> {
         let new_cursor = self.add_phi(&[next, cursor_value]);
 
         let outputs = self.join_paths(slow_paths, &[value, is_done, new_cursor], |_, _| {});
-        self.write(dst_value, outputs[0])?;
-        self.write(dst_done, outputs[1])?;
-        self.write(cursor, outputs[2])?;
-        Ok(Flow::Continue)
+        self.write_joined_outputs(outputs)
     }
 }
