@@ -325,6 +325,36 @@ if (LADYBIRD_ENABLE_LTO)
     else()
         message(WARNING "Not enabling IPO as it is not supported: ${output}")
     endif()
+
+    set(rust_linker_plugin_lto FALSE)
+    if (IPO_AVAILABLE AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)
+        include("${CMAKE_CURRENT_LIST_DIR}/vcpkg/base-triplets/vendorless-clang-target.cmake")
+        ladybird_vendorless_clang_target_option("${CMAKE_CXX_COMPILER}" vendorless_target_option)
+        if (vendorless_target_option AND NOT CMAKE_CXX_COMPILER_TARGET AND NOT CMAKE_CROSSCOMPILING)
+            add_cxx_compile_options(${vendorless_target_option})
+            add_cxx_link_options(${vendorless_target_option})
+        endif()
+
+        # The linker of Apple rejects the bitcode of rustc, so this leaves out its Clang.
+        if (NOT CMAKE_CROSSCOMPILING)
+            include(rust_toolchain)
+            rust_check_linker_plugin_lto(rust_linker_plugin_lto reason)
+            if (NOT rust_linker_plugin_lto)
+                message(WARNING "Not optimizing Rust code at link time: ${reason}")
+            endif()
+
+            # The answer changes with the Rust toolchain.
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust-toolchain.toml")
+        endif()
+        if (rust_linker_plugin_lto)
+            set(RUSTC_TARGET_LTO_FLAGS -Clinker-plugin-lto)
+
+            # DWARF 5 lists the name of a compile unit among its source files, and flatpak-builder fails on the names
+            # that rustc gives its compile units. rustc writes DWARF 4, which the linker only keeps to if Clang does.
+            add_cxx_compile_options(-fdebug-default-version=4)
+        endif()
+    endif()
+    message(STATUS "Link-time optimization of Rust code with the C++ code: ${rust_linker_plugin_lto}")
 endif()
 
 if (ENABLE_LAGOM_COVERAGE_COLLECTION)
