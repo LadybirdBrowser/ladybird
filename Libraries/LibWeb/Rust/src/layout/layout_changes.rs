@@ -704,24 +704,20 @@ pub extern "C" fn render_state_set_identity_in_focused_text_control(host: &Docum
     queue(host, LayoutChange::SetIdentityInFocusedTextControl { node, value });
 }
 
-/// Publishes what the SVG element `element` names parses to. A `<polyline>` or `<polygon>` passes its `points` list
-/// beside the facts, and a text positioning element passes its length lists.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_svg_attribute_facts(
+/// Publishes what the attributes of the SVG element `element` parse to, with the points of a `<polyline>` or
+/// `<polygon>` and the length lists of a text positioning element beside them.
+pub(crate) fn set_svg_attribute_facts(
     host: &DocumentHost,
-    element: u32,
+    element: StyleNodeID,
     facts: FfiSvgAttributeFacts,
-    points: ak::Span<'_, FfiFloatPoint>,
-    text_positions: ak::Span<'_, FfiSvgTextPosition>,
+    points: Box<[FfiFloatPoint]>,
+    text_positions: Box<[FfiSvgTextPosition]>,
 ) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
     let change = LayoutChange::SvgAttributeFacts {
         element,
         facts: Box::new(facts),
-        points: points.as_slice().into(),
-        text_positions: text_positions.as_slice().into(),
+        points,
+        text_positions,
     };
     queue(host, change);
 }

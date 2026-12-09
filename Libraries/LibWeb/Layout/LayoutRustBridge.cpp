@@ -40,17 +40,10 @@
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
-#include <LibWeb/SVG/SVGCircleElement.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
-#include <LibWeb/SVG/SVGEllipseElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
-#include <LibWeb/SVG/SVGLineElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
-#include <LibWeb/SVG/SVGPathElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGPolygonElement.h>
-#include <LibWeb/SVG/SVGPolylineElement.h>
-#include <LibWeb/SVG/SVGRectElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGTextElement.h>
 #include <LibWeb/SVG/SVGTextPathElement.h>
@@ -250,46 +243,6 @@ bool svg_style_references_differ(DOM::Element const& element, CSS::InstalledStyl
     return false;
 }
 
-RustFFI::FfiSvgAttributeFacts svg_geometry_facts(DOM::Element const& element)
-{
-    RustFFI::FfiSvgAttributeFacts facts {};
-    if (is<SVG::SVGPathElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_PATH;
-    else if (is<SVG::SVGRectElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_RECT;
-    else if (is<SVG::SVGCircleElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_CIRCLE;
-    else if (is<SVG::SVGEllipseElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_ELLIPSE;
-    else if (is<SVG::SVGPolylineElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_POLYLINE;
-    else if (is<SVG::SVGPolygonElement>(element))
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_POLYGON;
-    else if (auto const* line_element = as_if<SVG::SVGLineElement>(element)) {
-        facts.geometry_kind = RustFFI::SVG_GEOMETRY_KIND_LINE;
-        facts.line_x1 = to_ffi_number_percentage(line_element->x1_value());
-        facts.line_y1 = to_ffi_number_percentage(line_element->y1_value());
-        facts.line_x2 = to_ffi_number_percentage(line_element->x2_value());
-        facts.line_y2 = to_ffi_number_percentage(line_element->y2_value());
-    }
-    if (auto const* geometry_element = as_if<SVG::SVGGeometryElement>(element)) {
-        if (auto path_length = geometry_element->author_path_length(); path_length.has_value()) {
-            facts.has_path_length = true;
-            facts.path_length = *path_length;
-        }
-    }
-    return facts;
-}
-
-ReadonlySpan<Gfx::FloatPoint> svg_shape_points(DOM::Element const& element)
-{
-    if (auto const* polygon = as_if<SVG::SVGPolygonElement>(element))
-        return polygon->points();
-    if (auto const* polyline = as_if<SVG::SVGPolylineElement>(element))
-        return polyline->points();
-    return {};
-}
-
 // The SVG attributes an element parses, as the layout stage reads them.
 static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom_node)
 {
@@ -334,8 +287,6 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         pattern_width = pattern_element->pattern_width();
         pattern_height = pattern_element->pattern_height();
     }
-
-    auto geometry = svg_geometry_facts(dom_node);
 
     SVG::SVGTextContentElement::ParsedTextLength text_length;
     if (auto const* text_positioning_element = as_if<SVG::SVGTextPositioningElement>(dom_node)) {
@@ -394,13 +345,14 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .mask_y = to_ffi_number_percentage(mask_y),
         .mask_width = to_ffi_number_percentage(mask_width),
         .mask_height = to_ffi_number_percentage(mask_height),
-        .geometry_kind = geometry.geometry_kind,
-        .line_x1 = geometry.line_x1,
-        .line_y1 = geometry.line_y1,
-        .line_x2 = geometry.line_x2,
-        .line_y2 = geometry.line_y2,
-        .has_path_length = geometry.has_path_length,
-        .path_length = geometry.path_length,
+        // NB: rust_svg_publish_attribute_facts() writes the geometry of a shape element.
+        .geometry_kind = 0,
+        .line_x1 = {},
+        .line_y1 = {},
+        .line_x2 = {},
+        .line_y2 = {},
+        .has_path_length = false,
+        .path_length = 0,
         .text_length = to_ffi_svg_length_value(text_length.text_length),
         .text_length_adjusts_glyphs = text_length.adjusts_glyphs,
         .reference_fragment_atom = reference_fragment.value(),
@@ -507,7 +459,6 @@ void publish_table_spans(DOM::Element const& element)
 void publish_svg_attribute_facts(DOM::Element& element)
 {
     VERIFY(element.style_node_id() != 0);
-    auto points = svg_shape_points(element);
     Vector<RustFFI::FfiSvgTextPosition> text_positions;
     if (auto const* text_element = as_if<SVG::SVGTextPositioningElement>(element)) {
         auto positioning = text_element->parsed_text_positioning();
@@ -525,13 +476,8 @@ void publish_svg_attribute_facts(DOM::Element& element)
             });
         }
     }
-    static_assert(sizeof(Gfx::FloatPoint) == sizeof(RustFFI::FfiFloatPoint));
-    RustFFI::render_state_set_svg_attribute_facts(
-        element.document().layout_node_arena().host(),
-        element.style_node_id().value(),
-        build_svg_attribute_facts(element),
-        ReadonlySpan<RustFFI::FfiFloatPoint> { reinterpret_cast<RustFFI::FfiFloatPoint const*>(points.data()), points.size() },
-        text_positions.span());
+    auto facts = build_svg_attribute_facts(element);
+    RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element, &facts, text_positions.span());
 }
 
 // Republished on its own when an element's style record is replaced: the presentation attributes it sits beside are

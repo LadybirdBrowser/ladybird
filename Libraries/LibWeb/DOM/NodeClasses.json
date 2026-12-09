@@ -147,10 +147,10 @@
                         "SVG::SVGGeometryElement": {
                             "SVG::SVGCircleElement": "shell",
                             "SVG::SVGEllipseElement": "shell",
-                            "SVG::SVGLineElement": {},
+                            "SVG::SVGLineElement": "shell",
                             "SVG::SVGPathElement": "shell",
-                            "SVG::SVGPolygonElement": {},
-                            "SVG::SVGPolylineElement": {},
+                            "SVG::SVGPolygonElement": "shell",
+                            "SVG::SVGPolylineElement": "shell",
                             "SVG::SVGRectElement": "shell"
                         },
                         "SVG::SVGImageElement": {},

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="200">
+    <polygon id="polygon" points="0,0 10,0 10,10"></polygon>
+    <line id="line" x1="0" y1="0" x2="10" y2="0" style="stroke: black; stroke-width: 2; stroke-dasharray: 5 5"></line>
+</svg>
+<script>
+    test(() => {
+        const polygon = document.getElementById("polygon");
+        const points = polygon.points;
+        println(`points is the same object: ${polygon.points === points}`);
+        println(`length before: ${polygon.getTotalLength()}, ${points.numberOfItems} points`);
+        polygon.setAttribute("points", "0,0 20,0 20,20");
+        println(`length after: ${polygon.getTotalLength()}, ${points.numberOfItems} points`);
+        println(`point 1 after: ${points.getItem(1).x},${points.getItem(1).y}`);
+
+        const line = document.getElementById("line");
+        line.setAttribute("x2", "50%");
+        println(`line length with a percentage: ${line.getTotalLength()}`);
+        line.setAttribute("x2", "20");
+        // NB: The dashes cover 0-5 and 10-15 of the 20 units, unless pathLength stretches them.
+        println(`in stroke at 7 without pathLength: ${line.isPointInStroke({ x: 7, y: 0 })}`);
+        line.setAttribute("pathLength", "40");
+        println(`in stroke at 7 with pathLength 40: ${line.isPointInStroke({ x: 7, y: 0 })}`);
+        line.setAttribute("pathLength", "0");
+        println(`in stroke at 7 with pathLength 0: ${line.isPointInStroke({ x: 7, y: 0 })}`);
+    });
+</script>

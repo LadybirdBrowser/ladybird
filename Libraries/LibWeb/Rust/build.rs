@@ -4174,6 +4174,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .rename
         .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
+    // A shape element whose geometry the DOM measures crosses as the cell C++ allocates it.
+    layout_config.includes.push("LibGC/Ptr.h".to_string());
+    layout_config.export.exclude.push("NodeRef".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("NodeRef".to_string(), "GC::Ref<Web::DOM::Node>".to_string());
     // The line content of a text geometry source is opaque to C++, which holds it by pointer.
     layout_config
         .after_includes
@@ -4228,6 +4235,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/painting/recorded_scrolling.rs"),
             manifest_dir.join("src/painting/rasterize.rs"),
             manifest_dir.join("src/svg/filter.rs"),
+            manifest_dir.join("src/svg/geometry.rs"),
         ],
         &out_dir,
         Path::new("Layout/LayoutRustFFI.h"),

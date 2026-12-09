@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/SVG/AttributeNames.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGGeometryElement.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
@@ -26,11 +25,6 @@ namespace Web::SVG {
 SVGGeometryElement::SVGGeometryElement(DOM::RustMadePrefix prefix)
     : SVGGraphicsElement(prefix)
 {
-}
-
-void SVGGeometryElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
 }
 
 // The style of an element outside the document, where no rule reaches it: the style engine cascades its own
@@ -99,8 +93,8 @@ bool SVGGeometryElement::with_computed_values(Function<void(CSSPixelSize viewpor
     return true;
 }
 
-// The shape element whose geometry `measure` measures, with what the element parses and the given computed values,
-// which Rust builds the geometry from with the same shape builders layout uses.
+// The shape element whose geometry `measure` measures, with the given computed values, which Rust builds the geometry
+// from, along with what the element's attributes give it, with the same shape builders layout uses.
 template<typename Measure>
 static auto measure_geometry(SVGGeometryElement const& element, CSSPixelSize viewport_size, CSS::ComputedValues const& computed_values, Measure measure)
 {
@@ -109,13 +103,9 @@ static auto measure_geometry(SVGGeometryElement const& element, CSSPixelSize vie
     for (size_t index = 0; index < payloads.size(); ++index)
         payloads[index] = computed_values.style_group_payload(static_cast<CSS::StyleGroupIndex>(index));
     CSS::StyleRecordGroupsOverPayloads groups { payloads, computed_values.inherited_set_values(), computed_values.reset_bits() };
-    auto points = Layout::svg_shape_points(element);
-    static_assert(sizeof(Gfx::FloatPoint) == sizeof(Layout::RustFFI::FfiFloatPoint));
     Layout::RustFFI::FfiSvgGeometryElementShape shape {
-        .geometry = Layout::svg_geometry_facts(element),
+        .element = const_cast<SVGGeometryElement&>(element),
         .style = &groups,
-        .points = reinterpret_cast<Layout::RustFFI::FfiFloatPoint const*>(points.data()),
-        .point_count = points.size(),
         .viewport_size = viewport_size,
     };
     return measure(shape);
@@ -187,16 +177,8 @@ WebIDL::ExceptionOr<bool> SVGGeometryElement::is_point_in_stroke(Bindings::DOMPo
     bool is_point_in_stroke = false;
     auto has_geometry = with_computed_values([&](CSSPixelSize viewport_size, CSS::ComputedValues const& computed_values) {
         is_point_in_stroke = measure_geometry(*this, viewport_size, computed_values, [&](auto const& shape) {
-            // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
-            // The user agent will scale all distance-along-a-path computations by the ratio of ‘pathLength’ to the
-            // user agent's own computed value for total path length.
-            // A value of zero is valid and must be treated as a scaling factor of infinity.
-            float dash_scale = 1;
-            if (auto path_length = author_path_length(); path_length.has_value() && *path_length == 0)
-                dash_scale = AK::Infinity<float>;
-            else if (path_length.has_value() && *path_length > 0)
-                dash_scale = Layout::RustFFI::svg_geometry_element_total_length(&shape) / *path_length;
-            return Layout::RustFFI::svg_geometry_element_stroke_contains(&shape, dash_scale, host_scale, static_cast<float>(point.x), static_cast<float>(point.y));
+            // NB: svg_geometry_element_stroke_contains() scales the dashes by the element's pathLength.
+            return Layout::RustFFI::svg_geometry_element_stroke_contains(&shape, host_scale, static_cast<float>(point.x), static_cast<float>(point.y));
         });
     });
     if (!has_geometry)
@@ -249,14 +231,10 @@ void SVGGeometryElement::attribute_changed(Utf16FlyString const& name, Optional<
 {
     Base::attribute_changed(name, old_value, value, namespace_);
 
-    // The pathLength scales the dashes of the stroke, which layout reads with the element's geometry.
-    if (name == AttributeNames::pathLength && !namespace_.has_value() && old_value != value)
+    // The pathLength scales the dashes of the stroke, which layout reads with the element's geometry, which the
+    // endpoints of a line and the points of a polyline or polygon also give.
+    if (name.is_one_of(AttributeNames::pathLength, AttributeNames::x1, AttributeNames::y1, AttributeNames::x2, AttributeNames::y2, AttributeNames::points) && !namespace_.has_value() && old_value != value)
         set_needs_layout_update(DOM::SetNeedsLayoutReason::StyleChange);
-}
-
-Optional<float> SVGGeometryElement::author_path_length() const
-{
-    return parse_number(get_attribute_value(AttributeNames::pathLength));
 }
 
 }

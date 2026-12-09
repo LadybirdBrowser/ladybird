@@ -1,0 +1,138 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The geometry that the attributes of the SVG shape elements give them, which layout draws and the SVGGeometryElement
+//! methods measure: which shape an element draws, the endpoints of a `<line>`, the points of a `<polyline>` or
+//! `<polygon>`, and the `pathLength` of any of them. Every other shape's geometry is computed style.
+//! https://svgwg.org/svg2-draft/shapes.html
+
+use crate::dom::element::Element;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::layout::layout_changes::set_svg_attribute_facts;
+use crate::layout::svg_formatting_context::{
+    FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgNumberPercentage, FfiSvgTextPosition, SVG_GEOMETRY_KIND_CIRCLE,
+    SVG_GEOMETRY_KIND_ELLIPSE, SVG_GEOMETRY_KIND_LINE, SVG_GEOMETRY_KIND_NONE, SVG_GEOMETRY_KIND_PATH,
+    SVG_GEOMETRY_KIND_POLYGON, SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT,
+};
+use crate::render_state::DocumentHost;
+use crate::svg::attribute_parser::{parse_svg_number, parse_svg_number_percentage, parse_svg_points};
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The value of the coordinate attribute of `element` in no namespace whose local name is `name`, as a number or a
+/// percentage, or zero where it is not present or invalid.
+fn coordinate_attribute(element: Element<'_>, name: &str) -> FfiSvgNumberPercentage {
+    let Some((value, is_percentage)) =
+        attribute_in_no_namespace(element, name).and_then(|value| parse_svg_number_percentage(value.units()))
+    else {
+        return FfiSvgNumberPercentage::default();
+    };
+    FfiSvgNumberPercentage {
+        value: if is_percentage { value / 100.0 } else { value },
+        is_percentage,
+    }
+}
+
+/// Writes the shape `element` draws, the endpoints of a `<line>` and the `pathLength` of a geometry element into
+/// `facts`.
+pub(crate) fn write_geometry_facts(element: Element<'_>, facts: &mut FfiSvgAttributeFacts) {
+    let class_id = element.node().class_id();
+    facts.geometry_kind = match class_id {
+        NodeClassId::SVGPathElement => SVG_GEOMETRY_KIND_PATH,
+        NodeClassId::SVGRectElement => SVG_GEOMETRY_KIND_RECT,
+        NodeClassId::SVGCircleElement => SVG_GEOMETRY_KIND_CIRCLE,
+        NodeClassId::SVGEllipseElement => SVG_GEOMETRY_KIND_ELLIPSE,
+        NodeClassId::SVGLineElement => SVG_GEOMETRY_KIND_LINE,
+        NodeClassId::SVGPolylineElement => SVG_GEOMETRY_KIND_POLYLINE,
+        NodeClassId::SVGPolygonElement => SVG_GEOMETRY_KIND_POLYGON,
+        _ => SVG_GEOMETRY_KIND_NONE,
+    };
+    if facts.geometry_kind == SVG_GEOMETRY_KIND_NONE {
+        return;
+    }
+    if facts.geometry_kind == SVG_GEOMETRY_KIND_LINE {
+        // https://svgwg.org/svg2-draft/shapes.html#LineElement
+        facts.line_x1 = coordinate_attribute(element, "x1");
+        facts.line_y1 = coordinate_attribute(element, "y1");
+        facts.line_x2 = coordinate_attribute(element, "x2");
+        facts.line_y2 = coordinate_attribute(element, "y2");
+    }
+    // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
+    if let Some(path_length) =
+        attribute_in_no_namespace(element, "pathLength").and_then(|value| parse_svg_number(value.units()))
+    {
+        facts.has_path_length = true;
+        facts.path_length = path_length;
+    }
+}
+
+/// The points of the `points` attribute of a `<polyline>` or `<polygon>` `element`, or none for any other element.
+/// https://svgwg.org/svg2-draft/shapes.html#PolylineElementPointsAttribute
+pub(crate) fn shape_points(element: Element<'_>) -> Box<[FfiFloatPoint]> {
+    let class_id = element.node().class_id();
+    if class_id != NodeClassId::SVGPolylineElement && class_id != NodeClassId::SVGPolygonElement {
+        return Box::default();
+    }
+    let Some(value) = attribute_in_no_namespace(element, "points") else {
+        return Box::default();
+    };
+    parse_svg_points(value.units())
+        .into_iter()
+        .map(|[x, y]| FfiFloatPoint { x, y })
+        .collect()
+}
+
+/// What the attributes of the shape element `element` give its geometry, and its points.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[FfiFloatPoint]>) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    let element = element.read(&main_thread).as_element().expect("a shape is an element");
+    let mut facts = FfiSvgAttributeFacts::default();
+    write_geometry_facts(element, &mut facts);
+    (facts, shape_points(element))
+}
+
+/// Publishes what the attributes of the SVG element `element` parse to: `facts`, which C++ parsed, with the geometry
+/// that this module reads off the element written into it, and `text_positions`, the length lists of a text
+/// positioning element.
+///
+/// # Safety
+///
+/// `host` must be the host of the element's document, the element must be live and have a style node, and the call
+/// must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
+    host: &DocumentHost,
+    element: &NodeCell,
+    facts: &FfiSvgAttributeFacts,
+    text_positions: ak::Span<'_, FfiSvgTextPosition>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let node = unsafe { NodeRef::from_cell(element, &main_thread) }.read(&main_thread);
+    let style_node = node
+        .core()
+        .style_node_id()
+        .expect("a published SVG element has a style node");
+    let element = node.as_element().expect("an SVG element is an element");
+    let mut facts = *facts;
+    write_geometry_facts(element, &mut facts);
+    set_svg_attribute_facts(
+        host,
+        style_node,
+        facts,
+        shape_points(element),
+        text_positions.as_slice().into(),
+    );
+}
