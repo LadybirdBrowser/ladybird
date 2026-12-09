@@ -2221,66 +2221,6 @@ bool Element::serializes_as_void() const
         && (is_void_element() || local_name().is_one_of(HTML::TagNames::basefont, HTML::TagNames::bgsound, HTML::TagNames::frame, HTML::TagNames::keygen));
 }
 
-static void translate_client_rects(CSSPixelRect& rect, CSSPixelPoint delta)
-{
-    rect.translate_by(delta);
-}
-
-static void translate_client_rects(Vector<CSSPixelRect>& rects, CSSPixelPoint delta)
-{
-    for (auto& rect : rects)
-        rect.translate_by(delta);
-}
-
-template<typename QueryResult>
-static QueryResult query_client_rects_after_layout_update(Element const& element, auto&& query)
-{
-    auto& document = element.document();
-    if (!document.navigable())
-        return QueryResult {};
-
-    // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    Layout::ForcedReadScope read { document };
-    // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no visual
-    //     context.
-    CSSPixelPoint viewport_scroll_offset_to_take_off;
-    if (auto const* layout_node = const_cast<Document&>(document).box_whose_committed_rect_answers_read(element, read, viewport_scroll_offset_to_take_off)) {
-        auto result = query(*layout_node, Layout::RustFFI::FfiViewportMapping {});
-        if (!viewport_scroll_offset_to_take_off.is_zero())
-            translate_client_rects(result, -viewport_scroll_offset_to_take_off);
-        return result;
-    }
-
-    // 1. If the element on which it was invoked does not have an associated layout box return an empty DOMRectList
-    //    object and stop this algorithm.
-    // INTEROP: For a table, the spec lists the table box and its caption boxes separately. Chrome reports the table
-    //          wrapper box, which is their union.
-    auto const* layout_node = element.principal_layout_node(read);
-    if (!layout_node)
-        return QueryResult {};
-
-    if (document.can_compute_client_rects_without_accumulated_visual_contexts_update(*layout_node))
-        return query(*layout_node, Layout::RustFFI::FfiViewportMapping {});
-    return query(*layout_node, Painting::viewport_mapping(document));
-}
-
-// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-CSSPixelRect Element::get_bounding_client_rect() const
-{
-    // 1. Let list be the result of invoking getClientRects() on element.
-    return query_client_rects_after_layout_update<CSSPixelRect>(*this, [](Layout::Node const& layout_node, auto const& viewport_mapping) {
-        return Painting::bounding_client_rect(layout_node, viewport_mapping);
-    });
-}
-
-// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
-Vector<CSSPixelRect> Element::get_client_rects() const
-{
-    return query_client_rects_after_layout_update<Vector<CSSPixelRect>>(*this, [](Layout::Node const& layout_node, auto const& viewport_mapping) {
-        return Painting::client_rects(layout_node, viewport_mapping);
-    });
-}
-
 CSSPixelRect Element::bounding_client_rect_assuming_layout_clean() const
 {
     Layout::ForcedReadScope read { document() };
@@ -3143,7 +3083,22 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::IsPotentiallyScrollable:
         facts->is_potentially_scrollable = element.is_potentially_scrollable();
         break;
+    case RustFFI::GeometryRead::ClientRects: {
+        if (!document.navigable())
+            break;
+        // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no
+        //     visual context.
+        CSSPixelPoint viewport_scroll_offset_to_take_off;
+        if (auto const* layout_node = document.box_whose_committed_rect_answers_read(element, begun_read, viewport_scroll_offset_to_take_off)) {
+            facts->committed_box = Layout::Node::slot_id(layout_node).index;
+            facts->committed_rect_scroll_offset_x = viewport_scroll_offset_to_take_off.x().raw_value();
+            facts->committed_rect_scroll_offset_y = viewport_scroll_offset_to_take_off.y().raw_value();
+        }
+        break;
     }
+    }
+    facts->has_navigable = document.navigable() != nullptr;
+    facts->has_layout_root = document.has_layout_box();
     facts->is_active = document.is_active();
     facts->is_rendered = document.has_committed_viewport_box();
     facts->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
@@ -3573,7 +3528,9 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     auto get_target_bounding_border_box = [](ScrollIntoViewTarget current_target) {
         return current_target.visit(
             [](Element* element) {
-                return element->get_bounding_client_rect();
+                CSSPixelRect rect;
+                RustFFI::rust_dom_element_bounding_client_rect(element, &rect);
+                return rect;
             },
             [](Range* range) {
                 // AD-HOC: A range is scrolled to by its beginning, as text-fragment and find-in-page scrolling show a

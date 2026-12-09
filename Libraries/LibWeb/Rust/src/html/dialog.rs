@@ -825,7 +825,7 @@ fn nearest_clicked_dialog(
     if target.class_id() == NodeClassId::HTMLDialogElement
         && has_open_attribute(main_thread, target)
         && is_modal(target)
-        && !hooks::bounding_client_rect_contains(main_thread, target, client_x, client_y)
+        && !crate::dom::cssom_view::bounding_client_rect_contains(main_thread, target, client_x, client_y)
     {
         return None;
     }

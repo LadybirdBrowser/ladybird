@@ -171,7 +171,8 @@ static CSSPixelPoint get_parent_offset(HTML::BrowsingContext const& browsing_con
             return offset;
 
         // 6. Let containerRect be the result of calling getBoundingClientRect() of containerElement.
-        auto container_rect = container_element->get_bounding_client_rect();
+        CSSPixelRect container_rect;
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(container_element.ptr(), &container_rect);
 
         CSSPixels border_left_width = 0;
         CSSPixels border_top_width = 0;

@@ -37,26 +37,6 @@ fn read_rows<R>(host: &DocumentHost, read: impl FnOnce(&PaintSource<'_>) -> R) -
     host.read_rows(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY), false, read)
 }
 
-/// # Safety
-///
-/// The callback must be sound to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_client_rects(
-    host: &DocumentHost,
-    layout_node: NodeSlotId,
-    viewport_mapping: FfiViewportMapping<'_>,
-    context: *mut c_void,
-    push_rect: unsafe extern "C" fn(*mut c_void, FfiCssPixelRect),
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    read_rows(host, |arena| {
-        crate::painting::client_rects::for_each_client_rect(arena, layout_node, &viewport_mapping.mapping(), |rect| {
-            // SAFETY: The consumer copies the plain-data rect synchronously.
-            unsafe { push_rect(context, rect.into()) };
-        });
-    });
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_script_bounding_client_rect(
     host: &DocumentHost,

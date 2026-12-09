@@ -915,7 +915,8 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
                 auto viewport_rect = get_the_origin_rectangle(document, "viewport"sv);
 
                 // 7. Let element rect be get the bounding box for element.
-                auto element_rect = element->get_bounding_client_rect();
+                CSSPixelRect element_rect;
+                DOM::RustFFI::rust_dom_element_bounding_client_rect(element, &element_rect);
 
                 // 8. Let clip rect be a DOMRectReadOnly with x coordinate element rect["x"] + viewport rect["x"], y
                 //    coordinate element rect["y"] + viewport rect["y"], width element rect["width"], and height element

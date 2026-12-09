@@ -399,10 +399,9 @@ Vector<Gfx::DoubleRect> Range::client_rects()
             // 1. For each element selected by the range, whose parent is not selected by the range, include the border
             // areas returned by invoking getClientRects() on the element.
             if (contains_node(*node) && (!node->parent() || !contains_node(*node->parent()))) {
-                auto const& element = static_cast<DOM::Element const&>(*node);
-                auto const element_rects = element.get_client_rects();
-                for (auto& rect : element_rects)
-                    rects.append(rect.to_type<double>());
+                RustFFI::rust_dom_element_client_rects(node.ptr(), &rects, [](void* rects, CSSPixelRect rect) {
+                    static_cast<Vector<Gfx::DoubleRect>*>(rects)->append(rect.to_type<double>());
+                });
             }
         } else if (node_type == NodeType::TEXT_NODE) {
             // 2. For each Text node selected or partially selected by the range (including when the boundary-points

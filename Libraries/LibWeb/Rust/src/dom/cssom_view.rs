@@ -16,9 +16,10 @@ use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::layout::FfiCssPixelRect;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
-use crate::painting::viewport_mapping::{ResolvedViewportMapping, resolved_viewport_mapping};
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping, resolved_viewport_mapping};
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
@@ -553,4 +554,155 @@ pub unsafe fn html_element_offset_parent(element: &NodeCell) -> Option<&NodeCell
 pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
     // SAFETY: Guaranteed by the caller.
     unsafe { element_layout_metric(element, metric) }
+}
+
+/// Answers `query` of the boxes of `element` that getClientRects() reads, with the mapping of the viewport it reads them
+/// through and the scroll offset of the viewport to move the rects it answers back by, or `R::default()` for an
+/// element without a box or outside a navigable.
+fn query_client_rects<R: Default>(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    query: impl FnOnce(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
+) -> R {
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::ClientRects);
+    if !facts.has_navigable {
+        return R::default();
+    }
+    let Some(host) = host_of(main_thread, element) else {
+        return R::default();
+    };
+    if let Some(slot) = committed_box(&facts) {
+        let take_off = CssPixelPoint::new(
+            CssPixels::from_raw(facts.committed_rect_scroll_offset_x),
+            CssPixels::from_raw(facts.committed_rect_scroll_offset_y),
+        );
+        return host.read_rows(forced_read(), false, |rows| {
+            query(rows, slot, &ViewportMapping::default(), take_off)
+        });
+    }
+
+    // 1. If the element on which it was invoked does not have an associated layout box return an empty DOMRectList
+    //    object and stop this algorithm.
+    // INTEROP: For a table, the spec lists the table box and its caption boxes separately. Chrome reports the table
+    //          wrapper box, which is their union.
+    let Some(element_box) = layout_node(main_thread, host, element) else {
+        return R::default();
+    };
+    let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
+    let visual_contexts_need_update =
+        facts.has_layout_root && host.paint_preparation().visual_contexts_need_update.get();
+    let (principal, needs_no_visual_context_update) = host.read_rows(forced_read(), false, |rows| {
+        let principal = principal_box(rows, element_box);
+        let needs_no_visual_context_update = visual_contexts_need_update
+            && client_rects::can_compute_client_rects_without_visual_context_update(
+                rows,
+                principal,
+                viewport_scroll_offset_is_zero,
+            );
+        (principal, needs_no_visual_context_update)
+    });
+    let viewport_mapping = if needs_no_visual_context_update || !facts.is_rendered {
+        ResolvedViewportMapping::unmapped()
+    } else {
+        let read = host.begun_read_of_script_call(forced_read());
+        // SAFETY: The host is the live host of the element's document, and the call is made on its thread.
+        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+    };
+    host.read_rows(forced_read(), false, |rows| {
+        query(rows, principal, &viewport_mapping.mapping(), CssPixelPoint::default())
+    })
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<CssPixelRect> {
+    query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
+        let mut rects = Vec::new();
+        client_rects::for_each_client_rect(rows, slot, viewport_mapping, |rect| {
+            rects.push(rect.translated(-take_off.x, -take_off.y));
+        });
+        rects
+    })
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> CssPixelRect {
+    // 1. Let list be the result of invoking getClientRects() on element.
+    query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
+        client_rects::bounding_client_rect(rows, slot, viewport_mapping).translated(-take_off.x, -take_off.y)
+    })
+}
+
+/// The rects that getClientRects() answers for `element`.
+/// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_client_rects(element: &NodeCell) -> Vec<CssPixelRect> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    client_rects_of(&mut main_thread, element)
+}
+
+/// The rect that getBoundingClientRect() answers for `element`.
+/// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_bounding_client_rect(element: &NodeCell) -> CssPixelRect {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    bounding_client_rect_of(&mut main_thread, element)
+}
+
+/// The rects that getClientRects() answers for `element`, handed to `push_rect` in order, for C++.
+///
+/// # Safety
+///
+/// The element must be live, the call must be made on the main thread, and the callback must be sound to call with
+/// `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_client_rects(
+    element: &NodeCell,
+    context: *mut core::ffi::c_void,
+    push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, FfiCssPixelRect),
+) {
+    // SAFETY: Guaranteed by the caller.
+    for rect in unsafe { element_client_rects(element) } {
+        // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
+        unsafe { push_rect(context, rect.into()) };
+    }
+}
+
+/// The rect that getBoundingClientRect() answers for `element`, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_bounding_client_rect(element: &NodeCell, out: &mut FfiCssPixelRect) {
+    // SAFETY: Guaranteed by the caller.
+    *out = unsafe { element_bounding_client_rect(element) }.into();
+}
+
+/// Whether the rectangle that getBoundingClientRect() answers for `element` contains the point (`x`, `y`), in the
+/// coordinates of the viewport.
+/// https://drafts.csswg.org/cssom-view-1/#dom-element-getboundingclientrect
+pub(crate) fn bounding_client_rect_contains(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    x: f64,
+    y: f64,
+) -> bool {
+    let rect = bounding_client_rect_of(main_thread, element);
+    // NB: The rect contains the points of its left and top edges, but not those of its right and bottom edges.
+    let (left, top) = (rect.x.to_double(), rect.y.to_double());
+    let (right, bottom) = (left + rect.width.to_double(), top + rect.height.to_double());
+    x >= left && x < right && y >= top && y < bottom
 }

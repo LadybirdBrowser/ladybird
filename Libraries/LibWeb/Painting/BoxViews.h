@@ -115,7 +115,6 @@ WEB_API void request_document_repaint(DOM::Document const&, InvalidateDisplayLis
 
 WEB_API void repaint_after_style_change(Layout::Node const&, CSS::RequiredInvalidationAfterStyleChange const&);
 
-WEB_API Vector<CSSPixelRect> client_rects(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 
 WEB_API CSSPixelPoint offset_to_viewport_ignoring_transforms(Layout::Node const&);
