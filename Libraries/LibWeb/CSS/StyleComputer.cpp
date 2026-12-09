@@ -1642,28 +1642,6 @@ u64 StyleComputer::style_environment_version_for_sharing() const
     return document().style_environment_version() ^ (m_viewport_environment_version << 32);
 }
 
-NonnullRefPtr<StyleValue const> StyleComputer::compute_font_size(NonnullRefPtr<StyleValue const> const& absolutized_value, int computed_math_depth, Optional<DOM::AbstractElement> const& inheritance_parent, CSSPixels initial_font_size)
-{
-    auto inherited_font_size = inheritance_parent.has_value() && inheritance_parent->has_style()
-        ? inheritance_parent->computed_style()->font_size()
-        : initial_font_size;
-
-    auto inherited_math_depth = inheritance_parent.has_value() && inheritance_parent->has_style()
-        ? inheritance_parent->computed_style()->math_depth()
-        : InitialValues::math_depth();
-
-    // The size keyword tables and the math scaling rules live in the Rust style computation core.
-    auto result = ComputedValuesFFI::rust_compute_font_size(absolutized_value->rust_style_value_data(), computed_math_depth, inherited_font_size.raw_value(), inherited_math_depth, default_user_font_size().raw_value());
-    if (result.handled) {
-        if (result.unchanged)
-            return absolutized_value;
-        return LengthStyleValue::create(Length::make_px(result.value));
-    }
-
-    VERIFY(absolutized_value->is_calculated());
-    return LengthStyleValue::create(absolutized_value->as_calculated().resolve_length({ .percentage_basis = Length::make_px(inherited_font_size) }).value());
-}
-
 // The FontStyleKeyword discriminants cross the boundary as the mapped keyword code; pin them.
 static_assert(to_underlying(FontStyleKeyword::Normal) == 0);
 static_assert(to_underlying(FontStyleKeyword::Italic) == 1);
