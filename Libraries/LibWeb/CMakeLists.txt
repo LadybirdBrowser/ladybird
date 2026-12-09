@@ -507,7 +507,6 @@ set(SOURCES
     PaintTiming/PaintTiming.cpp
     PaintTiming/PerformancePaintTiming.cpp
     Painting/Blending.cpp
-    Painting/BoxModelMetrics.cpp
     Painting/BoxViews.cpp
     Painting/PaintFacts.cpp
     Painting/ChromeWidget.cpp

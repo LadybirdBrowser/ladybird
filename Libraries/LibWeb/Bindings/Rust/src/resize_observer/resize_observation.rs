@@ -12,29 +12,20 @@ use core::ffi::c_void;
 
 use libweb_rust::dom::bindings::{TreeLink, tree_link};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::observer_geometry::{BoxSize, ObservedBox, calculate_box_size};
 
 use super::resize_observer::ResizeObserverBoxOptions;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 
-unsafe extern "C" {
-    /// Calculates the box size of the element for the observed box, see ResizeObserver/ResizeObserver.cpp.
-    fn web_resize_observer_compute_box_size(element: *mut c_void, observed_box: u8, size: *mut RawSize);
-}
-
-/// The inline and block lengths of a box, as a ResizeObserverSize holds them.
-#[derive(Clone, Copy, Default, PartialEq)]
-#[repr(C)]
-pub(crate) struct RawSize {
-    pub(crate) inline_size: f64,
-    pub(crate) block_size: f64,
-}
-
 /// https://drafts.csswg.org/resize-observer-1/#calculate-box-size
-pub(crate) fn compute_box_size(target: &CppCell, observed_box: ResizeObserverBoxOptions) -> RawSize {
-    let mut size = RawSize::default();
-    // SAFETY: The cell is a live Element, and the size outlives the call.
-    unsafe { web_resize_observer_compute_box_size(target.as_ptr(), observed_box as u8, &raw mut size) };
-    size
+pub(crate) fn compute_box_size(target: &CppCell, observed_box: ResizeObserverBoxOptions) -> BoxSize {
+    let observed_box = match observed_box {
+        ResizeObserverBoxOptions::BorderBox => ObservedBox::BorderBox,
+        ResizeObserverBoxOptions::ContentBox => ObservedBox::ContentBox,
+        ResizeObserverBoxOptions::DevicePixelContentBox => ObservedBox::DevicePixelContentBox,
+    };
+    // SAFETY: The cell is a live Element, and observers run on the main thread.
+    unsafe { calculate_box_size(element_node_cell(target), observed_box) }
 }
 
 /// The node whose cell the CppCell of an Element holds.
@@ -62,7 +53,7 @@ pub(crate) struct ResizeObservation {
     target: WeakCppCell,
     observed_box: ResizeObserverBoxOptions,
     // NB: The list of last reported sizes always holds one size, as each list of sizes of an entry does.
-    last_reported_size: Cell<RawSize>,
+    last_reported_size: Cell<BoxSize>,
     // The serial number of the first rendering update that gathers the observation.
     first_rendering_update_to_gather: Cell<u64>,
 }
@@ -74,7 +65,7 @@ impl ResizeObservation {
             target,
             observed_box,
             // 4. Set this internal lastReportedSizes slot to [(-1,-1)].
-            last_reported_size: Cell::new(RawSize {
+            last_reported_size: Cell::new(BoxSize {
                 inline_size: -1.0,
                 block_size: -1.0,
             }),
@@ -98,7 +89,7 @@ impl ResizeObservation {
         self.observed_box
     }
 
-    pub(crate) fn set_last_reported_size(&self, size: RawSize) {
+    pub(crate) fn set_last_reported_size(&self, size: BoxSize) {
         self.last_reported_size.set(size);
     }
 

@@ -223,6 +223,7 @@ ffi_entry!(crate::html::directionality::MainThreadFfiEntry);
 ffi_entry!(crate::html::autocomplete::MainThreadFfiEntry);
 ffi_entry!(crate::html::image::MainThreadFfiEntry);
 ffi_entry!(crate::dom::cssom_view::MainThreadFfiEntry);
+ffi_entry!(crate::dom::observer_geometry::MainThreadFfiEntry);
 ffi_entry!(crate::html::label::MainThreadFfiEntry);
 ffi_entry!(crate::html::option::MainThreadFfiEntry);
 ffi_entry!(crate::html::options_collection::MainThreadFfiEntry);

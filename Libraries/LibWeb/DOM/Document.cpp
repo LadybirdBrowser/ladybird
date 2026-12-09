@@ -297,7 +297,7 @@ bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
 bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::ForeignCell*, size_t depth, u64 rendering_update_serial);
 bool web_rust_document_resize_observers_has_active_observations(GC::ForeignCell*);
 bool web_rust_document_resize_observers_has_skipped_observations(GC::ForeignCell*);
-size_t web_rust_document_resize_observers_broadcast_active_observations(GC::ForeignCell*, Layout::BegunRead const*);
+size_t web_rust_document_resize_observers_broadcast_active_observations(GC::ForeignCell*);
 void web_rust_document_resize_observers_document_was_destroyed(GC::ForeignCell*);
 
 // Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
@@ -9656,10 +9656,10 @@ void Document::gather_active_resize_observations_at_depth(size_t depth, u64 rend
         m_resize_observers = nullptr;
 }
 
-size_t Document::broadcast_active_resize_observations(Layout::BegunRead const& read)
+size_t Document::broadcast_active_resize_observations()
 {
     VERIFY(m_resize_observers);
-    return web_rust_document_resize_observers_broadcast_active_observations(m_resize_observers.ptr(), &read);
+    return web_rust_document_resize_observers_broadcast_active_observations(m_resize_observers.ptr());
 }
 
 bool Document::has_active_resize_observations()

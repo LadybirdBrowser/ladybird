@@ -32,7 +32,7 @@ pub(crate) struct ScriptEntry {
 }
 
 /// The forced read of the script call that reached this module.
-fn forced_read() -> ScriptForcedRead {
+pub(crate) fn forced_read() -> ScriptForcedRead {
     ScriptForcedRead::at_script_entry(&ScriptEntry { _private: () })
 }
 
@@ -55,7 +55,7 @@ pub enum LayoutMetric {
 /// https://drafts.csswg.org/css-viewport/#unscaled
 /// The unscaled value of a CSS length relative to an element is the scaled value divided by the element's effective
 /// zoom.
-fn unscaled(value: CssPixels, effective_zoom: f64) -> CssPixels {
+pub(crate) fn unscaled(value: CssPixels, effective_zoom: f64) -> CssPixels {
     if effective_zoom == 1.0 {
         return value;
     }
@@ -63,7 +63,7 @@ fn unscaled(value: CssPixels, effective_zoom: f64) -> CssPixels {
 }
 
 /// The effective zoom of the box in `slot`, or 1 for a box without style.
-fn effective_zoom(rows: &impl PaintRead, slot: NodeSlotId) -> f64 {
+pub(crate) fn effective_zoom(rows: &impl PaintRead, slot: NodeSlotId) -> f64 {
     rows.node_style_if_live(slot)
         .map_or(1.0, |style| f64::from(style.effective_zoom()))
 }
@@ -92,12 +92,12 @@ fn document_element(document: NodeRef) -> Option<NodeRef> {
 }
 
 /// The host of the render state of the document of `element`, if a style engine tracks it.
-fn host_of<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a DocumentHost> {
+pub(crate) fn host_of<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a DocumentHost> {
     element.read(main_thread).document_core().style_engine_host()
 }
 
 /// The row of the layout node of `element`, if it has one: the row the document's layout bound the element to.
-fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) -> Option<NodeSlotId> {
+pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) -> Option<NodeSlotId> {
     let style_node = element.read(main_thread).core().style_node_id()?;
     let identities = host.row_identities(forced_read());
     identities

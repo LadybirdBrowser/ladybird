@@ -164,7 +164,7 @@ impl DocumentResizeObservers {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#broadcast-active-resize-observations
-    fn broadcast_active_resize_observations(&self, vm: &Vm, read: *const c_void) -> usize {
+    fn broadcast_active_resize_observations(&self, vm: &Vm) -> usize {
         // 1. Let shallowestTargetDepth be ∞
         let mut shallowest_target_depth = usize::MAX;
 
@@ -201,7 +201,7 @@ impl DocumentResizeObservers {
                 };
 
                 // 1. Let entry be the result of running create and populate a ResizeObserverEntry given observation.target.
-                let entry = ResizeObserverEntry::create_and_populate(vm, read, target.clone());
+                let entry = ResizeObserverEntry::create_and_populate(vm, target.clone());
 
                 // 2. Add entry to entries.
                 entries.push(entry);
@@ -302,13 +302,10 @@ pub extern "C" fn web_rust_document_resize_observers_has_skipped_observations(ob
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_resize_observers_broadcast_active_observations(
-    observers: *mut c_void,
-    read: *const c_void,
-) -> usize {
+pub extern "C" fn web_rust_document_resize_observers_broadcast_active_observations(observers: *mut c_void) -> usize {
     let vm = Vm::of_this_thread();
     // SAFETY: The document lends its live resize observers.
-    unsafe { observers_from_abi(observers) }.broadcast_active_resize_observations(vm, read)
+    unsafe { observers_from_abi(observers) }.broadcast_active_resize_observations(vm)
 }
 
 #[unsafe(no_mangle)]

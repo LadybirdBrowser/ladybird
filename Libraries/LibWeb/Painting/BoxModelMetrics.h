@@ -24,8 +24,6 @@ public:
     PixelBox padding;
     PixelBox border;
     PixelBox inset;
-
-    PixelBox border_box() const;
 };
 
 }

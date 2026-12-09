@@ -9,25 +9,25 @@
 
 use libjs_rust::api::{Trace, Vm};
 
-use super::resize_observation::RawSize;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
+use libweb_rust::dom::observer_geometry::BoxSize;
 
 // https://drafts.csswg.org/resize-observer-1/#resizeobserversize
 #[derive(Trace)]
 pub(crate) struct ResizeObserverSize {
     #[gc(untraced)]
-    size: RawSize,
+    size: BoxSize,
 }
 
 impl Wrappable for ResizeObserverSize {}
 
 impl ResizeObserverSize {
-    pub(crate) fn create(vm: &Vm, size: RawSize) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, size: BoxSize) -> Ref<Self> {
         allocate(vm, |_| Self { size })
     }
 
-    pub(crate) fn size(&self) -> RawSize {
+    pub(crate) fn size(&self) -> BoxSize {
         self.size
     }
 

@@ -148,18 +148,6 @@ BoxModelMetrics box_model(Layout::Node const& node)
     };
 }
 
-CSSPixels border_box_width(Layout::Node const& node)
-{
-    auto border_box = box_model(node).border_box();
-    return content_width(node) + border_box.left + border_box.right;
-}
-
-CSSPixels border_box_height(Layout::Node const& node)
-{
-    auto border_box = box_model(node).border_box();
-    return content_height(node) + border_box.top + border_box.bottom;
-}
-
 bool has_scrollable_overflow(Layout::Node const& node)
 {
     Layout::RustFFI::FfiOptionalOverflowData overflow;
