@@ -38,7 +38,7 @@ use ak::Utf16String;
 use indexmap::IndexSet;
 
 /// Script::LexicalBinding.
-#[derive(Clone, Trace)]
+#[derive(Trace)]
 pub struct LexicalBinding {
     pub name: Utf16FlyString,
     pub is_constant: bool,
@@ -68,7 +68,6 @@ pub struct Script {
     var_scoped_names: Vec<Utf16FlyString>,
     annex_b_candidate_names: Vec<Utf16FlyString>,
     lexical_bindings: Vec<LexicalBinding>,
-    is_strict_mode: bool,
 
     // Needed for potential lookups of modules.
     filename: String,
@@ -228,9 +227,6 @@ impl Script {
             var_scoped_names: fly_strings_of(&declarations.var_scoped_names),
             annex_b_candidate_names: fly_strings_of(&declarations.annex_b_candidate_names),
             lexical_bindings,
-            // NB: A script is never marked strict here, so Annex B function hoisting always runs; the frontend only
-            //     collects candidates for sloppy scripts.
-            is_strict_mode: false,
             filename: filename.to_string(),
         })
     }
@@ -276,33 +272,33 @@ impl Script {
         // 1. Let lexNames be the LexicallyDeclaredNames of script.
         // 2. Let varNames be the VarDeclaredNames of script.
         // 3. For each element name of lexNames, do
-        for LexicalBinding { name, .. } in self.lexical_bindings.clone() {
+        for LexicalBinding { name, .. } in &self.lexical_bindings {
             // a. If env.HasLexicalDeclaration(name) is true, throw a SyntaxError exception.
-            if global_environment.has_lexical_declaration(&name) {
+            if global_environment.has_lexical_declaration(name) {
                 return vm.throw_completion(
                     ErrorKind::SyntaxError,
                     ErrorType::TopLevelVariableAlreadyDeclared,
-                    &[&name],
+                    &[name],
                 );
             }
 
             // b. Let hasRestrictedGlobal be ? HasRestrictedGlobalProperty(env, name).
-            let has_restricted_global = global_environment.has_restricted_global_property(vm, &name)?;
+            let has_restricted_global = global_environment.has_restricted_global_property(vm, name)?;
 
             // d. If hasRestrictedGlobal is true, throw a SyntaxError exception.
             if has_restricted_global {
-                return vm.throw_completion(ErrorKind::SyntaxError, ErrorType::RestrictedGlobalProperty, &[&name]);
+                return vm.throw_completion(ErrorKind::SyntaxError, ErrorType::RestrictedGlobalProperty, &[name]);
             }
         }
 
         // 4. For each element name of varNames, do
-        for name in self.var_names.clone() {
+        for name in &self.var_names {
             // a. If env.HasLexicalDeclaration(name) is true, throw a SyntaxError exception.
-            if global_environment.has_lexical_declaration(&name) {
+            if global_environment.has_lexical_declaration(name) {
                 return vm.throw_completion(
                     ErrorKind::SyntaxError,
                     ErrorType::TopLevelVariableAlreadyDeclared,
-                    &[&name],
+                    &[name],
                 );
             }
         }
@@ -330,18 +326,18 @@ impl Script {
         let mut declared_var_names = IndexSet::new();
 
         // 10. For each element d of varDeclarations, do
-        for name in self.var_scoped_names.clone() {
+        for name in &self.var_scoped_names {
             // 1. If vn is not an element of declaredFunctionNames, then
-            if self.declared_function_names.contains(&name) {
+            if self.declared_function_names.contains(name) {
                 continue;
             }
 
             // a. Let vnDefinable be ? env.CanDeclareGlobalVar(vn).
-            let var_definable = global_environment.can_declare_global_var(vm, &name)?;
+            let var_definable = global_environment.can_declare_global_var(vm, name)?;
 
             // b. If vnDefinable is false, throw a TypeError exception.
             if !var_definable {
-                return vm.throw_completion(ErrorKind::TypeError, ErrorType::CannotDeclareGlobalVariable, &[&name]);
+                return vm.throw_completion(ErrorKind::TypeError, ErrorType::CannotDeclareGlobalVariable, &[name]);
             }
 
             // c. If vn is not an element of declaredVarNames, then
@@ -352,35 +348,32 @@ impl Script {
         // 12. NOTE: Annex B.3.2.2 adds additional steps at this point.
         // 12. Let strict be IsStrict of script.
         // 13. If strict is false, then
-        if !self.is_strict_mode {
-            // a. Let declaredFunctionOrVarNames be the list-concatenation of declaredFunctionNames and declaredVarNames.
-            // b. For each FunctionDeclaration f that is directly contained in the StatementList of a Block, CaseClause, or DefaultClause Contained within script, do
-            for (candidate, function_name) in self.annex_b_candidate_names.clone().into_iter().enumerate() {
-                // i. Let F be StringValue of the BindingIdentifier of f.
+        // NB: Scope analysis only supplies Annex B candidates for non-strict code.
+        // a. Let declaredFunctionOrVarNames be the list-concatenation of declaredFunctionNames and declaredVarNames.
+        // b. For each FunctionDeclaration f that is directly contained in the StatementList of a Block, CaseClause, or DefaultClause Contained within script, do
+        for (candidate, function_name) in self.annex_b_candidate_names.iter().enumerate() {
+            // i. Let F be StringValue of the BindingIdentifier of f.
 
-                // 1. If env.HasLexicalDeclaration(F) is false, then
-                if global_environment.has_lexical_declaration(&function_name) {
-                    continue;
-                }
+            // 1. If env.HasLexicalDeclaration(F) is false, then
+            if global_environment.has_lexical_declaration(function_name) {
+                continue;
+            }
 
-                // a. Let fnDefinable be ? env.CanDeclareGlobalVar(F).
-                let function_definable = global_environment.can_declare_global_var(vm, &function_name)?;
-                // b. If fnDefinable is true, then
-                if !function_definable {
-                    continue;
-                }
+            // a. Let fnDefinable be ? env.CanDeclareGlobalVar(F).
+            let function_definable = global_environment.can_declare_global_var(vm, function_name)?;
+            // b. If fnDefinable is true, then
+            if !function_definable {
+                continue;
+            }
 
-                self.cached_executable()
-                    .expect("declaration instantiation precedes evaluation")
-                    .enable_block_function(candidate);
+            self.cached_executable()
+                .expect("declaration instantiation precedes evaluation")
+                .enable_block_function(candidate);
 
-                // ii. If declaredFunctionOrVarNames does not contain F, then
-                if !self.declared_function_names.contains(&function_name)
-                    && !declared_var_names.contains(&function_name)
-                {
-                    // i. Perform ? env.CreateGlobalVarBinding(F, false).
-                    global_environment.create_global_var_binding(vm, &function_name, false)?;
-                }
+            // ii. If declaredFunctionOrVarNames does not contain F, then
+            if !self.declared_function_names.contains(function_name) && !declared_var_names.contains(function_name) {
+                // i. Perform ? env.CreateGlobalVarBinding(F, false).
+                global_environment.create_global_var_binding(vm, function_name, false)?;
             }
         }
 
@@ -388,7 +381,7 @@ impl Script {
         let private_environment: Option<Gc<PrivateEnvironment>> = None;
 
         // 15. For each element d of lexDeclarations, do
-        for binding in self.lexical_bindings.clone() {
+        for binding in &self.lexical_bindings {
             // i. If IsConstantDeclaration of d is true, then
             if binding.is_constant {
                 // 1. Perform ? env.CreateImmutableBinding(dn, true).
@@ -425,7 +418,7 @@ impl Script {
         }
 
         // 17. For each String vn of declaredVarNames, do
-        for var_name in &declared_var_names {
+        for var_name in declared_var_names {
             // a. Perform ? env.CreateGlobalVarBinding(vn, false).
             global_environment.create_global_var_binding(vm, var_name, false)?;
         }
