@@ -113,6 +113,13 @@ public:
     //     uncompiled_handler, for the bindings to get its current value from.
     WebIDL::CallbackType* event_handler_value(Utf16FlyString const& name, UncompiledEventHandler& uncompiled_handler);
 
+    // NB: The event handlers that script of a wrapper world other than the main one gets and sets through the event
+    //     handler IDL attributes are of that world. They are in an event handler map of their own, apart from the main
+    //     world's, which content attributes set. See Bindings/Rust/src/dom/event_handlers.rs.
+    WebIDL::CallbackType* other_world_event_handler_attribute(Utf16FlyString const& name, Bindings::WrapperWorld&);
+    void set_other_world_event_handler_attribute(Utf16FlyString const& name, Bindings::WrapperWorld&, GC::Ptr<WebIDL::CallbackType>);
+    WebIDL::CallbackType* other_world_event_handler_value(Utf16FlyString const& name, Bindings::WrapperWorld&) const;
+
 protected:
     EventTarget();
     explicit EventTarget(RustMadePrefix);
@@ -144,6 +151,10 @@ private:
         // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-map
         // Spec Note: The order of the entries of event handler map could be arbitrary. It is not observable through any algorithms that operate on the map.
         HashMap<Utf16FlyString, GC::Ref<HTML::EventHandler>> event_handler_map;
+
+        // The event handler maps of the wrapper worlds other than the main one whose script set an event handler of
+        // the target.
+        OwnPtr<HashMap<GC::Ref<Bindings::WrapperWorld>, HashMap<Utf16FlyString, GC::Ref<HTML::EventHandler>>>> other_world_event_handler_maps;
     };
 
     Data& ensure_data();
@@ -160,7 +171,7 @@ private:
     };
     OwnPtr<Data> m_data;
 
-    void activate_event_handler(Utf16FlyString const& name, HTML::EventHandler& event_handler);
+    void activate_event_handler(Utf16FlyString const& name, HTML::EventHandler& event_handler, Bindings::WrapperWorld* other_world = nullptr);
     void deactivate_event_handler(Utf16FlyString const& name);
 };
 

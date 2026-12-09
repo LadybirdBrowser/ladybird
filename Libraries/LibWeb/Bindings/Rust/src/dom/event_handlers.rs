@@ -10,6 +10,12 @@
 //! listener that activating an event handler adds,
 //! https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler. The event handler map stays in
 //! LibWeb's C++ EventTarget, which finds the event handlers in it and hands an uncompiled one over to be compiled here.
+//!
+//! The event handlers that script of a wrapper world other than the main one gets and sets through the event handler
+//! IDL attributes are of that world: they are in an event handler map of the event target for that world, apart from
+//! the main world's, so that script of one world never gets a handler function of another world, which would give it
+//! the global of that world. Each world's event handler runs on dispatch, through a listener of its own. Content
+//! attributes only set the main world's event handlers.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -25,7 +31,10 @@ use crate::bindings::callback::{CallbackFunction, create_callback_type};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
-use crate::dom::event_handler_processing::create_event_handler_listener_function;
+use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::dom::event_handler_processing::{
+    create_event_handler_listener_function, create_other_world_event_handler_listener_function,
+};
 use crate::html::environments::realm_execution_context;
 
 /// An event handler whose value is an internal raw uncompiled handler, as LibWeb's C++ code writes it where it finds
@@ -102,6 +111,32 @@ pub(crate) fn event_handler_idl_attribute_value(
 ) -> Value {
     current_value_of_event_handler(vm, callback, uncompiled_handler)
         .map_or(Value::NULL, |callback| Value::from_object(callback.callback_object()))
+}
+
+/// The wrapper world of the running script if it is a world other than the main one, which has event handlers of its
+/// own. None in the main world.
+#[inline(always)]
+pub(crate) fn other_world_of_running_script(vm: &Vm) -> Option<WrapperWorld> {
+    let realm = vm
+        .current_realm()
+        .expect("an event handler IDL attribute is used in a realm");
+    let world = wrapper_world_of(vm, realm);
+    if world.is_main_world() {
+        return None;
+    }
+    Some(world)
+}
+
+/// The value of an event handler IDL attribute for script of a wrapper world other than the main one, given the
+/// callback, a WebIDL::CallbackType of an event handler of that world, or null.
+#[cold]
+#[inline(never)]
+pub(crate) fn other_world_event_handler_idl_attribute_value(callback: *mut c_void) -> Value {
+    if callback.is_null() {
+        return Value::NULL;
+    }
+    // SAFETY: LibWeb returns a live WebIDL::CallbackType.
+    Value::from_object(unsafe { CallbackFunction::from_raw(callback) }.callback_object())
 }
 
 /// Step 3 of getting the current value of the event handler, for the event handler, whose value is an internal raw
@@ -290,14 +325,23 @@ fn new_object_environment_of(
 
 /// The callback of the listener that step 4 of activating an event handler creates, for C++: a WebIDL::CallbackType of
 /// a new function in the associated realm of the event handler's value if that is a callback, and otherwise in the
-/// realm of the settings object.
+/// realm of the settings object. For an event handler of `other_world`, a wrapper world other than the main one, whose
+/// value is a callback of that world, the function runs the event handler processing algorithm with the event handler
+/// of that world.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_create_event_handler_listener_callback(
     event_handler_value: *mut c_void,
     settings_object: *mut c_void,
+    other_world: *mut c_void,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    if !other_world.is_null() {
+        // SAFETY: LibWeb passes a live WebIDL::CallbackType for an event handler of a world other than the main one.
+        let realm = unsafe { CallbackFunction::from_raw(event_handler_value) }.associated_realm();
+        let function = create_other_world_event_handler_listener_function(vm, realm);
+        return create_callback_type(vm, function.upcast(), &settings_object_of_realm(vm, realm));
+    }
     let realm: Gc<Realm> = if event_handler_value.is_null() {
         // SAFETY: LibWeb passes a live settings object where the value is not a callback.
         unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) }.realm()

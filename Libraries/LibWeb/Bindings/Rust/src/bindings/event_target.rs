@@ -21,7 +21,10 @@ use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
-use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
+use crate::dom::event_handlers::{
+    UncompiledEventHandler, event_handler_idl_attribute_value, other_world_event_handler_idl_attribute_value,
+    other_world_of_running_script,
+};
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
@@ -45,6 +48,17 @@ unsafe extern "C" {
     fn web_bindings_set_event_handler_attribute(
         event_target: *mut c_void,
         name: ak::Span<'_, u8>,
+        callback: *mut c_void,
+    );
+    fn web_bindings_other_world_event_handler_attribute(
+        event_target: *mut c_void,
+        name: ak::Span<'_, u8>,
+        world: *mut c_void,
+    ) -> *mut c_void;
+    fn web_bindings_set_other_world_event_handler_attribute(
+        event_target: *mut c_void,
+        name: ak::Span<'_, u8>,
+        world: *mut c_void,
         callback: *mut c_void,
     );
     fn web_bindings_add_event_listener_without_options(
@@ -536,7 +550,20 @@ fn event_target_of(object: &impl Wrappable) -> *mut c_void {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+/// NB: Script of a wrapper world other than the main one gets the event handler of its own world, see
+///     dom::event_handlers.
 pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str) -> Value {
+    if let Some(world) = other_world_of_running_script(vm) {
+        // SAFETY: The EventTarget and the world are live, and the name is lent for the call.
+        let callback = unsafe {
+            web_bindings_other_world_event_handler_attribute(
+                event_target_of(object),
+                ak::Span::new(event_type.as_bytes()),
+                world.as_ptr(),
+            )
+        };
+        return other_world_event_handler_idl_attribute_value(callback);
+    }
     let mut uncompiled_handler = UncompiledEventHandler::none();
     // SAFETY: The EventTarget is live, the name is lent for the call, and the out parameter outlives it.
     let callback = unsafe {
@@ -550,8 +577,22 @@ pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_ty
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+/// NB: Script of a wrapper world other than the main one sets the event handler of its own world, see
+///     dom::event_handlers.
 pub(crate) fn set_event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str, value: Value) {
     let value = event_handler_value(vm, value);
+    if let Some(world) = other_world_of_running_script(vm) {
+        // SAFETY: The EventTarget, the world and the value are live, and the name is lent for the call.
+        unsafe {
+            web_bindings_set_other_world_event_handler_attribute(
+                event_target_of(object),
+                ak::Span::new(event_type.as_bytes()),
+                world.as_ptr(),
+                value,
+            );
+        }
+        return;
+    }
     // SAFETY: The EventTarget and the value are live, and the name is lent for the call.
     unsafe {
         web_bindings_set_event_handler_attribute(event_target_of(object), ak::Span::new(event_type.as_bytes()), value);

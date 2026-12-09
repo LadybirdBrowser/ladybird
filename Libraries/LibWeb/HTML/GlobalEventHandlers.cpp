@@ -51,6 +51,8 @@ extern "C" {
 // Called by Bindings/Rust/src/bindings/event_handlers.rs.
 WebIDL::CallbackType* web_html_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, DOM::UncompiledEventHandler*);
 void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, WebIDL::CallbackType* callback);
+WebIDL::CallbackType* web_html_other_world_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, Bindings::WrapperWorld* world);
+void web_html_set_other_world_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, Bindings::WrapperWorld* world, WebIDL::CallbackType* callback);
 bool web_html_is_event_handler_content_attribute(FlatPtr name);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
@@ -72,6 +74,26 @@ void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
     if (auto event_target = event_handler_owner(*object, event_type, owner))
         event_target->set_event_handler_attribute(event_type, callback);
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+// NB: For script of a wrapper world other than the main one.
+WebIDL::CallbackType* web_html_other_world_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, Bindings::WrapperWorld* world)
+{
+    auto event_type = Utf16FlyString::from_raw(raw_event_type);
+    if (auto event_target = event_handler_owner(*object, event_type, owner))
+        return event_target->other_world_event_handler_attribute(event_type, *world);
+    return nullptr;
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+// NB: For script of a wrapper world other than the main one. The onmessage setter of a DedicatedWorkerGlobalScope enables
+//     its port message queue in the main world only, as a worker has no other.
+void web_html_set_other_world_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, Bindings::WrapperWorld* world, WebIDL::CallbackType* callback)
+{
+    auto event_type = Utf16FlyString::from_raw(raw_event_type);
+    if (auto event_target = event_handler_owner(*object, event_type, owner))
+        event_target->set_other_world_event_handler_attribute(event_type, *world, callback);
 }
 
 bool web_html_is_event_handler_content_attribute(FlatPtr name)

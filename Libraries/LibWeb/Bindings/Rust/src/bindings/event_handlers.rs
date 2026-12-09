@@ -12,7 +12,8 @@
 //! the attribute. The C++ bindings define the attribute on its interface prototype object, or on the global object for
 //! a global interface, through web_rust_define_event_handler_attribute(), at its place among the members of the
 //! interface. The event handlers themselves stay in the event handler map of the C++ EventTarget, and
-//! dom::event_handlers compiles those whose value is uncompiled.
+//! dom::event_handlers compiles those whose value is uncompiled. Script of a wrapper world other than the main one gets
+//! and sets the event handlers of its own world, see dom::event_handlers.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -31,7 +32,10 @@ use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
 };
 use crate::bindings::interface::{SecurityCheckType, define_attribute};
-use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
+use crate::dom::event_handlers::{
+    UncompiledEventHandler, event_handler_idl_attribute_value, other_world_event_handler_idl_attribute_value,
+    other_world_of_running_script,
+};
 
 unsafe extern "C" {
     /// Steps 1 to 3 of the getter of the event handler IDL attribute, up to getting the current value of the event
@@ -52,6 +56,25 @@ unsafe extern "C" {
         object: *mut c_void,
         event_type: usize,
         owner: EventHandlerOwner,
+        callback: *mut c_void,
+    );
+
+    /// The same as web_html_event_handler_attribute(), for script of `world`, a Web::Bindings::WrapperWorld other than
+    /// the main one, whose event handlers are never uncompiled.
+    fn web_html_other_world_event_handler_attribute(
+        object: *mut c_void,
+        event_type: usize,
+        owner: EventHandlerOwner,
+        world: *mut c_void,
+    ) -> *mut c_void;
+
+    /// The same as web_html_set_event_handler_attribute(), for script of `world`, a Web::Bindings::WrapperWorld other
+    /// than the main one.
+    fn web_html_set_other_world_event_handler_attribute(
+        object: *mut c_void,
+        event_type: usize,
+        owner: EventHandlerOwner,
+        world: *mut c_void,
         callback: *mut c_void,
     );
 }
@@ -211,6 +234,13 @@ pub(crate) fn event_handler_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     //     [LegacyLenientThis], which the getter does too.
     let object = this_object::<NUMBER>(vm, SecurityCheckType::Getter)?;
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
+    if let Some(world) = other_world_of_running_script(vm) {
+        // SAFETY: The object and the world are live, and the event type is interned for as long as the program runs.
+        let callback = unsafe {
+            web_html_other_world_event_handler_attribute(object, event_type::<NUMBER>(), owner, world.as_ptr())
+        };
+        return Ok(other_world_event_handler_idl_attribute_value(callback));
+    }
     let mut uncompiled_handler = UncompiledEventHandler::none();
     // SAFETY: The object is live, the event type is interned for as long as the program runs, and the out parameter
     //         outlives the call.
@@ -249,6 +279,20 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     };
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
     let value = event_handler_value(vm, value);
+    if let Some(world) = other_world_of_running_script(vm) {
+        // SAFETY: The object, the world and the value are live, and the event type is interned for as long as the
+        //         program runs.
+        unsafe {
+            web_html_set_other_world_event_handler_attribute(
+                object,
+                event_type::<NUMBER>(),
+                owner,
+                world.as_ptr(),
+                value,
+            );
+        }
+        return Ok(Value::UNDEFINED);
+    }
     // SAFETY: The object and the value are live, and the event type is interned for as long as the program runs.
     unsafe { web_html_set_event_handler_attribute(object, event_type::<NUMBER>(), owner, value) };
     Ok(Value::UNDEFINED)
