@@ -30,6 +30,11 @@
             check("LockManager.query()", () => navigator.locks.query());
             check("LockManager.request()", () => navigator.locks.request("world", () => {}));
             check("MediaCapabilities.decodingInfo()", () => navigator.mediaCapabilities.decodingInfo({ type: "file", audio: { contentType: "audio/mp4" } }));
+            check("Navigation.back().committed", () => {
+                const result = navigation.back();
+                result.finished.catch(() => {});
+                return result.committed;
+            });
             check("Notification.requestPermission()", () => Notification.requestPermission());
             check("OfflineAudioContext.startRendering()", () => new OfflineAudioContext(1, 1, 44100).startRendering());
             check("OffscreenCanvas.convertToBlob()", () => new OffscreenCanvas(1, 1).convertToBlob());
