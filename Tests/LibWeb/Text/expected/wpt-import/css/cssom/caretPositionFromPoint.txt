@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	document.caretPositionFromPoint() throws when called without the correct parameters
+Pass	document.caretPositionFromPoint() should return null for a document with no viewport
+Pass	document.caretPositionFromPoint() should return null if given coordinates outside of the viewport
+Pass	document.caretPositionFromPoint() should return a CaretPosition at the specified location
+Pass	document.caretPositionFromPoint() should return a CaretPosition over elements with `user-select: none`
+Pass	document.caretPositionFromPoint() should return a CaretPosition over SVG elements
+Pass	CaretRange.getClientRect() should return a DOMRect that matches one obtained from a manually constructed Range

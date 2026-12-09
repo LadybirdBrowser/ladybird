@@ -9565,9 +9565,15 @@ GC::Ptr<CaretPosition> Document::caret_position_from_point(double x, double y, C
         shadow_root = as_if<ShadowRoot>(start_node->root());
     }
 
-    return CaretPosition::create(start_node, start_offset, caret_position->debug_rect.map([](auto const& rect) {
-        return rect.template to_type<float>();
-    }));
+    // https://drafts.csswg.org/cssom-view/#dom-caretposition-getclientrect
+    // NB: The client rect is that of a collapsed range at the caret position, which is worked out here as layout is
+    //     up to date. It is only given where a caret would have been painted.
+    Optional<Gfx::FloatRect> client_rect;
+    if (caret_position->debug_rect.has_value()) {
+        auto caret_range = Range::create(start_node, start_offset, start_node, start_offset);
+        client_rect = caret_range->bounding_client_rect().to_type<float>();
+    }
+    return CaretPosition::create(start_node, start_offset, client_rect);
 }
 
 // https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
