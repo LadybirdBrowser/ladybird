@@ -4629,7 +4629,9 @@ void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned 
 
         CSSPixelRect viewport_rect { position, viewport_size };
 
-        if (auto visible_element_rect = element->get_bounding_client_rect().intersected(viewport_rect); !visible_element_rect.is_empty())
+        CSSPixelRect element_rect;
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(element, &element_rect);
+        if (auto visible_element_rect = element_rect.intersected(viewport_rect); !visible_element_rect.is_empty())
             position = visible_element_rect.bottom_left();
     }
 

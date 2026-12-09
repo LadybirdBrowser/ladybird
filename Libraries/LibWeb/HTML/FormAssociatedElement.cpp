@@ -168,7 +168,8 @@ bool FormAssociatedElement::show_validation_message()
     auto message = Utf16String::adopt_raw(DOM::RustFFI::rust_html_validation_message_to_show(&element));
     if (message.is_empty())
         return false;
-    auto rect = anchor.get_bounding_client_rect();
+    CSSPixelRect rect;
+    DOM::RustFFI::rust_dom_element_bounding_client_rect(&anchor, &rect);
     auto position = navigable->to_page_position(CSSPixelPoint { rect.left(), rect.bottom() });
     document.page().client().page_did_show_validation_message(navigable->local_root()->id(), position, move(message));
     return true;

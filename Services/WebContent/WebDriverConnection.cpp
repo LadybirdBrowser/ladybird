@@ -2602,7 +2602,7 @@ Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String ele
             // a. Let element rect be element's rectangle.
             // NB: The framebuffer is the viewport, so the rectangle is the element's bounding client rect, which is
             //     relative to the viewport rather than to the document.
-            auto bounding_rect = element->get_bounding_client_rect();
+            auto bounding_rect = Web::WebDriver::bounding_client_rect(*element);
             Gfx::IntRect element_rect {
                 static_cast<int>(bounding_rect.x()),
                 static_cast<int>(bounding_rect.y()),
@@ -3092,7 +3092,7 @@ Gfx::IntPoint WebDriverConnection::calculate_absolute_position_of_element(Web::C
 
 Gfx::IntRect WebDriverConnection::calculate_absolute_rect_of_element(Web::DOM::Element const& element)
 {
-    auto bounding_rect = element.get_bounding_client_rect();
+    auto bounding_rect = Web::WebDriver::bounding_client_rect(element);
     auto coordinates = calculate_absolute_position_of_element(bounding_rect);
 
     return {

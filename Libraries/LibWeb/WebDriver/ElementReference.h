@@ -53,5 +53,8 @@ bool is_shadow_root_detached(Web::DOM::ShadowRoot const&);
 WEB_API String element_rendered_text(DOM::Node&);
 
 ErrorOr<CSSPixelPoint, WebDriver::Error> in_view_center_point(DOM::Element const& element);
+// NB: The rectangle getBoundingClientRect() answers for the element, for the WebDriver commands outside LibWeb, which
+//     do not reach libweb_rust themselves.
+WEB_API CSSPixelRect bounding_client_rect(DOM::Element const& element);
 
 }

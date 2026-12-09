@@ -46,6 +46,14 @@
 
 namespace Web::HTML {
 
+// Whether getClientRects() answers any rect for the element.
+static bool has_client_rects(DOM::Element const& element)
+{
+    bool has_rects = false;
+    DOM::RustFFI::rust_dom_element_client_rects(&element, &has_rects, [](void* has_rects, CSSPixelRect) { *static_cast<bool*>(has_rects) = true; });
+    return has_rects;
+}
+
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
 void option_set_selected(HTMLOptionElement& option, bool selected)
 {
@@ -259,7 +267,8 @@ void HTMLSelectElement::show_the_picker_if_applicable()
 
     // Request select dropdown
     auto weak_element = GC::Weak<HTMLSelectElement> { *this };
-    auto rect = get_bounding_client_rect();
+    CSSPixelRect rect;
+    DOM::RustFFI::rust_dom_element_bounding_client_rect(this, &rect);
     auto navigable = document().navigable();
     auto position = navigable->to_page_position(Web::CSSPixelPoint { rect.x(), rect.bottom() });
     document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), move(select_items));
@@ -895,7 +904,7 @@ bool HTMLSelectElement::type_ahead(u32 code_point)
     }
     auto match = type_ahead_of(*this).find(Utf16String::from_code_point(code_point), option_count, current, [&](size_t i) {
         auto& option = option_at(i);
-        if (option_is_disabled(option) || (list_box && option.get_client_rects().is_empty()))
+        if (option_is_disabled(option) || (list_box && !has_client_rects(option)))
             return Utf16String {};
         return Infra::strip_and_collapse_whitespace(option_label(option));
     });
@@ -932,7 +941,7 @@ bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers
 
     auto is_choosable = [&](size_t i) {
         auto const& option = *list_box.options[i];
-        return !option_is_disabled(option) && !option.get_client_rects().is_empty();
+        return !option_is_disabled(option) && has_client_rects(option);
     };
     Optional<size_t> target;
     switch (key) {

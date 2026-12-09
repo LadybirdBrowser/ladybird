@@ -611,17 +611,6 @@ void repaint_after_style_change(Layout::Node const& node, CSS::RequiredInvalidat
         const_cast<DOM::Document&>(node.document()).schedule_accumulated_visual_context_update(node, DOM::Document::AccumulatedVisualContextUpdateScope::Structure);
 }
 
-Vector<CSSPixelRect> client_rects(Layout::Node const& node, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)
-{
-    Vector<CSSPixelRect> rects;
-    Layout::RustFFI::layout_script_client_rects(
-        node.document_host(), committed_row_slot(node), viewport_mapping, &rects,
-        [](void* context, CSSPixelRect rect) {
-            static_cast<Vector<CSSPixelRect>*>(context)->append(rect);
-        });
-    return rects;
-}
-
 CSSPixelRect bounding_client_rect(Layout::Node const& node, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)
 {
     CSSPixelRect rect;

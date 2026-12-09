@@ -672,10 +672,6 @@ public:
     bool is_void_element() const;
     bool serializes_as_void() const;
 
-    [[nodiscard]] CSSPixelRect get_bounding_client_rect() const;
-
-    [[nodiscard]] Vector<CSSPixelRect> get_client_rects() const;
-
     [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean() const;
     // The same, with the compositor's animations sampled at the time, as the screen shows them then.
     [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean(Layout::BegunRead const& read, MonotonicTime visual_animation_sample_time) const;

@@ -38,8 +38,6 @@ enum class ElementObject : u8 {
     ClassList,
     Part,
     ComputedStyleMap,
-    BoundingClientRect,
-    ClientRects,
 };
 
 // The steps with a pointer ID that web_dom_element_pointer_capture() runs.
@@ -156,16 +154,6 @@ void* web_dom_element_object(Element* element, ElementObject which)
         return element->part_list().ptr();
     case ElementObject::ComputedStyleMap:
         return element->computed_style_map().ptr();
-    case ElementObject::BoundingClientRect: {
-        auto rect = element->get_bounding_client_rect();
-        return Geometry::DOMRect::create(static_cast<double>(rect.x()), static_cast<double>(rect.y()), static_cast<double>(rect.width()), static_cast<double>(rect.height())).ptr();
-    }
-    case ElementObject::ClientRects: {
-        Vector<Gfx::DoubleRect> rects;
-        for (auto const& rect : element->get_client_rects())
-            rects.append(rect.to_type<double>());
-        return Geometry::DOMRectList::create(rects).ptr();
-    }
     }
     VERIFY_NOT_REACHED();
 }

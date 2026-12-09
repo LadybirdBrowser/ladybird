@@ -31,7 +31,7 @@ use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -704,8 +704,6 @@ enum ElementObject {
     ClassList = 0,
     Part = 1,
     ComputedStyleMap = 2,
-    BoundingClientRect = 3,
-    ClientRects = 4,
 }
 
 /// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
@@ -817,13 +815,38 @@ pub(crate) fn computed_style_map(this: &DomNode, _: &mut CallContext) -> WebIdlR
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-pub(crate) fn get_bounding_client_rect(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
-    Ok(element_object(this, ElementObject::BoundingClientRect))
+pub(crate) fn get_bounding_client_rect(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    let rect = unsafe { libweb_rust::dom::cssom_view::element_bounding_client_rect(this.cell()) };
+    Ok(allocate(cx.vm(), |_| {
+        DOMRect::new(
+            rect.x.to_double(),
+            rect.y.to_double(),
+            rect.width.to_double(),
+            rect.height.to_double(),
+        )
+    }))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
-pub(crate) fn get_client_rects(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMRectList>> {
-    Ok(element_object(this, ElementObject::ClientRects))
+pub(crate) fn get_client_rects(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRectList>> {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    let rects = unsafe { libweb_rust::dom::cssom_view::element_client_rects(this.cell()) };
+    let vm = cx.vm();
+    // NB: Creating a rectangle can collect, so the rectangles created before it are kept in a MarkedVec until the list
+    //     holds them.
+    let created = MarkedVec::with_capacity(vm, rects.len());
+    for rect in rects {
+        created.push(allocate(vm, |_| {
+            DOMRect::new(
+                rect.x.to_double(),
+                rect.y.to_double(),
+                rect.width.to_double(),
+                rect.height.to_double(),
+            )
+        }));
+    }
+    Ok(allocate(vm, |defer_gc| DOMRectList::new(defer_gc, &created.values())))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-attachshadow

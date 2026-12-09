@@ -4436,11 +4436,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool bounding_client_rect_contains(Node* element, double x, double y)
-    {
-        return as<Element>(*element).get_bounding_client_rect().to_type<double>().contains(x, y);
-    }
-
     static double marquee_step(Node* marquee, RustFFI::MarqueeStep step, double value, u64 generation)
     {
         auto& element = as<HTML::HTMLElement>(*marquee);
@@ -4942,7 +4937,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
-        .bounding_client_rect_contains = RustDOMHooks::bounding_client_rect_contains,
         .details_step = RustDOMHooks::details_step,
         .marquee_step = RustDOMHooks::marquee_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,

@@ -308,7 +308,8 @@ void MediaControls::set_up_event_listeners()
 
     // Timeline scrubbing
     static constexpr auto compute_timeline_progress = [](UIEvents::MouseEventData const& event, DOM::Element& timeline_element) -> double {
-        auto rect = timeline_element.get_bounding_client_rect();
+        CSSPixelRect rect;
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(&timeline_element, &rect);
         return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
     };
 
@@ -386,7 +387,8 @@ void MediaControls::set_up_event_listeners()
 
     // Volume scrubbing
     static constexpr auto compute_volume = [](UIEvents::MouseEventData const& event, DOM::Element& volume_element) -> Optional<double> {
-        auto rect = volume_element.get_bounding_client_rect();
+        CSSPixelRect rect;
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(&volume_element, &rect);
         if (rect.width() <= 0)
             return {};
         return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);

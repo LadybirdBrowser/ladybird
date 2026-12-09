@@ -677,8 +677,6 @@ pub struct ElementStepHooks {
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
     /// See [`top_layer_step`].
     pub top_layer_step: unsafe extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
-    /// See [`bounding_client_rect_contains`].
-    pub bounding_client_rect_contains: unsafe extern "C" fn(element: RawNodeRef, x: f64, y: f64) -> bool,
     /// See [`details_step`].
     pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
     /// See [`marquee_step`].
@@ -2501,22 +2499,6 @@ pub enum DialogStep {
 pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep, flag: bool) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.dialog_step)(dialog, step, flag) }
-}
-
-/// Whether the rectangle that getBoundingClientRect() answers for `element` contains the point (`x`, `y`), in the
-/// coordinates of the viewport.
-/// https://drafts.csswg.org/cssom-view-1/#dom-element-getboundingclientrect
-///
-/// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn bounding_client_rect_contains(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    x: f64,
-    y: f64,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.bounding_client_rect_contains)(element, x, y) }
 }
 
 /// A step that C++ takes for an option element, whose selectedness the style engine and the accessibility tree report,
@@ -4404,6 +4386,9 @@ pub enum GeometryRead {
     OffsetParent,
     /// Says whether the element, the body element, is potentially scrollable, which brings the whole layout up to date.
     IsPotentiallyScrollable,
+    /// Finds the box whose committed rect answers getClientRects() for the element, or brings layout up to date for
+    /// it, where the document has a navigable.
+    ClientRects,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
@@ -4424,9 +4409,17 @@ pub struct GeometryReadFacts {
     pub viewport_y: i32,
     pub viewport_width: i32,
     pub viewport_height: i32,
-    /// The index of the slot of the box whose committed size answers a read of a size, or the invalid index where
+    /// The index of the slot of the box whose committed size or rect answers the read, or the invalid index where
     /// layout was brought up to date instead.
     pub committed_box: u32,
+    /// For [`GeometryRead::ClientRects`], the scroll offset of the viewport, as raw CSS pixels, that the committed rect
+    /// of the box is to be moved back by.
+    pub committed_rect_scroll_offset_x: i32,
+    pub committed_rect_scroll_offset_y: i32,
+    /// Whether the document has a navigable.
+    pub has_navigable: bool,
+    /// Whether the document has the box of its layout root.
+    pub has_layout_root: bool,
 }
 
 /// Has C++ bring layout up to date for `read` of the geometry of `element`, and answers the facts of its document.
