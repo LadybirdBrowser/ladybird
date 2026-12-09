@@ -2529,12 +2529,12 @@ impl StyleRangeValue {
 
     // https://drafts.csswg.org/css-conditional-5/#style-container
     fn compare(self, comparison: FeatureComparison, other: Self) -> bool {
-        // A unitless zero compares with any dimension.
-        let is_dimension = |kind| !matches!(kind, CanonicalNumericType::Number | CanonicalNumericType::Percentage);
+        // https://drafts.csswg.org/css-values-4/#zero-value
+        // A unitless zero compares with a length, as it parses as one, but not with other dimensions.
         let is_unitless_zero = |value: Self| value.kind == CanonicalNumericType::Number && value.value == 0.0;
         if self.kind != other.kind
-            && !(is_unitless_zero(self) && is_dimension(other.kind))
-            && !(is_unitless_zero(other) && is_dimension(self.kind))
+            && !(is_unitless_zero(self) && other.kind == CanonicalNumericType::Length)
+            && !(is_unitless_zero(other) && self.kind == CanonicalNumericType::Length)
         {
             return false;
         }
