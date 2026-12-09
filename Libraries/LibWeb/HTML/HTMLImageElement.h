@@ -37,7 +37,7 @@ class HTMLImageElement final
 public:
     static double rust_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, DOM::Node* other);
     static size_t rust_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep, void* request, size_t string, double number, DOM::Node* document);
-    static void rust_queue_image_continuation(DOM::Node*, DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const*);
+    static u64 rust_queue_image_continuation(DOM::Node*, DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const*);
 
     virtual ~HTMLImageElement() override;
 
@@ -100,9 +100,6 @@ public:
     // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
     void update_the_image_data(bool restart_the_animations = false, bool maybe_omit_events = false);
 
-    // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
-    void restart_the_animation();
-
     // NB: The next update of the image data presents this resource instead of fetching the image.
     void set_resource_from_navigation_response(GC::Ref<SharedResourceRequest>);
 
@@ -110,11 +107,10 @@ public:
     DOM::Element const& dimension_attribute_source() const;
     void set_dimension_attribute_source(DOM::Element const*);
 
-    ImageRequest& current_request() { return *m_current_request; }
-    ImageRequest const& current_request() const { return *m_current_request; }
-
-    // https://html.spec.whatwg.org/multipage/images.html#upgrade-the-pending-request-to-the-current-request
-    void upgrade_pending_request_to_current_request();
+    // https://html.spec.whatwg.org/multipage/images.html#img-req-state
+    // The state of the current request, an IMAGE_REQUEST_STATE_*.
+    u8 current_request_state() const { return current_request().state; }
+    GC::Ptr<SharedResourceRequest> current_shared_resource_request() const;
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
     bool allows_auto_sizes() const;
@@ -136,7 +132,9 @@ public:
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
-    void associated_image_request_became_completely_available(ImageRequest const&);
+    // What libweb_rust keeps of the current request, an initial one before the img element has its current request.
+    DOM::RustFFI::ImageRequestFacts const& current_request() const;
+    bool current_request_is_available() const;
 
     CSSPixelSize density_corrected_natural_width_and_height() const;
     struct Dimensions {
@@ -170,13 +168,10 @@ private:
         Superseded,
     };
     void settle_decodes_waiting_for_lazy_load(LazyLoadOutcome);
-    void retire_lazy_load_continuation();
-    bool use_available_image(DOM::RustFFI::ImageRequestStep, Utf16String const& url_string, float pixel_density);
     GC::Ref<GC::Function<void()>> continuation(DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const&);
-    void await_the_fetch(DOM::RustFFI::ImageContinuationState const&);
+    u64 await_the_fetch(DOM::RustFFI::ImageContinuationState const&);
     NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const&);
     CORSSettingAttribute cors_setting() const { return static_cast<CORSSettingAttribute>(m_image_core.cors_setting); }
-    void stop_delaying_the_load_event_for_aborted_requests();
     void update_image_document_zoom();
 
     void create_alt_text_shadow_tree();
@@ -198,12 +193,7 @@ private:
     // NB: Parsing a sizes attribute records this through a const img, so it is mutable.
     mutable Optional<CSSPixels> m_last_auto_sizes_width;
 
-    // https://html.spec.whatwg.org/multipage/images.html#current-request
     GC::Ptr<SharedResourceRequest> m_resource_from_navigation_response;
-    GC::Ptr<ImageRequest> m_current_request;
-
-    // https://html.spec.whatwg.org/multipage/images.html#pending-request
-    GC::Ptr<ImageRequest> m_pending_request;
 
     GC::Ptr<DOM::Text> m_alt_text_node;
     // The box kind last published for the image, which its box was built with unless it is marked to be built again.
