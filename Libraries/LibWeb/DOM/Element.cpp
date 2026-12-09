@@ -5418,6 +5418,13 @@ bool Element::meets_focusable_area_rendering_requirements() const
             return false;
     }
 
+    // Nothing in a child navigable's document is rendered while its container isn't (an iframe in a display: none
+    // subtree, e.g.).
+    if (auto navigable = document().navigable()) {
+        if (auto container = navigable->container(); container && !container->meets_focusable_area_rendering_requirements())
+            return false;
+    }
+
     return true;
 }
 

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<textarea id="input"></textarea>
+<div id="wrapper" style="display: none"><iframe id="hidden-frame"></iframe></div>
+<iframe id="visible-frame"></iframe>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const write = iframe => {
+            const document = iframe.contentDocument;
+            document.open();
+            document.write('<!DOCTYPE html><div id="target" tabindex="0">Ad</div>');
+            document.close();
+            return document.getElementById("target");
+        };
+        const hidden_target = write(document.getElementById("hidden-frame"));
+        const visible_target = write(document.getElementById("visible-frame"));
+        const report = label => println(`${label}: active=${document.activeElement.id}, in frame=${hidden_target.ownerDocument.activeElement.tagName}`);
+
+        input.focus();
+        hidden_target.focus();
+        report("focus() under display: none");
+
+        document.getElementById("wrapper").style.display = "block";
+        hidden_target.focus();
+        report("focus() once the frame is shown");
+
+        input.focus();
+        visible_target.focus();
+        println(`focus() in a visible frame: active=${document.activeElement.id}`);
+    });
+</script>
