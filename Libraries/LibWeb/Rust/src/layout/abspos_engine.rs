@@ -1290,6 +1290,16 @@ impl AbsposEngine<'_> {
 
         // https://drafts.csswg.org/css-anchor-position-1/#position-area
         // Otherwise, selects a region of the position-area grid, and makes that the box's containing block.
+        // NB: The box compensates for the scroll of its default anchor after it is laid out where the anchor is not
+        //     scrolled, which moves it away from its original containing block where it was shifted into that. The
+        //     original containing block is where it is as seen from the unscrolled anchor, so that the box stays
+        //     within it once the scroll is compensated for.
+        let mut original_containing_block_rect = original_containing_block_rect;
+        if !self.sees_scrolled_anchors.get() {
+            let scroll_offset = self.anchor_scroll_offset(anchor_box, positioned_box);
+            original_containing_block_rect.offset.inline_offset += scroll_offset.x;
+            original_containing_block_rect.offset.block_offset += scroll_offset.y;
+        }
         containing_block_info.position_area_original_rect = Some(original_containing_block_rect);
         containing_block_info.rect = geometry::LogicalRect {
             offset: geometry::LogicalOffset {
