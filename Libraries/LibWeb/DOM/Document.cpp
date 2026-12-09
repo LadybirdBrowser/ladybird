@@ -6074,7 +6074,7 @@ void Document::check_favicon_after_loading_link_resource()
     // If multiple icons are provided, the user agent must select the most appropriate icon according to the type,
     // media, and sizes attributes. If there are multiple equally appropriate icons, user agents must use the last one
     // declared in tree order at the time that the user agent collected the list of icons.
-    RefPtr<Gfx::Bitmap const> largest_icon;
+    Optional<HTML::HTMLLinkElement::LoadedFavicon const&> largest_icon;
 
     for (auto i = favicon_link_elements->length(); i-- > 0;) {
         auto* link_element = static_cast<HTML::HTMLLinkElement*>(favicon_link_elements->item(i));
@@ -6084,17 +6084,17 @@ void Document::check_favicon_after_loading_link_resource()
         // If the user agent tries to use an icon but that icon is determined, upon closer examination, to in fact be
         // inappropriate (e.g. because it uses an unsupported format), then the user agent must try the
         // next-most-appropriate icon as determined by the attributes.
-        if (auto icon = link_element->associated_favicon()) {
-            if (!largest_icon || icon->size().area() > largest_icon->size().area()) {
+        if (auto icon = link_element->associated_favicon(); icon.has_value()) {
+            if (!largest_icon.has_value() || icon->bitmap->size().area() > largest_icon->bitmap->size().area()) {
                 m_active_favicon = link_element;
-                largest_icon = move(icon);
+                largest_icon = icon;
             }
         }
     }
 
-    if (largest_icon) {
+    if (largest_icon.has_value()) {
         if (auto navigable = this->navigable(); navigable && navigable->is_traversable())
-            navigable->page().client().page_did_change_favicon(*largest_icon);
+            navigable->page().client().page_did_change_favicon(id(), largest_icon->url, *largest_icon->bitmap);
     } else {
         dbgln_if(SPAM_DEBUG, "No favicon found to be used");
     }

@@ -4200,16 +4200,16 @@ void WebContentPage::did_request_prompt(Utf16String message, Utf16String default
         view().on_request_prompt(message, default_);
 }
 
-void WebContentPage::did_change_favicon(Gfx::ShareableBitmap favicon)
+void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Gfx::ShareableBitmap favicon)
 {
     if (!favicon.is_valid()) {
         dbgln("DidChangeFavicon: Received invalid favicon");
         return;
     }
 
-    if (displays_tab()) {
+    if (displays_tab() && hosts_active_document_of(traversable()) && traversable().active_document().id() == document_id) {
         maybe_record_history_visit_for_current_load(view().url(), history_title(view().title(), view().url()), "favicon change"sv);
-        view().set_favicon({}, *favicon.bitmap());
+        view().set_favicon({}, *favicon.bitmap(), icon_url);
     }
 }
 

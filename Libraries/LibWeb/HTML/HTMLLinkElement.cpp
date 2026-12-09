@@ -21,6 +21,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
+#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -502,7 +503,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
 
     // 6. Fetch request with processResponseConsumeBody set to the following steps given response response and null, failure, or a byte sequence bodyBytes:
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
-    fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, fetch_generation), [](auto& self, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
+    fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, fetch_generation, request->url()), [](auto& self, auto& fetch_generation, auto& request_url, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
         // "if, since the resource in question was fetched, it has become appropriate to fetch it again"
         if (fetch_generation != self.m_current_fetch_generation)
             return;
@@ -535,7 +536,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
         // FIXME: 3. Otherwise, wait for the link resource's critical subresources to finish loading.
 
         // 4. Process the linked resource given el, success, response, and bodyBytes.
-        self.process_linked_resource(success, response, origin_clean, successful_body_bytes);
+        self.process_linked_resource(success, request_url, response, origin_clean, successful_body_bytes);
     });
 
     m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
@@ -1302,7 +1303,7 @@ bool HTMLLinkElement::apply_link_options_from_parsed_header_attributes(LinkProce
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#process-the-linked-resource
-void HTMLLinkElement::process_linked_resource(bool success, Fetch::Infrastructure::ResponseView const& response, CSS::StyleScope::OriginClean origin_clean, Core::ImmutableBytes const* body_bytes)
+void HTMLLinkElement::process_linked_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const& response, CSS::StyleScope::OriginClean origin_clean, Core::ImmutableBytes const* body_bytes)
 {
     if (success)
         VERIFY(body_bytes);
@@ -1311,7 +1312,7 @@ void HTMLLinkElement::process_linked_resource(bool success, Fetch::Infrastructur
         ByteBuffer icon_bytes;
         if (success)
             icon_bytes = body_bytes->copy_to_byte_buffer().release_value_but_fixme_should_propagate_errors();
-        process_icon_resource(success, response, move(icon_bytes));
+        process_icon_resource(success, request_url, response, move(icon_bytes));
     } else if (m_relationship & Relationship::Stylesheet) {
         process_stylesheet_resource(success, response, origin_clean, success ? body_bytes->bytes() : ReadonlyBytes {});
     }
@@ -1363,25 +1364,25 @@ static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>> decode_fav
 
 // AD-HOC: The spec is underspecified for fetching and processing rel="icon" See:
 //         https://github.com/whatwg/html/issues/1769
-void HTMLLinkElement::process_icon_resource(bool success, Fetch::Infrastructure::ResponseView const& response, ByteBuffer body_bytes)
+void HTMLLinkElement::process_icon_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const& response, ByteBuffer body_bytes)
 {
     if (!success)
         return;
 
     auto generation = m_current_fetch_generation;
-    decode_favicon(body_bytes.span(), response.url().value_or({}), Fetch::Infrastructure::extract_mime_type(response.header_list()), document())
-        ->when_resolved(GC::weak_callback(*this, [generation](HTMLLinkElement& element, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
+    decode_favicon(body_bytes.span(), response.url().value_or(request_url), Fetch::Infrastructure::extract_mime_type(response.header_list()), document())
+        ->when_resolved(GC::weak_callback(*this, [generation, request_url](HTMLLinkElement& element, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
             if (element.m_current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
-            element.m_loaded_icon = favicon;
+            element.m_loaded_icon = make<LoadedFavicon>(favicon, request_url);
             element.document().check_favicon_after_loading_link_resource();
         }))
         .when_rejected(GC::weak_callback(*this, [generation](HTMLLinkElement& element, Error&) {
             if (element.m_current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
-            element.m_loaded_icon = nullptr;
+            element.m_loaded_icon.clear();
             element.document().check_favicon_after_loading_link_resource();
         }));
 }
@@ -1638,9 +1639,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
     // 1. Let request be a new request whose URL is the URL record obtained by resolving the URL "/favicon.ico" against
     //    the Document object's URL, client is the Document object's relevant settings object, destination is "image",
     //    credentials mode is "include", and whose use-URL-credentials flag is set.
-    auto favicon_url = document->encoding_parse_url("/favicon.ico"_utf16);
-
-    // It is possible for the URL parser to fail if the document's base URL is invalid.
+    auto favicon_url = URL::Parser::basic_parse("/favicon.ico"sv, document->url());
     if (!favicon_url.has_value())
         return;
 
@@ -1655,13 +1654,14 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(document, request), [](auto& document, auto& request, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
         auto mime_type = Fetch::Infrastructure::extract_mime_type(response->header_list());
+        auto icon_url = request->url();
+        auto response_url = response->url().value_or(icon_url);
 
-        auto process_body = GC::create_function(GC::Heap::the(), GC::captures(document, request, mime_type), [](auto& document, auto& request, auto& mime_type, ByteBuffer body) {
-            // FIXME: We should use the response URL to account for redirects when determining if this is an SVG icon.
-            decode_favicon(body, request->url(), mime_type, document)
-                ->when_resolved(GC::weak_callback(*document, [](DOM::Document& document, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
-                    if (auto navigable = document.navigable(); navigable && navigable->is_traversable())
-                        navigable->page().client().page_did_change_favicon(*favicon);
+        auto process_body = GC::create_function(GC::Heap::the(), GC::captures(document, move(icon_url), move(response_url), move(mime_type)), [](auto& document, auto& icon_url, auto& response_url, auto& mime_type, ByteBuffer body) {
+            decode_favicon(body, response_url, mime_type, document)
+                ->when_resolved(GC::weak_callback(*document, [icon_url](DOM::Document& document, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
+                    if (auto navigable = document.navigable(); navigable && navigable->is_traversable() && document.is_fully_active())
+                        navigable->page().client().page_did_change_favicon(document.id(), icon_url, *favicon);
                 }));
         });
         auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {

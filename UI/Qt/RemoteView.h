@@ -86,7 +86,7 @@ public:
     URL::URL const& displayed_url() const { return m_state.displayed_url; }
     Utf16String const& title() const { return m_state.title; }
     Optional<String> const& favicon_hash() const { return m_favicon_hash; }
-    void did_change_favicon(Optional<Gfx::Bitmap const&>);
+    void did_change_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {});
     void did_visit_page(URL::URL const&, Optional<String> const& title, WebView::HistoryVisitTransition);
     void did_change_visited_page_title(URL::URL const&, String const& title);
     void did_finish_loading(URL::URL const&);
@@ -418,7 +418,7 @@ public:
     decltype(Hub::View::on_top_level_navigation_commit) on_top_level_navigation_commit;
     decltype(Hub::View::on_browser_history_traversal_complete) on_browser_history_traversal_complete;
     decltype(Hub::View::on_request_dictionary_lookup) on_request_dictionary_lookup;
-    decltype(Hub::View::on_favicon_change) on_favicon_change;
+    Function<void(Optional<Gfx::Bitmap const&>)> on_favicon_change;
     decltype(Hub::View::on_cursor_change) on_cursor_change;
     decltype(Hub::View::on_input_method_state_change) on_input_method_state_change;
     decltype(Hub::View::on_enter_tooltip_area) on_enter_tooltip_area;

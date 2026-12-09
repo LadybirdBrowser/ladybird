@@ -554,7 +554,7 @@ static bool have_same_pixels(Gfx::Bitmap const* a, Gfx::Bitmap const* b)
     return __builtin_memcmp(a->scanline_u8(0), b->scanline_u8(0), a->data_size()) == 0;
 }
 
-void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon)
+void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url)
 {
     // NB: A page may set the favicon it already has again, which changes nothing the user sees.
     auto const* new_favicon = favicon.has_value() ? &favicon.value() : nullptr;
@@ -562,7 +562,7 @@ void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon)
         m_changed_favicon_while_hidden = true;
     m_favicon = new_favicon;
     if (on_favicon_change)
-        on_favicon_change(favicon);
+        on_favicon_change(favicon, icon_url);
 }
 
 // The tab is displayed in a process of its own, whose page starts from a document standing in for the entry of the

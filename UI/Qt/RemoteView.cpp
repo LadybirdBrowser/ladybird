@@ -705,7 +705,7 @@ Vector<RemoteView::SessionHistoryTraversalMenuItem> RemoteView::session_history_
     return items;
 }
 
-void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon)
+void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url)
 {
     m_favicon_hash.clear();
     if (!favicon.has_value())
@@ -716,8 +716,9 @@ void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon)
     if (!m_favicon_hash.has_value() || is_private() == WebView::IsPrivate::Yes)
         return;
 
-    Application::history_store().update_favicon(url(), *m_favicon_hash);
-    Application::bookmark_store().update_favicon(url(), *m_favicon_hash);
+    auto page_url = url();
+    Application::history_store().update_favicon(page_url, *m_favicon_hash);
+    Application::bookmark_store().update_favicon(page_url, *m_favicon_hash, icon_url);
 }
 
 void RemoteView::did_visit_page(URL::URL const& url, Optional<String> const& title, WebView::HistoryVisitTransition transition)
