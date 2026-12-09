@@ -6,6 +6,7 @@
 
 //! Context lifecycle, frame scheduling, and input routing for the compositor.
 
+mod canvas_stillness;
 mod input;
 pub mod messages;
 pub mod presenting;
@@ -28,6 +29,7 @@ use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
 use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
@@ -59,6 +61,8 @@ pub struct CompositorCore {
     remote_layers: RefCell<RemoteLayers>,
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
+    canvas_activity: RefCell<crate::canvas_activity::CanvasActivity>,
+    canvases_coming_to_rest_timer_is_set: Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +191,8 @@ impl CompositorCore {
             remote_layers: RefCell::default(),
             canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),
+            canvas_activity: RefCell::default(),
+            canvases_coming_to_rest_timer_is_set: Cell::new(false),
         }
     }
 
@@ -715,16 +721,14 @@ impl CompositorCore {
     pub fn canvas_content_changed(&self, client: WebContentClientId, canvas_id: u64, now: MonotonicTime) {
         let _entered = self.enter();
 
+        self.note_canvas_changes(client, &[CanvasId(canvas_id)], now);
         let context_ids: Vec<CompositorContextId> = self
-            .contexts
-            .iter()
-            .filter(|(context_id, context)| {
-                context.borrow().is_owned_by(client)
-                    && self
-                        .presenting_of(**context_id)
-                        .is_some_and(|presenting| presenting.borrow().draws_canvas(canvas_id))
+            .contexts_of_client(client)
+            .map(|(context_id, _)| context_id)
+            .filter(|&context_id| {
+                self.presenting_of(context_id)
+                    .is_some_and(|presenting| presenting.borrow().draws_canvas(canvas_id))
             })
-            .map(|(&context_id, _)| context_id)
             .collect();
         for context_id in context_ids {
             self.present_changed_live_content(context_id, now);
@@ -758,6 +762,7 @@ impl CompositorCore {
         let context = self.context_if_present(context_id).expect("context exists");
         let installed = context.borrow_mut().install_display_list_update(update, now);
         if installed {
+            self.tell_context_its_still_canvases(context);
             self.request_layer_plan(context_id);
         }
         self.finish_entry(now);
@@ -879,6 +884,7 @@ impl CompositorCore {
             Some(Timer::Context(context_id, timer)) => self.context_timer_fired(context_id, timer, now),
             Some(Timer::SynchronizedResizeHold) => self.synchronized_resize_hold_timed_out(),
             Some(Timer::ReleaseContentWindowServerLetGoOf) => self.release_content_window_server_let_go_of(),
+            Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
             None => {}
         }
         self.finish_entry(now);
@@ -1044,6 +1050,16 @@ impl CompositorCore {
 
     pub(super) fn context_if_present(&self, context_id: CompositorContextId) -> Option<&RefCell<ContextState>> {
         self.contexts.get(&context_id)
+    }
+
+    pub(super) fn contexts_of_client(
+        &self,
+        client: WebContentClientId,
+    ) -> impl Iterator<Item = (CompositorContextId, &RefCell<ContextState>)> {
+        self.contexts
+            .iter()
+            .filter(move |(_, context)| context.borrow().is_owned_by(client))
+            .map(|(&context_id, context)| (context_id, context))
     }
 
     pub(super) fn apply_context_update_result(

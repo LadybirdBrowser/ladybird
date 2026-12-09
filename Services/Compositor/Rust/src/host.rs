@@ -93,6 +93,7 @@ pub enum Timer {
     SynchronizedResizeHold,
     /// Lets go of what remote layers stopped showing once the window server can no longer be reading it.
     ReleaseContentWindowServerLetGoOf,
+    CanvasesComeToRest,
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.

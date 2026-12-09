@@ -29,7 +29,7 @@ use crate::scroll_snap_controller::{ScrollSnapController, SnapScrollStart, StepD
 use crate::scrollbar_controller::{Drag, ScrollbarController};
 use crate::wheel_gesture_routing::{ResolvedLatch, WheelGestureIdAllocator, WheelGestureRouting};
 use libcompositing_rust::css_pixels::CssPixels;
-use libcompositing_rust::display_list::commands::EffectNodeIndex;
+use libcompositing_rust::display_list::commands::{CanvasId, EffectNodeIndex};
 use libcompositing_rust::display_list::replay::layer_filter_cache_key;
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
@@ -687,6 +687,10 @@ impl ContextState {
 
     pub fn is_owned_by(&self, web_content_client_id: WebContentClientId) -> bool {
         self.web_content_client_id == web_content_client_id
+    }
+
+    pub fn set_still_canvases(&mut self, still_canvases: Vec<CanvasId>) -> bool {
+        self.scene.set_still_canvases(still_canvases)
     }
 
     pub fn request_display_ticks_if_needed(&mut self, now: MonotonicTime) {

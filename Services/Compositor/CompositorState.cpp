@@ -320,6 +320,7 @@ void CompositorState::release_placeholder_canvas(ConnectionFromWebContent& clien
         return;
     m_placeholder_canvases.remove(it);
     m_canvas_surface_registry.remove_canvas_surface(canvas_id);
+    RustFFI::compositor_core_canvas_was_destroyed(m_core, client.web_content_client_id().value(), canvas_id.value());
 }
 
 void CompositorState::commit_placeholder_canvas(Compositing::CanvasId canvas_id, u64 secret, RefPtr<Gfx::PaintingSurface> source_surface, Gfx::IntSize size, bool origin_clean)

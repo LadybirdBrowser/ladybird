@@ -7,6 +7,7 @@
 //! What WebContent last sent a context to draw, and the visual context tree it is drawn with: the one WebContent sent, with the visual viewport this context has pinch-zoomed or panned since, and with its visual animations sampled.
 
 use crate::layer_plan::{LayerPlan, PreparedLayerPlan, WantedLayerPlan};
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::layers::compositor_takes_plans_within;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
@@ -61,6 +62,8 @@ pub struct ContextScene {
     sampled_raster_tree: Option<SampledRasterTree>,
     /// The raster scale frames hold while the compositor zooms the page, or none at rest.
     raster_scale_while_zooming: Option<i32>,
+    /// The canvases the display list draws that are still, in the order of their IDs.
+    still_canvases: Arc<[CanvasId]>,
 }
 
 /// The values the visual animations took when the compositor last sampled them, and the time of that sample. A sample
@@ -327,9 +330,19 @@ impl ContextScene {
                 tree: tree.clone(),
                 scroll_offsets: Cow::Borrowed(scroll_offsets),
                 viewport_rect,
+                still_canvases: self.still_canvases.clone(),
                 earlier,
             },
         ))
+    }
+
+    /// Answers whether other canvases are still than before.
+    pub fn set_still_canvases(&mut self, still_canvases: Vec<CanvasId>) -> bool {
+        if *self.still_canvases == *still_canvases {
+            return false;
+        }
+        self.still_canvases = still_canvases.into();
+        true
     }
 
     pub(crate) fn reuse_layer_plan(&self, list: &Weak<DisplayList>, wanted: &WantedLayerPlan<'_>) -> Option<LayerPlan> {

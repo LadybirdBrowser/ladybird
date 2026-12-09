@@ -16,7 +16,7 @@ use crate::host::{
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
-use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId};
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
     compositor_web_content_server, render_clock_server,
@@ -215,6 +215,15 @@ pub extern "C" fn compositor_core_canvas_content_changed(
         canvas_id,
         time(now_nanoseconds),
     );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_canvas_was_destroyed(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    canvas_id: u64,
+) {
+    core.canvas_was_destroyed(WebContentClientId(web_content_client_id), CanvasId(canvas_id));
 }
 
 /// Paints a screenshot of the context into the surface, answering false for a context with nothing to paint yet.
@@ -452,6 +461,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.display_list_chunk_stores.forget_client(client);
     core.canvas_2d_contexts().forget_client(client);
     core.webgl_contexts().forget_client(client);
+    core.forget_canvases_of_client(client);
 }
 
 #[unsafe(no_mangle)]

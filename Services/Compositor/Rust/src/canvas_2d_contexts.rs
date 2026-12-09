@@ -81,12 +81,13 @@ impl Canvas2DContexts {
         }
     }
 
+    /// Answers the canvases that presented new content.
     pub fn play_stream(
         &mut self,
         client: WebContentClientId,
         raster: &RasterHost,
         segments: &[Compositing_Canvas2DCommandStreamSegment],
-    ) -> Result<(), &'static str> {
+    ) -> Result<Vec<CanvasId>, &'static str> {
         if segments
             .iter()
             .any(|segment| validate_canvas_2d_tape(&segment.tape).is_err())
@@ -94,8 +95,9 @@ impl Canvas2DContexts {
             return Err("WebContent sent a canvas 2D stream that does not validate");
         }
         let Some(contexts) = self.clients.get_mut(&client) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
+        let mut canvases_that_presented = Vec::new();
         let mut contexts_that_sampled_video_frames = Vec::new();
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
@@ -120,14 +122,17 @@ impl Canvas2DContexts {
                 && raster.try_present_canvas_2d_context(client.0, segment.canvas_id)
             {
                 *drew_since_presenting = false;
+                canvases_that_presented.push(segment.canvas_id);
             }
         }
+        canvases_that_presented.sort_unstable();
+        canvases_that_presented.dedup();
         // The frames stay held only until WebContent releases them, which follows this stream, so the GPU has to have
         // finished sampling them by then.
         if !contexts_that_sampled_video_frames.is_empty() {
             raster.flush_canvas_2d_contexts(client.0, &contexts_that_sampled_video_frames);
         }
-        Ok(())
+        Ok(canvases_that_presented)
     }
 
     pub fn forget_client(&mut self, client: WebContentClientId) {
