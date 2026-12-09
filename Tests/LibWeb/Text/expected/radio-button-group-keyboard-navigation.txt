@@ -12,6 +12,10 @@ Up from a: focus=c events=click:c,input:c,change:c
 Left from c: focus=b events=click:b,input:b,change:b
 Right from r1 in RTL: focus=r3 events=click:r3,input:r3,change:r3
 Left from r3 in RTL: focus=r1 events=click:r1,input:r1,change:r1
+Left from cr1 in CSS RTL: focus=cr2 events=click:cr2,input:cr2,change:cr2
+Right from cr2 in CSS RTL: focus=cr1 events=click:cr1,input:cr1,change:cr1
+Right from cl1 in CSS LTR under dir=rtl: focus=cl2 events=click:cl2,input:cl2,change:cl2
+Right from dk1 after its keydown listener set dir=rtl: focus=dk3 events=click:dk3,input:dk3,change:dk3
 submitted with-button
 submitted with-button
 Tab past tabindex=-1 radios: focus=t1b

@@ -18,6 +18,8 @@ use core::ffi::c_void;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 
+use crate::css::css_enums::keyword;
+use crate::css::property_metadata::property_id;
 use crate::dom::cssom_view::document_element;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
@@ -2335,7 +2337,11 @@ impl KeyInput<'_, '_> {
             _ if is_key(key, KeyCode::Key_Down) => true,
             _ if is_key(key, KeyCode::Key_Up) => false,
             _ if is_key(key, KeyCode::Key_Right) || is_key(key, KeyCode::Key_Left) => {
-                is_key(key, KeyCode::Key_Right) == (directionality(self.main_thread, input) == DIRECTIONALITY_LTR)
+                let left_to_right = match hooks::resolved_keyword(self.main_thread, input, property_id::DIRECTION) {
+                    Some(direction) => direction == keyword::LTR,
+                    None => directionality(self.main_thread, input) == DIRECTIONALITY_LTR,
+                };
+                is_key(key, KeyCode::Key_Right) == left_to_right
             }
             _ => return false,
         };
