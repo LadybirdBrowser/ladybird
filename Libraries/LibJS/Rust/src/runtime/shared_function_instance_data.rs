@@ -415,36 +415,38 @@ impl SharedFunctionInstanceData {
         }
     }
 
-    /// Creates the shared data of a function the frontend described, which is strict if `strict`.
+    /// Creates the shared data of a function the frontend described, in its enclosing strict or non-strict code.
     pub fn create(
         vm: &Vm,
         description: &SharedFunctionDescription,
-        strict: bool,
+        enclosing_strict: bool,
         source_code: Option<&Rc<SourceCode>>,
     ) -> Gc<SharedFunctionInstanceData> {
-        Self::create_from_owned_description(vm, description.clone(), strict, source_code)
+        Self::create_from_owned_description(vm, description.clone(), enclosing_strict, source_code)
     }
 
     fn create_from_owned_description(
         vm: &Vm,
         description: SharedFunctionDescription,
-        strict: bool,
+        enclosing_strict: bool,
         source_code: Option<&Rc<SourceCode>>,
     ) -> Gc<SharedFunctionInstanceData> {
-        let SharedFunctionDescription {
-            name,
-            function_kind,
-            function_length,
-            formal_parameter_count,
-            is_arrow,
-            has_simple_parameter_list,
-            source_text_offset,
-            source_text_length,
-            uses_this,
-            uses_this_from_environment,
-            payload,
-            ..
-        } = description;
+        use libjs_parser::columns::function_flag;
+
+        let SharedFunctionDescription { name, payload } = description;
+        let index = &payload.script.index;
+        let row = payload.row.0 as usize;
+        let flags = index.flags[row];
+        let function_kind = FunctionKind::from_async_generator(
+            flags & function_flag::ASYNC != 0,
+            flags & function_flag::GENERATOR != 0,
+        );
+        let function_length = i32::try_from(index.length[row]).expect("a function has a sane number of parameters");
+        let formal_parameter_count = index.parameter_count[row];
+        let is_arrow = flags & function_flag::ARROW != 0;
+        let uses_this_from_environment = flags & function_flag::INSIGHT_THIS_FROM_ENVIRONMENT != 0;
+        let source_text_offset = index.start[row];
+        let source_text_length = index.end[row] - source_text_offset;
         let shared = vm.heap().allocate(|defer| {
             Self::new(
                 defer,
@@ -452,9 +454,9 @@ impl SharedFunctionInstanceData {
                 name,
                 function_length,
                 formal_parameter_count,
-                strict,
+                enclosing_strict || flags & function_flag::STRICT != 0,
                 is_arrow,
-                has_simple_parameter_list,
+                flags & function_flag::SIMPLE_PARAMETERS != 0,
                 Vec::new(),
                 Some(payload),
             )
@@ -462,7 +464,7 @@ impl SharedFunctionInstanceData {
         shared.update_can_inline_call();
 
         // Set parsing insights that must be available before lazy compilation.
-        shared.set_uses_this(uses_this);
+        shared.set_uses_this(flags & function_flag::INSIGHT_USES_THIS != 0);
         shared.set_metadata_bit(
             asm_call_metadata::THIS_VALUE_NEEDS_ENVIRONMENT_RESOLUTION,
             uses_this_from_environment,
@@ -528,7 +530,7 @@ impl SharedFunctionInstanceData {
         is_strict: bool,
         source_code: Option<&Rc<SourceCode>>,
     ) -> Gc<SharedFunctionInstanceData> {
-        let shared = Self::create(vm, &pending.description, pending.is_strict_in(is_strict), source_code);
+        let shared = Self::create(vm, &pending.description, is_strict, source_code);
         if let Some(field) = &pending.class_field_initializer_name {
             let (name, is_private) = &**field;
             shared.set_class_field_initializer_name_from_utf16(&name.to_utf16(), *is_private);
@@ -546,8 +548,7 @@ impl SharedFunctionInstanceData {
         is_strict: bool,
         source_code: Option<&Rc<SourceCode>>,
     ) -> Gc<SharedFunctionInstanceData> {
-        let strict = pending.is_strict_in(is_strict);
-        let shared = Self::create_from_owned_description(vm, pending.description, strict, source_code);
+        let shared = Self::create_from_owned_description(vm, pending.description, is_strict, source_code);
         if let Some(field) = &pending.class_field_initializer_name {
             let (name, is_private) = &**field;
             shared.set_class_field_initializer_name_from_utf16(&name.to_utf16(), *is_private);

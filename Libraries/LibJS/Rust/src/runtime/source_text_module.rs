@@ -248,7 +248,7 @@ impl SourceTextModule {
             rooted_shared_data.push(SharedFunctionInstanceData::create(
                 vm,
                 description,
-                description.strict,
+                true,
                 Some(&source_code),
             ));
             function_names.push(fly_string_of(&function.name));

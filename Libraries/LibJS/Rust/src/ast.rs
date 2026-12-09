@@ -627,8 +627,6 @@ impl SyntaxTree<'_> {
                 };
                 FunctionData {
                     name,
-                    source_text_start: self.script.index.start[row],
-                    source_text_end: self.script.index.end[row],
                     body: Statement::with_form(self, node, StatementForm::FunctionBody),
                     parameters: FunctionParameters {
                         tree: self,
@@ -636,10 +634,6 @@ impl SyntaxTree<'_> {
                         first_position,
                         rest_of_default_constructor: None,
                     },
-                    parameter_count: self.script.index.parameter_count[row],
-                    has_simple_parameter_list: flags & function_flag::SIMPLE_PARAMETERS != 0,
-                    function_length: i32::try_from(self.script.index.length[row])
-                        .expect("a function has a sane number of parameters"),
                     kind: FunctionKind::from_async_generator(
                         flags & function_flag::ASYNC != 0,
                         flags & function_flag::GENERATOR != 0,
@@ -661,8 +655,6 @@ impl SyntaxTree<'_> {
                 let has_super_class = self.extra(extra) != 0;
                 let mut function = self.synthetic_function(
                     (name != NONE).then(|| self.plain_identifier(Name(name), start)),
-                    start,
-                    self.extra(extra + 4),
                     Statement::with_form(self, node, StatementForm::DefaultConstructorBody),
                     FunctionParameters {
                         tree: self,
@@ -675,21 +667,13 @@ impl SyntaxTree<'_> {
                 function.parsing_insights.uses_this_from_environment = false;
                 function
             }
-            FunctionSource::ClassFieldInitializer => {
-                let initializer = self.b(node);
-                let expression = Expression::new(self, self.a(initializer));
-                self.synthetic_function(
-                    None,
-                    expression.range().start.offset,
-                    self.pos(initializer),
-                    Statement::with_form(self, node, StatementForm::ClassFieldInitializer),
-                    FunctionParameters::empty(self),
-                )
-            }
+            FunctionSource::ClassFieldInitializer => self.synthetic_function(
+                None,
+                Statement::with_form(self, node, StatementForm::ClassFieldInitializer),
+                FunctionParameters::empty(self),
+            ),
             FunctionSource::StaticInitializer { class_start } => self.synthetic_function(
                 None,
-                class_start,
-                self.block_end(self.a(node)),
                 Statement::with_form(self, node, StatementForm::StaticBlockBody { class_start }),
                 FunctionParameters::empty(self),
             ),
@@ -700,20 +684,13 @@ impl SyntaxTree<'_> {
     fn synthetic_function<'a>(
         &'a self,
         name: Option<Identifier<'a>>,
-        source_text_start: u32,
-        source_text_end: u32,
         body: Statement<'a>,
         parameters: FunctionParameters<'a>,
     ) -> FunctionData<'a> {
         FunctionData {
             name,
-            source_text_start,
-            source_text_end,
             body,
             parameters,
-            parameter_count: u32_from_usize(parameters.len()),
-            has_simple_parameter_list: parameters.rest_of_default_constructor.is_none(),
-            function_length: 0,
             kind: FunctionKind::Normal,
             is_strict_mode: true,
             is_arrow_function: false,
@@ -1013,13 +990,8 @@ impl FunctionId {
 #[derive(Clone, Copy)]
 pub struct FunctionData<'a> {
     pub name: Option<Identifier<'a>>,
-    pub source_text_start: u32,
-    pub source_text_end: u32,
     pub body: Statement<'a>,
     pub parameters: FunctionParameters<'a>,
-    pub parameter_count: u32,
-    pub has_simple_parameter_list: bool,
-    pub function_length: i32,
     pub kind: FunctionKind,
     pub is_strict_mode: bool,
     pub is_arrow_function: bool,

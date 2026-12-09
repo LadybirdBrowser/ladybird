@@ -340,7 +340,7 @@ pub fn compile_dynamic_function(
         }
     };
 
-    let function_data = SharedFunctionInstanceData::create(vm, &description, description.strict, Some(&source_code));
+    let function_data = SharedFunctionInstanceData::create(vm, &description, false, Some(&source_code));
     function_data.set_source_text_owner(source_text.clone());
     Ok(function_data)
 }

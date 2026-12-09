@@ -623,7 +623,7 @@ impl ModuleDeclarations {
         });
         let functions_size = self.functions_to_initialize.iter().map(|function| {
             size_of::<ModuleFunctionToInitialize>()
-                + function.description.memory_size()
+                + size_of::<FunctionPayload>()
                 + utf16_string_memory_size(&function.name)
         });
         let lexical_bindings_size = self
@@ -832,8 +832,6 @@ fn collect_module_declarations(
         let mut description = describe_shared_function(
             tree,
             function_id,
-            true,
-            None,
             Some(module_environment_scope.clone()),
             &enclosing_code,
         );
@@ -963,12 +961,9 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDesc
         }]);
     };
 
-    let is_strict = tree.function(function_id).is_strict_mode;
     Ok(describe_shared_function(
         tree,
         function_id,
-        is_strict,
-        None,
         None,
         &EnclosingCode::of_program(tree),
     ))
@@ -1012,8 +1007,6 @@ fn describe_named_functions(tree: &SyntaxTree<'_>) -> Vec<SharedFunctionDescript
             descriptions.push(describe_shared_function(
                 tree,
                 function_declaration.function_id,
-                true,
-                None,
                 None,
                 &enclosing_code,
             ));
@@ -1030,16 +1023,13 @@ pub fn describe_builtin_file_functions(parsed: &ParsedBuiltinFile) -> Vec<Shared
         .iter()
         .map(|description| {
             let payload = &description.payload;
-            SharedFunctionDescription {
-                payload: Arc::new(FunctionPayload {
-                    script: payload.script.clone(),
-                    row: payload.row,
-                    enclosing_environment_scope: payload.enclosing_environment_scope.clone(),
-                    enclosing_code: payload.enclosing_code.clone(),
-                    compiled: Mutex::new(None),
-                }),
-                ..description.clone()
-            }
+            SharedFunctionDescription::new(
+                &payload.script,
+                payload.row,
+                description.name.clone(),
+                payload.enclosing_environment_scope.clone(),
+                &payload.enclosing_code,
+            )
         })
         .collect()
 }
@@ -1096,130 +1086,52 @@ impl FunctionPayload {
 pub struct SharedFunctionDescription {
     /// Empty for an anonymous function.
     pub name: ak::Utf16FlyString,
-    pub function_kind: ast::FunctionKind,
-    pub function_length: i32,
-    pub formal_parameter_count: u32,
-    pub strict: bool,
-    pub is_arrow: bool,
-    pub has_simple_parameter_list: bool,
-    pub source_text_offset: u32,
-    pub source_text_length: u32,
-    pub uses_this: bool,
-    pub uses_this_from_environment: bool,
     pub payload: Arc<FunctionPayload>,
 }
 
 impl SharedFunctionDescription {
-    /// The bytes of this description and of its payload. What the payload shares with the functions around it counts
-    /// for those.
-    pub(crate) fn memory_size(&self) -> usize {
-        size_of::<Self>() + size_of::<FunctionPayload>()
-    }
-}
-
-/// Describes a function of `tree`, whose code does not have to be in the tree.
-pub fn describe_shared_function(
-    tree: &SyntaxTree<'_>,
-    function: FunctionId,
-    is_strict: bool,
-    name_override: Option<ak::Utf16FlyString>,
-    enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
-    enclosing_code: &Arc<EnclosingCode>,
-) -> SharedFunctionDescription {
-    let function_data = tree.function(function);
-    let source_start = function_data.source_text_start;
-    let source_end = function_data.source_text_end;
-
-    let name = if let Some(name) = name_override {
-        name
-    } else if let Some(name) = function_data.name {
-        name.text().to_utf16_fly_string()
-    } else {
-        ak::Utf16FlyString::default()
-    };
-
-    SharedFunctionDescription {
-        name,
-        function_kind: function_data.kind,
-        function_length: function_data.function_length,
-        formal_parameter_count: function_data.parameter_count,
-        strict: function_data.is_strict_mode || is_strict,
-        is_arrow: function_data.is_arrow_function,
-        has_simple_parameter_list: function_data.has_simple_parameter_list,
-        source_text_offset: source_start,
-        source_text_length: source_end - source_start,
-        uses_this: function_data.parsing_insights.uses_this,
-        uses_this_from_environment: function_data.parsing_insights.uses_this_from_environment,
-        payload: Arc::new(FunctionPayload {
-            script: tree.script.clone(),
-            row: tree.function_row(function),
-            enclosing_environment_scope,
-            enclosing_code: enclosing_code.clone(),
-            compiled: Mutex::new(None),
-        }),
-    }
-}
-
-/// Describes the function at `row`, whose name the caller knows, from what the first parse left.
-pub(crate) fn pending_function_of_row(
-    script: &Arc<crate::parser::ScriptData>,
-    row: u32,
-    name: Option<ak::Utf16FlyString>,
-    enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
-    enclosing_code: &Arc<EnclosingCode>,
-) -> PendingSharedFunctionData {
-    use libjs_parser::columns::function_flag;
-    let index = &script.index;
-    let at = row as usize;
-    let flags = index.flags[at];
-    let (start, end) = (index.start[at], index.end[at]);
-    PendingSharedFunctionData {
-        description: SharedFunctionDescription {
-            name: name.unwrap_or_default(),
-            function_kind: ast::FunctionKind::from_async_generator(
-                flags & function_flag::ASYNC != 0,
-                flags & function_flag::GENERATOR != 0,
-            ),
-            function_length: i32::try_from(index.length[at]).expect("a function has a sane number of parameters"),
-            formal_parameter_count: index.parameter_count[at],
-            strict: flags & function_flag::STRICT != 0,
-            is_arrow: flags & function_flag::ARROW != 0,
-            has_simple_parameter_list: flags & function_flag::SIMPLE_PARAMETERS != 0,
-            source_text_offset: start,
-            source_text_length: end - start,
-            uses_this: flags & function_flag::INSIGHT_USES_THIS != 0,
-            uses_this_from_environment: flags & function_flag::INSIGHT_THIS_FROM_ENVIRONMENT != 0,
+    pub(crate) fn new(
+        script: &Arc<ScriptData>,
+        row: FunctionRow,
+        name: ak::Utf16FlyString,
+        enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
+        enclosing_code: &Arc<EnclosingCode>,
+    ) -> Self {
+        Self {
+            name,
             payload: Arc::new(FunctionPayload {
                 script: script.clone(),
-                row: crate::parser::FunctionRow(row),
+                row,
                 enclosing_environment_scope,
                 enclosing_code: enclosing_code.clone(),
                 compiled: Mutex::new(None),
             }),
-        },
-        class_field_initializer_name: None,
-        should_eager_compile: false,
-        precompiled_function: None,
+        }
     }
 }
 
+/// Describes a function of `tree`, whose code does not have to be in the tree.
+fn describe_shared_function(
+    tree: &SyntaxTree<'_>,
+    function: FunctionId,
+    enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
+    enclosing_code: &Arc<EnclosingCode>,
+) -> SharedFunctionDescription {
+    let name = tree
+        .function(function)
+        .name
+        .map_or_else(ak::Utf16FlyString::default, |name| name.text().to_utf16_fly_string());
+    SharedFunctionDescription::new(
+        &tree.script,
+        tree.function_row(function),
+        name,
+        enclosing_environment_scope,
+        enclosing_code,
+    )
+}
+
 impl PendingSharedFunctionData {
-    /// Describes a function of `tree` that an executable creates.
-    pub fn new(
-        tree: &SyntaxTree<'_>,
-        function: FunctionId,
-        name_override: Option<ak::Utf16FlyString>,
-        enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
-        enclosing_code: &Arc<EnclosingCode>,
-    ) -> Self {
-        let description = describe_shared_function(
-            tree,
-            function,
-            false,
-            name_override,
-            enclosing_environment_scope,
-            enclosing_code,
-        );
+    pub(crate) fn new(description: SharedFunctionDescription) -> Self {
         Self {
             description,
             class_field_initializer_name: None,
@@ -1230,8 +1142,8 @@ impl PendingSharedFunctionData {
 
     /// The bytes of what is kept for this function, including the code it was precompiled to.
     pub fn memory_size(&self) -> usize {
-        size_of::<Self>() - size_of::<SharedFunctionDescription>()
-            + self.description.memory_size()
+        size_of::<Self>()
+            + size_of::<FunctionPayload>()
             + self
                 .class_field_initializer_name
                 .as_ref()
@@ -1245,11 +1157,6 @@ impl PendingSharedFunctionData {
     /// The environment that the function closes over.
     pub fn enclosing_environment_scope(&self) -> Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>> {
         self.description.payload.enclosing_environment_scope.clone()
-    }
-
-    /// Whether this function is strict as part of an executable whose code is strict if `is_strict`.
-    pub fn is_strict_in(&self, is_strict: bool) -> bool {
-        self.description.strict || is_strict
     }
 }
 
@@ -1382,13 +1289,13 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
         {
             functions_to_initialize.push(FunctionToInitialize {
                 name: name.text().into(),
-                shared_function_data: PendingSharedFunctionData::new(
-                    tree,
-                    function.function_id,
-                    None,
+                shared_function_data: PendingSharedFunctionData::new(SharedFunctionDescription::new(
+                    &tree.script,
+                    tree.function_row(function.function_id),
+                    name.text().to_utf16_fly_string(),
                     None,
                     &enclosing_code,
-                ),
+                )),
             });
         }
     }
