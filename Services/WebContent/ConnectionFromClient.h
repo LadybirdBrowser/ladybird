@@ -69,7 +69,7 @@ public:
     void request_file(Web::PageId page_id, Web::FileRequest);
     void request_extension_resource(Web::PageId page_id, URL::URL const&, Web::PageClient::ExtensionResourceCallback);
     void drop_requested_extension_resources(Web::PageId page_id);
-    void request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest);
+    void request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path, Function<void(ErrorOr<Web::HTML::SelectedFile>)> on_file_selected);
 
     PageHost& page_host() { return *m_page_host; }
     PageHost const& page_host() const { return *m_page_host; }
@@ -307,6 +307,7 @@ private:
     virtual void deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json) override;
     virtual void deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json) override;
     virtual void retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token) override;
+    virtual void handle_file_selected_for_webdriver(Web::PageId page_id, i32 error, Optional<Web::HTML::SelectedFile> file, i32 request_id) override;
     virtual void handle_granted_file(u64 request_id, Optional<IPC::File> file) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void did_delete_all_cookies(Web::PageId page_id, u64 request_id) override;
@@ -438,6 +439,7 @@ private:
     };
     HashMap<int, RequestedExtensionResource> m_requested_extension_resources {};
 
+    HashMap<int, Function<void(ErrorOr<Web::HTML::SelectedFile>)>> m_files_requested_for_webdriver;
     HashMap<u64, Function<void(Optional<IPC::File>)>> m_granted_file_requests;
     u64 m_next_granted_file_request_id { 1 };
     int last_id { 0 };

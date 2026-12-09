@@ -2098,16 +2098,26 @@ void WebContentPage::grant_selected_files(Vector<Web::Clipboard::SystemClipboard
 void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id)
 {
     auto view = traversable().view();
-    if (!view.has_value() || !view->is_running_webdriver_command_to_select_file(*this, command_id, path)) {
-        async_handle_file_return(EACCES, {}, request_id);
+    if (!view.has_value() || !view->take_webdriver_file_to_select(*this, command_id, path)) {
+        async_handle_file_selected_for_webdriver(EACCES, {}, request_id);
         return;
     }
 
-    auto file = open_local_file_for_renderer(path);
-    if (file.is_error())
-        async_handle_file_return(file.error().code(), {}, request_id);
-    else
-        async_handle_file_return(0, file.release_value(), request_id);
+    auto selected_file = [&] -> ErrorOr<Web::HTML::SelectedFile> {
+        auto file = TRY(open_local_file_for_renderer(path));
+        return create_selected_file(path, file.take_handle());
+    }();
+    if (selected_file.is_error()) {
+        async_handle_file_selected_for_webdriver(selected_file.error().code(), {}, request_id);
+        return;
+    }
+
+    // The page's process gets a grant of the file, as it does of one that the user picks.
+    auto* client = routed_connection();
+    if (!client)
+        return;
+    client->grant_selected_file(selected_file.value());
+    async_handle_file_selected_for_webdriver(0, selected_file.release_value(), request_id);
 }
 
 void WebContentPage::did_request_color_picker(Color current_color)

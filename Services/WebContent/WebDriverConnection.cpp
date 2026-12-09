@@ -1913,31 +1913,19 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
         //    multiple is true files are be appended to element's selected files.
         // NB: Each file is opened in the unsandboxed UI process, because the WebContent sandbox blocks this
         //     process from opening arbitrary paths. The UI process opens only the files listed in the command's text.
-        auto read_files_and_apply_selection = [connection = this, command_id = *m_current_command_id, input_element = GC::make_root(input_element)](this auto const& self, Vector<String> paths, size_t index, Vector<Web::HTML::SelectedFile> selected_files) -> void {
+        auto select_files = [connection = this, command_id = *m_current_command_id, input_element = GC::make_root(input_element)](this auto const& self, Vector<String> paths, size_t index, Vector<Web::HTML::SelectedFile> selected_files) -> void {
             if (index < paths.size()) {
                 auto path = paths[index].to_byte_string();
 
-                Web::FileRequest file_request(path, [connection, self, paths = move(paths), index, selected_files = move(selected_files), path](ErrorOr<Core::Handle> file_descriptor_or_error) mutable {
-                    Optional<i64> last_modified;
-                    auto contents_or_error = [&]() -> ErrorOr<ByteBuffer> {
-                        auto opened_file = TRY(Core::File::adopt_handle(TRY(file_descriptor_or_error), Core::File::OpenMode::Read));
-                        last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(opened_file->handle());
-                        return opened_file->read_until_eof();
-                    }();
-
-                    if (contents_or_error.is_error()) {
+                connection->m_page_client->request_file_for_webdriver(command_id, path, [connection, self, paths = move(paths), index, selected_files = move(selected_files), path](ErrorOr<Web::HTML::SelectedFile> selected_file) mutable {
+                    if (selected_file.is_error()) {
                         connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("'{}' does not exist", path))));
                         return;
                     }
 
-                    selected_files.append(Web::HTML::SelectedFile {
-                        Utf16String::from_utf8(LexicalPath::basename(path)),
-                        contents_or_error.release_value(),
-                        last_modified });
+                    selected_files.append(selected_file.release_value());
                     self(move(paths), index + 1, move(selected_files));
                 });
-
-                connection->m_page_client->request_file_for_webdriver(command_id, move(file_request));
                 return;
             }
 
@@ -1950,7 +1938,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
             connection->driver_execution_complete(JsonValue {});
         };
 
-        read_files_and_apply_selection(move(files), 0, {});
+        select_files(move(files), 0, {});
 
         // 8. Return success with data null.
         return JsonValue {};

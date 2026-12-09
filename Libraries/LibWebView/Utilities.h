@@ -21,6 +21,7 @@
 namespace WebView {
 
 WEBVIEW_API ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const&);
+WEBVIEW_API ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const&, Core::Handle file);
 
 // Opens a local file a renderer asked for, read-only, once its symbolic links are resolved. Anything but a regular file
 // or a directory is refused, as Core::File::open_regular_file_or_directory() refuses it, and so is a file on devfs on
