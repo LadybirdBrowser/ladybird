@@ -176,15 +176,23 @@ const _: () = assert!(
         == DECODED_IMAGE_DATA_FACTS_OFFSET
 );
 
-// SAFETY: Visits every cell that the image data keeps alive: the document observer of an animated image, and the root
-//         element of an SVG image, which keeps its document alive.
-unsafe impl Trace for DecodedImageData {
+// SAFETY: Visits every cell that the content keeps alive: the document observer of an animated image, and the root
+//         element of an SVG image, which keeps its document alive. Visiting the root keeps it where it is, so the facts
+//         can name it.
+unsafe impl Trace for Content {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        match &self.content {
+        match self {
             Content::Bitmap(_) => {}
             Content::AnimatedBitmap(animated) => animated.document_observer.trace(visitor),
             Content::Vector(vector) => vector.root.trace(visitor),
         }
+    }
+}
+
+// SAFETY: Visits every cell that the image data keeps alive, all of which its content holds.
+unsafe impl Trace for DecodedImageData {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.content.trace(visitor);
     }
 }
 
@@ -499,7 +507,7 @@ impl Vector {
             let css_size = |size: f32| CssPixels::nearest_value_for_f32(size).clamp(smallest_positive_value, maximum);
             let (css_width, css_height) = (css_size(dest_size.0), css_size(dest_size.1));
             let mut raster_scale = accumulated_scale.0.max(accumulated_scale.1);
-            if !(raster_scale > 0.0) {
+            if raster_scale.is_nan() || raster_scale <= 0.0 {
                 raster_scale = 1.0;
             }
             let maximum_raster_scale = MAXIMUM_RASTER_DIMENSION as f32 / css_width.max(css_height).to_float();
@@ -561,14 +569,6 @@ impl AnimatedBitmap {
 }
 
 impl DecodedImageData {
-    fn allocate(vm: &Vm, facts: DecodedImageDataFacts, clients: Rc<ImageClients>, content: Content) -> DataRef {
-        DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| Self {
-            facts,
-            clients,
-            content,
-        })
-    }
-
     fn update_has_clients(&self) {
         self.facts.has_clients.set(self.clients.has_clients());
     }
@@ -693,7 +693,11 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
         )
     };
     let facts = facts(DecodedImageKind::Bitmap, natural_size, Rc::as_ptr(&image).cast());
-    into_raw(DecodedImageData::allocate(vm, facts, clients, Content::Bitmap(image)))
+    into_raw(DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
+        facts,
+        clients,
+        content: Content::Bitmap(image),
+    }))
 }
 
 /// New image data of an animated raster image in the heap of `document`, which the compositor host that
@@ -731,23 +735,21 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_animated_bitmap(
         (first_frame.width(), first_frame.height()),
         first_frame.as_raw(),
     );
-    let animated = Box::new(AnimatedBitmap {
-        session_id,
-        frame_count,
-        loop_count,
-        first_frame,
-        default_frame,
-        image_decoder_client_generation,
-        compositor_host: NonNull::new(compositor_host),
-        document_observer: OnceCell::new(),
-        should_start_animation_on_client_registration: Cell::new(true),
-    });
-    let data = DecodedImageData::allocate(
-        vm,
+    let data = DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
-        Rc::new(ImageClients::default()),
-        Content::AnimatedBitmap(animated),
-    );
+        clients: Rc::new(ImageClients::default()),
+        content: Content::AnimatedBitmap(Box::new(AnimatedBitmap {
+            session_id,
+            frame_count,
+            loop_count,
+            first_frame,
+            default_frame,
+            image_decoder_client_generation,
+            compositor_host: NonNull::new(compositor_host),
+            document_observer: OnceCell::new(),
+            should_start_animation_on_client_registration: Cell::new(true),
+        })),
+    });
     let cell = into_raw(data);
     // SAFETY: The document and the cell are live, and LibWeb returns a live DocumentObserver.
     let observer = unsafe { CppCell::from_raw(web_html_decoded_image_data_observe_document(document, cell).as_ptr()) };
@@ -768,22 +770,20 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(root.as_ptr()) };
     let facts = facts(DecodedImageKind::Vector, (0, 0), root.as_ptr());
     facts.vector_content_identity.set(next_vector_content_identity());
-    let vector = Box::new(Vector {
-        // SAFETY: Guaranteed by the caller.
-        root: unsafe { CppCell::from_raw(root.as_ptr()) },
-        natural_size: Cell::new(None),
-        rendered_frames: RefCell::new(Vec::new()),
-        force_dark_verdicts: RefCell::new(Vec::new()),
-        color_scheme: Cell::new(0),
-        is_recording_display_list: Cell::new(false),
-        has_pending_client_notification: Cell::new(false),
-    });
-    into_raw(DecodedImageData::allocate(
-        vm,
+    into_raw(DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
-        Rc::new(ImageClients::default()),
-        Content::Vector(vector),
-    ))
+        clients: Rc::new(ImageClients::default()),
+        content: Content::Vector(Box::new(Vector {
+            // SAFETY: Guaranteed by the caller.
+            root: unsafe { CppCell::from_raw(root.as_ptr()) },
+            natural_size: Cell::new(None),
+            rendered_frames: RefCell::new(Vec::new()),
+            force_dark_verdicts: RefCell::new(Vec::new()),
+            color_scheme: Cell::new(0),
+            is_recording_display_list: Cell::new(false),
+            has_pending_client_notification: Cell::new(false),
+        })),
+    }))
 }
 
 #[unsafe(no_mangle)]
