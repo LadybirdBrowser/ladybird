@@ -182,6 +182,7 @@ if (NOT WIN32)
         TestBeforeUnload.cpp
         TestBrowserHistoryTraversal.cpp
         TestChildFrameReports.cpp
+        TestCompositorRelaunchFailure.cpp
         TestCompositorStartup.cpp
         TestCrashOverlay.cpp
         TestCrashReportSubmission.cpp

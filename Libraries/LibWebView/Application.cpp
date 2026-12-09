@@ -2307,8 +2307,17 @@ ErrorOr<void> Application::launch_compositor_process()
     if (exchange(m_compositor_gpu_painting_enabled, gpu_painting_enabled) != gpu_painting_enabled)
         on_compositor_gpu_painting_changed();
     m_compositor_client = TRY(WebView::launch_compositor_process(m_compositor_launched_features));
+    // A launch that fails partway ends the Compositor it started, so that another can be launched in its place.
+    ArmedScopeGuard end_compositor_on_failure = [this] {
+        m_compositor_client->on_death = nullptr;
+        m_compositor_client->shutdown();
+        m_compositor_client = nullptr;
+    };
     ++m_compositor_generation;
-    m_compositor_client->on_death = [this]() {
+    m_compositor_client->on_death = [this, compositor_client = m_compositor_client->make_weak_ptr<CompositorClient>()] {
+        // This runs on a later turn, by which time a launch that failed has given this Compositor up, and retries.
+        if (!compositor_client || compositor_client.ptr() != m_compositor_client.ptr())
+            return;
         handle_compositor_process_death();
     };
     m_compositor_client->on_gpu_device_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) {
@@ -2343,6 +2352,7 @@ ErrorOr<void> Application::launch_compositor_process()
             m_compositor_client->shutdown();
     };
 
+    end_compositor_on_failure.disarm();
     return {};
 }
 
@@ -2498,7 +2508,14 @@ void Application::bring_up_compositor_process()
 
     if (auto result = launch_compositor_process(); result.is_error()) {
         warnln("Unable to launch Compositor process: {}", result.error());
-        VERIFY_NOT_REACHED();
+        // The launch is tried again as a crash, so a Compositor that never launches ends as one that keeps crashing does.
+        m_compositor_relaunch_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(1), [this] {
+            m_compositor_relaunch_timer = nullptr;
+            if (!m_compositor_client)
+                relaunch_compositor_process(true);
+        });
+        m_compositor_relaunch_timer->start();
+        return;
     }
 
     Vector<NonnullRefPtr<WebContentClient>> clients;
