@@ -140,7 +140,7 @@ void HTMLTextAreaElement::clear_algorithm()
         m_value_before_first_user_edit.clear();
 
     if (m_text_node) {
-        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
+        m_text_node->set_data(api_value());
         update_placeholder_visibility();
     }
 
@@ -174,7 +174,7 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
         if (m_text_node) {
-            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
+            m_text_node->set_data(api_value());
             update_placeholder_visibility();
         }
 
@@ -185,7 +185,7 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
         if (m_text_node) {
-            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
+            m_text_node->set_data(api_value());
             update_placeholder_visibility();
         }
         return;
