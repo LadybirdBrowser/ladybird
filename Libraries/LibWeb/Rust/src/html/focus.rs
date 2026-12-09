@@ -26,7 +26,6 @@ use crate::dom::queries::flat_tree_parent;
 use crate::dom::queries::is_before;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::RootedNodes;
-use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::top_layer;
@@ -630,45 +629,42 @@ fn tabindex_ordered_focus_navigation_scope(
     // The order within a tabindex-ordered focus navigation scope is determined by each element's tabindex value.
     // NB: Elements with a positive tabindex value come first, in increasing order of that value and then in tree
     //     order. The elements with a tabindex value of zero or null follow in tree order.
-    // SAFETY: The call is made on the main thread.
-    unsafe {
-        with_rooted_node_list(|scope| {
-            focus_navigation_scope(owner, scope);
+    with_rooted_nodes(main_thread, |main_thread, scope| {
+        focus_navigation_scope(owner, scope);
 
-            // NB: The items are the indices of the elements in the scope, which roots them.
-            let mut positive_items: Vec<(i32, usize)> = Vec::new();
-            let mut result: Vec<usize> = Vec::new();
-            for index in 0..scope.len() {
-                let element = scope.get(index);
-                if !is_focus_navigation_scope_owner(element)
-                    && !is_sequential_focus_navigation_focusable_area(main_thread, element)
-                {
-                    continue;
-                }
-
-                let tabindex = tabindex_value(main_thread, element).unwrap_or(0);
-                if tabindex < 0 {
-                    continue;
-                }
-
-                if tabindex > 0 {
-                    positive_items.push((tabindex, index));
-                } else {
-                    result.push(index);
-                }
+        // NB: The items are the indices of the elements in the scope, which roots them.
+        let mut positive_items: Vec<(i32, usize)> = Vec::new();
+        let mut result: Vec<usize> = Vec::new();
+        for index in 0..scope.len() {
+            let element = scope.get(index);
+            if !is_focus_navigation_scope_owner(element)
+                && !is_sequential_focus_navigation_focusable_area(main_thread, element)
+            {
+                continue;
             }
 
-            // NB: Elements with the same tabindex value stay in tree order.
-            positive_items.sort_unstable();
+            let tabindex = tabindex_value(main_thread, element).unwrap_or(0);
+            if tabindex < 0 {
+                continue;
+            }
 
-            for (_, index) in positive_items {
-                ordered.push(scope.get(index));
+            if tabindex > 0 {
+                positive_items.push((tabindex, index));
+            } else {
+                result.push(index);
             }
-            for index in result {
-                ordered.push(scope.get(index));
-            }
-        });
-    }
+        }
+
+        // NB: Elements with the same tabindex value stay in tree order.
+        positive_items.sort_unstable();
+
+        for (_, index) in positive_items {
+            ordered.push(scope.get(index));
+        }
+        for index in result {
+            ordered.push(scope.get(index));
+        }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#flattened-tabindex-ordered-focus-navigation-scope
@@ -677,36 +673,33 @@ fn append_flattened_tabindex_ordered_focus_navigation_scope(
     owner: NodeRef,
     result: &mut RootedNodes<'_>,
 ) {
-    // SAFETY: The call is made on the main thread.
-    unsafe {
-        with_rooted_node_list(|ordered| {
-            // 1. Let result be a clone of owner's tabindex-ordered focus navigation scope.
-            tabindex_ordered_focus_navigation_scope(main_thread, owner, ordered);
+    with_rooted_nodes(main_thread, |main_thread, ordered| {
+        // 1. Let result be a clone of owner's tabindex-ordered focus navigation scope.
+        tabindex_ordered_focus_navigation_scope(main_thread, owner, ordered);
 
-            // 2. For each item of result:
-            for index in 0..ordered.len() {
-                let item = ordered.get(index);
+        // 2. For each item of result:
+        for index in 0..ordered.len() {
+            let item = ordered.get(index);
 
-                // 1. If item is not a focus navigation scope owner, then continue.
-                if !is_focus_navigation_scope_owner(item) {
-                    result.push(item);
-                    continue;
-                }
-
-                // 2. If item is not a focusable area, then replace item with all of the items in item's flattened
-                //    tabindex-ordered focus navigation scope.
-                if !is_sequential_focus_navigation_focusable_area(main_thread, item) {
-                    append_flattened_tabindex_ordered_focus_navigation_scope(main_thread, item, result);
-                    continue;
-                }
-
-                // 3. Otherwise, insert the contents of item's flattened tabindex-ordered focus navigation scope after
-                //    item.
+            // 1. If item is not a focus navigation scope owner, then continue.
+            if !is_focus_navigation_scope_owner(item) {
                 result.push(item);
-                append_flattened_tabindex_ordered_focus_navigation_scope(main_thread, item, result);
+                continue;
             }
-        });
-    }
+
+            // 2. If item is not a focusable area, then replace item with all of the items in item's flattened
+            //    tabindex-ordered focus navigation scope.
+            if !is_sequential_focus_navigation_focusable_area(main_thread, item) {
+                append_flattened_tabindex_ordered_focus_navigation_scope(main_thread, item, result);
+                continue;
+            }
+
+            // 3. Otherwise, insert the contents of item's flattened tabindex-ordered focus navigation scope after
+            //    item.
+            result.push(item);
+            append_flattened_tabindex_ordered_focus_navigation_scope(main_thread, item, result);
+        }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-order
@@ -739,17 +732,14 @@ fn is_passed_over_radio_button(main_thread: &mut MainThread<'_>, element: NodeRe
     {
         return checked != element;
     }
-    // SAFETY: The call is made on the main thread.
-    unsafe {
-        with_rooted_node_list(|members| {
-            push_radio_button_group_members_in_any_order(main_thread, element, members);
-            (0..members.len()).map(|index| members.get(index)).any(|member| {
-                member != element
-                    && member.read(main_thread).is_preceding(element.read(main_thread))
-                    && is_sequentially_focusable(main_thread, member)
-            })
+    with_rooted_nodes(main_thread, |main_thread, members| {
+        push_radio_button_group_members_in_any_order(main_thread, element, members);
+        (0..members.len()).map(|index| members.get(index)).any(|member| {
+            member != element
+                && member.read(main_thread).is_preceding(element.read(main_thread))
+                && is_sequentially_focusable(main_thread, member)
         })
-    }
+    })
 }
 
 /// The member of the radio button group of `input`, a radio button, that the arrow keys move the focus to: the next
@@ -759,24 +749,21 @@ pub(crate) fn radio_button_group_neighbor(
     input: NodeRef,
     forward: bool,
 ) -> Option<NodeRef> {
-    // SAFETY: The call is made on the main thread.
-    unsafe {
-        with_rooted_node_list(|members| {
-            push_radio_button_group_members(main_thread, input, members);
-            let count = members.len();
-            let index = members.as_slice().iter().position(|member| *member == input)?;
-            (1..count)
-                .map(|step| {
-                    if forward {
-                        (index + step) % count
-                    } else {
-                        (index + count - step) % count
-                    }
-                })
-                .map(|index| members.get(index))
-                .find(|member| is_focusable_area(main_thread, *member))
-        })
-    }
+    with_rooted_nodes(main_thread, |main_thread, members| {
+        push_radio_button_group_members(main_thread, input, members);
+        let count = members.len();
+        let index = members.as_slice().iter().position(|member| *member == input)?;
+        (1..count)
+            .map(|step| {
+                if forward {
+                    (index + step) % count
+                } else {
+                    (index + count - step) % count
+                }
+            })
+            .map(|index| members.get(index))
+            .find(|member| is_focusable_area(main_thread, *member))
+    })
 }
 
 /// Calls `callback` with each shadow-including inclusive descendant of `node`, in shadow-including tree order, until it
@@ -821,21 +808,18 @@ pub(crate) fn sequential_navigation_search(
         //             document, if any; or else null.
         //    backward: Let candidate be the last suitable sequentially focusable area in starting point's active
         //              document, if any; or else null.
-        // SAFETY: The call is made on the main thread.
-        candidate = unsafe {
-            with_rooted_node_list(|order| {
-                sequential_focus_navigation_order(main_thread, starting_point, order);
-                match direction {
-                    SequentialFocusDirection::Forward => (0..order.len())
-                        .map(|index| order.get(index))
-                        .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
-                    SequentialFocusDirection::Backward => (0..order.len())
-                        .rev()
-                        .map(|index| order.get(index))
-                        .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
-                }
-            })
-        };
+        candidate = with_rooted_nodes(main_thread, |main_thread, order| {
+            sequential_focus_navigation_order(main_thread, starting_point, order);
+            match direction {
+                SequentialFocusDirection::Forward => (0..order.len())
+                    .map(|index| order.get(index))
+                    .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
+                SequentialFocusDirection::Backward => (0..order.len())
+                    .rev()
+                    .map(|index| order.get(index))
+                    .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
+            }
+        });
     } else if selection_mechanism == SelectionMechanism::Dom {
         // -> selection mechanism is "DOM"
         //    forward: Let candidate be the suitable sequentially focusable area, that appears nearest after
@@ -869,26 +853,23 @@ pub(crate) fn sequential_navigation_search(
         //             starting point's Document's sequential focus navigation order, if any; or else null.
         //    backward: Let candidate be the last suitable sequentially focusable area before starting point, in
         //              starting point's Document's sequential focus navigation order, if any; or else null.
-        // SAFETY: The call is made on the main thread.
-        candidate = unsafe {
-            with_rooted_node_list(|order| {
-                sequential_focus_navigation_order(main_thread, starting_point.document(), order);
-                let index = order
-                    .as_slice()
-                    .iter()
-                    .position(|element| *element == starting_point)
-                    .expect("the starting point is in its document's sequential focus navigation order");
-                match direction {
-                    SequentialFocusDirection::Forward => (index + 1..order.len())
-                        .map(|index| order.get(index))
-                        .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
-                    SequentialFocusDirection::Backward => (0..index)
-                        .rev()
-                        .map(|index| order.get(index))
-                        .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
-                }
-            })
-        };
+        candidate = with_rooted_nodes(main_thread, |main_thread, order| {
+            sequential_focus_navigation_order(main_thread, starting_point.document(), order);
+            let index = order
+                .as_slice()
+                .iter()
+                .position(|element| *element == starting_point)
+                .expect("the starting point is in its document's sequential focus navigation order");
+            match direction {
+                SequentialFocusDirection::Forward => (index + 1..order.len())
+                    .map(|index| order.get(index))
+                    .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
+                SequentialFocusDirection::Backward => (0..index)
+                    .rev()
+                    .map(|index| order.get(index))
+                    .find(|element| is_suitable_sequentially_focusable_area(main_thread, *element)),
+            }
+        });
     }
 
     // FIXME: 2. If candidate is a navigable container with a non-null content navigable:
@@ -904,13 +885,10 @@ pub(crate) fn sequential_navigation_search(
 
 /// Whether `node` is in its node document's sequential focus navigation order.
 pub(crate) fn is_in_sequential_focus_navigation_order(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
-    // SAFETY: The call is made on the main thread.
-    unsafe {
-        with_rooted_node_list(|order| {
-            sequential_focus_navigation_order(main_thread, node.document(), order);
-            order.as_slice().contains(&node)
-        })
-    }
+    with_rooted_nodes(main_thread, |main_thread, order| {
+        sequential_focus_navigation_order(main_thread, node.document(), order);
+        order.as_slice().contains(&node)
+    })
 }
 
 /// The focused area of `document`, or none where its viewport is focused.
