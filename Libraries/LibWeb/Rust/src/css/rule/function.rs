@@ -128,6 +128,9 @@ pub(super) fn note_attr_names_read_by_function(host: &crate::render_state::Docum
     for tokens in defaults.map(|tokens| tokens.as_ref()).chain(bodies) {
         crate::css::style::host_atoms::note_attr_names_read_by_tokens(host, tokens);
     }
+    for containers in function.inputs.iter().flat_map(|input| &input.containers) {
+        containers.note_attr_names_read(host);
+    }
 }
 
 /// The functions a style sheet's top-level `@function` rules compile to, in order, with no rule

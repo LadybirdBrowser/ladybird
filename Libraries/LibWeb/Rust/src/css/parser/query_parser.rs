@@ -1622,6 +1622,41 @@ impl FfiQueryHandle {
         reads
     }
 
+    /// Visits the value components of each `style()` feature of a container query.
+    pub(crate) fn for_each_style_feature_value(&self, visit: &mut impl FnMut(&[ComponentValue])) {
+        fn walk(expression: &Expression, visit: &mut impl FnMut(&[ComponentValue])) {
+            match expression {
+                Expression::Not(child)
+                | Expression::InParens(child)
+                | Expression::StyleFunction(child)
+                | Expression::ScrollStateFunction(child) => walk(child, visit),
+                Expression::And(children) | Expression::Or(children) => {
+                    children.iter().for_each(|child| walk(child, visit));
+                }
+                Expression::StyleFeature(feature) => match &**feature {
+                    StyleFeature::Boolean(_) => {}
+                    StyleFeature::Plain { value, .. } => visit(value),
+                    StyleFeature::Range {
+                        left, middle, right, ..
+                    } => {
+                        for value in [Some(left), Some(middle), right.as_ref().map(|(_, value)| value)]
+                            .into_iter()
+                            .flatten()
+                        {
+                            if let StyleRangeValue::Components(values) = value {
+                                visit(values);
+                            }
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+        if let QueryTree::Expression { expression, .. } = &self.tree {
+            walk(expression, visit);
+        }
+    }
+
     pub(crate) fn container_requirements(&self) -> u8 {
         let QueryTree::Expression {
             expression,

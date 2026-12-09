@@ -69,6 +69,20 @@ pub(crate) fn contains_arbitrary_substitution_function(values: &[ComponentValue]
     })
 }
 
+/// Whether the values call `attr()`.
+pub(crate) fn contains_attr_function(values: &[ComponentValue]) -> bool {
+    values.iter().any(|value| match &value.kind {
+        ComponentKind::Function { name, values } => {
+            matches!(
+                arbitrary_substitution_function(name),
+                Some(ArbitrarySubstitutionFunction::Attr)
+            ) || contains_attr_function(values)
+        }
+        ComponentKind::SimpleBlock { values, .. } => contains_attr_function(values),
+        ComponentKind::Token(_) => false,
+    })
+}
+
 #[derive(Clone, Copy)]
 enum EndToken {
     Colon,

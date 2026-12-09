@@ -619,6 +619,18 @@ impl<'a> SubstitutionAttributes<'a> {
                 && facts.is_some_and(|facts| facts.namespace() == html_namespace),
         }
     }
+
+    /// The attributes by name, as a substitution looks them up.
+    pub(super) fn to_map(&self) -> std::collections::HashMap<Vec<u16>, Vec<u16>> {
+        self.attributes
+            .iter()
+            .map(|attribute| (attribute.name.to_vec(), attribute.value.to_utf16().into_owned()))
+            .collect()
+    }
+
+    pub(super) fn names_are_ascii_case_insensitive(&self) -> bool {
+        self.names_are_ascii_case_insensitive
+    }
 }
 
 /// Whether a value substitutes something of the element itself beyond its custom properties:

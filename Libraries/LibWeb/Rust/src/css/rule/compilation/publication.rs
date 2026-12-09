@@ -247,6 +247,14 @@ impl<'a> Publisher<'a> {
                 }
                 _ => {}
             }
+            // NB: The value of a style() container query computes against the container, whose attributes an attr()
+            //     in it reads.
+            if matches!(kind, CompiledRuleKind::Style { .. }) {
+                for &container in &context.containers {
+                    // SAFETY: The rule the traversal borrows holds the container conditions, as an Arc.
+                    unsafe { &*container }.note_attr_names_read(host);
+                }
+            }
         }
         let declares_style = matches!(kind, CompiledRuleKind::Style { .. });
         self.rules.borrow_mut().push(CompiledRule {
