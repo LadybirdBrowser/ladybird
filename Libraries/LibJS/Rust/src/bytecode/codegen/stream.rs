@@ -1163,8 +1163,11 @@ impl Generator<'_> {
                 Control::Block {
                     environment: Some(environment),
                 } => {
-                    let parent = environment.parent;
-                    self.restore_lexical_environment(parent);
+                    // Leaving the enclosing block next restores its parent directly.
+                    let outer = self.context.stream.controls[stop..index].last();
+                    if !matches!(outer, Some(Control::Block { environment: Some(_) })) {
+                        self.restore_lexical_environment(environment.parent);
+                    }
                 }
                 Control::Iterator(iterator) => {
                     self.set_handler(iterator.outer_handler);
