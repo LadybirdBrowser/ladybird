@@ -135,8 +135,7 @@ pub fn compile_program(input: &ProgramInput<'_>) -> Result<ExecutableData, OutOf
     );
     generator.begin_program_scope(kind, is_async_module);
     sweep::sweep_program(&mut generator, NodeId(node))?;
-    let compiled = generator.finish_function();
-    Ok(Arc::into_inner(compiled.executable).expect("nothing else holds on to new code"))
+    Ok(generator.finish_executable())
 }
 
 /// The code of a program that nests too deeply to generate code for it with the stack there is. Running it throws, like
@@ -153,6 +152,5 @@ pub fn compile_program_too_deep_to_generate(tree: &SyntaxTree<'_>) -> Executable
         error_string,
     });
     generator.put(op::Throw { src: exception });
-    let compiled = generator.finish_function();
-    Arc::into_inner(compiled.executable).expect("nothing else holds on to new code")
+    generator.finish_executable()
 }
