@@ -31,8 +31,11 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise_from_exception, create_resolved_promise, resolve_promise,
+    WebIdlPromise, create_promise, create_rejected_promise_from_exception, create_resolved_promise, promise_realm,
+    resolve_promise,
 };
+use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world_value::is_of_another_world;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -223,6 +226,15 @@ impl CustomElementDefinition {
 
 pub(crate) type DefinitionRef = Gc<EmbedderCell<CustomElementDefinition>>;
 
+/// The constructor of a definition as script of the realm gets it from the registry: the constructor itself, or
+/// undefined for script of another world than that of the constructor, see CustomElementRegistry::define().
+fn constructor_for_realm(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) -> Value {
+    if is_of_another_world(vm, realm, constructor.shape().realm()) {
+        return Value::UNDEFINED;
+    }
+    Value::from_object(constructor)
+}
+
 /// An entry of the when-defined promise map.
 #[derive(Trace)]
 struct WhenDefinedPromise {
@@ -358,6 +370,16 @@ impl CustomElementRegistry {
     ) -> WebIdlResult<()> {
         let vm = cx.vm();
         let constructor_object = constructor.callback_object();
+
+        // AD-HOC: Custom elements are those of the main world, whose parser and DOM operations construct them and call
+        //         their callbacks, and whose script gets their constructors. Script of another world cannot define one,
+        //         which would hand the main world a constructor of that world.
+        if !wrapper_world_of(vm, cx.realm()).is_main_world() {
+            return Err(Exception::Dom(
+                "NotSupportedError",
+                Utf16String::from_utf8("Cannot define a custom element in a world other than the main one"),
+            ));
+        }
 
         // 1. If IsConstructor(constructor) is false, then throw a TypeError.
         let constructor_value = Value::from_object(constructor_object);
@@ -522,34 +544,40 @@ impl CustomElementRegistry {
         }
 
         // 19. If this's when-defined promise map[name] exists:
-        let position = this
-            .when_defined_promise_map
-            .borrow()
-            .iter()
-            .position(|entry| entry.name == name);
-        if let Some(position) = position {
-            // 1. Resolve this's when-defined promise map[name] with constructor.
-            let promise = this.when_defined_promise_map.borrow()[position].promise;
-            resolve_promise(vm, promise, Value::from_object(constructor_object));
-
-            // 2. Remove this's when-defined promise map[name].
-            let mut map = this.when_defined_promise_map.borrow_mut(vm);
-            if let Some(position) = map.iter().position(|entry| entry.name == name) {
-                map.remove(position);
+        // NB: The map holds a promise for each world that asked, see when_defined().
+        let promises = MarkedVec::new(vm);
+        this.when_defined_promise_map.borrow_mut(vm).retain(|entry| {
+            if entry.name != name {
+                return true;
             }
+            promises.push(entry.promise);
+            false
+        });
+        for promise in promises.values().iter() {
+            // 1. Resolve this's when-defined promise map[name] with constructor.
+            // 2. Remove this's when-defined promise map[name].
+            resolve_promise(
+                vm,
+                *promise,
+                constructor_for_realm(vm, promise_realm(*promise), constructor_object),
+            );
         }
 
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-get
-    pub(crate) fn get(&self, _: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<CallbackFunction>> {
+    pub(crate) fn get(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<CallbackFunction>> {
         // 1. If this's custom element definition set contains an item with name name, then return that item's
         //    constructor.
         // 2. Return undefined.
+        // AD-HOC: Script of another world than that of the constructor gets undefined, see define().
         let name = Utf16FlyString::from_utf16_string(&name);
         Ok(self
             .definition_with_name(&name)
+            .filter(|definition| {
+                !is_of_another_world(cx.vm(), cx.realm(), definition.constructor_object.shape().realm())
+            })
             .map(|definition| definition.constructor.clone()))
     }
 
@@ -591,17 +619,19 @@ impl CustomElementRegistry {
             return Ok(create_resolved_promise(
                 vm,
                 cx.realm(),
-                Value::from_object(definition.constructor_object),
+                constructor_for_realm(vm, cx.realm(), definition.constructor_object),
             ));
         }
 
         // 3. If this's when-defined promise map[name] does not exist, then set this's when-defined promise map[name] to
         //    a new promise.
+        // AD-HOC: The map holds a promise for each world that asks, as script of one world must not get the promise of
+        //         another.
         let existing = self
             .when_defined_promise_map
             .borrow()
             .iter()
-            .find(|entry| entry.name == name)
+            .find(|entry| entry.name == name && !is_of_another_world(vm, cx.realm(), promise_realm(entry.promise)))
             .map(|entry| entry.promise);
         let promise = match existing {
             Some(promise) => promise,
