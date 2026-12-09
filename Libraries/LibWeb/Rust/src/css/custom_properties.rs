@@ -3377,6 +3377,9 @@ fn parse_attr_type(rest: &[ComponentValue]) -> Result<AttrSyntax, AttrSyntaxPars
     if rest.is_empty() {
         return Ok(AttrSyntax::Omitted);
     }
+    // https://drafts.csswg.org/css-values-5/#replace-an-attr-function
+    // NB: A type that is written but invalid is not omitted, so with no fallback the attr() is invalid rather than an
+    //     empty string.
     if let Some(syntax) = rest[0].ident() {
         let syntax = if syntax.eq_ignore_ascii_case("raw-string") {
             AttrSyntax::RawString
@@ -3385,7 +3388,7 @@ fn parse_attr_type(rest: &[ComponentValue]) -> Result<AttrSyntax, AttrSyntaxPars
         } else if crate::css::parser::value_parser::is_dimension_unit(syntax) {
             AttrSyntax::Unit(syntax.to_vec())
         } else {
-            return Err(AttrSyntaxParseFailure::SyntaxOmitted);
+            return Err(AttrSyntaxParseFailure::SyntaxSpecified);
         };
         if rest.len() != 1 {
             return Err(AttrSyntaxParseFailure::SyntaxSpecified);
@@ -3402,14 +3405,14 @@ fn parse_attr_type(rest: &[ComponentValue]) -> Result<AttrSyntax, AttrSyntaxPars
         && function.eq_ignore_ascii_case("type")
     {
         let Some(syntax) = parse_syntax_values(values, false) else {
-            return Err(AttrSyntaxParseFailure::SyntaxOmitted);
+            return Err(AttrSyntaxParseFailure::SyntaxSpecified);
         };
         if rest.len() != 1 {
             return Err(AttrSyntaxParseFailure::SyntaxSpecified);
         }
         return Ok(AttrSyntax::Syntax(syntax));
     }
-    Err(AttrSyntaxParseFailure::SyntaxOmitted)
+    Err(AttrSyntaxParseFailure::SyntaxSpecified)
 }
 
 pub(crate) fn literal_attr_arguments_are_valid(values: &[ComponentValue]) -> bool {
