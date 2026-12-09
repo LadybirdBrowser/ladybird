@@ -34,9 +34,7 @@ pub(crate) const FIRST_WIDE_SLOT: u32 = 255;
 #[derive(Clone, Copy)]
 pub(super) struct OperandPosition {
     pub(super) offset: u32,
-    pub(super) operand_type: OperandType,
-    /// The index among the operands of that type, which only a full operand can hold before the frame is laid out.
-    pub(super) index: u32,
+    pub(super) operand: Operand,
 }
 
 /// What the generated encoder writes an instruction with: the bytes of its block, and the notes for `finish()`.
@@ -99,8 +97,7 @@ impl BlockEncoder<'_> {
     fn note_operand(&mut self, offset: usize, operand: Operand) {
         self.operand_positions.push(OperandPosition {
             offset: u32_from_usize(self.bytes.len() + offset),
-            operand_type: operand.operand_type(),
-            index: operand.index(),
+            operand,
         });
     }
 
@@ -128,5 +125,16 @@ impl FrameLayout {
             OperandType::Constant => self.register_count + self.local_count,
             OperandType::Argument => self.register_count + self.local_count + self.constant_count,
         }
+    }
+
+    /// The frame slot after unused constants have been removed and the remaining constants put in order.
+    pub(super) fn slot_of(self, operand: Operand, new_constant_indices: &[u32]) -> u32 {
+        let operand_type = operand.operand_type();
+        let index = operand.index();
+        self.start_of(operand_type)
+            + match operand_type {
+                OperandType::Constant => new_constant_indices[index as usize],
+                _ => index,
+            }
     }
 }
