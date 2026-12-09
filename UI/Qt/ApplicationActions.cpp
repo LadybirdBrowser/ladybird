@@ -19,6 +19,7 @@
 #include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/LocationEdit.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
@@ -535,12 +536,24 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_copy_selection_action = make_action("Copy"sv,
         on_focused_text_field_or_active_view(
-            [](auto& text_field) { text_field.copy(); },
+            [](auto& text_field) {
+                if (auto* location_edit = qobject_cast<LocationEdit*>(&text_field)) {
+                    location_edit->copy_selected_text();
+                } else {
+                    text_field.copy();
+                }
+            },
             [](auto& view) { view.copy_selection(); }));
 
     m_cut_selection_action = make_action("Cut"sv,
         on_focused_text_field_or_active_view(
-            [](auto& text_field) { text_field.cut(); },
+            [](auto& text_field) {
+                if (auto* location_edit = qobject_cast<LocationEdit*>(&text_field)) {
+                    location_edit->cut_selected_text();
+                } else {
+                    text_field.cut();
+                }
+            },
             [](auto& view) { view.cut_selection(); }));
 
     auto paste_text_field = [](auto& text_field) {
