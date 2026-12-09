@@ -1,6 +1,6 @@
 NavigationResult.committed: fulfilled
 NavigationResult.finished: a Promise of the world of main
 NavigationTransition.finished: a Promise of the world of main
-main unhandledrejection: inner, the promise the handler threw: false
+extension unhandledrejection: inner, the promise the handler threw: true
 Both navigation promises reject with the same mirror: true
 The mirror rejects with: inner
