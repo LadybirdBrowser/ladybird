@@ -62,6 +62,7 @@ use crate::bytecode::OpCode;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
 use crate::bytecode::RESERVED_REGISTER_COUNT;
+use crate::bytecode::SlotKind;
 use crate::bytecode::THIS_VALUE_REGISTER;
 use crate::bytecode::cfg::BlockIndex;
 use crate::bytecode::cfg::Cfg;
@@ -403,19 +404,6 @@ enum Flow {
     Ended,
 }
 
-fn written_constants<'w>(instructions: &[DecodedInstruction], layout: &FrameLayout, work: &'w Zone) -> ZoneBitSet<'w> {
-    let mut written = ZoneBitSet::new_in(layout.number_of_constants as usize, work);
-    let constants = layout.constants_base()..layout.arguments_base();
-    for instruction in instructions {
-        instruction.instruction.for_each_operand(|operand, role| {
-            if role.is_written() && constants.contains(&operand.raw()) {
-                written.insert((operand.raw() - layout.constants_base()) as usize);
-            }
-        });
-    }
-    written
-}
-
 /// The slots that need phis at each loop's header: those the loop assigns,
 /// and those any loop whose header lies in its body assigns, since that
 /// header gives them new values. Without irreducible control flow (as
@@ -563,14 +551,20 @@ impl<'a> Function<'a> {
                     })?;
                 let loop_phi_slots = loop_phi_slots(&cfg, work);
                 let loops_replacing_environments = loops_replacing_environments(&cfg, instructions, work);
-                let written_constants = written_constants(instructions, &layout, work);
-                let may_write_parameter_bindings = instructions
-                    .iter()
-                    .any(|decoded| arguments::may_write_parameter_bindings(decoded.instruction.opcode()));
+                let mut may_write_parameter_bindings = false;
+                let mut written_constants = ZoneBitSet::new_in(layout.number_of_constants as usize, work);
                 let mut writes_arguments = false;
                 for decoded in instructions {
+                    may_write_parameter_bindings = may_write_parameter_bindings
+                        || arguments::may_write_parameter_bindings(decoded.instruction.opcode());
                     decoded.instruction.for_each_operand(|operand, role| {
-                        writes_arguments |= role.is_written() && operand.raw() >= layout.arguments_base();
+                        if role.is_written() {
+                            match layout.slot_kind(operand) {
+                                SlotKind::Constant(index) => written_constants.insert(index as usize),
+                                SlotKind::Argument(_) => writes_arguments = true,
+                                SlotKind::Register(_) | SlotKind::Local(_) => {}
+                            }
+                        }
                     });
                 }
                 Ok(FunctionAnalysis {
