@@ -8500,7 +8500,7 @@ static bool svg_box_uses_its_bounding_box(Layout::NodeWithStyle const& svg_box)
     if (!clip_path_value || !clip_path_value->is_keyword() || clip_path_value->to_keyword() != CSS::Keyword::None) {
         auto const* clip_box = resource_box(Layout::RustFFI::NodeKind::SVGClipBox);
         auto const* clip_path = clip_box ? as_if<SVG::SVGClipPathElement>(clip_box->dom_node()) : nullptr;
-        if (!clip_path || clip_path->clip_path_units() != SVG::ClipPathUnits::UserSpaceOnUse)
+        if (!clip_path || !Layout::RustFFI::rust_svg_resource_is_in_user_space(clip_path))
             return true;
     }
 
@@ -8512,7 +8512,7 @@ static bool svg_box_uses_its_bounding_box(Layout::NodeWithStyle const& svg_box)
     if (svg_box.style_group<CSS::ComputedValues::MaskValues>().mask_url_value().has_value()) {
         auto const* mask_box = resource_box(Layout::RustFFI::NodeKind::SVGMaskBox);
         auto const* mask = mask_box ? as_if<SVG::SVGMaskElement>(mask_box->dom_node()) : nullptr;
-        if (!mask || mask->mask_units() != SVG::MaskUnits::UserSpaceOnUse || mask->mask_content_units() != SVG::MaskContentUnits::UserSpaceOnUse)
+        if (!mask || !Layout::RustFFI::rust_svg_resource_is_in_user_space(mask))
             return true;
     }
 

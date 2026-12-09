@@ -140,7 +140,7 @@
                     },
                     "SVG::SVGGraphicsElement": {
                         "SVG::SVGAElement": {},
-                        "SVG::SVGClipPathElement": {},
+                        "SVG::SVGClipPathElement": "shell",
                         "SVG::SVGDefsElement": "shell",
                         "SVG::SVGForeignObjectElement": {},
                         "SVG::SVGGElement": "shell",
@@ -154,7 +154,7 @@
                             "SVG::SVGRectElement": "shell"
                         },
                         "SVG::SVGImageElement": {},
-                        "SVG::SVGMaskElement": {},
+                        "SVG::SVGMaskElement": "shell",
                         "SVG::SVGSVGElement": {},
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": {},

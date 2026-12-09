@@ -7,11 +7,7 @@
 #pragma once
 
 #include <AK/IntrusiveList.h>
-#include <LibGC/RootHashTable.h>
-#include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Layout/Node.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFitToViewBox.h>
 
@@ -37,18 +33,6 @@ public:
     // The id this pattern's href names, if any.
     Optional<Utf16String> linked_id() const;
 
-    SVGUnits pattern_units() const;
-    SVGUnits pattern_content_units() const;
-    Optional<Gfx::AffineTransform> pattern_transform() const;
-    NumberPercentage pattern_x() const;
-    NumberPercentage pattern_y() const;
-    NumberPercentage pattern_width() const;
-    NumberPercentage pattern_height() const;
-
-    GC::Ptr<SVGPatternElement const> pattern_content_element() const;
-
-    void push_paint_server_description(void* sink, Layout::Node const& target_layout_node) const;
-
 protected:
     explicit SVGPatternElement(DOM::RustMadePrefix);
 
@@ -59,25 +43,6 @@ private:
     void update_document_pattern_list_membership();
 
     IntrusiveListNode<SVGPatternElement> m_list_node;
-
-    GC::Ptr<SVGPatternElement const> linked_pattern(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    GC::Ptr<SVGPatternElement const> pattern_content_element_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-
-    SVGUnits pattern_units_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    SVGUnits pattern_content_units_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    Optional<Gfx::AffineTransform> pattern_transform_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    NumberPercentage pattern_x_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    NumberPercentage pattern_y_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    NumberPercentage pattern_width_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-    NumberPercentage pattern_height_impl(GC::RootHashTable<SVGPatternElement const*>& seen_patterns) const;
-
-    Optional<SVGUnits> m_pattern_units;
-    Optional<SVGUnits> m_pattern_content_units;
-    Optional<Gfx::AffineTransform> m_pattern_transform;
-    Optional<NumberPercentage> m_x;
-    Optional<NumberPercentage> m_y;
-    Optional<NumberPercentage> m_width;
-    Optional<NumberPercentage> m_height;
 
 public:
     using DocumentPatternElementList = IntrusiveList<&SVGPatternElement::m_list_node>;

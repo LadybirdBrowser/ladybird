@@ -464,31 +464,6 @@ pub enum FfiRecordingLanding {
     NeedsVectorImages,
 }
 
-/// # Safety
-///
-/// `css_transform_entries` must point at `css_transform_count` readable `ComputedResolvedTransform` values of a live
-/// computed style.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_arena_svg_paint_resources_push_pattern(
-    sink: &mut crate::painting::svg_paint_resources::PublishedSvgPaintServer,
-    description: &crate::painting::host::FfiSvgPatternDescription,
-    css_transform_entries: *const c_void,
-    css_transform_count: usize,
-) {
-    *sink = crate::painting::svg_paint_resources::PublishedSvgPaintServer::Pattern(
-        crate::painting::svg_paint_resources::PublishedSvgPattern {
-            description: *description,
-            css_transform: unsafe {
-                ak::slice_from_raw_parts(
-                    css_transform_entries.cast::<crate::css::computed_value_types::ComputedResolvedTransform>(),
-                    css_transform_count,
-                )
-            }
-            .to_vec(),
-        },
-    );
-}
-
 /// The glyph cells a text content element's box committed for its own characters, one per code
 /// unit. The cells belong to the committed fragment, so they are read before the next commit.
 #[repr(C)]

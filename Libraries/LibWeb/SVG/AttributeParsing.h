@@ -70,21 +70,12 @@ struct PreserveAspectRatio {
     MeetOrSlice meet_or_slice { MeetOrSlice::Meet };
 };
 
-enum class SVGUnits {
-    ObjectBoundingBox,
-    UserSpaceOnUse
-};
-
 struct ViewBox {
     double min_x { 0 };
     double min_y { 0 };
     double width { 0 };
     double height { 0 };
 };
-
-using MaskUnits = SVGUnits;
-using MaskContentUnits = SVGUnits;
-using ClipPathUnits = SVGUnits;
 
 class WEB_API NumberPercentage {
 public:
@@ -118,7 +109,6 @@ WEB_API Optional<NumberPercentage> parse_number_percentage(Utf16View);
 WEB_API Vector<Gfx::FloatPoint> parse_points(Utf16View);
 WEB_API Optional<Vector<Transform>> parse_transform(Utf16View);
 WEB_API Optional<PreserveAspectRatio> parse_preserve_aspect_ratio(Utf16View);
-WEB_API Optional<SVGUnits> parse_units(Utf16View);
 WEB_API Vector<float> parse_table_values(Utf16View);
 WEB_API Optional<ViewBox> parse_viewbox(Utf16View);
 WEB_API Optional<double> parse_clock_value_in_milliseconds(Utf16View);

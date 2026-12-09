@@ -559,7 +559,6 @@ set(SOURCES
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp
-    SVG/SVGClipPathElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGFEImageElement.cpp
@@ -571,7 +570,6 @@ set(SOURCES
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
     SVG/SVGMarkerElement.cpp
-    SVG/SVGMaskElement.cpp
     SVG/SVGMPathElement.cpp
     SVG/SVGPatternElement.cpp
     SVG/SVGResourceDocument.cpp
@@ -811,6 +809,7 @@ sync_rust_crate_ffi_headers(
         MathML/MathMLMspaceElement.h
         SVG/SVGDefsElement.h
         SVG/SVGCircleElement.h
+        SVG/SVGClipPathElement.h
         SVG/SVGDescElement.h
         SVG/SVGEllipseElement.h
         SVG/SVGFEBlendElement.h
@@ -840,6 +839,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGGElement.h
         SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h
+        SVG/SVGMaskElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h
         SVG/SVGPolygonElement.h
