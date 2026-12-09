@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A string that script of a world other than the main one compiles as script runs in that world.
+    asyncTest(async done => {
+        window.marker = "main";
+        window.ran = [];
+        const ranInWorld = await internals.evaluateInWorld("extension", `(async () => {
+            globalThis.marker = "extension";
+            globalThis.ran = [];
+            setTimeout("ran.push('setTimeout')");
+            const interval = setInterval("ran.push('setInterval')");
+            await new Promise(resolve => setTimeout(resolve, 0));
+            clearInterval(interval);
+            eval("ran.push('eval')");
+            new Function("ran.push('Function')")();
+            return ran.join(", ");
+        })()`);
+        println(`ran in the extension world: ${ranInWorld || "nothing"}`);
+        println(`ran in the main world: ${window.ran.join(", ") || "nothing"}`);
+        done();
+    });
+</script>

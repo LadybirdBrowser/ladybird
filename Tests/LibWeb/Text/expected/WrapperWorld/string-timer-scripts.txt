@@ -1,0 +1,4 @@
+a string with a syntax error:
+  main error listener: SyntaxError, of this realm: true
+import() in a string: main: resolved
+a string where scripting is disabled: did not run

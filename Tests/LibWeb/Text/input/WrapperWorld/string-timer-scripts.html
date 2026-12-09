@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="sandboxed" sandbox="allow-same-origin"></iframe>
+<script>
+    // The string of a timer that script of a world other than the main one sets is a classic script of the window: it
+    // reports its errors to the error listeners of that world only, it may call import() without bringing down the
+    // process, and it does not run where scripting is disabled.
+    asyncTest(async done => {
+        removeTestErrorHandler();
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const setUp = `world => {
+            globalThis.lines = [];
+            window.addEventListener("error", event => lines.push(world + " error listener: " + event.error.name + ", of this realm: " + (event.error instanceof Error)));
+            globalThis.reportImport = result => document.dispatchEvent(new CustomEvent("import-result", { detail: world + ": " + result }));
+        }`;
+        eval(setUp)("main");
+        inWorld(`(${setUp})("extension");`);
+        const flush = title => {
+            println(`${title}:`);
+            for (const line of [...lines.splice(0), ...inWorld(`lines.splice(0)`)])
+                println(`  ${line}`);
+        };
+
+        await inWorld(`(async () => {
+            setTimeout("(");
+            await new Promise(resolve => setTimeout(resolve, 0));
+        })()`);
+        flush("a string with a syntax error");
+
+        const importResult = new Promise(resolve => document.addEventListener("import-result", event => resolve(event.detail), { once: true }));
+        inWorld(`setTimeout("import('data:text/javascript,export default 1').then(() => reportImport('resolved'), error => reportImport('rejected with a ' + error.name + ', of this realm: ' + (error instanceof Error)))");`);
+        println(`import() in a string: ${await importResult}`);
+
+        const sandboxed = document.getElementById("sandboxed");
+        sandboxed.contentWindow.internals.evaluateInWorld("extension", `setTimeout("document.title = 'ran'");`);
+        await new Promise(resolve => sandboxed.contentWindow.setTimeout(resolve, 0));
+        println(`a string where scripting is disabled: ${sandboxed.contentDocument.title || "did not run"}`);
+        done();
+    });
+</script>
