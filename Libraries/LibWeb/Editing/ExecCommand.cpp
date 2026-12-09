@@ -778,7 +778,7 @@ WebIDL::ExceptionOr<Utf16String> Document::query_command_value(Utf16FlyString co
         auto range = Editing::active_range(*this);
         auto medium_font_size = range ? Editing::medium_font_size_at(*range->start_container()) : CSS::StyleComputer::default_user_font_size();
         auto pixel_size = Editing::font_size_to_pixel_size(value_override.release_value(), medium_font_size);
-        return Editing::legacy_font_size(pixel_size.to_int(), medium_font_size);
+        return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(pixel_size.to_int(), medium_font_size.raw_value()));
     }
 
     // 3. If the value override for command is set, return it.

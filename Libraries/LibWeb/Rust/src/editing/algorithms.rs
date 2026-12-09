@@ -13,7 +13,9 @@ use core::ptr::NonNull;
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::keyword;
+use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
+use crate::css::style_compute::absolute_size_font_mapping;
 use crate::dom::editability;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
@@ -27,6 +29,7 @@ use crate::dom::range::{
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::html::directionality::directionality;
+use crate::html::presentational_hints::parse_legacy_font_size;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -2216,6 +2219,46 @@ fn next_node_effectively_contained(
     None
 }
 
+/// The pixel size of the font size that a font element whose size attribute is set to `size` has, for a medium font
+/// size of `medium_font_size`.
+fn pixel_size_of_legacy_font_size(size: u8, medium_font_size: CssPixels) -> CssPixels {
+    // NB: The string of a number names no keyword, so only the rules for parsing a legacy font size read it.
+    parse_legacy_font_size(&[u16::from(b'0' + size)])
+        .and_then(|keyword| absolute_size_font_mapping(keyword, medium_font_size))
+        .unwrap_or(medium_font_size)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
+pub(crate) fn legacy_font_size(pixel_size: i32, medium_font_size: CssPixels) -> u8 {
+    // 1. Let returned size be 1.
+    let mut returned_size = 1u8;
+
+    // 2. While returned size is less than 7:
+    while returned_size < 7 {
+        // 1. Let lower bound be the resolved value of "font-size" in pixels of a font element whose size attribute is
+        //    set to returned size.
+        let lower_bound = pixel_size_of_legacy_font_size(returned_size, medium_font_size).to_float();
+
+        // 2. Let upper bound be the resolved value of "font-size" in pixels of a font element whose size attribute is
+        //    set to one plus returned size.
+        let upper_bound = pixel_size_of_legacy_font_size(returned_size + 1, medium_font_size).to_float();
+
+        // 3. Let average be the average of upper bound and lower bound.
+        let average = (lower_bound + upper_bound) / 2.0;
+
+        // 4. If pixel size is less than average, return the one-code unit string consisting of the digit returned size.
+        if (pixel_size as f32) < average {
+            return returned_size;
+        }
+
+        // 5. Add one to returned size.
+        returned_size += 1;
+    }
+
+    // 3. Return "7".
+    7
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -2832,4 +2875,25 @@ pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
         .map_or(core::ptr::null_mut(), |node| {
             core::ptr::from_ref(node.cell()).cast_mut()
         })
+}
+
+/// The legacy font size for `pixel_size`, for a medium font size of `medium_font_size` (a raw CSSPixels value), as the
+/// raw word of a new string, which C++ adopts.
+/// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_editing_legacy_font_size(pixel_size: i32, medium_font_size: i32) -> usize {
+    let size = legacy_font_size(pixel_size, CssPixels::from_raw(medium_font_size));
+    ak::Utf16String::from_ascii(&[b'0' + size]).into_raw()
+}
+
+/// The value of the justify commands for `alignment`, as the raw word of a new string, which C++ adopts.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_editing_justify_alignment_to_string(alignment: JustifyAlignment) -> usize {
+    let value: &[u8] = match alignment {
+        JustifyAlignment::Center => b"center",
+        JustifyAlignment::Justify => b"justify",
+        JustifyAlignment::Left => b"left",
+        JustifyAlignment::Right => b"right",
+    };
+    ak::Utf16String::from_ascii(value).into_raw()
 }

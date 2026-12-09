@@ -1921,37 +1921,6 @@ void justify_the_selection(DOM::Document& document, DOM::RustFFI::JustifyAlignme
     }
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
-Utf16String legacy_font_size(int pixel_size, CSSPixels medium_font_size)
-{
-    // 1. Let returned size be 1.
-    int returned_size = 1;
-
-    // 2. While returned size is less than 7:
-    while (returned_size < 7) {
-        // 1. Let lower bound be the resolved value of "font-size" in pixels of a font element whose size attribute is
-        //    set to returned size.
-        auto lower_bound = font_size_to_pixel_size(Utf16String::number(returned_size), medium_font_size).to_float();
-
-        // 2. Let upper bound be the resolved value of "font-size" in pixels of a font element whose size attribute is
-        //    set to one plus returned size.
-        auto upper_bound = font_size_to_pixel_size(Utf16String::number(returned_size + 1), medium_font_size).to_float();
-
-        // 3. Let average be the average of upper bound and lower bound.
-        auto average = (lower_bound + upper_bound) / 2;
-
-        // 4. If pixel size is less than average, return the one-code unit string consisting of the digit returned size.
-        if (pixel_size < average)
-            return Utf16String::number(returned_size);
-
-        // 5. Add one to returned size.
-        ++returned_size;
-    }
-
-    // 3. Return "7".
-    return "7"_utf16;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#preserving-ranges
 void move_node_preserving_ranges(GC::Ref<DOM::Node> node, GC::Ref<DOM::Node> new_parent, u32 new_index)
 {
@@ -2586,7 +2555,7 @@ void restore_states_and_values(DOM::Document& document, Vector<RecordedOverride>
                 //    result.
                 auto medium_font_size = medium_font_size_at(*node);
                 auto override_pixel_size = font_size_to_pixel_size(override.value.get<Utf16String>(), medium_font_size);
-                override.value = legacy_font_size(override_pixel_size.to_int(), medium_font_size);
+                override.value = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(override_pixel_size.to_int(), medium_font_size.raw_value()));
 
                 // 2. Take the action for "fontSize", with value equal to override.
                 take_the_action_for_command(document, CommandNames::fontSize, override.value.get<Utf16String>());
@@ -3789,21 +3758,6 @@ void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM
         if (callback(*node) == TraversalDecision::Break)
             return;
     }
-}
-
-Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment alignment)
-{
-    switch (alignment) {
-    case DOM::RustFFI::JustifyAlignment::Center:
-        return "center"_utf16;
-    case DOM::RustFFI::JustifyAlignment::Justify:
-        return "justify"_utf16;
-    case DOM::RustFFI::JustifyAlignment::Left:
-        return "left"_utf16;
-    case DOM::RustFFI::JustifyAlignment::Right:
-        return "right"_utf16;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 Array<Utf16View, 7> named_font_sizes()

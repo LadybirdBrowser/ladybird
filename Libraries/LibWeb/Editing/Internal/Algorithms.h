@@ -77,7 +77,6 @@ bool is_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_modifiable_element(GC::Ref<DOM::Node>);
 void justify_the_selection(DOM::Document&, DOM::RustFFI::JustifyAlignment);
-Utf16String legacy_font_size(int, CSSPixels medium_font_size);
 void move_node_preserving_ranges(GC::Ref<DOM::Node>, GC::Ref<DOM::Node> new_parent, u32 new_index);
 void unwrap_node_preserving_ranges(GC::Ref<DOM::Node>);
 void normalize_sublists_in_node(GC::Ref<DOM::Node>);
@@ -112,7 +111,6 @@ GC::Ptr<DOM::Node> wrap(GC::RootVector<GC::Ref<DOM::Node>>, Function<bool(GC::Re
 CSSPixels font_size_to_pixel_size(Utf16View const&, CSSPixels medium_font_size);
 CSSPixels medium_font_size_at(GC::Ref<DOM::Node>);
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
-Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment);
 Array<Utf16View, 7> named_font_sizes();
 RefPtr<CSS::StyleValue const> property_in_style_attribute(GC::Ref<DOM::Element>, CSS::PropertyID);
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);

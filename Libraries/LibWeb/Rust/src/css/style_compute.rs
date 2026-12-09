@@ -668,7 +668,7 @@ pub extern "C" fn rust_parse_legacy_font_size(input: FfiUtf16View<'_>, keyword: 
 /// https://drafts.csswg.org/css-fonts-4/#absolute-size-mapping
 /// An <absolute-size> keyword refers to an entry in a table of font sizes computed and kept by
 /// the user agent. See 2.5.1 Absolute Size Keyword Mapping Table.
-fn absolute_size_font_mapping(keyword: u16, default_font_size: CssPixels) -> Option<CssPixels> {
+pub(crate) fn absolute_size_font_mapping(keyword: u16, default_font_size: CssPixels) -> Option<CssPixels> {
     let entry = |numerator: i64, denominator: i64| {
         Some(
             (default_font_size * CssPixels::from_integer(numerator))
