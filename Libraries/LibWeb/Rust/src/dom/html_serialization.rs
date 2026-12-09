@@ -85,7 +85,7 @@ fn namespace_is(namespace: Option<Utf16StringUnits<'_>>, ascii: &str) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#serializes-as-void
-fn serializes_as_void(element: NodeRef) -> bool {
+pub(crate) fn serializes_as_void(element: NodeRef) -> bool {
     let name = element
         .element_core()
         .expect("the node is an element")

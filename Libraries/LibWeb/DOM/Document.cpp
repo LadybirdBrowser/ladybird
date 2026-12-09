@@ -200,7 +200,6 @@
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/StorageEvent.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
-#include <LibWeb/HTML/TextDirective.h>
 #include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -2449,15 +2448,7 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // Read before anything below writes the render state, while the main thread knows it from the round.
     bool const collects_boxes_with_auto_content_visibility = layout_tree_changed == LayoutTreeChanged::Yes
         && Layout::RustFFI::render_state_may_have_auto_content_visibility(layout_node_arena().host(), &read);
-    // A committed layout may be stale relative to style changes made while its frame was in flight. This callback
-    // reconciles caches against that committed tree, so use the node from the read rather than asking whether it is
-    // the latest tree for the document.
-    // OPTIMIZATION: The node is read before the write below, as a read behind a write waits for the render state to
-    //               take the write in.
-    auto* viewport = unsafe_layout_node(read);
     Layout::RustFFI::render_state_invalidate_searchable_text(layout_node_arena().host());
-    if (viewport)
-        viewport->invalidate_searchable_text_cache();
 
     set_needs_to_record_display_list();
 
@@ -4743,6 +4734,52 @@ void Document::clear_pending_text_directives()
         update_text_fragment_indication_visibility(false);
 }
 
+// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
+GC::RootVector<GC::Ref<Range>> Document::invoke_text_directives(String const& fragment_directive)
+{
+    GC::RootVector<GC::Ref<Range>> ranges;
+    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
+    Layout::ForcedReadScope read { *this };
+    auto const& language = pragma_set_default_language().has_value() ? pragma_set_default_language() : http_content_language();
+    RustFFI::rust_html_invoke_text_directives(
+        this, layout_node_arena().host(), read,
+        fragment_directive.bytes().data(), fragment_directive.bytes().size(),
+        language.has_value() ? language->raw_identity() : 0, &ranges,
+        [](void* context, Node const* start_node, u32 start_offset, Node const* end_node, u32 end_offset) {
+            static_cast<GC::RootVector<GC::Ref<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start_node), start_offset, const_cast<Node&>(*end_node), end_offset));
+        });
+    return ranges;
+}
+
+bool Document::selection_is_eligible_for_text_fragment_generation(Range const& range) const
+{
+    return RustFFI::rust_html_selection_is_eligible_for_text_fragment_generation(this, &range);
+}
+
+// https://wicg.github.io/scroll-to-text-fragment/#generating-text-fragment-directives
+Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL::URL const& current_url)
+{
+    if (!selection_is_eligible_for_text_fragment_generation(range))
+        return {};
+
+    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
+    Layout::ForcedReadScope read { *this };
+    auto const& language = pragma_set_default_language().has_value() ? pragma_set_default_language() : http_content_language();
+    auto const& fragment = current_url.fragment();
+    auto result = current_url;
+    auto generated = RustFFI::rust_html_generate_text_fragment(
+        this, layout_node_arena().host(), read, &range,
+        language.has_value() ? language->raw_identity() : 0,
+        fragment.has_value() ? fragment->bytes().data() : nullptr, fragment.has_value() ? fragment->bytes().size() : 0,
+        fragment.has_value(), &result,
+        [](void* context, u8 const* bytes, size_t length) {
+            static_cast<URL::URL*>(context)->set_fragment(StringView { bytes, length });
+        });
+    if (!generated)
+        return {};
+    return result;
+}
+
 // https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
 void Document::dismiss_text_fragment_indication()
 {
@@ -4765,7 +4802,7 @@ Document::IndicatedPart Document::determine_the_indicated_part()
     if (text_directives.has_value() && !text_directives->is_empty()) {
         // 1. Let ranges be a list that is the result of running the invoke text directives steps
         //    with text directives and the document.
-        auto ranges = HTML::invoke_text_directives(*text_directives, *this);
+        auto ranges = invoke_text_directives(*text_directives);
         invalidate_text_fragment_range_paint(m_text_fragment_ranges);
         m_text_fragment_ranges.clear();
         m_text_fragment_ranges.extend(ranges);
@@ -4856,10 +4893,14 @@ Element* Document::find_a_potential_indicated_element(Utf16View fragment) const
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-identifier
 void Document::scroll_to_the_fragment(bool allow_text_directive_scroll)
 {
+    scroll_to_the_fragment(determine_the_indicated_part(), allow_text_directive_scroll);
+}
+
+void Document::scroll_to_the_fragment(IndicatedPart const& indicated_part, bool allow_text_directive_scroll)
+{
     // To scroll to the fragment given a Document document:
 
     // 1. If document's indicated part is null, then set document's target element to null.
-    auto indicated_part = determine_the_indicated_part();
     if (indicated_part.has<Element*>() && indicated_part.get<Element*>() == nullptr) {
         set_target_element(nullptr);
     }
@@ -7955,9 +7996,11 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             // 2. Set document's pending text directives to the result of parsing fragment directive.
             invalidate_text_fragment_range_paint(m_text_fragment_ranges);
             m_text_fragment_ranges.clear();
-            m_pending_text_directives = fragment_directive.has_value()
-                ? Optional<Vector<HTML::TextDirective>> { HTML::parse_the_fragment_directive(*fragment_directive) }
-                : Optional<Vector<HTML::TextDirective>> { Vector<HTML::TextDirective> {} };
+            // NB: The text directives are parsed again when they are invoked, so keep the fragment directive where it
+            //     holds any.
+            auto holds_text_directives = fragment_directive.has_value()
+                && RustFFI::rust_html_fragment_directive_has_text_directives(fragment_directive->bytes().data(), fragment_directive->bytes().size());
+            m_pending_text_directives = holds_text_directives ? *fragment_directive : String {};
         }
 
         // 3. Set document's latest entry to entry.

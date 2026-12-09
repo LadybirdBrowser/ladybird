@@ -75,6 +75,7 @@ pub(crate) mod template;
 pub(crate) mod text_area;
 pub(crate) mod text_control;
 pub(crate) mod text_directive;
+mod text_directive_generator;
 pub(crate) mod the_end;
 pub(crate) mod title;
 pub(crate) mod tokenized_features;

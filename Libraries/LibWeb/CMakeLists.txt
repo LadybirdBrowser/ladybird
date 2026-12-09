@@ -426,8 +426,6 @@ set(SOURCES
     HTML/SupportedImageTypes.cpp
     HTML/SyntaxHighlighter/SyntaxHighlighter.cpp
     HTML/TagNames.cpp
-    HTML/TextDirective.cpp
-    HTML/TextDirectiveGenerator.cpp
     HTML/TextTrack.cpp
     HTML/TextTrackList.cpp
     HTML/Timer.cpp
@@ -469,7 +467,6 @@ set(SOURCES
     Layout/Node.cpp
     Layout/NodeArena.cpp
     Layout/RenderDocument.cpp
-    Layout/SearchableText.cpp
     Layout/TextNode.cpp
     Layout/TreeBuilder.cpp
     Layout/UpdateLayout.cpp
