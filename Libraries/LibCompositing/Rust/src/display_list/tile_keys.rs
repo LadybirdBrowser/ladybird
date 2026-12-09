@@ -428,19 +428,6 @@ struct BackdropReadInLayer {
     backdrop_read_reach: Reach<IntRect>,
     read_reach_in_device_pixels: Option<i32>,
     spread_past_region_in_device_pixels: i32,
-    // A mirroring blur stops at the frame's edge where its region reaches past the frame, as a raster of the frame
-    // does.
-    mirroring_blur_region: Option<Reach<IntRect>>,
-}
-
-impl BackdropReadInLayer {
-    fn blur_mirrors_at_edge_of_frame(&self, frame: IntRect) -> bool {
-        match self.mirroring_blur_region {
-            None | Some(Reach::Nothing) => false,
-            Some(Reach::Within(region)) => !frame.contains_rect(region),
-            Some(Reach::Anywhere) => true,
-        }
-    }
 }
 
 // The most backdrop reads that a layer follows one by one, and the most passes over them that follow the reach of
@@ -547,29 +534,6 @@ impl BackdropReadsOfLayer {
                 )
             })
             .filter(|&margin| margin <= LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS)
-    }
-
-    /// The frame where the blurs of some backdrop read of the layer mirror at its edge, in any cell.
-    fn frame_edge_blurs_mirror_at(&self, frame: Option<IntRect>) -> Option<IntRect> {
-        frame.filter(|frame| {
-            if !self.are_followed_one_by_one() {
-                return self.region_reach_of_every_read != Reach::Nothing;
-            }
-            self.reads_in_paint_order
-                .iter()
-                .any(|backdrop_read| backdrop_read.blur_mirrors_at_edge_of_frame(*frame))
-        })
-    }
-
-    fn frame_edge_blurs_of_cell_mirror_at(&self, cell: IntRect, frame: Option<IntRect>) -> Option<IntRect> {
-        frame.filter(|frame| {
-            if !self.are_followed_one_by_one() {
-                return self.region_reach_of_every_read.touches(cell);
-            }
-            self.reads_in_paint_order.iter().any(|backdrop_read| {
-                backdrop_read.region_reach.touches(cell) && backdrop_read.blur_mirrors_at_edge_of_frame(*frame)
-            })
-        })
     }
 }
 
@@ -866,7 +830,6 @@ struct TileKeyInputs {
     frame_state_hash: Option<FrameStateHash>,
     tree_copy_number: u64,
     raster_settings_hash: ContentHash,
-    frame_edge_backdrop_blurs_mirror_at: Option<IntRect>,
     rect_rasters_of_space_stay_within: Option<IntRect>,
 }
 
@@ -1333,8 +1296,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             backdrop_read_reach: backdrop_filter_read_reach(tree, self.geometry, effect),
             read_reach_in_device_pixels,
             spread_past_region_in_device_pixels,
-            mirroring_blur_region: libgfx_rust::filter::Filter::serialized_has_mirroring_blur(&backdrop_filter.filter)
-                .then(|| region_in_device_pixels.map_or(Reach::Anywhere, Reach::Within)),
         }
     }
 
@@ -2007,7 +1968,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         raster_settings_hash: ContentHash,
         shown_rect: IntRect,
         kept_rect: IntRect,
-        frame: Option<IntRect>,
     ) -> TileKeyingCounts {
         let list = self.list;
         let layer_index = tile_keys.layer;
@@ -2034,7 +1994,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 .then_some(list.frame_state_hash),
             tree_copy_number: list.tree.copy.number(),
             raster_settings_hash,
-            frame_edge_backdrop_blurs_mirror_at: bound_layer.backdrop_reads.frame_edge_blurs_mirror_at(frame),
             rect_rasters_of_space_stay_within,
         };
         if tile_keys.values_of_frame_tiles_were_keyed_with.replace(values_of_frame) != Some(values_of_frame) {
@@ -2044,7 +2003,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                     *coord,
                     tiles.as_mut(),
                     raster_settings_hash,
-                    frame,
                     rect_rasters_of_space_stay_within,
                 );
             }
@@ -2059,7 +2017,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 coord,
                 tiles.as_mut(),
                 raster_settings_hash,
-                frame,
                 rect_rasters_of_space_stay_within,
             );
             counts.cells_binned += usize::from(tiles.is_some());
@@ -2138,13 +2095,9 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         coord: TileCoord,
         tile: Option<&mut KeyedTile>,
         raster_settings_hash: ContentHash,
-        frame: Option<IntRect>,
         rect_rasters_stay_within: Option<IntRect>,
     ) -> usize {
         let Some(tile) = tile else { return 0 };
-        let frame_edge_backdrop_blurs_mirror_at = bound_layer
-            .backdrop_reads
-            .frame_edge_blurs_of_cell_mirror_at(coord.cell_rect(), frame);
         let raster_margin_of_cell = tile.raster_margin_in_device_pixels;
         let part_of_rect_rasters_stay_within_that_tiles_of_cell_read =
             rect_rasters_stay_within.and_then(|within| match raster_margin_of_cell {
@@ -2163,10 +2116,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         hasher.write_i32(coord.column);
         hasher.write_i32(coord.row);
         hasher.write_bool(self.list.replays_every_record_into_every_tile);
-        match frame_edge_backdrop_blurs_mirror_at {
-            Some(frame) => hasher.write_int_rect(frame),
-            None => hasher.write_u32(0),
-        }
         match part_of_rect_rasters_stay_within_that_tiles_of_cell_read {
             Some(part) => hasher.write_int_rect(part),
             None => hasher.write_u32(0),
@@ -2342,7 +2291,6 @@ mod tests {
             raster_settings_hash_by_layer(stack)[layer_index.0],
             shown_rect,
             shown_rect,
-            None,
         )
     }
 
@@ -3208,7 +3156,6 @@ mod tests {
             backdrop_read_reach: Reach::Within(VIEWPORT),
             read_reach_in_device_pixels: Some(read_reach),
             spread_past_region_in_device_pixels: spread_past_region,
-            mirroring_blur_region: None,
         }
     }
 
@@ -3253,7 +3200,6 @@ mod tests {
                             backdrop_read_reach: Reach::Within(region.inflated_edges(1, 1, 1, 1)),
                             read_reach_in_device_pixels: Some(1),
                             spread_past_region_in_device_pixels: 0,
-                            mirroring_blur_region: None,
                         }
                     })
                     .collect(),

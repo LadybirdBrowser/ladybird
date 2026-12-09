@@ -104,7 +104,6 @@ impl LiveContentVersions for LiveContentVersionsSnapshot {
 pub(super) struct LayerTileKeyingInputs {
     pub shown_rect: IntRect,
     pub kept_rect: IntRect,
-    pub frame_rect: Option<IntRect>,
     pub coverage_clip: Option<IntRect>,
     pub raster_settings_hash: ContentHash,
     pub clear_color: Color,
@@ -128,14 +127,7 @@ impl LayerTileKeyingInputs {
         stack: &LayerStack,
     ) -> u64 {
         keying
-            .key_shown_tiles(
-                keys,
-                stack,
-                self.raster_settings_hash,
-                self.shown_rect,
-                self.kept_rect,
-                self.frame_rect,
-            )
+            .key_shown_tiles(keys, stack, self.raster_settings_hash, self.shown_rect, self.kept_rect)
             .cells_binned as u64
     }
 }

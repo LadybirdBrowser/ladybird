@@ -736,19 +736,6 @@ fn rect_in_frame_of_space(
     })
 }
 
-fn frame_rect_in_space_unless_viewport_or_transformed(
-    raster_space_index: RasterSpaceIndex,
-    space_to_frame: SpaceToFrame,
-    viewport_rect: IntRect,
-) -> Option<IntRect> {
-    match space_to_frame {
-        SpaceToFrame::Offset(offset) if raster_space_index != RasterSpaceIndex::VIEWPORT => {
-            Some(viewport_rect.translated(-offset.x, -offset.y))
-        }
-        _ => None,
-    }
-}
-
 /// Where the viewport's space of the stack reaches: the viewport the stack was made within, or more for a stack of one
 /// layer that a frame scales or moves.
 fn extent_of_viewport_space(stack: &LayerStack) -> IntRect {
@@ -1404,11 +1391,6 @@ impl ContextPresenting {
                     rect_of_raster_shown,
                     read_reach,
                 ),
-                frame_rect: frame_rect_in_space_unless_viewport_or_transformed(
-                    raster_space_index,
-                    compositing.space_to_frame,
-                    raster_shown_through_frame,
-                ),
                 coverage_clip: (raster_space_index == RasterSpaceIndex::VIEWPORT)
                     .then(|| inflated(extent_of_viewport_space, read_reach)),
                 raster_settings_hash: raster_settings_hash_by_layer[layer_index.0],
@@ -2022,8 +2004,9 @@ impl ContextPresenting {
         debug_assert!(Arc::ptr_eq(&layer_update.layers.stack, &live_stack.stack));
         let stack = layer_update.layers.stack.as_ref();
         let extent_of_viewport_space = extent_of_viewport_space(stack);
-        let raster_shown_through_frame = frame.rect_of_raster_shown_in(viewport_rect);
-        let rect_of_raster_shown = raster_shown_through_frame.intersected(extent_of_viewport_space);
+        let rect_of_raster_shown = frame
+            .rect_of_raster_shown_in(viewport_rect)
+            .intersected(extent_of_viewport_space);
         let tiles_replay_the_whole_list = stack.one_layer_list_cannot_tell_which_records_show_in_tile();
         let effect_geometry_by_raster_space: Vec<EffectGeometrySharedAmongReplays> =
             stack.spaces.iter().map(|_| Default::default()).collect();
@@ -2039,11 +2022,6 @@ impl ContextPresenting {
             let rect_shown_in_layer_space =
                 compositing.rect_shown_in_layer_space(rect_of_raster_shown, composited_filter_read_reach);
             let allows_lcd_text = layer_allows_lcd_text(stack, layer_index, layer_update.frame_allows_lcd_text);
-            let frame_rect_in_layer_space = frame_rect_in_space_unless_viewport_or_transformed(
-                raster_space_index,
-                compositing.space_to_frame,
-                raster_shown_through_frame,
-            );
             let tile_keys = || {
                 live_stack.tile_keys[layer_index.0]
                     .as_ref()
@@ -2063,7 +2041,6 @@ impl ContextPresenting {
                     composited_effect: stack.effect_of_layer(layer_index),
                     allows_lcd_text,
                     gain_map_headroom,
-                    frame_edge_backdrop_blurs_mirror_at: frame_rect_in_layer_space.map(IntRect::to_float),
                     raster_root: stack.spaces[raster_space_index.0].raster_root(),
                     effect_geometry_shared_among_replays: Some(&effect_geometry_by_raster_space[raster_space_index.0]),
                     ..ReplaySelection::default()
