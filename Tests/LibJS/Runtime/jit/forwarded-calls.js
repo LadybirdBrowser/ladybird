@@ -112,4 +112,31 @@ describe("calls forwarded to inlined functions", () => {
         }
         for (let i = 0; i < iterations; ++i) expect(caller(i)).toBe(i % 5 === 4 ? `bad ${i}` : i);
     });
+
+    test("forwarded closure calls in loops after a hoisted check exited", () => {
+        function make(offset) {
+            return function (index) {
+                return index + offset;
+            };
+        }
+        function run(elements, callback, isValue) {
+            let result = 0;
+            for (let i = 0; i < elements.length; ++i) result = isValue ? callback : callback.call(elements[i], i);
+            return result;
+        }
+        const elements = [1, 2, 3, 4];
+        jit.prepare(run);
+        for (let i = 0; i < iterations; ++i) expect(run(elements, make(i), false)).toBe(i + 3);
+        expect(jit.compile(run)).toBe(jit.enabled);
+        // NB: The loop never calls a callback that it takes as the value, so the checks of the call may not run
+        //     before the loop. The first code exits there, and the second code leaves them in the loop.
+        for (let compile = 0; compile < 2; ++compile) {
+            expect(run(elements, 1424, true)).toBe(1424);
+            expect(run(elements, make(5), false)).toBe(8);
+            jit.discard(run);
+            expect(jit.compile(run)).toBe(jit.enabled);
+        }
+        expect(run(elements, 1424, true)).toBe(1424);
+        expect(run(elements, make(5), false)).toBe(8);
+    });
 });
