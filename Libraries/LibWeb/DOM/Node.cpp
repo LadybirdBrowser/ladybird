@@ -72,6 +72,7 @@
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
+#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/FileAPI/FileList.h>
@@ -3433,6 +3434,21 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static void editing_insert_data(Node* node, size_t offset, u16 const* data, size_t length)
+    {
+        MUST(Editing::insert_data(as<CharacterData>(*node), offset, Utf16View { reinterpret_cast<char16_t const*>(data), length }));
+    }
+
+    static void editing_delete_data(Node* node, size_t offset, size_t count)
+    {
+        MUST(Editing::delete_data(as<CharacterData>(*node), offset, count));
+    }
+
+    static void editing_remove_node(Node* node)
+    {
+        Editing::remove_node(*node);
+    }
+
     static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
     {
         return Range::create(*start_node, start_offset, *end_node, end_offset).ptr();
@@ -4962,6 +4978,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
+    },
+    .editing = {
+        .insert_data = RustDOMHooks::editing_insert_data,
+        .delete_data = RustDOMHooks::editing_delete_data,
+        .remove_node = RustDOMHooks::editing_remove_node,
     },
 };
 

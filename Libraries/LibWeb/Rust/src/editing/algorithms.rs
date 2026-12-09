@@ -20,7 +20,8 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RangeCell, range_boundary_points};
+use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points};
+use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
@@ -1425,6 +1426,549 @@ pub(crate) fn canonical_space_sequence(length: usize, non_breaking_start: bool, 
     buffer
 }
 
+/// The length of `node`.
+fn length_of_usize(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
+    node.read(main_thread).length()
+}
+
+fn is_anchor(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLAnchorElement)
+}
+
+/// The code unit at `index` of the data of `text`.
+fn code_unit_of(main_thread: &MainThread<'_>, text: NodeRef, index: usize) -> u16 {
+    text.read(main_thread).data().units().code_unit_at(index)
+}
+
+fn is_space_or_non_breaking_space(code_unit: u16) -> bool {
+    code_unit == 0x20 || code_unit == 0xA0
+}
+
+/// Whether the spaces in `text` are preserved, so that they do not collapse.
+pub(crate) fn text_preserves_spaces(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
+    let Some(parent) = text.parent() else {
+        return false;
+    };
+    resolved_keyword(main_thread, parent, property_id::WHITE_SPACE_COLLAPSE).is_some_and(|white_space_collapse| {
+        matches!(
+            white_space_collapse,
+            keyword::PRESERVE | keyword::PRESERVE_SPACES | keyword::BREAK_SPACES
+        )
+    })
+}
+
+/// How the whitespace around a boundary point is canonicalized.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanonicalizeWhitespaceMode {
+    /// As the specification has it, where fix collapsed space is true.
+    FixCollapsedSpace,
+    /// As the specification has it, where fix collapsed space is false.
+    KeepCollapsedSpace,
+    /// INTEROP: Chromium preserves a leading collapsible space when replacing a selection exposes it across an
+    ///          inline node boundary. The execCommand draft does not distinguish this case from ordinary insertion.
+    AfterSelectionReplacement,
+    /// INTEROP: Inserting an inline node can strand a collapsible space at the new node boundary. Chromium preserves
+    ///          that space with the same non-breaking-space canonicalization used after replacing a selection.
+    /// Clipboard serialization has already protected whitespace adjacent to atomic content. Normalize the insertion
+    /// seam up to that content, but do not rewrite a separate whitespace seam on its other side.
+    AfterNodeInsertion,
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#canonicalize-whitespace
+pub(crate) fn canonicalize_whitespace(
+    main_thread: &mut MainThread<'_>,
+    (node, offset): BoundaryPoint,
+    mode: CanonicalizeWhitespaceMode,
+) {
+    let fix_collapsed_space = mode == CanonicalizeWhitespaceMode::FixCollapsedSpace;
+    let preserve_leading_space = matches!(
+        mode,
+        CanonicalizeWhitespaceMode::AfterSelectionReplacement | CanonicalizeWhitespaceMode::AfterNodeInsertion
+    );
+
+    // INTEROP: Removing whitespace must not leave an invisible text node that can trap subsequent caret navigation.
+    //          Defer removing exhausted nodes until the boundary walkers have finished using them.
+    with_rooted_nodes(main_thread, |main_thread, emptied_text_nodes| {
+        canonicalize_whitespace_steps(
+            main_thread,
+            (node, offset),
+            fix_collapsed_space,
+            preserve_leading_space,
+            emptied_text_nodes,
+        );
+        for index in 0..emptied_text_nodes.len() {
+            let text = emptied_text_nodes.get(index);
+            if text.parent().is_some() && text.read(main_thread).length() == 0 {
+                hooks::editing_remove_node(main_thread, text);
+            }
+        }
+    });
+}
+
+fn canonicalize_whitespace_steps(
+    main_thread: &mut MainThread<'_>,
+    (node, offset): BoundaryPoint,
+    fix_collapsed_space: bool,
+    preserve_leading_space: bool,
+    emptied_text_nodes: &mut RootedNodes<'_>,
+) {
+    // INTEROP: Images separate whitespace runs, and links keep their own boundary whitespace. Editing on one side
+    //          must not strip a space on the other side, or rewrite an untouched separator outside a link.
+
+    // 1. If node is neither editable nor an editing host, abort these steps.
+    if !editability::is_editable_or_editing_host(main_thread, node) {
+        return;
+    }
+
+    // 2. Let start node equal node and let start offset equal offset.
+    let mut start_node = node;
+    let mut start_offset = offset;
+
+    // 3. Repeat the following steps:
+    loop {
+        // 1. If start node has a child in the same editing host with index start offset minus one,
+        //    set start node to that child, then set start offset to start node's length.
+        if let Some(offset_minus_one_child) = start_offset
+            .checked_sub(1)
+            .and_then(|index| child_at_index(start_node, index as usize))
+            && is_in_same_editing_host(main_thread, start_node, offset_minus_one_child)
+        {
+            if editing_ignores_content(offset_minus_one_child) || is_anchor(offset_minus_one_child) {
+                break;
+            }
+            start_node = offset_minus_one_child;
+            start_offset = length_of(main_thread, start_node);
+            continue;
+        }
+
+        // 2. Otherwise, if start offset is zero and start node does not follow a line break and
+        //    start node's parent is in the same editing host, set start offset to start node's
+        //    index, then set start node to its parent.
+        if is_anchor(start_node) && start_offset == 0 {
+            break;
+        }
+        if start_offset == 0
+            && !follows_a_line_break(main_thread, start_node)
+            && let Some(parent) = start_node.parent()
+            && is_in_same_editing_host(main_thread, start_node, parent)
+        {
+            start_offset = index_of(main_thread, start_node);
+            start_node = parent;
+            continue;
+        }
+
+        // 3. Otherwise, if start node is a Text node and its parent's resolved value for
+        //    "white-space" is neither "pre" nor "pre-wrap" and start offset is not zero and the
+        //    (start offset − 1)st code unit of start node's data is a space (0x0020) or
+        //    non-breaking space (0x00A0), subtract one from start offset.
+        // AD-HOC: Use the white-space-collapse longhand instead of "white-space" shorthand, so that "break-spaces"
+        //         preserves spaces too: https://github.com/w3c/editing/issues/486.
+        if is_text(start_node) && start_offset != 0 {
+            let offset_minus_one_code_unit = code_unit_of(main_thread, start_node, (start_offset - 1) as usize);
+            if !text_preserves_spaces(main_thread, start_node)
+                && is_space_or_non_breaking_space(offset_minus_one_code_unit)
+            {
+                start_offset -= 1;
+                continue;
+            }
+        }
+
+        // 4. Otherwise, break from this loop.
+        break;
+    }
+
+    // 4. Let end node equal start node and end offset equal start offset.
+    let mut end_node = start_node;
+    let mut end_offset = start_offset;
+
+    // 5. Let length equal zero.
+    let mut length = 0usize;
+
+    // 6. Let collapse spaces be true if start offset is zero and start node follows a line break,
+    //    otherwise false.
+    let mut collapse_spaces = start_offset == 0 && follows_a_line_break(main_thread, start_node);
+
+    // 7. Repeat the following steps:
+    loop {
+        // 1. If end node has a child in the same editing host with index end offset, set end node
+        //    to that child, then set end offset to zero.
+        if let Some(offset_child) = child_at_index(end_node, end_offset as usize)
+            && is_in_same_editing_host(main_thread, end_node, offset_child)
+        {
+            if editing_ignores_content(offset_child) || is_anchor(offset_child) {
+                break;
+            }
+            end_node = offset_child;
+            end_offset = 0;
+            continue;
+        }
+
+        // 2. Otherwise, if end offset is end node's length and end node does not precede a line
+        //    break and end node's parent is in the same editing host, set end offset to one plus
+        //    end node's index, then set end node to its parent.
+        let end_node_length = length_of(main_thread, end_node);
+        if is_anchor(end_node) && end_offset == end_node_length {
+            break;
+        }
+        if end_offset == end_node_length
+            && !precedes_a_line_break(main_thread, end_node)
+            && let Some(parent) = end_node.parent()
+            && is_in_same_editing_host(main_thread, end_node, parent)
+        {
+            end_offset = index_of(main_thread, end_node) + 1;
+            end_node = parent;
+            continue;
+        }
+
+        // 3. Otherwise, if end node is a Text node and its parent's resolved value for
+        //    "white-space" is neither "pre" nor "pre-wrap" and end offset is not end node's length
+        //    and the end offsetth code unit of end node's data is a space (0x0020) or non-breaking
+        //    space (0x00A0):
+        // AD-HOC: Use the white-space-collapse longhand instead of "white-space" shorthand, so that "break-spaces"
+        //         preserves spaces too: https://github.com/w3c/editing/issues/486.
+        if is_text(end_node) && end_offset != end_node_length {
+            let offset_code_unit = code_unit_of(main_thread, end_node, end_offset as usize);
+            if !text_preserves_spaces(main_thread, end_node) && is_space_or_non_breaking_space(offset_code_unit) {
+                // 1. If fix collapsed space is true, and collapse spaces is true, and the end offsetth
+                //    code unit of end node's data is a space (0x0020): call deleteData(end offset, 1)
+                //    on end node, then continue this loop from the beginning.
+                if fix_collapsed_space && collapse_spaces && offset_code_unit == 0x20 {
+                    hooks::editing_delete_data(main_thread, end_node, end_offset as usize, 1);
+                    if length_of(main_thread, end_node) == 0 {
+                        emptied_text_nodes.push(end_node);
+                    }
+                    continue;
+                }
+
+                // 2. Set collapse spaces to true if the end offsetth code unit of end node's data is a
+                //    space (0x0020), false otherwise.
+                collapse_spaces = offset_code_unit == 0x20;
+
+                // 3. Add one to end offset.
+                end_offset += 1;
+
+                // 4. Add one to length.
+                length += 1;
+
+                // NB: We continue the loop here since we matched every condition from step 7.3
+                continue;
+            }
+        }
+
+        // 4. Otherwise, break from this loop.
+        break;
+    }
+
+    // 8. If fix collapsed space is true, then while (start node, start offset) is before (end node,
+    //    end offset):
+    if fix_collapsed_space {
+        while is_before(main_thread, (start_node, start_offset), (end_node, end_offset)) {
+            // 1. If end node has a child in the same editing host with index end offset − 1, set end
+            //    node to that child, then set end offset to end node's length.
+            if let Some(offset_minus_one_child) = end_offset
+                .checked_sub(1)
+                .and_then(|index| child_at_index(end_node, index as usize))
+                && is_in_same_editing_host(main_thread, end_node, offset_minus_one_child)
+            {
+                end_node = offset_minus_one_child;
+                end_offset = length_of(main_thread, end_node);
+                continue;
+            }
+
+            // 2. Otherwise, if end offset is zero and end node's parent is in the same editing host,
+            //    set end offset to end node's index, then set end node to its parent.
+            if end_offset == 0
+                && let Some(parent) = end_node.parent()
+                && is_in_same_editing_host(main_thread, end_node, parent)
+            {
+                end_offset = index_of(main_thread, end_node);
+                end_node = parent;
+                continue;
+            }
+
+            // 3. Otherwise, if end node is a Text node and its parent's resolved value for
+            //    "white-space" is neither "pre" nor "pre-wrap" and end offset is end node's length and
+            //    the last code unit of end node's data is a space (0x0020) and end node precedes a line
+            //    break:
+            // AD-HOC: Use the white-space-collapse longhand instead of "white-space" shorthand, so that "break-spaces"
+            //         preserves spaces too: https://github.com/w3c/editing/issues/486.
+            if is_text(end_node)
+                && end_offset == length_of(main_thread, end_node)
+                && precedes_a_line_break(main_thread, end_node)
+                && !text_preserves_spaces(main_thread, end_node)
+                && end_offset != 0
+                && code_unit_of(main_thread, end_node, (end_offset - 1) as usize) == 0x20
+            {
+                // 1. Subtract one from end offset.
+                end_offset -= 1;
+
+                // 2. Subtract one from length.
+                length -= 1;
+
+                // 3. Call deleteData(end offset, 1) on end node.
+                hooks::editing_delete_data(main_thread, end_node, end_offset as usize, 1);
+                if length_of(main_thread, end_node) == 0 {
+                    emptied_text_nodes.push(end_node);
+                }
+
+                // NB: We continue the loop here since we matched every condition from step 8.3
+                continue;
+            }
+
+            // 4. Otherwise, break from this loop.
+            break;
+        }
+    }
+
+    // 9. Let replacement whitespace be the canonical space sequence of length length. non-breaking
+    //    start is true if start offset is zero and start node follows a line break, and false
+    //    otherwise. non-breaking end is true if end offset is end node's length and end node
+    //    precedes a line break, and false otherwise.
+    // AD-HOC: Other browsers' behavior here is to set non_breaking_start to true if length > 1, so we add that
+    //         condition as well.
+    // INTEROP: After deleting a selection, Chromium preserves a whitespace run that crosses an inline node boundary.
+    // This matters when replacing content across wrappers or atomic inline content, where an ordinary leading space
+    // would otherwise collapse against the preceding run. Ordinary insertion across the same boundary keeps the space.
+    // INTEROP: A non-breaking space already separating a link from following text remains non-breaking when typing.
+    let preceding_child = start_offset
+        .checked_sub(1)
+        .and_then(|index| child_at_index(start_node, index as usize));
+    let following_text = child_at_index(start_node, start_offset as usize).filter(|&child| is_text(child));
+    let preserves_link_separator = preceding_child.is_some_and(is_anchor)
+        && following_text
+            .is_some_and(|text| length_of(main_thread, text) != 0 && code_unit_of(main_thread, text, 0) == 0xA0);
+    let follows_atomic_content = !fix_collapsed_space && preceding_child.is_some_and(editing_ignores_content);
+    let non_breaking_start = (start_offset == 0 && follows_a_line_break(main_thread, start_node))
+        || preserves_link_separator
+        || follows_atomic_content
+        || (preserve_leading_space && start_node != end_node);
+    let non_breaking_end =
+        end_offset == length_of(main_thread, end_node) && precedes_a_line_break(main_thread, end_node);
+    let replacement_whitespace = canonical_space_sequence(length, non_breaking_start || length > 1, non_breaking_end);
+    let mut replacement_whitespace = replacement_whitespace.iter().copied();
+
+    // 10. While (start node, start offset) is before (end node, end offset):
+    while is_before(main_thread, (start_node, start_offset), (end_node, end_offset)) {
+        // 1. If start node has a child with index start offset, set start node to that child, then
+        //    set start offset to zero.
+        if let Some(child) = child_at_index(start_node, start_offset as usize) {
+            start_node = child;
+            start_offset = 0;
+        }
+        // 2. Otherwise, if start node is not a Text node or if start offset is start node's length,
+        //    set start offset to one plus start node's index, then set start node to its parent.
+        else if !is_text(start_node) || start_offset == length_of(main_thread, start_node) {
+            start_offset = index_of(main_thread, start_node) + 1;
+            start_node = start_node
+                .parent()
+                .expect("a node before the end of the whitespace run has a parent");
+        }
+        // 3. Otherwise:
+        else {
+            // 1. Remove the first code unit from replacement whitespace, and let element be that
+            //    code unit.
+            let element = replacement_whitespace
+                .next()
+                .expect("the replacement whitespace has a code unit for each whitespace code unit");
+
+            // 2. If element is not the same as the start offsetth code unit of start node's data:
+            if element != code_unit_of(main_thread, start_node, start_offset as usize) {
+                // 1. Call insertData(start offset, element) on start node.
+                hooks::editing_insert_data(main_thread, start_node, start_offset as usize, &[element]);
+
+                // 2. Call deleteData(start offset + 1, 1) on start node.
+                hooks::editing_delete_data(main_thread, start_node, start_offset as usize + 1, 1);
+            }
+
+            // 3. Add one to start offset.
+            start_offset += 1;
+        }
+    }
+}
+
+/// Whether the boundary point `a` is before the boundary point `b`.
+fn is_before(
+    main_thread: &MainThread<'_>,
+    (node_a, offset_a): BoundaryPoint,
+    (node_b, offset_b): BoundaryPoint,
+) -> bool {
+    position_of_boundary_point(
+        (node_a.read(main_thread), offset_a),
+        (node_b.read(main_thread), offset_b),
+    ) == RelativeBoundaryPointPosition::Before
+}
+
+/// The start and the end of the run of spaces and non-breaking spaces in `data` around `offset`.
+fn whitespace_run_around(data: &Utf16StringUnits<'_>, offset: usize) -> (usize, usize) {
+    let mut upstream = offset;
+    while upstream > 0 && is_space_or_non_breaking_space(data.code_unit_at(upstream - 1)) {
+        upstream -= 1;
+    }
+    let mut downstream = offset;
+    while downstream < data.len() && is_space_or_non_breaking_space(data.code_unit_at(downstream)) {
+        downstream += 1;
+    }
+    (upstream, downstream)
+}
+
+/// INTEROP: Before inserting or deleting text, browsers remove the collapsible spaces around the caret that are not
+///          rendered: the spaces that follow another space, and the spaces at the start or the end of a line. This does
+///          this for the whitespace sequence around offset in text, and returns the offsets of the removed spaces.
+pub(crate) fn remove_collapsed_spaces_in_text_node(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: usize,
+) -> Vec<usize> {
+    if !editability::is_editable(main_thread, text)
+        || text.parent().is_none()
+        || text_preserves_spaces(main_thread, text)
+    {
+        return Vec::new();
+    }
+
+    let length = length_of_usize(main_thread, text);
+    if offset > length {
+        return Vec::new();
+    }
+
+    let (upstream, downstream) = whitespace_run_around(&text.read(main_thread).data().units(), offset);
+    if upstream == downstream {
+        return Vec::new();
+    }
+
+    // NB: The trailing spaces of the sequence collapse if it is at the end of a line.
+    let mut trailing_spaces_start = downstream;
+    if downstream == length && precedes_a_line_break(main_thread, text) {
+        while trailing_spaces_start > upstream && code_unit_of(main_thread, text, trailing_spaces_start - 1) == 0x20 {
+            trailing_spaces_start -= 1;
+        }
+    }
+
+    let mut collapsed_offsets = Vec::new();
+    let mut previous_collapses =
+        upstream == 0 && (follows_a_line_break(main_thread, text) || follows_collapsible_space(main_thread, text));
+    {
+        let data = text.read(main_thread).data().units();
+        for index in upstream..downstream {
+            let code_unit = data.code_unit_at(index);
+            if code_unit == 0x20 && (previous_collapses || index >= trailing_spaces_start) {
+                collapsed_offsets.push(index);
+                continue;
+            }
+            previous_collapses = code_unit == 0x20;
+        }
+    }
+
+    // NB: Delete each run of adjacent collapsed spaces at once, from the end, so that the offsets stay valid.
+    let mut run_end = collapsed_offsets.len();
+    while run_end > 0 {
+        let mut run_start = run_end - 1;
+        while run_start > 0 && collapsed_offsets[run_start - 1] + 1 == collapsed_offsets[run_start] {
+            run_start -= 1;
+        }
+        hooks::editing_delete_data(main_thread, text, collapsed_offsets[run_start], run_end - run_start);
+        run_end = run_start;
+    }
+    collapsed_offsets
+}
+
+/// Whether the whitespace sequence at the start of `text` follows a collapsible space in a preceding Text node of the
+/// same line.
+fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
+    let block = block_node_of_node(main_thread, text);
+    let mut node = previous_in_pre_order(text);
+    while let Some(current) = node
+        && Some(current) != block
+    {
+        node = previous_in_pre_order(current);
+        if is_inclusive_ancestor_of(current, text) {
+            continue;
+        }
+        if is_text(current) {
+            let previous_length = length_of_usize(main_thread, current);
+            if previous_length == 0 {
+                continue;
+            }
+            return !text_preserves_spaces(main_thread, current)
+                && code_unit_of(main_thread, current, previous_length - 1) == 0x20;
+        }
+        if !current.class_id().is_a(NodeClassId::Element)
+            || !is_inline_node(main_thread, current)
+            || editing_ignores_content(current)
+        {
+            return false;
+        }
+    }
+    false
+}
+
+/// The offset that `offset` becomes once the code units at `removed_offsets` are removed.
+fn offset_after_removing(removed_offsets: &[usize], offset: u32) -> u32 {
+    let removed_before_offset = removed_offsets
+        .iter()
+        .filter(|&&removed_offset| removed_offset < offset as usize)
+        .count();
+    offset - u32::try_from(removed_before_offset).expect("fewer code units are removed before an offset than it counts")
+}
+
+/// INTEROP: After inserting or deleting text, browsers do not canonicalize a whitespace sequence across node boundaries.
+///          They rebalance the whitespace around offset within its Text node only. The sequence alternates between
+///          non-breaking spaces and spaces, a sequence of two or more starts with a non-breaking space, and there is a
+///          non-breaking space at the start of the Text node and at its end, unless a sibling Text node that starts with
+///          visible text follows it.
+pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) {
+    if !editability::is_editable(main_thread, text)
+        || text.parent().is_none()
+        || text_preserves_spaces(main_thread, text)
+    {
+        return;
+    }
+
+    let length = length_of_usize(main_thread, text);
+    if offset > length {
+        return;
+    }
+
+    let (upstream, downstream) = whitespace_run_around(&text.read(main_thread).data().units(), offset);
+    if upstream == downstream {
+        return;
+    }
+
+    let next_text_starts_with_visible_text = text.next_sibling().is_some_and(|next| {
+        is_text(next)
+            && length_of_usize(main_thread, next) > 0
+            && !is_space_or_non_breaking_space(code_unit_of(main_thread, next, 0))
+    });
+    let starts_with_non_breaking_space = upstream == 0;
+    let ends_with_non_breaking_space = downstream == length && !next_text_starts_with_visible_text;
+
+    const SPACE: u16 = 0x20;
+    const NO_BREAK_SPACE: u16 = 0xA0;
+    let mut previous = 0u16;
+    for index in upstream..downstream {
+        let replacement = if (index == upstream && starts_with_non_breaking_space)
+            || (index + 1 == downstream && ends_with_non_breaking_space)
+            || previous == SPACE
+        {
+            NO_BREAK_SPACE
+        } else if previous == NO_BREAK_SPACE {
+            SPACE
+        } else if index + 1 < downstream {
+            NO_BREAK_SPACE
+        } else {
+            SPACE
+        };
+        previous = replacement;
+
+        if code_unit_of(main_thread, text, index) == replacement {
+            continue;
+        }
+        hooks::editing_insert_data(main_thread, text, index, &[replacement]);
+        hooks::editing_delete_data(main_thread, text, index + 1, 1);
+    }
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -1907,13 +2451,74 @@ pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell
     }
 }
 
-/// The canonical space sequence of length `length`, as the raw word of a new string, which C++ adopts.
-/// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
+/// Canonicalizes the whitespace around (node, offset) as `mode` has it.
+/// https://w3c.github.io/editing/docs/execCommand/#canonicalize-whitespace
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_canonical_space_sequence(
-    length: usize,
-    non_breaking_start: bool,
-    non_breaking_end: bool,
-) -> usize {
-    ak::Utf16String::from_utf16(&canonical_space_sequence(length, non_breaking_start, non_breaking_end)).into_raw()
+pub unsafe extern "C" fn rust_editing_canonicalize_whitespace(
+    point: EditingBoundaryPoint,
+    mode: CanonicalizeWhitespaceMode,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(&*point.node, |main_thread, node| {
+            canonicalize_whitespace(main_thread, (node, point.offset), mode);
+        });
+    }
+}
+
+/// Whether the spaces in the text node are preserved, so that they do not collapse.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_text_preserves_spaces(text: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(text, text_preserves_spaces) }
+}
+
+/// Removes the collapsed spaces of the whitespace sequence around `offset` in the text node, see
+/// remove_collapsed_spaces_in_text_node(), and answers what `offset` becomes. Where `other_offset` is not null, the
+/// offset it points to becomes what it is once the spaces are removed too.
+///
+/// # Safety
+///
+/// The node must be live, `other_offset` must be null or valid for reads and writes, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_remove_collapsed_spaces_in_text_node(
+    text: &NodeCell,
+    offset: u32,
+    other_offset: *mut u32,
+) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let removed_offsets = unsafe {
+        with_node(text, |main_thread, text| {
+            remove_collapsed_spaces_in_text_node(main_thread, text, offset as usize)
+        })
+    };
+    // SAFETY: Guaranteed by the caller.
+    if let Some(other_offset) = unsafe { other_offset.as_mut() } {
+        *other_offset = offset_after_removing(&removed_offsets, *other_offset);
+    }
+    offset_after_removing(&removed_offsets, offset)
+}
+
+/// Rebalances the whitespace sequence around `offset` in the text node, see rebalance_whitespace_in_text_node().
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_rebalance_whitespace_in_text_node(text: &NodeCell, offset: usize) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(text, |main_thread, text| {
+            rebalance_whitespace_in_text_node(main_thread, text, offset);
+        });
+    }
 }

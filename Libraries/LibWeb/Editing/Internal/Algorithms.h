@@ -55,6 +55,11 @@ inline DOM::BoundaryPoint boundary_point_from_rust(DOM::RustFFI::EditingBoundary
     return { *point.node, point.offset };
 }
 
+inline DOM::RustFFI::EditingBoundaryPoint boundary_point_to_rust(DOM::BoundaryPoint point)
+{
+    return { point.node.ptr(), point.offset };
+}
+
 // Below algorithms are specified here:
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
@@ -63,13 +68,6 @@ JustifyAlignment alignment_value_of_node(GC::Ptr<DOM::Node>);
 void autolink(DOM::BoundaryPoint);
 bool element_changes_formatting(DOM::Element&);
 void canonicalize_collapsed_selection_for_editing(Selection&);
-void canonicalize_whitespace(DOM::BoundaryPoint, bool fix_collapsed_space = true);
-void canonicalize_whitespace_after_selection_replacement(DOM::BoundaryPoint);
-void canonicalize_whitespace_after_node_insertion(DOM::BoundaryPoint);
-void rebalance_whitespace_in_text_node(DOM::Text&, size_t offset);
-Vector<size_t> remove_collapsed_spaces_in_text_node(DOM::Text&, size_t offset);
-bool text_preserves_spaces(DOM::Text&);
-size_t offset_after_removing(Vector<size_t> const& removed_offsets, size_t offset);
 bool white_space_is_from_default_style(GC::Ref<DOM::Node>);
 GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const&, GC::Ref<DOM::Element>);
 void delete_the_selection(Selection&, bool block_merging = true, bool strip_wrappers = true, Selection::Direction = Selection::Direction::Forwards);
