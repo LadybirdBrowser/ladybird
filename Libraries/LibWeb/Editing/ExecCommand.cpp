@@ -670,10 +670,7 @@ WebIDL::ExceptionOr<bool> Document::query_command_indeterm(Utf16FlyString const&
             auto range = Editing::active_range(*this);
             bool has_at_least_one_match = false;
             bool has_at_least_one_mismatch = false;
-            Editing::for_each_node_effectively_contained_in_range(range, [&](GC::Ref<Node> descendant) {
-                if (!DOM::RustFFI::rust_editing_is_formattable_node(&*descendant))
-                    return TraversalDecision::Continue;
-
+            Editing::for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
                 auto node_value = Editing::effective_command_value(descendant, command_definition.command);
                 if (!node_value.has_value())
                     return TraversalDecision::Continue;
@@ -723,9 +720,8 @@ WebIDL::ExceptionOr<bool> Document::query_command_state(Utf16FlyString const& co
             return false;
 
         GC::RootVector<GC::Ref<Node>> formattable_nodes;
-        Editing::for_each_node_effectively_contained_in_range(range, [&](GC::Ref<Node> descendant) {
-            if (DOM::RustFFI::rust_editing_is_formattable_node(&*descendant))
-                formattable_nodes.append(descendant);
+        Editing::for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<Node> descendant) {
+            formattable_nodes.append(descendant);
             return TraversalDecision::Continue;
         });
         if (formattable_nodes.is_empty())
