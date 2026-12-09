@@ -301,8 +301,28 @@ fn run_promise_job(vm: &Vm, job: &PromiseJob) {
         dummy_execution_context = Some(context);
     }
 
+    // NB: The settings object of the realm of another world than the main one is that of the realm of the main world,
+    //     whose realm execution context it pushed. The job gets an execution context of the realm of its own world on
+    //     top, so that what the job creates in the current realm, as the TypeError of a revoked Proxy that it resolves
+    //     a promise with, is of that world.
+    let world_execution_context = job
+        .realm
+        .zip(job_settings.as_ref())
+        .filter(|(realm, job_settings)| job_settings.realm() != *realm)
+        .map(|(realm, _)| {
+            let context = OwnedExecutionContext::create(0, 0, 0);
+            context.set_realm(Some(realm));
+            context.set_script_or_module(job.script_or_module);
+            vm.push_execution_context(context.as_non_null());
+            context
+        });
+
     // 2. Let result be job().
     let result = HeapFunction::call(job.job, vm);
+
+    if let Some(context) = world_execution_context {
+        assert_eq!(vm.pop_execution_context(), context.as_non_null());
+    }
 
     // 3. If job settings is not null, then clean up after running script with job settings.
     if let Some(job_settings) = &job_settings {
