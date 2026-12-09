@@ -93,12 +93,13 @@ impl PromiseRejectionEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-promiserejectionevent-promise
-    pub(crate) fn promise(&self, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+    pub(crate) fn promise(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
         // NB: Script of another world gets the promise of its realm that mirrors the promise, which is rejected with
-        //     the reason that the reason getter returns to it.
+        //     the reason that the reason getter returns to it. Any other object it gets as any other stored value,
+        //     which is null if the object cannot be cloned.
         Ok(match self.promise.downcast::<Promise>() {
-            Some(promise) => promise_object_for_world_of_call(cx, promise).upcast::<Object>(),
-            None => self.promise,
+            Some(promise) => Value::from_object(promise_object_for_world_of_call(cx, promise)),
+            None => value_for_world_of_call(cx, Value::from_object(self.promise)),
         })
     }
 
