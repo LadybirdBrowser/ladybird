@@ -55,13 +55,17 @@ pub struct LexicalBinding {
 }
 
 /// The binding an import entry resolves to, which GetImport reads.
-#[derive(Clone, Default, Trace)]
-struct ImportedBinding {
-    namespace: Option<Gc<Object>>,
-    module: Option<Gc<Module>>,
-    binding_name: Utf16FlyString,
-    environment: Option<Gc<ModuleEnvironment>>,
-    binding_index: u32,
+#[derive(Clone, Trace)]
+enum ImportedBinding {
+    Namespace(Gc<Object>),
+    Uncached {
+        module: Gc<Module>,
+        binding_name: Utf16FlyString,
+    },
+    Cached {
+        environment: Gc<ModuleEnvironment>,
+        binding_index: usize,
+    },
 }
 
 // 16.2.1.6 Source Text Module Records, https://tc39.es/ecma262/#sec-source-text-module-records
@@ -465,10 +469,9 @@ impl SourceTextModule {
                 // ii. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
                 // iii. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
                 // AD-HOC: Both steps are performed after step 24.
-                self.imported_bindings.borrow_mut(vm).push(ImportedBinding {
-                    namespace: Some(namespace),
-                    ..ImportedBinding::default()
-                });
+                self.imported_bindings
+                    .borrow_mut(vm)
+                    .push(ImportedBinding::Namespace(namespace));
                 continue;
             };
 
@@ -495,10 +498,9 @@ impl SourceTextModule {
                 // 2. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
                 // 3. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
                 // AD-HOC: Both steps are performed after step 24.
-                self.imported_bindings.borrow_mut(vm).push(ImportedBinding {
-                    namespace: Some(namespace),
-                    ..ImportedBinding::default()
-                });
+                self.imported_bindings
+                    .borrow_mut(vm)
+                    .push(ImportedBinding::Namespace(namespace));
             }
             // iv. Else,
             else {
@@ -511,10 +513,9 @@ impl SourceTextModule {
                         resolution.export_name.clone(),
                     )
                     .must();
-                self.imported_bindings.borrow_mut(vm).push(ImportedBinding {
-                    module: Some(resolved_module),
+                self.imported_bindings.borrow_mut(vm).push(ImportedBinding::Uncached {
+                    module: resolved_module,
                     binding_name: resolution.export_name,
-                    ..ImportedBinding::default()
                 });
             }
         }
@@ -619,7 +620,7 @@ impl SourceTextModule {
         // AD-HOC: Steps 7.b.ii-iii and 7.c.iii.2-3 are performed here. The bytecode generator places the module's own
         //         declarations first in the module environment, since it cannot know which imports are namespaces.
         for entry_index in 0..self.import_entries.len() {
-            let Some(namespace) = self.imported_bindings.borrow()[entry_index].namespace else {
+            let ImportedBinding::Namespace(namespace) = self.imported_bindings.borrow()[entry_index] else {
                 continue;
             };
             let local_name = &self.import_entries[entry_index].local_name;
@@ -654,37 +655,29 @@ impl SourceTextModule {
         let import_index = import_index as usize;
         assert!(self.import_entries[import_index].local_name == *local_name);
         let imported_binding = self.imported_bindings.borrow()[import_index].clone();
-        if let Some(namespace) = imported_binding.namespace {
-            return Ok(Value::from_object(namespace));
-        }
-
-        let (environment, binding_index) = match imported_binding.environment {
-            Some(environment) => (environment, imported_binding.binding_index),
-            None => {
-                let Some(target_environment) = imported_binding
-                    .module
-                    .expect("a direct import binding has a module")
-                    .environment()
-                else {
+        let (environment, binding_index) = match imported_binding {
+            ImportedBinding::Namespace(namespace) => return Ok(Value::from_object(namespace)),
+            ImportedBinding::Cached {
+                environment,
+                binding_index,
+            } => (environment, binding_index),
+            ImportedBinding::Uncached { module, binding_name } => {
+                let Some(environment) = module.environment() else {
                     return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
                 };
 
                 let mut binding_index = None;
-                target_environment
-                    .has_binding(&imported_binding.binding_name, Some(&mut binding_index))
-                    .must();
-                let binding_index = u32::try_from(binding_index.expect("the target module binds the name directly"))
-                    .expect("the binding index fits in u32");
-                {
-                    let mut imported_bindings = self.imported_bindings.borrow_mut(vm);
-                    imported_bindings[import_index].environment = Some(target_environment);
-                    imported_bindings[import_index].binding_index = binding_index;
-                }
-                (target_environment, binding_index)
+                environment.has_binding(&binding_name, Some(&mut binding_index)).must();
+                let binding_index = binding_index.expect("the target module binds the name directly");
+                self.imported_bindings.borrow_mut(vm)[import_index] = ImportedBinding::Cached {
+                    environment,
+                    binding_index,
+                };
+                (environment, binding_index)
             }
         };
 
-        environment.get_binding_value_direct(vm, binding_index as usize)
+        environment.get_binding_value_direct(vm, binding_index)
     }
 
     // 16.2.1.7.2.2 ResolveExport ( exportName [ , resolveSet ] ), https://tc39.es/ecma262/#sec-resolveexport
