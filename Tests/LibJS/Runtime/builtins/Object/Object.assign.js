@@ -440,3 +440,204 @@ test("copies of objects of the same shape see later changes to Object.prototype"
     }
     expect(Object.keys(Object.assign({}, make()))).toEqual(["first", "second"]);
 });
+
+describe("copies without the internal methods", () => {
+    test("several sources on a new object", () => {
+        const result = Object.assign({}, { a: 1, b: 2 }, { b: 3, c: 4 }, { a: 5, d: 6 });
+        expect(Object.keys(result)).toEqual(["a", "b", "c", "d"]);
+        expect(result).toEqual({ a: 5, b: 3, c: 4, d: 6 });
+        expect(Object.getOwnPropertyDescriptor(result, "c")).toEqual({
+            value: 4,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    });
+
+    test("a frozen source gives writable and configurable properties", () => {
+        const source = Object.freeze({ a: 1, b: 2 });
+        for (const result of [Object.assign({}, source), Object.assign({ z: 0 }, source)]) {
+            expect(Object.getOwnPropertyDescriptor(result, "b")).toEqual({
+                value: 2,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+            expect(Object.isFrozen(result)).toBeFalse();
+        }
+    });
+
+    test("properties that are not enumerable stay behind", () => {
+        const source = { a: 1 };
+        Object.defineProperty(source, "hidden", { value: 2, enumerable: false });
+        source.b = 3;
+        expect(Object.getOwnPropertyNames(Object.assign({}, source))).toEqual(["a", "b"]);
+        expect(Object.getOwnPropertyNames(Object.assign({ z: 0 }, source))).toEqual(["z", "a", "b"]);
+    });
+
+    test("symbols come after strings", () => {
+        const symbol = Symbol("symbol");
+        const log = [];
+        const source = {
+            get [symbol]() {
+                log.push("symbol");
+                return 1;
+            },
+            get a() {
+                log.push("a");
+                return 2;
+            },
+            b: 3,
+        };
+        const result = Object.assign({}, source);
+        expect(log).toEqual(["a", "symbol"]);
+        expect(Reflect.ownKeys(result)).toEqual(["a", "b", symbol]);
+
+        const plain = { [symbol]: 1, a: 2 };
+        const copy = Object.assign({}, plain);
+        expect(Reflect.ownKeys(copy)).toEqual(["a", symbol]);
+        expect(copy.a).toBe(2);
+        expect(copy[symbol]).toBe(1);
+        const merged = Object.assign({ z: 0 }, plain);
+        expect(Reflect.ownKeys(merged)).toEqual(["z", "a", symbol]);
+        expect(merged.a).toBe(2);
+        expect(merged[symbol]).toBe(1);
+    });
+
+    test("a getter that removes a later property of a source with many properties", () => {
+        const source = {
+            get first() {
+                delete source.key50;
+                return 0;
+            },
+        };
+        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        const result = Object.assign({}, source);
+        expect(Object.hasOwn(result, "key50")).toBeFalse();
+        expect(Object.keys(result)).toHaveLength(100);
+        expect(result.first).toBe(0);
+        expect(result.key49).toBe(49);
+        expect(result.key51).toBe(51);
+        expect(result.key99).toBe(99);
+    });
+
+    test("instances of a class", () => {
+        class Point {
+            constructor() {
+                this.x = 1;
+                this.y = 2;
+            }
+        }
+        const result = Object.assign({}, new Point(), new Point());
+        expect(result).toEqual({ x: 1, y: 2 });
+        expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    });
+
+    test("sources and targets with many properties", () => {
+        const source = {};
+        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        const result = Object.assign({}, source, { extra: 1 }, source);
+        expect(Object.keys(result)).toHaveLength(101);
+        expect(Object.keys(result)[64]).toBe("key64");
+        expect(result.key99).toBe(99);
+        expect(result.extra).toBe(1);
+    });
+
+    test("a setter of the prototype takes the value", () => {
+        const values = [];
+        const prototype = {
+            set b(value) {
+                values.push(value);
+            },
+        };
+        const result = Object.assign(Object.create(prototype), { a: 1 }, { a: 2, b: 3 });
+        expect(Object.keys(result)).toEqual(["a"]);
+        expect(result.a).toBe(2);
+        expect(values).toEqual([3]);
+    });
+
+    test("a prototype that changes between calls", () => {
+        const prototype = {};
+        const make = () => ({ a: 1, b: 2 });
+        expect(Object.keys(Object.assign(Object.create(prototype), { z: 0 }, make()))).toEqual(["z", "a", "b"]);
+        expect(Object.keys(Object.assign(Object.create(prototype), { z: 0 }, make()))).toEqual(["z", "a", "b"]);
+
+        const values = [];
+        Object.defineProperty(prototype, "b", {
+            set(value) {
+                values.push(value);
+            },
+            configurable: true,
+        });
+        expect(Object.keys(Object.assign(Object.create(prototype), { z: 0 }, make()))).toEqual(["z", "a"]);
+        expect(values).toEqual([2]);
+
+        Object.defineProperty(prototype, "b", { value: 0, writable: false });
+        expect(() => Object.assign(Object.create(prototype), { z: 0 }, make())).toThrow(TypeError);
+    });
+
+    test("a property of %Object.prototype% that is not writable", () => {
+        const make = () => ({ someKeyNothingElseUses: 1 });
+        expect(Object.assign({}, make())).toEqual({ someKeyNothingElseUses: 1 });
+        Object.defineProperty(Object.prototype, "someKeyNothingElseUses", {
+            value: 0,
+            writable: false,
+            configurable: true,
+        });
+        try {
+            expect(() => Object.assign({}, make())).toThrow(TypeError);
+            expect(() => Object.assign({ z: 0 }, make())).toThrow(TypeError);
+        } finally {
+            delete Object.prototype.someKeyNothingElseUses;
+        }
+        expect(Object.assign({ z: 0 }, make())).toEqual({ z: 0, someKeyNothingElseUses: 1 });
+    });
+
+    test("an own __proto__ property of the source sets the prototype", () => {
+        const source = JSON.parse('{ "a": 1, "__proto__": null }');
+        for (const target of [{}, { z: 0 }]) {
+            const result = Object.assign(target, source);
+            expect(Object.getPrototypeOf(result)).toBeNull();
+            expect(Object.hasOwn(result, "__proto__")).toBeFalse();
+            expect(result.a).toBe(1);
+        }
+    });
+
+    test("a getter that stops the target from taking properties", () => {
+        const target = { z: 0 };
+        const source = {
+            a: 1,
+            get b() {
+                Object.preventExtensions(target);
+                return 2;
+            },
+            c: 3,
+        };
+        expect(() => Object.assign(target, source)).toThrow(TypeError);
+        expect(Object.keys(target)).toEqual(["z", "a"]);
+    });
+
+    test("targets that take no new properties or values", () => {
+        expect(() => Object.assign(Object.preventExtensions({ z: 0 }), { a: 1 })).toThrow(TypeError);
+        expect(() => Object.assign(Object.freeze({ a: 0 }), { a: 1 })).toThrow(TypeError);
+        expect(Object.assign(Object.preventExtensions({ a: 0 }), { a: 1 })).toEqual({ a: 1 });
+    });
+
+    test("a function target keeps the attributes of the properties it makes when asked", () => {
+        const prototype = {};
+        const constructor = Object.assign(function () {}, { prototype, a: 1 });
+        expect(Object.getOwnPropertyNames(constructor).filter(name => name === "prototype")).toHaveLength(1);
+        expect(Object.getOwnPropertyDescriptor(constructor, "prototype")).toEqual({
+            value: prototype,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+        });
+        expect(constructor.a).toBe(1);
+
+        expect(() => Object.assign(function () {}, { name: "name" })).toThrow(TypeError);
+        expect(() => Object.assign(function () {}, { length: 1 })).toThrow(TypeError);
+        const withoutPrototype = Object.setPrototypeOf(function () {}, null);
+        expect(() => Object.assign(withoutPrototype, { name: "name" })).toThrow(TypeError);
+    });
+});

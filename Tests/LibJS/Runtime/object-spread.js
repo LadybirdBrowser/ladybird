@@ -240,3 +240,168 @@ test("spreading null-proto objects", () => {
     expect(res).toHaveProperty("hello", "world");
     expect(res).toHaveProperty("friends", "well hello");
 });
+
+describe("copies without the internal methods", () => {
+    test("several sources", () => {
+        const result = { ...{ a: 1, b: 2 }, ...{ b: 3, c: 4 }, a: 5, ...{ d: 6 } };
+        expect(Object.keys(result)).toEqual(["a", "b", "c", "d"]);
+        expect(result).toEqual({ a: 5, b: 3, c: 4, d: 6 });
+    });
+
+    test("a frozen source gives writable and configurable properties", () => {
+        const source = Object.freeze({ a: 1, b: 2 });
+        for (const result of [{ ...source }, { z: 0, ...source }]) {
+            expect(Object.getOwnPropertyDescriptor(result, "b")).toEqual({
+                value: 2,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+            expect(Object.isFrozen(result)).toBeFalse();
+        }
+    });
+
+    test("properties that are not enumerable stay behind", () => {
+        const source = { a: 1 };
+        Object.defineProperty(source, "hidden", { value: 2, enumerable: false });
+        source.b = 3;
+        expect(Object.getOwnPropertyNames({ ...source })).toEqual(["a", "b"]);
+        expect(Object.getOwnPropertyNames({ z: 0, ...source })).toEqual(["z", "a", "b"]);
+    });
+
+    test("symbols come after strings", () => {
+        const symbol = Symbol("symbol");
+        const log = [];
+        const source = {
+            get [symbol]() {
+                log.push("symbol");
+                return 1;
+            },
+            get a() {
+                log.push("a");
+                return 2;
+            },
+            b: 3,
+        };
+        const result = { ...source };
+        expect(log).toEqual(["a", "symbol"]);
+        expect(Reflect.ownKeys(result)).toEqual(["a", "b", symbol]);
+        expect(Object.getOwnPropertyDescriptor(result, "a")).toEqual({
+            value: 2,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+
+        const plain = { [symbol]: 1, a: 2 };
+        const copy = { ...plain };
+        expect(Reflect.ownKeys(copy)).toEqual(["a", symbol]);
+        expect(copy.a).toBe(2);
+        expect(copy[symbol]).toBe(1);
+        const merged = { z: 0, ...plain };
+        expect(Reflect.ownKeys(merged)).toEqual(["z", "a", symbol]);
+        expect(merged.a).toBe(2);
+        expect(merged[symbol]).toBe(1);
+    });
+
+    test("a getter that removes a later property", () => {
+        const source = {
+            a: 1,
+            get b() {
+                delete source.c;
+                source.d = 4;
+                return 2;
+            },
+            c: 3,
+        };
+        expect({ ...source }).toEqual({ a: 1, b: 2 });
+    });
+
+    test("a getter that removes a later property of a source with many properties", () => {
+        const source = {
+            get first() {
+                delete source.key50;
+                return 0;
+            },
+        };
+        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        const result = { ...source };
+        expect(Object.hasOwn(result, "key50")).toBeFalse();
+        expect(Object.keys(result)).toHaveLength(100);
+        expect(result.first).toBe(0);
+        expect(result.key49).toBe(49);
+        expect(result.key51).toBe(51);
+        expect(result.key99).toBe(99);
+    });
+
+    test("instances of a class", () => {
+        class Point {
+            constructor() {
+                this.x = 1;
+                this.y = 2;
+            }
+        }
+        const result = { ...new Point() };
+        expect(result).toEqual({ x: 1, y: 2 });
+        expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    });
+
+    test("sources with many properties", () => {
+        const source = {};
+        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        const result = { ...source, extra: 1, ...source };
+        expect(Object.keys(result)).toHaveLength(101);
+        expect(Object.keys(result)[64]).toBe("key64");
+        expect(result.key99).toBe(99);
+    });
+
+    test("a property takes the place of an accessor and of a method", () => {
+        const result = {
+            get a() {
+                return 1;
+            },
+            b() {},
+            ...{ a: 2, b: 3 },
+        };
+        expect(Object.getOwnPropertyDescriptor(result, "a")).toEqual({
+            value: 2,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+        expect(result.b).toBe(3);
+    });
+
+    test("the prototype chain takes no part", () => {
+        Object.defineProperty(Object.prototype, "someKeyNothingElseUses", {
+            set() {
+                expect().fail("called the setter");
+            },
+            configurable: true,
+        });
+        try {
+            for (const result of [{ ...{ someKeyNothingElseUses: 1 } }, { z: 0, ...{ someKeyNothingElseUses: 1 } }]) {
+                expect(Object.hasOwn(result, "someKeyNothingElseUses")).toBeTrue();
+            }
+        } finally {
+            delete Object.prototype.someKeyNothingElseUses;
+        }
+
+        const source = JSON.parse('{ "a": 1, "__proto__": null }');
+        for (const result of [{ ...source }, { z: 0, ...source }]) {
+            expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+            expect(Object.getOwnPropertyDescriptor(result, "__proto__")).toEqual({
+                value: null,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+        }
+    });
+
+    test("the rest of an object", () => {
+        const symbol = Symbol("symbol");
+        const { a, [symbol]: taken, ...rest } = { a: 1, b: 2, [symbol]: 3, c: 4 };
+        expect(Reflect.ownKeys(rest)).toEqual(["b", "c"]);
+    });
+});
