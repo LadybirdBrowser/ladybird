@@ -69,6 +69,8 @@ public:
     // Flushes the work drawn into every surface.
     void flush_and_submit_async(Function<void()>&&);
     void check_async_work_completion();
+    // Purges the resources nothing uses once no work was flushed for a while, as after a flush.
+    void purge_unused_resources_once_idle();
     size_t resource_cache_bytes() const;
     // Whether a texture of this size fits within the largest the GPU allows. On macOS, asking Metal for a larger
     // texture over an IOSurface aborts the process, rather than failing.

@@ -1698,6 +1698,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .wrap_d3d12_resource_as_surface = [](void* host, void* resource, Gfx::IntSize size) { return state_of(host).wrap_d3d12_resource_as_surface(resource, size); },
         .flush_surface_for_presentation = [](Gfx::PaintingSurface const* surface) { flush_surface_for_presentation(mutable_surface(surface)); },
         .finish_gpu_work = [](void* host) { state_of(host).finish_gpu_work(); },
+        .purge_unused_gpu_resources_once_idle = [](void*) {
+            if (auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context())
+                skia_backend_context->purge_unused_resources_once_idle(); },
         .log_presented_frame = [](void*, u64 page_id, Gfx::IntRect damage_rect) { log_presented_frame(page_id, damage_rect); },
         .release_store_later = [](void* host, u64 context_id, i32 bitmap_id) { state_of(host).release_store_later(Context { context_id }, bitmap_id); },
         .request_vsync = [](void* host, bool has_display_id, u64 display_id, double refresh_rate) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).schedule(refresh_rate); },
