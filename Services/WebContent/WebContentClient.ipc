@@ -183,7 +183,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_select_word_for_dictionary_lookup(Web::PageId page_id, u64 request_id, bool selected) =|
     did_cut_selected_text(Web::PageId page_id, u64 request_id, ByteString selection) =|
 
-    did_change_favicon(Web::PageId page_id, Gfx::ShareableBitmap favicon) =|
+    did_change_favicon(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Gfx::ShareableBitmap favicon) =|
 
     did_request_document_cookie_version_index(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, i64 document_id, String domain) =|
     did_request_all_cookies_webdriver(URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context) => (Vector<HTTP::Cookie::Cookie> cookies)
