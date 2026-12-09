@@ -69,8 +69,8 @@ impl TreeWalker {
     }
 
     // https://dom.spec.whatwg.org/#dom-treewalker-filter
-    pub(crate) fn filter(&self, _: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
-        Ok(filter_to_js(self.filter.as_ref()))
+    pub(crate) fn filter(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+        Ok(filter_to_js(cx, self.filter.as_ref()))
     }
 
     // https://dom.spec.whatwg.org/#dom-treewalker-currentnode
