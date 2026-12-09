@@ -7,10 +7,10 @@
 #include <AK/CharacterTypes.h>
 #include <AK/Hex.h>
 #include <AK/StringBuilder.h>
+#include <LibCore/BrowserVersion.h>
 #include <LibCore/CrashReportData.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
-#include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BuildInformation.h>
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportStore.h>

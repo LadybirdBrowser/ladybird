@@ -7,6 +7,7 @@
 #include <AK/LexicalPath.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
+#include <LibCore/BrowserVersion.h>
 #include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
@@ -281,7 +282,7 @@ TEST_CASE(sending_shows_its_progress_and_outcome)
 
     widget.show_sent();
     EXPECT_EQ(status_title(widget), "Report sent");
-    EXPECT_EQ(message.text(), "Thank you for helping Ladybird.");
+    EXPECT_EQ(message.text(), "Thank you for helping " BROWSER_NAME ".");
 }
 
 TEST_CASE(the_full_report_is_shown_in_place_of_the_review)

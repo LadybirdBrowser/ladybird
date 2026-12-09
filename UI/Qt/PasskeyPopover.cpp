@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/BrowserVersion.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/PasskeyPopover.h>
 #include <UI/Qt/StringUtils.h>
@@ -301,9 +302,9 @@ void PasskeyPopover::show_choice(WebView::PasskeyChoiceKind kind, QString const&
 {
     if (options.is_empty()) {
 #if defined(AK_OS_MACOS)
-        auto explanation = QStringLiteral("Passkeys from other browsers and from iCloud Keychain are not available in Ladybird. Sign in another way, then create a passkey here.");
+        auto explanation = QStringLiteral("Passkeys from other browsers and from iCloud Keychain are not available in " BROWSER_NAME ". Sign in another way, then create a passkey here.");
 #else
-        auto explanation = QStringLiteral("Passkeys from other browsers are not available in Ladybird. Sign in another way, then create a passkey here.");
+        auto explanation = QStringLiteral("Passkeys from other browsers are not available in " BROWSER_NAME ". Sign in another way, then create a passkey here.");
 #endif
         auto& layout = begin_step(Step::Choice, ChromeIcon::Passkey, QStringLiteral("No passkey for %1").arg(site), explanation);
         m_on_choice = AK::move(on_choice);
@@ -317,12 +318,12 @@ void PasskeyPopover::show_choice(WebView::PasskeyChoiceKind kind, QString const&
     bool is_for_new_passkey = kind == WebView::PasskeyChoiceKind::Authenticator || kind == WebView::PasskeyChoiceKind::OtherWaysToCreate;
     auto body = is_for_new_passkey ? QStringLiteral("Choose where to keep the passkey.") : QStringLiteral("Choose a passkey to sign in with.");
     if (is_other_ways)
-        body = QStringLiteral("Ladybird could not confirm that it is you.");
+        body = QStringLiteral(BROWSER_NAME " could not confirm that it is you.");
     if (kind == WebView::PasskeyChoiceKind::PasskeysNotRead) {
 #if defined(AK_OS_MACOS)
-        body = QStringLiteral("Ladybird could not read your passkeys from the keychain.");
+        body = QStringLiteral(BROWSER_NAME " could not read your passkeys from the keychain.");
 #else
-        body = QStringLiteral("Ladybird could not read your passkeys. The keyring that keeps them can be locked.");
+        body = QStringLiteral(BROWSER_NAME " could not read your passkeys. The keyring that keeps them can be locked.");
 #endif
     }
     auto& layout = begin_step(Step::Choice, ChromeIcon::Passkey,
@@ -439,7 +440,7 @@ void PasskeyPopover::show_phone_state(WebView::PhonePromptState state)
         status = QStringLiteral("Turn on Bluetooth on this computer to use your phone.");
         break;
     case WebView::PhonePromptState::BluetoothIsNotAllowed:
-        status = QStringLiteral("Allow Ladybird to use Bluetooth in the settings of this computer to use your phone.");
+        status = QStringLiteral("Allow " BROWSER_NAME " to use Bluetooth in the settings of this computer to use your phone.");
         break;
     case WebView::PhonePromptState::NoBluetooth:
         status = QStringLiteral("This computer has no Bluetooth, so it cannot use your phone.");
@@ -475,13 +476,13 @@ void PasskeyPopover::show_pin_prompt(WebView::PinPromptReason reason, QString co
         break;
     case WebView::PinPromptReason::NewBrowserPin:
         title = QStringLiteral("Choose a PIN for your passkeys");
-        body = QStringLiteral("Ladybird asks for this PIN each time you use a passkey that it keeps. Use at least %1 characters. If you forget the PIN, those passkeys are lost.").arg(WebView::shortest_browser_pin);
+        body = QStringLiteral(BROWSER_NAME " asks for this PIN each time you use a passkey that it keeps. Use at least %1 characters. If you forget the PIN, those passkeys are lost.").arg(WebView::shortest_browser_pin);
         accessible_name = QStringLiteral("New PIN for your passkeys");
         break;
     case WebView::PinPromptReason::BrowserPinRequired:
     case WebView::PinPromptReason::BrowserPinWrong:
         title = QStringLiteral("Enter the PIN of your passkeys");
-        body = QStringLiteral("Ladybird needs the PIN of your passkeys for %1.").arg(site);
+        body = QStringLiteral(BROWSER_NAME " needs the PIN of your passkeys for %1.").arg(site);
         accessible_name = QStringLiteral("PIN of your passkeys");
         break;
     }

@@ -17,7 +17,6 @@
 #include <LibCore/Timer.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
-#include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/WebCompatReport.h>
 
 using namespace ReportServerTest;
