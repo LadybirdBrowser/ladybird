@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
+use libweb_rust::dom::cssom_view::LayoutMetric;
 
 use super::document::CppDocument;
 use super::document_or_shadow_root::{NodeCollection, node_collection};
@@ -582,23 +583,13 @@ pub(crate) fn shadow_root(this: &DomNode, _: &mut CallContext) -> WebIdlResult<O
     Ok(unsafe { dom_bindings::open_shadow_root(this.cell()) }.map(node_of))
 }
 
-/// The metrics of an element that web_dom_element_metric() reads, which C++ finds from the layout.
+/// The metrics of an element that web_dom_element_metric() reads, which C++ finds from the style.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-pub(crate) enum ElementMetric {
-    ScrollTop = 0,
-    ScrollLeft = 1,
-    ScrollWidth = 2,
-    ScrollHeight = 3,
-    ClientTop = 4,
-    ClientLeft = 5,
-    ClientWidth = 6,
-    ClientHeight = 7,
-    CurrentCSSZoom = 8,
-    OffsetTop = 9,
-    OffsetLeft = 10,
-    OffsetWidth = 11,
-    OffsetHeight = 12,
+enum ElementMetric {
+    ClientTop = 0,
+    ClientLeft = 1,
+    CurrentCSSZoom = 2,
 }
 
 unsafe extern "C" {
@@ -606,18 +597,25 @@ unsafe extern "C" {
     fn web_dom_element_set_scroll_position(element: *mut c_void, is_left: bool, value: f64);
 }
 
-/// The metric of the element, which is an HTML element for the metrics of HTMLElement.
+/// The metric of the element.
 #[inline(always)]
-pub(crate) fn element_metric(this: &DomNode, metric: ElementMetric) -> f64 {
+fn element_metric(this: &DomNode, metric: ElementMetric) -> f64 {
     // SAFETY: The node is a live element, and the bindings run on the main thread.
     unsafe { web_dom_element_metric(NonNull::from(this.cell()).cast().as_ptr(), metric) }
 }
 
-/// The metric of the element, a long.
+/// The metric of the element that its boxes give, which is an HTML element for the metrics of HTMLElement.
 #[inline(always)]
-pub(crate) fn element_long_metric(this: &DomNode, metric: ElementMetric) -> WebIdlResult<i32> {
-    // NB: C++ answers an int, which a double holds exactly.
-    Ok(element_metric(this, metric) as i32)
+pub(crate) fn layout_metric(this: &DomNode, metric: LayoutMetric) -> f64 {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    unsafe { libweb_rust::dom::cssom_view::element_layout_metric(this.cell(), metric) }
+}
+
+/// The metric of the element that its boxes give, a long.
+#[inline(always)]
+pub(crate) fn long_layout_metric(this: &DomNode, metric: LayoutMetric) -> WebIdlResult<i32> {
+    // NB: The metrics that are longs are integers, which a double holds exactly.
+    Ok(layout_metric(this, metric) as i32)
 }
 
 fn set_scroll_position(this: &DomNode, is_left: bool, value: f64) -> WebIdlResult<()> {
@@ -628,7 +626,7 @@ fn set_scroll_position(this: &DomNode, is_left: bool, value: f64) -> WebIdlResul
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 pub(crate) fn scroll_top(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f64> {
-    Ok(element_metric(this, ElementMetric::ScrollTop))
+    Ok(layout_metric(this, LayoutMetric::ScrollTop))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
@@ -638,7 +636,7 @@ pub(crate) fn set_scroll_top(this: &DomNode, _: &mut CallContext, value: f64) ->
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 pub(crate) fn scroll_left(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f64> {
-    Ok(element_metric(this, ElementMetric::ScrollLeft))
+    Ok(layout_metric(this, LayoutMetric::ScrollLeft))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
@@ -648,32 +646,34 @@ pub(crate) fn set_scroll_left(this: &DomNode, _: &mut CallContext, value: f64) -
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollwidth
 pub(crate) fn scroll_width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ScrollWidth)
+    long_layout_metric(this, LayoutMetric::ScrollWidth)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
 pub(crate) fn scroll_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ScrollHeight)
+    long_layout_metric(this, LayoutMetric::ScrollHeight)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clienttop
 pub(crate) fn client_top(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ClientTop)
+    // NB: C++ answers an int, which a double holds exactly.
+    Ok(element_metric(this, ElementMetric::ClientTop) as i32)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientleft
 pub(crate) fn client_left(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ClientLeft)
+    // NB: C++ answers an int, which a double holds exactly.
+    Ok(element_metric(this, ElementMetric::ClientLeft) as i32)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientwidth
 pub(crate) fn client_width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ClientWidth)
+    long_layout_metric(this, LayoutMetric::ClientWidth)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientheight
 pub(crate) fn client_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::ClientHeight)
+    long_layout_metric(this, LayoutMetric::ClientHeight)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-currentcsszoom

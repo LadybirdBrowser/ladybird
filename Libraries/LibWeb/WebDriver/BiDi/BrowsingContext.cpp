@@ -667,7 +667,7 @@ static Rect get_the_origin_rectangle(DOM::Document& document, StringView origin)
     //    scroll height, and height dimension document element scroll width.
     // NB: This swaps the scroll width and height of the document element, which the rectangle is the size of.
     // 5. Return success with data document rect.
-    return { 0, 0, static_cast<double>(document_element->scroll_width()), static_cast<double>(document_element->scroll_height()) };
+    return { 0, 0, DOM::RustFFI::rust_dom_element_layout_metric(document_element, DOM::RustFFI::LayoutMetric::ScrollWidth), DOM::RustFFI::rust_dom_element_layout_metric(document_element, DOM::RustFFI::LayoutMetric::ScrollHeight) };
 }
 
 // NB: Scales a bitmap to the given size, picking the nearest pixel of the bitmap.

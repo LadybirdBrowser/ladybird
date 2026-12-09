@@ -20,10 +20,11 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception, wrapped_cpp_object};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
-use crate::dom::element::{ElementMetric, element_long_metric};
+use crate::dom::element::long_layout_metric;
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
     attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
 };
+use libweb_rust::dom::cssom_view::LayoutMetric;
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusoptions
 pub(crate) struct FocusOptions {
@@ -281,49 +282,48 @@ pub(crate) fn click(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
 }
 
 unsafe extern "C" {
-    fn web_html_element_layout_parent(element: *mut c_void, is_scroll_parent: bool) -> *mut NodeCell;
+    fn web_html_element_scroll_parent(element: *mut c_void) -> *mut NodeCell;
     fn web_html_element_get_the_text(element: *mut c_void) -> usize;
 }
 
-/// The scroll parent or the offset parent of the element.
-fn layout_parent(this: &DomNode, is_scroll_parent: bool) -> WebIdlResult<Option<DomNode>> {
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
+pub(crate) fn scroll_parent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns a live element
     //         or null.
     Ok(unsafe {
-        web_html_element_layout_parent(NonNull::from(this.cell()).cast().as_ptr(), is_scroll_parent)
+        web_html_element_scroll_parent(NonNull::from(this.cell()).cast().as_ptr())
             .as_ref()
             .map(|element| DomNode::from_cell(element))
     })
 }
 
-/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
-pub(crate) fn scroll_parent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
-    layout_parent(this, true)
-}
-
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
 pub(crate) fn offset_parent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
-    layout_parent(this, false)
+    // SAFETY: The node is a live HTML element, the bindings run on the main thread, and the offset parent is a live
+    //         element.
+    Ok(unsafe {
+        libweb_rust::dom::cssom_view::html_element_offset_parent(this.cell()).map(|element| DomNode::from_cell(element))
+    })
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
 pub(crate) fn offset_top(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::OffsetTop)
+    long_layout_metric(this, LayoutMetric::OffsetTop)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetleft
 pub(crate) fn offset_left(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::OffsetLeft)
+    long_layout_metric(this, LayoutMetric::OffsetLeft)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
 pub(crate) fn offset_width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::OffsetWidth)
+    long_layout_metric(this, LayoutMetric::OffsetWidth)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
 pub(crate) fn offset_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
-    element_long_metric(this, ElementMetric::OffsetHeight)
+    long_layout_metric(this, LayoutMetric::OffsetHeight)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-innertext
