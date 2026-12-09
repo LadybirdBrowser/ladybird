@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::ControlFlow;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -26,7 +24,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::object::{
-    IndexedStorageKind, IntegrityLevel, PropertyKind, ShouldThrowExceptions, WantedAccessorParts,
+    CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, PropertyKind, ShouldThrowExceptions,
 };
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
@@ -195,16 +193,16 @@ impl ObjectConstructor {
             // i. Let from be ! ToObject(nextSource).
             let from = next_source.to_object(vm).must();
 
-            // OPTIMIZATION: Setting the properties of an ordinary source on an empty target that has no setters or
-            //               read-only properties in the way gives it a copy of them, which can be made directly.
-            if to != from && to.assign_properties_to_new_object(vm, &from) {
+            // OPTIMIZATION: A new ordinary object takes a copy of the properties of an ordinary source directly.
+            if to != from && to.copy_properties_to_new_object(vm, &from, CopyPropertiesWith::Set) {
                 continue;
             }
 
-            // OPTIMIZATION: Snapshot named property keys and offsets without converting keys to JS strings.
-            // Read current values directly while the source shape is unchanged. Getters and target setters
-            // can mutate the source, so retain every original key and recheck the shape before each read.
-            if try_assign_from_shape(vm, &to, &from)? {
+            // OPTIMIZATION: The properties of an ordinary source are read from its shape and its storage.
+            if from.indexed_storage_kind() == IndexedStorageKind::None
+                && from.own_named_properties_are_those_of_its_shape()
+            {
+                to.copy_named_properties_of(vm, &from, CopyPropertiesWith::Set, |_| false)?;
                 continue;
             }
 
@@ -714,77 +712,4 @@ fn get_own_property_keys(
 
     // 5. Return nameList.
     Ok(name_list)
-}
-
-fn try_assign_from_shape(vm: &Vm, target: &Object, source: &Object) -> ThrowCompletionOr<bool> {
-    if !source.eligible_for_own_property_enumeration_fast_path()
-        || source.has_intrinsic_accessors()
-        || source.may_interfere_with_indexed_property_access()
-        || source.has_parameter_map()
-        || source.is_ecmascript_function_object()
-        || source.indexed_storage_kind() != IndexedStorageKind::None
-        || source.shape().is_dictionary()
-    {
-        return Ok(false);
-    }
-
-    // The key, storage offset and enumerability of each property, read out first since nothing may allocate while
-    // the shape is borrowed.
-    let properties: MarkedVec<(PropertyKey, u32, bool)> =
-        MarkedVec::with_capacity(vm, source.shape().property_count() as usize);
-    let mut has_non_string_keys = false;
-    source
-        .shape()
-        .for_each_property_in_insertion_order(|property_key, metadata| {
-            if !property_key.is_string() {
-                has_non_string_keys = true;
-                return ControlFlow::Break(());
-            }
-            properties.push((
-                property_key.clone(),
-                metadata.offset,
-                metadata.attributes.is_enumerable(),
-            ));
-            ControlFlow::Continue(())
-        });
-    if has_non_string_keys {
-        return Ok(false);
-    }
-
-    let source_shape = source.shape();
-    for index in 0..properties.len() {
-        let (property_key, offset, is_enumerable) = properties.get(index).expect("the index is in bounds");
-        let mut value;
-        if source.shape() == source_shape {
-            if !is_enumerable {
-                continue;
-            }
-            value = source.get_direct(offset);
-            if value.is_accessor() {
-                value = source.get(vm, &property_key)?;
-            }
-        } else {
-            let descriptor =
-                source.internal_get_own_property_with_parts(vm, &property_key, WantedAccessorParts::Neither)?;
-            if !descriptor
-                .is_some_and(|descriptor| descriptor.enumerable.expect("an own property descriptor is complete"))
-            {
-                continue;
-            }
-            value = source.get(vm, &property_key)?;
-        }
-        // OPTIMIZATION: [[Set]] of an own writable data property of an object with ordinary property lookup and [[Set]]
-        //               changes its value, and nothing else.
-        if target.has_ordinary_named_property_lookup_and_set()
-            && !target.has_intrinsic_accessors()
-            && let Some(metadata) = target.shape().lookup(&property_key)
-            && metadata.attributes.is_writable()
-            && !target.get_direct(metadata.offset).is_accessor()
-        {
-            target.replace_direct(vm, metadata.offset, value);
-            continue;
-        }
-        target.set(vm, &property_key, value, ShouldThrowExceptions::Yes)?;
-    }
-    Ok(true)
 }

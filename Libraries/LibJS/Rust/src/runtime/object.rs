@@ -53,7 +53,7 @@ use crate::runtime::property_descriptor::{PropertyDescriptor, to_property_descri
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
-use crate::runtime::shape::{AssignCopy, Shape};
+use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::{PreferredType, is_strictly_equal, same_value};
@@ -75,6 +75,15 @@ pub struct PrivateElement {
     #[gc(untraced)]
     pub kind: PrivateElementKind,
     pub value: Value,
+}
+
+/// How the own enumerable properties of an object are put on another object.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CopyPropertiesWith {
+    /// With [[Set]], as Object.assign does.
+    Set,
+    /// With CreateDataPropertyOrThrow, as CopyDataProperties does.
+    CreateDataProperty,
 }
 
 // Non-standard: This is information optionally returned by object property access functions.
@@ -1508,10 +1517,23 @@ impl Object {
         Ok(properties)
     }
 
-    /// Whether [[Set]] of each property of `from` on this object, which has none of them, creates a data property on
-    /// it: its prototypes have ordinary property lookup and [[Set]], and none of them has one of those properties as an
-    /// accessor or as a data property that is not writable.
+    /// Whether [[Set]] of each property of `from` on this object creates a data property on it where it does not have
+    /// the property: its prototypes have ordinary property lookup and [[Set]], and none of them has one of those
+    /// properties as an accessor or as a data property that is not writable.
     pub fn set_of_properties_of_creates_them(&self, vm: &Vm, from: &Object) -> bool {
+        let from_shape = from.shape();
+        // OPTIMIZATION: The answer holds for as long as the prototype chain stays as it is, so the shape of `from` keeps
+        //               the validity of the chain it was last found for. A dictionary shape changes in place, so it
+        //               keeps nothing.
+        let validity = self
+            .shape()
+            .prototype()
+            .and_then(|prototype| prototype.shape().prototype_chain_validity())
+            .filter(|validity| validity.is_valid() && !from_shape.is_dictionary());
+        if validity.is_some_and(|validity| from_shape.set_of_properties_was_found_to_create_them(validity)) {
+            return true;
+        }
+
         let object_prototype = vm.current_realm().map(|realm| realm.object_prototype());
         let mut prototype = self.shape().prototype();
         while let Some(current) = prototype {
@@ -1522,7 +1544,7 @@ impl Object {
             }
             let current_shape = current.shape();
             let mut creates_them = true;
-            from.shape().for_each_property_in_insertion_order(|property_key, _| {
+            from_shape.for_each_property_in_insertion_order(|property_key, _| {
                 if let Some(metadata) = current_shape.lookup(property_key)
                     && (!metadata.attributes.is_writable() || current.get_direct(metadata.offset).is_accessor())
                 {
@@ -1536,17 +1558,51 @@ impl Object {
             }
             prototype = current_shape.prototype();
         }
+        if let Some(validity) = validity {
+            from_shape.note_set_of_properties_creates_them(vm, validity);
+        }
         true
     }
 
-    /// OPTIMIZATION: For Object.assign onto an empty ordinary object: when [[Set]] of each own enumerable property of
-    ///               `from` on this object creates it, this object ends up with those properties in order, as data
-    ///               properties with the default attributes and the values of `from`. That is the shape a series of put
-    ///               transitions from the empty shape makes, which the shape of `from` keeps along with the validity
-    ///               of the prototype it was found for. Only sources of the current realm are copied this way, so that
-    ///               the shape of a source never keeps the shapes of another realm alive. Returns whether the
-    ///               properties were assigned this way.
-    pub fn assign_properties_to_new_object(&self, vm: &Vm, from: &Object) -> bool {
+    /// Whether [[GetPrototypeOf]], [[GetOwnProperty]], [[DefineOwnProperty]], [[Set]] and [[IsExtensible]] of this
+    /// object are the ordinary ones. The internal methods of an object never change.
+    fn has_ordinary_property_methods(&self) -> bool {
+        let methods = self.methods();
+        methods.internal_get_prototype_of.is_none()
+            && core::ptr::fn_addr_eq(
+                methods.internal_get_own_property,
+                ORDINARY_OBJECT_METHODS.internal_get_own_property,
+            )
+            && core::ptr::fn_addr_eq(
+                methods.internal_define_own_property,
+                ORDINARY_OBJECT_METHODS.internal_define_own_property,
+            )
+            && core::ptr::fn_addr_eq(methods.internal_set, ORDINARY_OBJECT_METHODS.internal_set)
+            && core::ptr::fn_addr_eq(
+                methods.internal_is_extensible,
+                ORDINARY_OBJECT_METHODS.internal_is_extensible,
+            )
+    }
+
+    /// Whether the own properties of this object that are not array indices are the properties of its shape, with the
+    /// values in its storage.
+    pub fn own_named_properties_are_those_of_its_shape(&self) -> bool {
+        self.eligible_for_own_property_enumeration_fast_path()
+            && !self.has_intrinsic_accessors()
+            && !self.may_interfere_with_indexed_property_access()
+            && !self.has_parameter_map()
+            && !self.is_ecmascript_function_object()
+    }
+
+    /// OPTIMIZATION: A new ordinary object that gets the own enumerable properties of `from`, none of whose properties
+    ///               is an accessor, ends up with them in order, as data properties with the default attributes and the
+    ///               values of `from`. That is the shape a series of put transitions from the empty shape makes, which
+    ///               the shape of `from` keeps, and where all properties of `from` are enumerable, the values are
+    ///               copied in one go. With [[Set]], that holds when nothing on the prototype chain takes the
+    ///               properties. Only sources of the current realm are copied this way, so that the shape of a source
+    ///               never keeps the shapes of another realm alive. Returns whether the properties were copied this
+    ///               way.
+    pub fn copy_properties_to_new_object(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
         let Some(current_realm) = vm.current_realm() else {
             return false;
         };
@@ -1559,71 +1615,48 @@ impl Object {
             && !self.may_interfere_with_indexed_property_access()
             && !self.requires_slow_add_own_property()
             && from.own_property_keys_are_those_of_its_shape()
+            // NB: With an ordinary [[Get]] as well, the storage of `from` holds the values that reading them gives.
+            && core::ptr::fn_addr_eq(from.methods().internal_get, ORDINARY_OBJECT_METHODS.internal_get)
             && !from.has_intrinsic_accessors()
             && !from_shape.is_dictionary()
             && from_shape.realm() == current_realm)
         {
             return false;
         }
-        let Some(prototype) = new_object_shape.prototype() else {
-            return false;
-        };
-        let Some(prototype_validity) = prototype.shape().prototype_chain_validity() else {
-            return false;
-        };
-
-        // Only data properties are read without running code.
-        let mut has_accessors_or_symbols = false;
-        from_shape.for_each_property_in_insertion_order(|property_key, metadata| {
-            if !property_key.is_string()
-                || (metadata.attributes.is_enumerable() && from.get_direct(metadata.offset).is_accessor())
-            {
-                has_accessors_or_symbols = true;
-                return ControlFlow::Break(());
-            }
-            ControlFlow::Continue(())
-        });
-        if has_accessors_or_symbols {
+        let property_count = from_shape.property_count();
+        if property_count == 0 {
+            return true;
+        }
+        // NB: An object that gets its properties one by one has a dictionary shape past this count, so the copy of a
+        //     larger source is made by the loop.
+        if property_count > MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY {
             return false;
         }
 
-        let copy_shape = match from_shape.cached_assign_copy() {
-            Some(assign_copy)
-                if assign_copy.prototype_validity == prototype_validity
-                    && prototype_validity.is_valid()
-                    && assign_copy.copy_shape.prototype() == Some(prototype) =>
-            {
-                assign_copy.copy_shape
-            }
-            _ => {
-                if !self.set_of_properties_of_creates_them(vm, from) {
-                    return false;
-                }
+        // Only data properties are read without running code.
+        if from.has_accessor_in_named_properties(property_count) {
+            return false;
+        }
+
+        if copy_with == CopyPropertiesWith::Set && !self.set_of_properties_of_creates_them(vm, from) {
+            return false;
+        }
+
+        let copy_shape = match from_shape.cached_copy_shape() {
+            Some(copy_shape) => copy_shape,
+            None => {
+                // NB: The own property keys of an object have its strings before its symbols, whatever the order it
+                //     got them in.
                 let mut copy_shape = new_object_shape;
-                #[cfg_attr(
-                    ladybird_gc_lints,
-                    expect(
-                        gc_container_on_stack,
-                        reason = "the keys are those of `from_shape`, which keeps their symbols alive"
-                    )
-                )]
-                let mut enumerable_keys = Vec::new();
-                from_shape.for_each_property_in_insertion_order(|property_key, metadata| {
+                for enum_index in 0..property_count {
+                    let (property_key, metadata) = from_shape.property_at_enum_index(enum_index);
+                    // NB: The values of a shape whose properties are all enumerable are copied in one go below.
+                    assert!(metadata.offset == enum_index);
                     if metadata.attributes.is_enumerable() {
-                        enumerable_keys.push(property_key.clone());
+                        copy_shape = copy_shape.create_put_transition(vm, &property_key, DEFAULT_ATTRIBUTES);
                     }
-                    ControlFlow::Continue(())
-                });
-                for property_key in &enumerable_keys {
-                    copy_shape = copy_shape.create_put_transition(vm, property_key, DEFAULT_ATTRIBUTES);
                 }
-                from_shape.set_cached_assign_copy(
-                    vm,
-                    AssignCopy {
-                        prototype_validity,
-                        copy_shape,
-                    },
-                );
+                from_shape.set_cached_copy_shape(vm, copy_shape);
                 copy_shape
             }
         };
@@ -1631,15 +1664,150 @@ impl Object {
         // NB: The object leaves its shape without a transition away from it.
         self.shape().mark_unstable(vm);
         self.unsafe_set_shape(copy_shape);
-        let mut offset = 0;
-        from_shape.for_each_property_in_insertion_order(|_, metadata| {
-            if metadata.attributes.is_enumerable() {
-                self.initialize_direct(offset, from.get_direct(metadata.offset));
-                offset += 1;
-            }
-            ControlFlow::Continue(())
-        });
+        if copy_shape.property_count() == property_count {
+            self.initialize_direct_from(from, property_count);
+        } else {
+            let mut offset = 0;
+            from_shape.for_each_property_in_insertion_order(|_, metadata| {
+                if metadata.attributes.is_enumerable() {
+                    self.initialize_direct(offset, from.get_direct(metadata.offset));
+                    offset += 1;
+                }
+                ControlFlow::Continue(())
+            });
+        }
         true
+    }
+
+    /// OPTIMIZATION: Puts the own enumerable properties of `from` that are not array indices on this object, where
+    ///               `from` has them as own_named_properties_are_those_of_its_shape() says: the keys come from its
+    ///               shape and the values from its storage, for as long as it keeps the shape. Where this object holds
+    ///               its properties in its shape and its storage alone, a data property it has takes the value, and a
+    ///               property it lacks is added, without the internal methods.
+    pub fn copy_named_properties_of(
+        &self,
+        vm: &Vm,
+        from: &Object,
+        copy_with: CopyPropertiesWith,
+        is_excluded: impl Fn(&PropertyKey) -> bool,
+    ) -> ThrowCompletionOr<()> {
+        let from_shape = from.shape();
+        let property_count = from_shape.property_count();
+        if property_count == 0 {
+            return Ok(());
+        }
+        let generation = from_shape.dictionary_generation();
+        // NB: A dictionary shape changes in place, so its properties are read out first.
+        let dictionary_properties = from_shape.is_dictionary().then(|| {
+            let properties = MarkedVec::with_capacity(vm, property_count as usize);
+            from_shape.for_each_property_in_insertion_order(|property_key, metadata| {
+                properties.push((
+                    property_key.clone(),
+                    metadata.offset,
+                    metadata.attributes.is_enumerable(),
+                ));
+                ControlFlow::Continue(())
+            });
+            properties
+        });
+
+        // NB: This is computed at the first property this object lacks. Only code that runs meanwhile (a getter of
+        //     `from`, or what [[Set]] calls) can change it, so it is computed only while no code has run, when `from`
+        //     still has `from_shape`, and becomes false once code has run.
+        let mut adds_directly: Option<bool> = None;
+        let has_ordinary_property_methods = self.has_ordinary_property_methods();
+
+        // NB: The own property keys of an object have its strings before its symbols.
+        for symbols in [false, true] {
+            let mut has_other_keys = false;
+            for index in 0..property_count {
+                let (property_key, offset, is_enumerable) = match &dictionary_properties {
+                    Some(properties) => properties.get(index as usize).expect("the index is in bounds"),
+                    None => {
+                        let (property_key, metadata) = from_shape.property_at_enum_index(index);
+                        (property_key, metadata.offset, metadata.attributes.is_enumerable())
+                    }
+                };
+                if property_key.is_symbol() != symbols {
+                    has_other_keys = true;
+                    continue;
+                }
+                if is_excluded(&property_key) {
+                    continue;
+                }
+
+                let value = if from.shape() == from_shape
+                    && from_shape.dictionary_generation() == generation
+                    && !from.has_intrinsic_accessors()
+                {
+                    if !is_enumerable {
+                        continue;
+                    }
+                    let value = from.get_direct(offset);
+                    if value.is_accessor() {
+                        adds_directly = Some(false);
+                        from.get(vm, &property_key)?
+                    } else {
+                        value
+                    }
+                } else {
+                    let descriptor =
+                        from.internal_get_own_property_with_parts(vm, &property_key, WantedAccessorParts::Neither)?;
+                    if !descriptor.is_some_and(|descriptor| descriptor.attributes().is_enumerable()) {
+                        continue;
+                    }
+                    from.get(vm, &property_key)?
+                };
+
+                // NB: Where this object has the ordinary internal methods and none of its properties waits for its
+                //     value, its shape and its storage alone hold its properties that are not array indices. Its
+                //     internal methods are fixed, but code that runs meanwhile can change its flags for properties
+                //     that wait for their values and for intrinsic accessors, so those are checked for each property.
+                let has_plain_named_properties = has_ordinary_property_methods
+                    && !self.has_unimplemented_properties()
+                    && !self.has_intrinsic_accessors();
+                if has_plain_named_properties {
+                    match self.shape().lookup(&property_key) {
+                        Some(metadata) => {
+                            let takes_value = match copy_with {
+                                CopyPropertiesWith::Set => metadata.attributes.is_writable(),
+                                CopyPropertiesWith::CreateDataProperty => metadata.attributes == DEFAULT_ATTRIBUTES,
+                            };
+                            if takes_value && !self.get_direct(metadata.offset).is_accessor() {
+                                self.replace_direct(vm, metadata.offset, value);
+                                continue;
+                            }
+                        }
+                        None => {
+                            let adds = *adds_directly.get_or_insert_with(|| {
+                                has_plain_named_properties
+                                    && self.is_ordinary_extensible()
+                                    && !self.requires_slow_add_own_property()
+                                    && (copy_with == CopyPropertiesWith::CreateDataProperty
+                                        || self.set_of_properties_of_creates_them(vm, from))
+                            });
+                            if adds {
+                                self.storage_add(vm, &property_key, ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES));
+                                continue;
+                            }
+                        }
+                    }
+                }
+                match copy_with {
+                    CopyPropertiesWith::Set => {
+                        adds_directly = Some(false);
+                        self.set(vm, &property_key, value, ShouldThrowExceptions::Yes)?;
+                    }
+                    CopyPropertiesWith::CreateDataProperty => {
+                        self.create_data_property_or_throw(vm, &property_key, value).must();
+                    }
+                }
+            }
+            if !has_other_keys {
+                break;
+            }
+        }
+        Ok(())
     }
 
     // 7.3.26 CopyDataProperties ( target, source, excludedItems ), https://tc39.es/ecma262/#sec-copydataproperties
@@ -1663,105 +1831,34 @@ impl Object {
         // 2. Let from be ! ToObject(source).
         let from = source.to_object(vm).must();
 
-        // OPTIMIZATION: An empty ordinary object can reuse the shape of a compatible ordinary source
-        //               and copy its property storage directly. This is equivalent to defining each
-        //               property because all source properties already have the default attributes.
-        let current_realm = || vm.current_realm().expect("there is a current realm");
-        if from != self.as_gc()
-            && excluded_keys.is_empty()
+        // OPTIMIZATION: A new ordinary object takes a copy of the properties of an ordinary source directly.
+        if excluded_keys.is_empty()
             && excluded_values.is_empty()
-            && self.shape() == current_realm().new_object_shape()
-            && self.indexed_storage_kind() == IndexedStorageKind::None
-            && self.eligible_for_own_property_enumeration_fast_path()
-            && !self.has_intrinsic_accessors()
-            && !self.may_interfere_with_indexed_property_access()
-            && !self.requires_slow_add_own_property()
-            && from.indexed_storage_kind() == IndexedStorageKind::None
-            && from.eligible_for_own_property_enumeration_fast_path()
-            && !from.has_intrinsic_accessors()
-            && !from.may_interfere_with_indexed_property_access()
-            && !from.requires_slow_add_own_property()
-            && !from.shape().is_dictionary()
-            && !from.shape().is_prototype_shape()
-            && !from.shape().is_non_extensible()
-            // NB: No other object may share the shape of a global object (see `Dependency::GlobalPropertyUnassigned`).
-            && !from.has_global_object_flag()
-            && from.shape().realm() == current_realm()
-            && from.shape().prototype() == self.shape().prototype()
+            && self.copy_properties_to_new_object(vm, &from, CopyPropertiesWith::CreateDataProperty)
         {
-            let mut has_only_default_data_properties = true;
-            from.shape().for_each_property_in_insertion_order(|_, metadata| {
-                if metadata.attributes != DEFAULT_ATTRIBUTES || from.get_direct(metadata.offset).is_accessor() {
-                    has_only_default_data_properties = false;
-                    return ControlFlow::Break(());
-                }
-                ControlFlow::Continue(())
-            });
-
-            if has_only_default_data_properties {
-                // NB: The object leaves its shape without a transition away from it.
-                self.shape().mark_unstable(vm);
-                self.unsafe_set_shape(from.shape());
-                from.shape().for_each_property_in_insertion_order(|_, metadata| {
-                    self.initialize_direct(metadata.offset, from.get_direct(metadata.offset));
-                    ControlFlow::Continue(())
-                });
-                return Ok(());
-            }
+            return Ok(());
         }
 
-        // OPTIMIZATION: For ordinary objects we can iterate the shape directly and read values by storage
-        //               offset, avoiding repeated property lookups through DescriptorArray::find.
-        if from.eligible_for_own_property_enumeration_fast_path()
-            && !from.has_intrinsic_accessors()
-            && !from.may_interfere_with_indexed_property_access()
-            && excluded_values.is_empty()
+        // OPTIMIZATION: The properties of an ordinary source are read from its shape and its storage.
+        if excluded_values.is_empty()
             && matches!(
                 from.indexed_storage_kind(),
                 IndexedStorageKind::None | IndexedStorageKind::Packed
             )
+            && from.own_named_properties_are_those_of_its_shape()
         {
-            let mut has_accessors = false;
-            from.shape().for_each_property_in_insertion_order(|_, metadata| {
-                if metadata.attributes.is_enumerable() && from.get_direct(metadata.offset).is_accessor() {
-                    has_accessors = true;
-                    return ControlFlow::Break(());
+            let available_elements = from.indexed_packed_element_count();
+            for index in 0..available_elements {
+                let property_key = PropertyKey::from(index);
+                if !excluded_keys.is_empty() && is_excluded_key(&property_key) {
+                    continue;
                 }
-                ControlFlow::Continue(())
-            });
-
-            if !has_accessors {
-                let available_elements = from.indexed_packed_element_count();
-                for index in 0..available_elements {
-                    let property_key = PropertyKey::from(index);
-                    if !excluded_keys.is_empty() && is_excluded_key(&property_key) {
-                        continue;
-                    }
-                    self.create_data_property_or_throw(vm, &property_key, from.indexed_element(index))
-                        .must();
-                }
-
-                // Defining the properties can allocate, which must not happen while the shape is borrowed, so the
-                // properties are read out first. Reading them has no side effects.
-                let properties = MarkedVec::with_capacity(vm, from.shape().property_count() as usize);
-                from.shape()
-                    .for_each_property_in_insertion_order(|property_key, metadata| {
-                        if !metadata.attributes.is_enumerable() {
-                            return ControlFlow::Continue(());
-                        }
-                        if !excluded_keys.is_empty() && is_excluded_key(property_key) {
-                            return ControlFlow::Continue(());
-                        }
-                        properties.push((property_key.clone(), from.get_direct(metadata.offset)));
-                        ControlFlow::Continue(())
-                    });
-                for index in 0..properties.len() {
-                    let (property_key, value) = properties.get(index).expect("the index is in bounds");
-                    self.create_data_property_or_throw(vm, &property_key, value).must();
-                }
-
-                return Ok(());
+                self.create_data_property_or_throw(vm, &property_key, from.indexed_element(index))
+                    .must();
             }
+            return self.copy_named_properties_of(vm, &from, CopyPropertiesWith::CreateDataProperty, |property_key| {
+                !excluded_keys.is_empty() && is_excluded_key(property_key)
+            });
         }
 
         // 3. Let keys be ? from.[[OwnPropertyKeys]]().
@@ -3983,7 +4080,15 @@ impl Object {
         unsafe { self.named_properties.get().add(index as usize).read() }
     }
 
-    // NB: Every write to a named-property slot goes through one of the three methods below, each of which says why
+    /// Whether one of the first `count` named properties has an accessor in its slot.
+    fn has_accessor_in_named_properties(&self, count: u32) -> bool {
+        assert!(count > 0 && count <= self.named_storage_capacity());
+        // SAFETY: The named storage holds at least `count` values, and nothing writes it meanwhile.
+        let values = unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) };
+        values.iter().any(|value| value.is_accessor())
+    }
+
+    // NB: Every write to a named-property slot goes through one of the four methods below, each of which says why
     //     the write needs no more than it does, so that what depends on a slot keeping its value is told of each write
     //     that changes it.
     fn write_direct(&self, index: u32, value: Value) {
@@ -3998,6 +4103,18 @@ impl Object {
     pub fn initialize_direct(&self, index: u32, value: Value) {
         debug_assert!(!self.shape().is_slot_watched(index));
         self.write_direct(index, value);
+    }
+
+    /// Gives the first `count` slots of this object, which just got its shape, the values `from` has in them. Nothing
+    /// can have read them yet.
+    fn initialize_direct_from(&self, from: &Object, count: u32) {
+        assert!(!core::ptr::eq(self, from));
+        assert!(count <= self.named_storage_capacity() && count <= from.named_storage_capacity());
+        // SAFETY: The named storage of each object holds at least `count` values, and the two are not the same storage,
+        // since the objects differ.
+        unsafe {
+            core::ptr::copy_nonoverlapping(from.named_properties.get(), self.named_properties.get(), count as usize);
+        }
     }
 
     /// Writes a value to the slot of an own writable data property where a property lookup cache recorded a write.

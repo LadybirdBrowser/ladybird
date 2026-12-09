@@ -191,11 +191,11 @@ impl DescriptorArray {
         Some(entries[index].metadata())
     }
 
-    /// The key and the attributes of the property with the given enum index.
-    pub fn property_at_enum_index(&self, enum_index: u32) -> (PropertyKey, PropertyAttributes) {
+    /// The key and the metadata of the property with the given enum index.
+    pub fn property_at_enum_index(&self, enum_index: u32) -> (PropertyKey, PropertyMetadata) {
         let entries = self.entries.borrow();
         let entry = &entries[self.entry_indices_by_enum_index.borrow()[enum_index as usize] as usize];
-        (entry.property_key.clone(), entry.metadata().attributes)
+        (entry.property_key.clone(), entry.metadata())
     }
 
     /// Whether the property with the given enum index has the key and the attributes.
