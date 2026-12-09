@@ -1497,6 +1497,25 @@ GC::Ptr<CSS::VisualViewport> Window::visual_viewport()
     return nullptr;
 }
 
+// The viewport of a nested navigable has the size of the box of its container, which the layout of the container
+// document decides. This brings that layout up to date, outermost document first, for a read of the viewport's size.
+void Window::update_layout_that_sizes_viewport()
+{
+    GC::RootVector<GC::Ref<NavigableContainer>> containers;
+    for (auto navigable = associated_document().navigable(); navigable;) {
+        auto container = navigable->container();
+        if (!container)
+            break;
+        containers.append(*container);
+        navigable = container->document().navigable();
+    }
+    for (auto const& container : containers.in_reverse()) {
+        // NB: A layout update that is running sizes the viewport itself before it is over.
+        if (!container->document().is_running_update_layout())
+            container->document().update_layout_if_needed_for_node(container, DOM::UpdateLayoutReason::WindowInnerSize);
+    }
+}
+
 // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-innerwidth
 i32 Window::inner_width() const
 {

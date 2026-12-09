@@ -1,0 +1,3 @@
+after insertion: 300x150
+after a style change: 200x100
+with no read between: 120x100
