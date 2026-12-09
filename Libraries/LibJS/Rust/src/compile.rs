@@ -1348,8 +1348,7 @@ mod tests {
             import "a" with { x: "1", y: "2" };
             export * from "b";
             export { default as first } from "a" with { y: "2", x: "1" };
-            export { later };
-            import { later } from "a" with { x: "2", y: "2" };
+            import "a" with { x: "2", y: "2" };
             import "b";
         "#,
         );
@@ -1359,12 +1358,28 @@ mod tests {
         assert_eq!(requests[0].module_specifier, Utf16String::from_utf8("a"));
         assert_eq!(requests[1].module_specifier, Utf16String::from_utf8("b"));
         assert_eq!(requests[2].attributes[0].value, Utf16String::from_utf8("2"));
-        assert_eq!(module.declarations.import_entries[0].module_request_index, 2);
-        let indirect = &module.declarations.indirect_export_entries;
-        assert_eq!(indirect.len(), 2);
-        assert_eq!(indirect[0].module_request_index, Some(0));
-        assert_eq!(indirect[1].module_request_index, Some(2));
+        assert_eq!(module.declarations.indirect_export_entries.len(), 1);
+        assert_eq!(
+            module.declarations.indirect_export_entries[0].module_request_index,
+            Some(0)
+        );
         assert_eq!(module.declarations.star_export_entries[0].module_request_index, Some(1));
+    }
+
+    #[test]
+    fn re_export_uses_the_module_request_of_a_later_import() {
+        let source = Utf16String::from_utf8(r#"import "a"; export { later }; import { later } from "b";"#);
+        let module = compile_module(parse(&source, ProgramType::Module, 1));
+        let declarations = &module.declarations;
+        let import_request = declarations.import_entries[0].module_request_index;
+        assert_eq!(
+            declarations.requested_modules[import_request].module_specifier,
+            Utf16String::from_utf8("b")
+        );
+        assert_eq!(
+            declarations.indirect_export_entries[0].module_request_index,
+            Some(import_request)
+        );
     }
 
     #[test]
