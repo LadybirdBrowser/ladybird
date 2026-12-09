@@ -51,8 +51,6 @@ pub struct CompositorScrollNodeRecord {
     pub chains_scroll_to_ancestors_vertically: bool,
     pub shows_overscroll_effect_horizontally: bool,
     pub shows_overscroll_effect_vertically: bool,
-    /// Whether anything has scrolled the node, or the page has asked for a scroll of it.
-    pub has_been_scrolled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
