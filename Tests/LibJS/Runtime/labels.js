@@ -1,3 +1,9 @@
+test("trivia between a label and its colon", () => {
+    for (const trivia of ["\u00a0", "\u2028", "\ufeff", "<!-- comment\n"]) {
+        expect(eval(`outer${trivia}: { 17; break outer; }`)).toBe(17);
+    }
+});
+
 test("labelled plain scope", () => {
     notused: test: alsonotused: {
         let o = 1;

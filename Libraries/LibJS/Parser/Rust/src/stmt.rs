@@ -381,9 +381,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
         }
         let name = self.tok_name;
-        // A label is no use of a variable of that name, so it must not get parsed as one.
-        let next = self.at(self.pos as usize);
-        if next == 0x3A || ((next <= 0x20 || next == 0x2F) && self.peek().0 == T::Colon) {
+        let (next_kind, _, _) = self.peek();
+        if next_kind == T::Colon {
             self.check_identifier(name, start);
             self.next();
             self.next();
