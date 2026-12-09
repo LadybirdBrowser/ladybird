@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
@@ -15,9 +14,8 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
-use crate::layout::cell::Gc;
+use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::execution_context::ExecutionContext;
-use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::generator_object::{GeneratingFunction, GeneratorObject, GeneratorState, IterationResult};
@@ -28,9 +26,9 @@ use crate::runtime::realm::Realm;
 #[repr(C)]
 #[derive(Trace)]
 pub struct AsyncFunctionDriverWrapper {
-    base: Promise,
-    generator_object: Cell<Gc<GeneratorObject>>,
-    top_level_promise: Cell<Gc<Promise>>,
+    header: CellHeader,
+    generator_object: Gc<GeneratorObject>,
+    top_level_promise: Gc<Promise>,
     current_promise: Cell<Option<Gc<Promise>>>,
     #[gc(owned = "the context is the wrapper's own, which only the mutator takes back, and only its destructor frees")]
     suspended_execution_context: GcRefCell<Option<OwnedExecutionContext>>,
@@ -38,15 +36,7 @@ pub struct AsyncFunctionDriverWrapper {
     is_initial_execution: Cell<bool>,
 }
 
-define_cell!(AsyncFunctionDriverWrapper, Object, extends: [Promise, Object]);
-
-impl Deref for AsyncFunctionDriverWrapper {
-    type Target = Promise;
-
-    fn deref(&self) -> &Promise {
-        &self.base
-    }
-}
+define_cell!(AsyncFunctionDriverWrapper, Other);
 
 /// Whether awaiting `promise` can skip PromiseResolve and the reaction, since it is an already-settled intrinsic Promise
 /// whose constructor is the intrinsic %Promise%.
@@ -101,17 +91,10 @@ impl AsyncFunctionDriverWrapper {
         // NB: The body awaits `value`, suspended like a generator at a yield.
         let generator_object = GeneratorObject::create(vm, realm, generating_function, context.copy());
         generator_object.set_generator_state(GeneratorState::SuspendedYield);
-        // Note: The top_level_promise is also kept alive by this Wrapper
-        let wrapper = realm.create_object(vm, |defer_gc| AsyncFunctionDriverWrapper {
-            base: Promise::new(
-                defer_gc,
-                vm,
-                realm,
-                Self::CLASS,
-                realm.intrinsics().promise_prototype(vm),
-            ),
-            generator_object: Cell::new(generator_object),
-            top_level_promise: Cell::new(top_level_promise),
+        let wrapper = vm.heap().allocate(|_| AsyncFunctionDriverWrapper {
+            header: CellHeader::for_class(Self::CLASS),
+            generator_object,
+            top_level_promise,
             current_promise: Cell::new(None),
             suspended_execution_context: GcRefCell::new(None),
             on_settled: Cell::new(None),
@@ -259,7 +242,7 @@ impl AsyncFunctionDriverWrapper {
     }
 
     fn continue_async_execution(this: Gc<AsyncFunctionDriverWrapper>, vm: &Vm, value: Value, is_successful: bool) {
-        let generator_object = this.generator_object.get();
+        let generator_object = this.generator_object;
         let generator_result = if is_successful {
             generator_object.resume(vm, value, None)
         } else {
@@ -272,7 +255,7 @@ impl AsyncFunctionDriverWrapper {
     /// Continues the async function from what its generator last returned (`generator_result`): settles its promise if
     /// it completed, and awaits the value it awaits otherwise, resuming it right away where it can.
     fn run(this: Gc<AsyncFunctionDriverWrapper>, vm: &Vm, mut generator_result: ThrowCompletionOr<IterationResult>) {
-        let generator_object = this.generator_object.get();
+        let generator_object = this.generator_object;
         let result: ThrowCompletionOr<()> = loop {
             let result: IterationResult = match generator_result {
                 Err(throw) => break Err(throw),
@@ -283,7 +266,7 @@ impl AsyncFunctionDriverWrapper {
                 // AsyncBlockStart resolves return completions via promiseCapability.[[Resolve]], which adopts returned
                 // thenables without turning `return value;` into `return await value;`.
                 // NB: Nothing else resolves the promise, so it needs no resolving functions.
-                this.top_level_promise.get().resolve(vm, promise_value);
+                this.top_level_promise.resolve(vm, promise_value);
                 break Ok(());
             }
 
@@ -329,7 +312,7 @@ impl AsyncFunctionDriverWrapper {
         };
 
         if let Err(throw) = result {
-            this.top_level_promise.get().reject(vm, throw.value());
+            this.top_level_promise.reject(vm, throw.value());
         }
     }
 }

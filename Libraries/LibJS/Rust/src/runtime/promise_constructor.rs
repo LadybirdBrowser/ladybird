@@ -740,7 +740,7 @@ impl PromiseConstructor {
             realm,
             new_target,
             |intrinsics, vm| intrinsics.promise_prototype(vm),
-            |defer_gc, prototype| Promise::new(defer_gc, vm, realm, Promise::CLASS, prototype),
+            |defer_gc, prototype| Promise::new(defer_gc, vm, realm, prototype),
         )?;
 
         // 8. Let resolvingFunctions be CreateResolvingFunctions(promise).
