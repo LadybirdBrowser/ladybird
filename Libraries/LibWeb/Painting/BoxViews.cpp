@@ -225,28 +225,6 @@ bool is_viewport_paintable(Layout::Node const& node)
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::Viewport;
 }
 
-bool is_paintable_with_lines(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return false;
-    switch (node.kind()) {
-    case Layout::RustFFI::NodeKind::Viewport:
-    case Layout::RustFFI::NodeKind::BlockContainer:
-    case Layout::RustFFI::NodeKind::LegendBox:
-    case Layout::RustFFI::NodeKind::TableWrapper:
-    case Layout::RustFFI::NodeKind::TextAreaBox:
-    case Layout::RustFFI::NodeKind::TextInputBox:
-    case Layout::RustFFI::NodeKind::RangeInputBox:
-    case Layout::RustFFI::NodeKind::ListItemMarkerBox:
-    case Layout::RustFFI::NodeKind::SVGForeignObjectBox:
-        return true;
-    case Layout::RustFFI::NodeKind::ListItemBox:
-        return !node.is_fragmented_inline();
-    default:
-        return false;
-    }
-}
-
 static bool is_inline_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.is_fragmented_inline();

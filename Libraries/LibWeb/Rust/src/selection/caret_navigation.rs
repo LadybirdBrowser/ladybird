@@ -397,8 +397,7 @@ impl<'m> Navigator<'_, 'm> {
         kind_is_replaced_box(self.row_kind(row))
     }
 
-    /// Whether the row's layout node is painted with the lines it lays out, as Painting::is_paintable_with_lines()
-    /// works it out.
+    /// Whether the row's layout node is painted with the lines it lays out.
     fn row_is_paintable_with_lines(&self, row: NodeSlotId) -> bool {
         if !render_state_has_paintable_row(self.host, row) {
             return false;
