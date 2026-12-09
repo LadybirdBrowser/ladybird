@@ -206,12 +206,9 @@ fn value_for_world_of_promise(vm: &Vm, promise: WebIdlPromise, value: Value) -> 
 fn value_of_another_world_for_promise(vm: &Vm, realm: Gc<Realm>, value: Value) -> Value {
     // NB: Cloning the value runs the getters of its objects, so it runs with an execution context of the realm.
     with_temporary_execution_context_and_callbacks(realm, || {
-        CallContext::new(vm, realm).with_brand(|cx| {
-            if let Some(promise) = value.as_object().downcast::<Promise>() {
-                return Value::from_object(cx.operation_promise(promise).raw());
-            }
-            StoredValue::from(value).load(cx).raw()
-        })
+        // NB: A promise that settles another is script's own, which its world may still handle or report as
+        //     unhandled, so the mirror leaves what that world observes of it alone, as for a stored promise.
+        CallContext::new(vm, realm).with_brand(|cx| StoredValue::from(value).load_mirroring_a_promise(cx).raw())
     })
 }
 
