@@ -51,10 +51,15 @@ pub(crate) fn replaced_data(
     replacement: &Utf16StringUnits<'_>,
 ) -> ak::Utf16String {
     use Utf16StringUnits::*;
-    if let (Ascii(data) | Latin1(data), Ascii(replacement) | Latin1(replacement)) = (data, replacement) {
-        let pieces = [&data[..offset], *replacement, &data[offset + count..]];
+    if let (Ascii(data_bytes) | Latin1(data_bytes), Ascii(replacement_bytes) | Latin1(replacement_bytes)) =
+        (data, replacement)
+    {
+        let pieces = [&data_bytes[..offset], *replacement_bytes, &data_bytes[offset + count..]];
         let length = pieces.iter().map(|piece| piece.len()).sum();
-        let is_ascii = pieces.iter().all(|piece| piece.is_ascii());
+        // OPTIMIZATION: Every piece of data that is known to be ASCII is ASCII, which spares a pass over a piece that
+        //               can be much longer than the replacement.
+        let data_is_ascii = matches!(data, Ascii(_)) || (pieces[0].is_ascii() && pieces[2].is_ascii());
+        let is_ascii = data_is_ascii && (matches!(replacement, Ascii(_)) || pieces[1].is_ascii());
         return ak::Utf16String::from_latin1_concatenation(length, is_ascii, pieces);
     }
     fn push(code_units: &mut Vec<u16>, units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) {
