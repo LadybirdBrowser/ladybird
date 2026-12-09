@@ -4236,6 +4236,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/painting/rasterize.rs"),
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),
+            manifest_dir.join("src/svg/paint_servers.rs"),
         ],
         &out_dir,
         Path::new("Layout/LayoutRustFFI.h"),

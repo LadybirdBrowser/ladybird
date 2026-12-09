@@ -448,7 +448,6 @@ pub struct FfiVideoPaintFacts {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiSvgGradientSpreadMethod {
     #[default]
     Pad,
@@ -458,7 +457,6 @@ pub enum FfiSvgGradientSpreadMethod {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiSvgGradientKind {
     #[default]
     Linear,

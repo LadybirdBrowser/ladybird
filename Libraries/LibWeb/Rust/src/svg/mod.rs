@@ -7,6 +7,7 @@
 mod attribute_parser;
 pub(crate) mod filter;
 pub(crate) mod geometry;
+pub(crate) mod paint_servers;
 mod parser;
 mod path_parser;
 pub(crate) mod reflected_objects;

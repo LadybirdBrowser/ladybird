@@ -553,7 +553,6 @@ set(SOURCES
     SVG/SVGAElement.cpp
     SVG/SVGAngle.cpp
     SVG/SVGAnimatedLengthList.cpp
-    SVG/SVGAnimatedNumber.cpp
     SVG/SVGAnimatedNumberList.cpp
     SVG/SVGAnimatedPreserveAspectRatio.cpp
     SVG/SVGAnimatedRect.cpp
@@ -567,21 +566,17 @@ set(SOURCES
     SVG/SVGFitToViewBox.cpp
     SVG/SVGForeignObjectElement.cpp
     SVG/SVGGeometryElement.cpp
-    SVG/SVGGradientElement.cpp
     SVG/SVGGraphicsElement.cpp
     SVG/SVGImageElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
-    SVG/SVGLinearGradientElement.cpp
     SVG/SVGMarkerElement.cpp
     SVG/SVGMaskElement.cpp
     SVG/SVGMPathElement.cpp
     SVG/SVGPatternElement.cpp
-    SVG/SVGRadialGradientElement.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGScriptElement.cpp
     SVG/SVGSetElement.cpp
-    SVG/SVGStopElement.cpp
     SVG/SVGStringList.cpp
     SVG/SVGStyleElement.cpp
     SVG/SVGSVGElement.cpp
@@ -843,12 +838,15 @@ sync_rust_crate_ffi_headers(
         SVG/SVGFETurbulenceElement.h
         SVG/SVGFilterElement.h
         SVG/SVGGElement.h
+        SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h
         SVG/SVGPolygonElement.h
         SVG/SVGPolylineElement.h
+        SVG/SVGRadialGradientElement.h
         SVG/SVGRectElement.h
+        SVG/SVGStopElement.h
         SVG/SVGSwitchElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)

@@ -75,7 +75,7 @@ FfiSvgPaintResourceResolution push_svg_paint_server_description(Layout::BegunRea
     if (auto const* gradient = as_if<SVG::SVGGradientElement>(paint_server_element.ptr())) {
         if (!has_style(*gradient))
             return FfiSvgPaintResourceResolution::NotYet;
-        gradient->push_paint_server_description(sink);
+        Layout::RustFFI::rust_svg_gradient_push_paint_server(gradient, sink);
         return FfiSvgPaintResourceResolution::Resolved;
     }
     if (auto const* pattern = as_if<SVG::SVGPatternElement>(paint_server_element.ptr())) {

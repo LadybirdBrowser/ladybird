@@ -6,15 +6,13 @@
 
 //! SVGAnimatedNumber, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumber
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 use libweb_rust::{parse_svg_number, parse_svg_number_optional_number, parse_svg_number_percentage};
 
 use crate::ak_format::ak_formatted;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
@@ -70,6 +68,25 @@ impl SVGAnimatedNumber {
                 })
             },
         )
+    }
+
+    /// The SVGAnimatedNumber of the reflecting IDL attribute of `this` that reflects `attribute`, which takes a number
+    /// or a percentage, whose initial value is `initial_value`.
+    pub(crate) fn reflect_number_or_percentage(
+        this: &DomNode,
+        attribute: &'static str,
+        initial_value: f32,
+    ) -> Ref<Self> {
+        reflected_object(this, attribute, 0, None, |vm, element, reflected_attribute| {
+            allocate(vm, |_| Self {
+                element,
+                reflected_attribute,
+                initial_value,
+                supports_second_value: false,
+                value_represented: ValueRepresented::First,
+                accepts_percentage: true,
+            })
+        })
     }
 }
 
@@ -184,41 +201,4 @@ impl SVGAnimatedNumber {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }
-}
-
-/// A new SVGAnimatedNumber of the attribute of the element with the name, a raw AK::Utf16String that C++ hands over,
-/// whose initial value is `initial_value`. An attribute that supports a second value takes a number followed by an
-/// optional second number, of which the object reflects the one that `value_represented` names.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_number_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    initial_value: f32,
-    supports_second_value: bool,
-    value_represented: ValueRepresented,
-    accepts_percentage: bool,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    cell_into_abi(allocate(vm, |_| SVGAnimatedNumber {
-        element,
-        reflected_attribute: Utf16FlyString::from_utf16_string(&reflected_attribute),
-        initial_value,
-        supports_second_value,
-        value_represented,
-        accepts_percentage,
-    }))
-}
-
-/// The baseVal of the SVGAnimatedNumber that `animated_number` is.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_number_base_val(animated_number: &InterfaceCell) -> f32 {
-    animated_number
-        .implementation::<SVGAnimatedNumber>()
-        .get_base_or_anim_value()
 }

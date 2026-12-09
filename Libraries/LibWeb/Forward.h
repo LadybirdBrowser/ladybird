@@ -1005,7 +1005,6 @@ namespace Web::SVG {
 class Path;
 class SMILTimeContainer;
 class SVGAnimatedLengthList;
-class SVGAnimatedNumber;
 class SVGAnimatedNumberList;
 class SVGAnimatedRect;
 class SVGAnimateElement;

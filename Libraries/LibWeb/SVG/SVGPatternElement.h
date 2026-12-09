@@ -14,7 +14,6 @@
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFitToViewBox.h>
-#include <LibWeb/SVG/SVGGradientElement.h>
 
 namespace Web::SVG {
 

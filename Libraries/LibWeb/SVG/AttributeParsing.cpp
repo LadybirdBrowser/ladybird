@@ -131,15 +131,6 @@ Vector<float> parse_table_values(Utf16View input)
     return values;
 }
 
-Optional<SpreadMethod> parse_spread_method(Utf16View input)
-{
-    u8 value;
-    if (!RustFFI::rust_parse_svg_spread_method(ffi_svg_input(input), &value))
-        return {};
-    VERIFY(value <= to_underlying(SpreadMethod::Reflect));
-    return static_cast<SpreadMethod>(value);
-}
-
 Optional<ViewBox> parse_viewbox(Utf16View input)
 {
     double min_x;
