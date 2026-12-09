@@ -1,0 +1,6 @@
+RGBA16F: 1.000, 0.502, 0.000, 1.000
+RGBA16F upload and read: NO_ERROR
+RG16F: 1.000, 0.502, 0.000, 1.000
+RG16F upload and read: NO_ERROR
+R16F: 1.000, 0.000, 0.000, 1.000
+R16F upload and read: NO_ERROR

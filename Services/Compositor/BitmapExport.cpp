@@ -58,6 +58,17 @@ static int bytes_per_pixel_for_export_format(ExportFormat format)
         return 3 * sizeof(float);
     case ExportFormat::RGBA32F:
         return 4 * sizeof(float);
+    case ExportFormat::Luminance16F:
+    case ExportFormat::Alpha16F:
+    case ExportFormat::Red16F:
+        return sizeof(f16);
+    case ExportFormat::LuminanceAlpha16F:
+    case ExportFormat::RG16F:
+        return 2 * sizeof(f16);
+    case ExportFormat::RGB16F:
+        return 3 * sizeof(f16);
+    case ExportFormat::RGBA16F:
+        return 4 * sizeof(f16);
     default:
         VERIFY_NOT_REACHED();
     }
@@ -84,6 +95,13 @@ static SkColorType export_format_to_skia_color_type(ExportFormat format)
     case ExportFormat::Red32F:
     case ExportFormat::RG32F:
     case ExportFormat::RGB32F:
+    case ExportFormat::Luminance16F:
+    case ExportFormat::LuminanceAlpha16F:
+    case ExportFormat::Alpha16F:
+    case ExportFormat::Red16F:
+    case ExportFormat::RG16F:
+    case ExportFormat::RGB16F:
+    case ExportFormat::RGBA16F:
         // These need to be converted manually because Skia has no color type for them.
         VERIFY_NOT_REACHED();
     case ExportFormat::RGBA8888:
@@ -140,6 +158,22 @@ static ErrorOr<void> draw_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace co
     return {};
 }
 
+static bool is_half_float_export_format(ExportFormat format)
+{
+    switch (format) {
+    case ExportFormat::Luminance16F:
+    case ExportFormat::LuminanceAlpha16F:
+    case ExportFormat::Alpha16F:
+    case ExportFormat::Red16F:
+    case ExportFormat::RG16F:
+    case ExportFormat::RGB16F:
+    case ExportFormat::RGBA16F:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // https://registry.khronos.org/webgl/specs/latest/1.0/#TEXIMAGE2D_HTML
 // Next, the source image data is converted to the data type and format specified by the format and type arguments,
 // and then transferred to the WebGL implementation.
@@ -150,18 +184,27 @@ static ReadonlySpan<size_t> float_components_to_pack(ExportFormat format)
     static constexpr Array<size_t, 2> luminance_alpha { 0, 3 };
     static constexpr Array<size_t, 1> alpha { 3 };
     static constexpr Array<size_t, 3> rgb { 0, 1, 2 };
+    static constexpr Array<size_t, 4> rgba { 0, 1, 2, 3 };
     switch (format) {
     case ExportFormat::Luminance32F:
     case ExportFormat::Red32F:
+    case ExportFormat::Luminance16F:
+    case ExportFormat::Red16F:
         return red.span();
     case ExportFormat::RG32F:
+    case ExportFormat::RG16F:
         return rg.span();
     case ExportFormat::LuminanceAlpha32F:
+    case ExportFormat::LuminanceAlpha16F:
         return luminance_alpha.span();
     case ExportFormat::Alpha32F:
+    case ExportFormat::Alpha16F:
         return alpha.span();
     case ExportFormat::RGB32F:
+    case ExportFormat::RGB16F:
         return rgb.span();
+    case ExportFormat::RGBA16F:
+        return rgba.span();
     default:
         return {};
     }
@@ -198,13 +241,19 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
             auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch.value() * height));
             TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_F32_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch.value()));
 
+            auto packs_half_floats = is_half_float_export_format(format);
             auto* destination = buffer.data();
             for (size_t offset = 0; offset < rgba_buffer.size(); offset += 4 * sizeof(float)) {
                 for (auto component : components) {
                     float value;
                     ByteReader::load(rgba_buffer.data() + offset + component * sizeof(float), value);
-                    ByteReader::store(destination, value);
-                    destination += sizeof(float);
+                    if (packs_half_floats) {
+                        ByteReader::store(destination, static_cast<f16>(value));
+                        destination += sizeof(f16);
+                    } else {
+                        ByteReader::store(destination, value);
+                        destination += sizeof(float);
+                    }
                 }
             }
         } else if (format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88 || format == ExportFormat::Red8 || format == ExportFormat::RG88) {

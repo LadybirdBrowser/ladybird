@@ -14,6 +14,8 @@ const GL_LUMINANCE: u32 = 0x1909;
 const GL_LUMINANCE_ALPHA: u32 = 0x190A;
 const GL_RG: u32 = 0x8227;
 const GL_FLOAT: u32 = 0x1406;
+const GL_HALF_FLOAT: u32 = 0x140B;
+const GL_HALF_FLOAT_OES: u32 = 0x8D61;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
 const GL_UNSIGNED_SHORT_4_4_4_4: u32 = 0x8033;
 const GL_UNSIGNED_SHORT_5_5_5_1: u32 = 0x8034;
@@ -40,6 +42,13 @@ pub enum ExportFormat {
     RG32F,
     RGB32F,
     RGBA32F,
+    Luminance16F,
+    LuminanceAlpha16F,
+    Alpha16F,
+    Red16F,
+    RG16F,
+    RGB16F,
+    RGBA16F,
 }
 
 pub fn texture_export_format(format: u32, r#type: u32) -> Option<ExportFormat> {
@@ -62,6 +71,13 @@ pub fn texture_export_format(format: u32, r#type: u32) -> Option<ExportFormat> {
         (GL_ALPHA, GL_FLOAT) => ExportFormat::Alpha32F,
         (GL_RGB, GL_FLOAT) => ExportFormat::RGB32F,
         (GL_RGBA, GL_FLOAT) => ExportFormat::RGBA32F,
+        (GL_RED, GL_HALF_FLOAT) => ExportFormat::Red16F,
+        (GL_RG, GL_HALF_FLOAT) => ExportFormat::RG16F,
+        (GL_LUMINANCE, GL_HALF_FLOAT | GL_HALF_FLOAT_OES) => ExportFormat::Luminance16F,
+        (GL_LUMINANCE_ALPHA, GL_HALF_FLOAT | GL_HALF_FLOAT_OES) => ExportFormat::LuminanceAlpha16F,
+        (GL_ALPHA, GL_HALF_FLOAT | GL_HALF_FLOAT_OES) => ExportFormat::Alpha16F,
+        (GL_RGB, GL_HALF_FLOAT | GL_HALF_FLOAT_OES) => ExportFormat::RGB16F,
+        (GL_RGBA, GL_HALF_FLOAT | GL_HALF_FLOAT_OES) => ExportFormat::RGBA16F,
         _ => return None,
     })
 }
@@ -79,6 +95,12 @@ mod tests {
         assert_eq!(texture_export_format(GL_RG, GL_UNSIGNED_BYTE), Some(ExportFormat::RG88));
         assert_eq!(texture_export_format(GL_RED, GL_FLOAT), Some(ExportFormat::Red32F));
         assert_eq!(texture_export_format(GL_RG, GL_FLOAT), Some(ExportFormat::RG32F));
+        assert_eq!(texture_export_format(GL_RG, GL_HALF_FLOAT), Some(ExportFormat::RG16F));
+        assert_eq!(texture_export_format(GL_RG, GL_HALF_FLOAT_OES), None);
+        assert_eq!(
+            texture_export_format(GL_RGBA, GL_HALF_FLOAT_OES),
+            Some(ExportFormat::RGBA16F)
+        );
         assert_eq!(
             texture_export_format(GL_RGBA, GL_UNSIGNED_BYTE),
             Some(ExportFormat::RGBA8888)

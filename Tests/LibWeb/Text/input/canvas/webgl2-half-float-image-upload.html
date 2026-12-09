@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<canvas width="1" height="1"></canvas>
+<script>
+    test(() => {
+        const gl = document.querySelector("canvas").getContext("webgl2");
+        gl.getExtension("EXT_color_buffer_float");
+        const source = new ImageData(new Uint8ClampedArray([255, 128, 0, 255]), 1, 1);
+        for (const [name, internalformat, format] of [["RGBA16F", gl.RGBA16F, gl.RGBA], ["RG16F", gl.RG16F, gl.RG], ["R16F", gl.R16F, gl.RED]]) {
+            const texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, internalformat, format, gl.HALF_FLOAT, source);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+            const pixel = new Float32Array(4);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+            println(`${name}: ${Array.from(pixel, value => value.toFixed(3)).join(", ")}`);
+            printError(`${name} upload and read`, gl);
+        }
+    });
+</script>

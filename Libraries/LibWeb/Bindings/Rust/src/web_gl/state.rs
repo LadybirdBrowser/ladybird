@@ -18,12 +18,13 @@ use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Vis
 use super::buffer_source::{NumberList, list_bytes};
 use super::canvas::{Canvas, TexImageSourceKind, texture_canvas_2d_source, texture_image_frame};
 use super::constants::{
-    GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_INT, GL_INT_2_10_10_10_REV,
-    GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-    GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR,
-    GL_SHORT, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
-    GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
-    GL_UNSIGNED_INT_2_10_10_10_REV, GL_UNSIGNED_SHORT,
+    GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_HALF_FLOAT_OES, GL_INT,
+    GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
+    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS,
+    GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_SHORT, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D,
+    GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+    GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT, GL_UNSIGNED_INT_2_10_10_10_REV,
+    GL_UNSIGNED_SHORT,
 };
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
@@ -563,13 +564,21 @@ impl ContextState {
         r#type: u32,
     ) -> WebIdlResult<Option<(Frame, FrameUpload)>> {
         let format_and_type_upload_images = texture_export_format(format, r#type).is_some();
-        // https://registry.khronos.org/webgl/extensions/OES_texture_float/
-        // When this extension is enabled:
-        // The texImage2D and texSubImage2D entry points taking ImageData, HTMLImageElement, HTMLCanvasElement and
-        // HTMLVideoElement are extended to accept the pixel type FLOAT.
-        if self.version() == WebGLVersion::WebGL1
-            && r#type == GL_FLOAT
-            && (!self.extension_enabled("OES_texture_float") || !format_and_type_upload_images)
+        let extension_for_type = match r#type {
+            // https://registry.khronos.org/webgl/extensions/OES_texture_float/
+            // When this extension is enabled:
+            // The texImage2D and texSubImage2D entry points taking ImageData, HTMLImageElement, HTMLCanvasElement and
+            // HTMLVideoElement are extended to accept the pixel type FLOAT.
+            GL_FLOAT => Some("OES_texture_float"),
+            // https://registry.khronos.org/webgl/extensions/OES_texture_half_float/
+            // The texImage2D and texSubImage2D entry points taking ImageData, HTMLImageElement, HTMLCanvasElement and
+            // HTMLVideoElement are extended to accept the pixel type HALF_FLOAT_OES.
+            GL_HALF_FLOAT_OES => Some("OES_texture_half_float"),
+            _ => None,
+        };
+        if let Some(extension) = extension_for_type
+            && self.version() == WebGLVersion::WebGL1
+            && (!self.extension_enabled(extension) || !format_and_type_upload_images)
         {
             self.set_error(GL_INVALID_ENUM);
             return Ok(None);

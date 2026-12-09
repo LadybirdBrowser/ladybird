@@ -1,0 +1,72 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<canvas width="1" height="1"></canvas>
+<script>
+    test(() => {
+        const gl = document.querySelector("canvas").getContext("webgl");
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+        // 1.0 and 0.0 as half floats.
+        const HALF_FLOAT_OES = 0x8D61;
+        const halfFloatPixels = new Uint16Array([0x3c00, 0, 0, 0x3c00]);
+        const source = new ImageData(new Uint8ClampedArray([0, 128, 255, 0]), 1, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, HALF_FLOAT_OES, halfFloatPixels);
+        printError("ArrayBufferView before enabling", gl);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, HALF_FLOAT_OES, source);
+        printError("ImageData before enabling", gl);
+
+        const name = "OES_texture_half_float";
+        println(`Extension advertised: ${gl.getSupportedExtensions().includes(name)}`);
+        const extension = gl.getExtension(name);
+        println(`Same extension object: ${extension !== null && extension === gl.getExtension(name.toLowerCase())}`);
+        println(`HALF_FLOAT_OES: 0x${extension.HALF_FLOAT_OES.toString(16)}`);
+        println(`Linear filtering advertised: ${gl.getSupportedExtensions().includes("OES_texture_half_float_linear")}`);
+        println(`Linear filtering enabled: ${gl.getExtension("OES_texture_half_float_linear") !== null}`);
+
+        const program = gl.createProgram();
+        for (const [type, code] of [
+            [gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0, 0, 0, 1); gl_PointSize = 1.0; }"],
+            [gl.FRAGMENT_SHADER, "precision mediump float; uniform sampler2D tex; void main() { gl_FragColor = texture2D(tex, vec2(0.5)); }"],
+        ]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, code);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+        }
+        gl.linkProgram(program);
+        gl.useProgram(program);
+
+        function printTexel(label) {
+            printError(label, gl);
+            gl.drawArrays(gl.POINTS, 0, 1);
+            const pixel = new Uint8Array(4);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            println(`Sampled: ${pixel.join(", ")}`);
+            printError("Draw and read", gl);
+        }
+
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, extension.HALF_FLOAT_OES, null);
+        printTexel("Null allocation");
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, extension.HALF_FLOAT_OES, halfFloatPixels);
+        printTexel("Uint16Array update");
+
+        const wrongType = new Float32Array(4);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, extension.HALF_FLOAT_OES, wrongType);
+        printError("Wrong typed array for texImage2D", gl);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, extension.HALF_FLOAT_OES, wrongType);
+        printError("Wrong typed array for texSubImage2D", gl);
+
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, extension.HALF_FLOAT_OES, source);
+        printTexel("ImageData upload as RGB");
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#ff8000";
+        context.fillRect(0, 0, 1, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGB, extension.HALF_FLOAT_OES, canvas);
+        printTexel("Canvas update as RGB");
+    });
+</script>
