@@ -53,11 +53,6 @@ public:
     Utf16String inner_text();
     void set_inner_text(Utf16View const&);
 
-    int offset_top() const;
-    int offset_left() const;
-    int offset_width() const;
-    int offset_height() const;
-    GC::Ptr<Element> offset_parent() const;
     GC::Ptr<Element> scroll_parent() const;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-click

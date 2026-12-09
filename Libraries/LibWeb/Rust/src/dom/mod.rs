@@ -15,6 +15,7 @@ pub mod character_data;
 pub mod child_index;
 pub mod clone;
 pub mod collection;
+pub mod cssom_view;
 pub mod dispatch;
 pub mod editability;
 pub mod element;

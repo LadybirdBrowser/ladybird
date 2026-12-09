@@ -53,7 +53,6 @@ WEB_API bool is_visible(Layout::Node const&);
 WEB_API bool visible_for_hit_testing(Layout::Node const&);
 WEB_API bool has_stacking_context(Layout::Node const&);
 WEB_API CSS::Display display(Layout::Node const&);
-WEB_API bool is_positioned(Layout::Node const&);
 WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
 WEB_API bool is_viewport_paintable(Layout::Node const&);
 
@@ -118,8 +117,6 @@ WEB_API void repaint_after_style_change(Layout::Node const&, CSS::RequiredInvali
 
 WEB_API Vector<CSSPixelRect> client_rects(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
-WEB_API bool has_sticky_positioned_inclusive_ancestor(Layout::Node const&);
-WEB_API CSSPixelPoint accumulated_sticky_offset(Layout::Node const&);
 
 WEB_API CSSPixelPoint offset_to_viewport_ignoring_transforms(Layout::Node const&);
 

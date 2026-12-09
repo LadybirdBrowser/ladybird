@@ -1,0 +1,556 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The members of Element and HTMLElement that CSSOM View defines from the boxes of an element: its scroll position and
+//! scrolling area, its client and offset sizes, and its offset position and parent.
+//! https://drafts.csswg.org/cssom-view/
+//!
+//! C++ brings layout up to date for a read and answers the facts of the element's document and its navigable, see
+//! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
+
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, resolved_viewport_mapping};
+use crate::painting::{client_rects, paintable_geometry, style_queries};
+use crate::render_state::{DocumentHost, ScriptForcedRead};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// Mints the forced read of a script call that reaches the host through this module.
+pub(crate) struct ScriptEntry {
+    _private: (),
+}
+
+/// The forced read of the script call that reached this module.
+fn forced_read() -> ScriptForcedRead {
+    ScriptForcedRead::at_script_entry(&ScriptEntry { _private: () })
+}
+
+/// The members of Element and HTMLElement that this module answers.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutMetric {
+    ScrollTop,
+    ScrollLeft,
+    ScrollWidth,
+    ScrollHeight,
+    ClientWidth,
+    ClientHeight,
+    OffsetTop,
+    OffsetLeft,
+    OffsetWidth,
+    OffsetHeight,
+}
+
+/// https://drafts.csswg.org/css-viewport/#unscaled
+/// The unscaled value of a CSS length relative to an element is the scaled value divided by the element's effective
+/// zoom.
+fn unscaled(value: CssPixels, effective_zoom: f64) -> CssPixels {
+    if effective_zoom == 1.0 {
+        return value;
+    }
+    CssPixels::nearest_value_for(value.to_double() / effective_zoom)
+}
+
+/// The effective zoom of the box in `slot`, or 1 for a box without style.
+fn effective_zoom(rows: &impl PaintRead, slot: NodeSlotId) -> f64 {
+    rows.node_style_if_live(slot)
+        .map_or(1.0, |style| f64::from(style.effective_zoom()))
+}
+
+/// The viewport of the navigable of the document, as C++ answered it: where it is scrolled to and its size.
+fn viewport_rect(facts: &GeometryReadFacts) -> CssPixelRect {
+    CssPixelRect::new(
+        CssPixels::from_raw(facts.viewport_x),
+        CssPixels::from_raw(facts.viewport_y),
+        CssPixels::from_raw(facts.viewport_width),
+        CssPixels::from_raw(facts.viewport_height),
+    )
+}
+
+/// The box whose committed size C++ found to answer a read, if any.
+fn committed_box(facts: &GeometryReadFacts) -> Option<NodeSlotId> {
+    let slot = NodeSlotId {
+        index: facts.committed_box,
+    };
+    (slot != NodeSlotId::INVALID).then_some(slot)
+}
+
+/// https://dom.spec.whatwg.org/#document-element
+fn document_element(document: NodeRef) -> Option<NodeRef> {
+    core::iter::successors(document.first_child(), |child| child.next_sibling()).find(|child| child.is_element())
+}
+
+/// The host of the render state of the document of `element`, if a style engine tracks it.
+fn host_of<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a DocumentHost> {
+    element.read(main_thread).document_core().style_engine_host()
+}
+
+/// The row of the layout node of `element`, if it has one: the row the document's layout bound the element to.
+fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) -> Option<NodeSlotId> {
+    let style_node = element.read(main_thread).core().style_node_id()?;
+    let identities = host.row_identities(forced_read());
+    identities
+        .bound_row(style_node)
+        .filter(|&row| identities.shell_facts(row).is_some())
+}
+
+/// The row of the principal box of the element whose layout node is in `slot`.
+/// https://drafts.csswg.org/css-tables-3/#table-wrapper-box
+fn principal_box(rows: &impl PaintRead, slot: NodeSlotId) -> NodeSlotId {
+    // The table wrapper box is the principal box of a table, and contains its caption boxes.
+    if !style_queries::display(rows, slot).is_table_inside() {
+        return slot;
+    }
+    match rows.node_parent_if_live(slot) {
+        Some(parent) if rows.node_kind_if_live(parent) == Some(NodeKind::TableWrapper) => parent,
+        _ => slot,
+    }
+}
+
+/// Whether the box in `slot` or one of its ancestors is sticky positioned, which moves the box by an offset that depends
+/// on the scroll position.
+fn has_sticky_positioned_inclusive_ancestor(rows: &impl PaintRead, slot: NodeSlotId) -> bool {
+    let mut node = slot;
+    while let Some(row) = rows.node(node) {
+        if row.style().is_some_and(style_queries::is_sticky_position) {
+            return true;
+        }
+        node = row.parent();
+    }
+    false
+}
+
+/// Whether `element` is the root element of its document, and whether it is its body element.
+fn root_and_body(element: NodeRef) -> (bool, bool) {
+    let document = element.document();
+    let is_root = document_element(document) == Some(element);
+    let is_body = crate::html::title::body_element(document) == Some(element);
+    (is_root, is_body)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
+fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
+    let is_top = metric == LayoutMetric::ScrollTop;
+
+    // 1. Let document be the element’s node document.
+    let document = element.document();
+
+    // 2. If document is not the active document, return zero and terminate these steps.
+    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+        return 0.0;
+    }
+
+    // 3. Let window be the value of document’s defaultView attribute.
+    // FIXME: The specification expects defaultView to be a Window object, but defaultView actually returns a
+    //        WindowProxy object.
+    // 4. If window is null, return zero and terminate these steps.
+    if document.window().is_none() {
+        return 0.0;
+    }
+
+    // 5. If the element is the root element and document is in quirks mode, return zero and terminate these steps.
+    let (is_root, is_body) = root_and_body(element);
+    let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
+    if is_root && in_quirks_mode {
+        return 0.0;
+    }
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let read = if is_top {
+        GeometryRead::ScrollTop
+    } else {
+        GeometryRead::ScrollLeft
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let window_scroll_position = || {
+        let viewport = viewport_rect(&facts);
+        if is_top { viewport.y } else { viewport.x }.to_double()
+    };
+
+    // 6. If the element is the root element return the value of scrollY on window.
+    if is_root {
+        return window_scroll_position();
+    }
+
+    // 7. If the element is the body element, document is in quirks mode, and the element is not potentially
+    //    scrollable, return the value of scrollY on window.
+    if is_body && in_quirks_mode {
+        // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
+        //     viewport, so the scroll position of the window is read after it.
+        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable);
+        if !facts.is_potentially_scrollable {
+            let viewport = viewport_rect(&facts);
+            return if is_top { viewport.y } else { viewport.x }.to_double();
+        }
+    }
+
+    // 8. If the element does not have any associated box, return zero and terminate these steps.
+    // NB: A box that is not a scroll container is never scrolled away from its default alignment, even if it keeps a
+    //     stored scroll offset from when it was one for restoration when it becomes one again.
+    let Some(host) = host_of(main_thread, element) else {
+        return 0.0;
+    };
+    let Some(slot) = layout_node(main_thread, host, element) else {
+        return 0.0;
+    };
+    let Some(effective_zoom) = host.read_rows(forced_read(), false, |rows| {
+        style_queries::is_scroll_container(rows, slot)
+            .then(|| (effective_zoom(rows, slot), rows.paintable_row_is_populated(slot)))
+    }) else {
+        return 0.0;
+    };
+    let (effective_zoom, has_committed_box) = effective_zoom;
+    let scroll_offset = if has_committed_box {
+        host.ask(forced_read(), |state| state.arena_mut().row_scroll_offset(slot))
+    } else {
+        CssPixelPoint::default()
+    };
+
+    // 9. Return the y-coordinate of the scrolling area at the alignment point with the top of the padding edge of the
+    //    element.
+    // FIXME: Is this correct?
+    let offset = if is_top { scroll_offset.y } else { scroll_offset.x };
+    unscaled(offset, effective_zoom).to_double()
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollwidth
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
+fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    let is_width = metric == LayoutMetric::ScrollWidth;
+
+    // 1. Let document be the element’s node document.
+    let document = element.document();
+
+    // 2. If document is not the active document, return zero and terminate these steps.
+    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+        return 0;
+    }
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let read = if is_width {
+        GeometryRead::ScrollWidth
+    } else {
+        GeometryRead::ScrollHeight
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let host = host_of(main_thread, element).expect("an active document has a render state");
+    let viewport_slot = host
+        .row_identities(forced_read())
+        .bound_viewport_row()
+        .expect("an active document has a viewport box");
+    let element_slot = layout_node(main_thread, host, element);
+    let size_of = |rect: CssPixelRect| if is_width { rect.width } else { rect.height };
+    let (viewport_scrollable_overflow_rect, element_scrolling_area) = host.read_rows(forced_read(), true, |rows| {
+        assert!(rows.paintable_row_is_populated(viewport_slot));
+        let viewport_scrollable_overflow_rect = paintable_geometry::scrollable_overflow_rect(rows, viewport_slot)
+            .expect("the viewport box has a scrollable overflow rect");
+        let element_scrolling_area = element_slot
+            .filter(|&slot| rows.paintable_row_is_populated(slot))
+            .map(|slot| {
+                paintable_geometry::scrollable_overflow_rect(rows, slot)
+                    .map(|rect| unscaled(size_of(rect), effective_zoom(rows, slot)))
+            });
+        (viewport_scrollable_overflow_rect, element_scrolling_area)
+    });
+
+    // 3. Let viewport width be the width of the viewport excluding the width of the scroll bar, if any, or zero if
+    //    there is no viewport.
+    let viewport_size = size_of(viewport_rect(&facts)).to_int();
+    // INTEROP: The scrolling area width is rounded to the nearest integer rather than truncated, as browsers do.
+    let viewport_scrolling_area_size = size_of(viewport_scrollable_overflow_rect).round().to_int();
+
+    // 4. If the element is the root element and document is not in quirks mode return max(viewport scrolling area
+    //    width, viewport width).
+    let (is_root, is_body) = root_and_body(element);
+    let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
+    if is_root && !in_quirks_mode {
+        return viewport_scrolling_area_size.max(viewport_size);
+    }
+
+    // 5. If the element is the body element, document is in quirks mode and the element is not potentially
+    //    scrollable, return max(viewport scrolling area width, viewport width).
+    if is_body
+        && in_quirks_mode
+        && !hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable)
+            .is_potentially_scrollable
+    {
+        return viewport_scrolling_area_size.max(viewport_size);
+    }
+
+    // 6. If the element does not have any associated box return zero and terminate these steps.
+    // 7. Return the width of the element’s scrolling area.
+    // INTEROP: The result is rounded to the nearest integer rather than truncated, as browsers do.
+    element_scrolling_area.flatten().map_or(0, |size| size.round().to_int())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-clientwidth
+/// https://drafts.csswg.org/cssom-view/#dom-element-clientheight
+fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    let is_width = metric == LayoutMetric::ClientWidth;
+    let size_of = |rect: CssPixelRect| if is_width { rect.width } else { rect.height };
+
+    // NOTE: We do step 2 before step 1 here since step 2 can exit early without needing to perform layout.
+
+    // 2. If the element is the root element and the element’s node document is not in quirks mode, or if the element
+    //    is the HTML body element and the element’s node document is in quirks mode, return the viewport width
+    //    excluding the size of a rendered scroll bar (if any).
+    let in_quirks_mode = element.document().read(main_thread).document_core().in_quirks_mode();
+    let class_id = element.class_id();
+    if (class_id.is_a(NodeClassId::HTMLHtmlElement) && !in_quirks_mode)
+        || (class_id.is_a(NodeClassId::HTMLBodyElement) && in_quirks_mode)
+    {
+        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState);
+        return size_of(viewport_rect(&facts)).to_int();
+    }
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let read = if is_width {
+        GeometryRead::ClientWidth
+    } else {
+        GeometryRead::ClientHeight
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let Some(host) = host_of(main_thread, element) else {
+        return 0;
+    };
+    let Some(slot) = committed_box(&facts).or_else(|| layout_node(main_thread, host, element)) else {
+        return 0;
+    };
+
+    host.read_rows(forced_read(), false, |rows| {
+        // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
+        if rows.node(slot).is_none_or(|row| row.is_fragmented_inline()) || !rows.paintable_row_is_populated(slot) {
+            return 0;
+        }
+
+        // 3. Return the width of the padding edge excluding the width of any rendered scrollbar between the padding
+        //    edge and the border edge, ignoring any transforms that apply to the element and its ancestors.
+        // INTEROP: The result is rounded to the nearest integer rather than truncated, as browsers do.
+        let padding_box = paintable_geometry::first_fragment_padding_box_rect(rows, slot);
+        unscaled(size_of(padding_box), effective_zoom(rows, slot))
+            .round()
+            .to_int()
+    })
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
+fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    let is_width = metric == LayoutMetric::OffsetWidth;
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let read = if is_width {
+        GeometryRead::OffsetWidth
+    } else {
+        GeometryRead::OffsetHeight
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let Some(host) = host_of(main_thread, element) else {
+        return 0;
+    };
+    let committed = committed_box(&facts);
+    let layout_node = if committed.is_none() {
+        layout_node(main_thread, host, element)
+    } else {
+        None
+    };
+
+    host.read_rows(forced_read(), false, |rows| {
+        let Some(slot) = committed.or_else(|| layout_node.map(|slot| principal_box(rows, slot))) else {
+            return 0;
+        };
+
+        // 1. If the element does not have any associated box return zero and terminate this algorithm.
+        if !rows.paintable_row_is_populated(slot) {
+            return 0;
+        }
+
+        // 2. Return the unscaled width of the axis-aligned bounding box of the border boxes of all fragments generated
+        //    by the element’s principal box, ignoring any transforms that apply to the element and its ancestors.
+        //
+        //    If the element’s principal box is an inline-level box which was "split" by a block-level descendant, also
+        //    include fragments generated by the block-level descendants, unless they are zero width or height.
+        let rect = client_rects::border_box_rect_of_fragments(rows, slot);
+        let size = if is_width { rect.width } else { rect.height };
+        unscaled(size, effective_zoom(rows, slot)).round().to_int()
+    })
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
+fn offset_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
+    // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
+    hooks::prepare_geometry_read(main_thread, element, GeometryRead::OffsetParent);
+    let host = host_of(main_thread, element)?;
+    let read = core::ptr::from_ref(host.begun_read_of_script_call(forced_read())).cast();
+    crate::html::offset_parent::offset_parent(main_thread, read, element)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetleft
+fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    let is_top = metric == LayoutMetric::OffsetTop;
+    let coordinate_of = |point: CssPixelPoint| if is_top { point.y } else { point.x };
+
+    // 1. If the element is the HTML body element or does not have any associated CSS layout box return zero and
+    //    terminate this algorithm.
+    if element.class_id().is_a(NodeClassId::HTMLBodyElement) {
+        return 0;
+    }
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let read = if is_top {
+        GeometryRead::OffsetTop
+    } else {
+        GeometryRead::OffsetLeft
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let Some(host) = host_of(main_thread, element) else {
+        return 0;
+    };
+    let Some(element_box) = layout_node(main_thread, host, element) else {
+        return 0;
+    };
+    let Some(principal) = host.read_rows(forced_read(), false, |rows| {
+        let principal = principal_box(rows, element_box);
+        rows.paintable_row_is_populated(principal).then_some(principal)
+    }) else {
+        return 0;
+    };
+
+    // 2. If the offsetParent of the element is null return the y-coordinate of the top border edge of the first CSS
+    //    layout box associated with the element, relative to the initial containing block origin, ignoring any
+    //    transforms that apply to the element and its ancestors, and terminate this algorithm.
+    let offset_parent = offset_parent(main_thread, element);
+    let Some(host) = host_of(main_thread, element) else {
+        return 0;
+    };
+    let offset_parent_is_body =
+        offset_parent.is_some_and(|offset_parent| offset_parent.class_id().is_a(NodeClassId::HTMLBodyElement));
+    let offset_parent_layout_node =
+        offset_parent.and_then(|offset_parent| layout_node(main_thread, host, offset_parent));
+
+    // NB: Sticky positioning moves a box by an offset that depends on the scroll position and is resolved after layout,
+    //     so it is added to the box's position separately, through the mapping of the viewport.
+    let needs_sticky_offsets = host.read_rows(forced_read(), false, |rows| {
+        has_sticky_positioned_inclusive_ancestor(rows, principal)
+            || offset_parent_layout_node.is_some_and(|slot| {
+                rows.paintable_row_is_populated(slot) && has_sticky_positioned_inclusive_ancestor(rows, slot)
+            })
+    });
+    let viewport_mapping = needs_sticky_offsets.then(|| {
+        if !facts.is_rendered {
+            return ResolvedViewportMapping::unmapped();
+        }
+        let read = host.begun_read_of_script_call(forced_read());
+        // SAFETY: The host is the live host of the element's document, and the call is made on its thread.
+        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+    });
+
+    host.read_rows(forced_read(), false, |rows| {
+        let sticky_offset_of = |slot| {
+            if !needs_sticky_offsets || !has_sticky_positioned_inclusive_ancestor(rows, slot) {
+                return CssPixels::default();
+            }
+            let offset = viewport_mapping
+                .as_ref()
+                .map_or_else(CssPixelPoint::default, |mapping| {
+                    mapping.mapping().sticky_offset(rows, slot)
+                });
+            coordinate_of(offset)
+        };
+        let effective_zoom = effective_zoom(rows, principal);
+
+        // INTEROP: The result is rounded to the nearest integer rather than truncated, as browsers do.
+        let border_edge_of_element =
+            coordinate_of(paintable_geometry::first_fragment_border_box_rect(rows, principal).location())
+                + sticky_offset_of(principal);
+
+        let Some(offset_parent_slot) = offset_parent_layout_node.filter(|&slot| rows.paintable_row_is_populated(slot))
+        else {
+            return unscaled(border_edge_of_element, effective_zoom).round().to_int();
+        };
+
+        // 3. Return the result of subtracting the y-coordinate of the top padding edge of the first box associated
+        //    with the offsetParent of the element from the y-coordinate of the top border edge of the first box
+        //    associated with the element, relative to the initial containing block origin, ignoring any transforms
+        //    that apply to the element and its ancestors.
+
+        // NOTE: We give special treatment to the body element to match other browsers.
+        //       Spec bug: https://github.com/w3c/csswg-drafts/issues/10549
+        let padding_edge_of_offset_parent =
+            if offset_parent_is_body && !style_queries::is_positioned(rows, offset_parent_slot) {
+                CssPixels::default()
+            } else {
+                coordinate_of(paintable_geometry::first_fragment_padding_box_rect(rows, offset_parent_slot).location())
+                    + sticky_offset_of(offset_parent_slot)
+            };
+        unscaled(border_edge_of_element - padding_edge_of_offset_parent, effective_zoom)
+            .round()
+            .to_int()
+    })
+}
+
+/// The member `metric` of `element`, an HTML element for the members of HTMLElement.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    match metric {
+        LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft => scroll_position(&mut main_thread, element, metric),
+        LayoutMetric::ScrollWidth | LayoutMetric::ScrollHeight => {
+            f64::from(scroll_size(&mut main_thread, element, metric))
+        }
+        LayoutMetric::ClientWidth | LayoutMetric::ClientHeight => {
+            f64::from(client_size(&mut main_thread, element, metric))
+        }
+        LayoutMetric::OffsetTop | LayoutMetric::OffsetLeft => {
+            f64::from(offset_position(&mut main_thread, element, metric))
+        }
+        LayoutMetric::OffsetWidth | LayoutMetric::OffsetHeight => {
+            f64::from(offset_size(&mut main_thread, element, metric))
+        }
+    }
+}
+
+/// The offsetParent of `element`, an HTML element, or null.
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn html_element_offset_parent(element: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    offset_parent(&mut main_thread, element_ref)
+        // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
+        .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
+}
+
+/// The member `metric` of `element`, an HTML element for the members of HTMLElement, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { element_layout_metric(element, metric) }
+}

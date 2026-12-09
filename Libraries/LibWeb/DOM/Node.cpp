@@ -4477,13 +4477,13 @@ public:
         }
         // The sizes leave out transforms, as the translation of the mover does.
         case RustFFI::MarqueeStep::ContainerWidth:
-            return as<HTML::HTMLElement>(container()).offset_width();
+            return RustFFI::rust_dom_element_layout_metric(&container(), RustFFI::LayoutMetric::OffsetWidth);
         case RustFFI::MarqueeStep::ContainerHeight:
-            return as<HTML::HTMLElement>(container()).offset_height();
+            return RustFFI::rust_dom_element_layout_metric(&container(), RustFFI::LayoutMetric::OffsetHeight);
         case RustFFI::MarqueeStep::MoverWidth:
-            return as<HTML::HTMLElement>(mover()).offset_width();
+            return RustFFI::rust_dom_element_layout_metric(&mover(), RustFFI::LayoutMetric::OffsetWidth);
         case RustFFI::MarqueeStep::MoverHeight:
-            return as<HTML::HTMLElement>(mover()).offset_height();
+            return RustFFI::rust_dom_element_layout_metric(&mover(), RustFFI::LayoutMetric::OffsetHeight);
         case RustFFI::MarqueeStep::MoveHorizontally:
             mover().set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("translate: {}px", value));
             return 0;
@@ -4963,6 +4963,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
         .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
+        .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .html_serialization_step = RustDOMHooks::html_serialization_step,
         .accessible_name_step = RustDOMHooks::accessible_name_step,
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,

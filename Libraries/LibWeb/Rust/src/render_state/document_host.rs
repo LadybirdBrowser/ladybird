@@ -1151,6 +1151,12 @@ impl DocumentHost {
         &self.begun_read
     }
 
+    /// The read the host began, which a script call that needs a current answer spends as C++'s scope of a forced read
+    /// does, for the entries it calls about its document.
+    pub(crate) fn begun_read_of_script_call(&self, _: super::ScriptForcedRead) -> &BegunRead {
+        &self.begun_read
+    }
+
     /// A fresh identity for an element-sourced declaration block's contents.
     pub(crate) fn next_declaration_block_version(&self) -> u32 {
         crate::css::style::next_declaration_block_version(&self.shared.declaration_block_versions)

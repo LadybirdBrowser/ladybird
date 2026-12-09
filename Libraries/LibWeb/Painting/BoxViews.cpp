@@ -210,11 +210,6 @@ CSS::Display display(Layout::Node const& node)
     return as<Layout::NodeWithStyle>(node).display();
 }
 
-bool is_positioned(Layout::Node const& node)
-{
-    return Layout::RustFFI::layout_row_paintable_is_positioned(node.document_host(), committed_row_slot(node));
-}
-
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
@@ -625,18 +620,6 @@ Vector<CSSPixelRect> client_rects(Layout::Node const& node, Layout::RustFFI::Ffi
             static_cast<Vector<CSSPixelRect>*>(context)->append(rect);
         });
     return rects;
-}
-
-bool has_sticky_positioned_inclusive_ancestor(Layout::Node const& node)
-{
-    return Layout::RustFFI::layout_script_has_sticky_positioned_inclusive_ancestor(node.document_host(), committed_row_slot(node));
-}
-
-CSSPixelPoint accumulated_sticky_offset(Layout::Node const& node)
-{
-    CSSPixelPoint offset;
-    Layout::RustFFI::layout_script_accumulated_sticky_offset(node.document_host(), committed_row_slot(node), viewport_mapping(node.document()), &offset);
-    return offset;
 }
 
 CSSPixelRect bounding_client_rect(Layout::Node const& node, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)

@@ -14,7 +14,6 @@ use core::ffi::c_void;
 
 use crate::dom::hooks;
 use crate::dom::hooks::OffsetParentStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -23,16 +22,20 @@ use crate::dom::queries::is_closed_shadow_hidden_from;
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// The nearest ancestor of `node` in the flat tree that is an element, if any.
 fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(flat_tree_parent(node), |&ancestor| flat_tree_parent(ancestor))
         .find(|ancestor| ancestor.is_element())
 }
 
+/// The offsetParent of `element`, an HTML element, or null, where `read` is the C++ Layout::BegunRead that the caller
+/// holds, with layout up to date. Runs no script.
 /// https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
-fn offset_parent(main_thread: &mut MainThread<'_>, read: *const c_void, element: NodeRef) -> Option<NodeRef> {
+pub(crate) fn offset_parent(
+    main_thread: &mut MainThread<'_>,
+    read: *const c_void,
+    element: NodeRef,
+) -> Option<NodeRef> {
     let step = |main_thread: &mut MainThread<'_>, node, step| hooks::offset_parent_step(main_thread, read, node, step);
 
     // 1. If any of the following holds true return null and terminate this algorithm:
@@ -144,22 +147,4 @@ fn offset_parent(main_thread: &mut MainThread<'_>, read: *const c_void, element:
         // 4. Let ancestor be the parent of ancestor in the flat tree.
         ancestor = flat_tree_parent_element(ancestor)?;
     }
-}
-
-/// The offsetParent of `element`, an HTML element, or null, where `read` is the C++ Layout::BegunRead that the caller
-/// holds, with layout up to date. Runs no script.
-/// https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
-///
-/// # Safety
-///
-/// The element must be live, `read` held for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_offset_parent(element: &NodeCell, read: *const c_void) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    offset_parent(&mut main_thread, read, element)
-        // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
-        .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
 }

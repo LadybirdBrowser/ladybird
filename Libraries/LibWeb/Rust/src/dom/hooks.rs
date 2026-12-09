@@ -741,6 +741,9 @@ pub struct ElementStepHooks {
     /// See [`offset_parent_step`].
     pub offset_parent_step:
         unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
+    /// See [`prepare_geometry_read`].
+    pub prepare_geometry_read:
+        unsafe extern "C" fn(element: RawNodeRef, read: GeometryRead, facts: &mut GeometryReadFacts),
     /// See [`html_serialization_step`].
     pub html_serialization_step:
         unsafe extern "C" fn(node: RawNodeRef, step: HtmlSerializationStep, string: &mut usize) -> bool,
@@ -4367,6 +4370,78 @@ pub(crate) fn offset_parent_step(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and the read that the caller holds.
     unsafe { (hooks(main_thread).element_steps.offset_parent_step)(read, element, step) }
+}
+
+/// The read of an element's geometry that a CSSOM View algorithm makes, which says how C++ brings layout up to date for
+/// it, see [`prepare_geometry_read`].
+/// https://drafts.csswg.org/cssom-view/
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeometryRead {
+    /// Brings nothing up to date, for the facts of the document alone.
+    DocumentState,
+    /// Brings layout up to date for the element, as scrollTop reads it.
+    ScrollTop,
+    /// Brings layout up to date for the element, as scrollLeft reads it.
+    ScrollLeft,
+    /// Brings the whole layout up to date, as scrollWidth reads it.
+    ScrollWidth,
+    /// Brings the whole layout up to date, as scrollHeight reads it.
+    ScrollHeight,
+    /// Finds the box whose committed size answers clientWidth, or brings layout up to date for it.
+    ClientWidth,
+    /// Finds the box whose committed size answers clientHeight, or brings layout up to date for it.
+    ClientHeight,
+    /// Brings layout up to date for the element, as offsetTop reads it.
+    OffsetTop,
+    /// Brings layout up to date for the element, as offsetLeft reads it.
+    OffsetLeft,
+    /// Finds the box whose committed size answers offsetWidth, or brings layout up to date for it.
+    OffsetWidth,
+    /// Finds the box whose committed size answers offsetHeight, or brings layout up to date for it.
+    OffsetHeight,
+    /// Brings layout up to date for the element, as offsetParent reads it.
+    OffsetParent,
+    /// Says whether the element, the body element, is potentially scrollable, which brings the whole layout up to date.
+    IsPotentiallyScrollable,
+}
+
+/// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GeometryReadFacts {
+    /// Whether the document is the active document of its navigable.
+    pub is_active: bool,
+    /// Whether the document has the committed box of its viewport.
+    pub is_rendered: bool,
+    /// For [`GeometryRead::IsPotentiallyScrollable`], whether the element is potentially scrollable.
+    pub is_potentially_scrollable: bool,
+    /// The device pixels per CSS pixel of the document's page.
+    pub device_pixels_per_css_pixel: f64,
+    /// The viewport of the document's navigable, as raw CSS pixels: where it is scrolled to and its size, or zero
+    /// without a navigable.
+    pub viewport_x: i32,
+    pub viewport_y: i32,
+    pub viewport_width: i32,
+    pub viewport_height: i32,
+    /// The index of the slot of the box whose committed size answers a read of a size, or the invalid index where
+    /// layout was brought up to date instead.
+    pub committed_box: u32,
+}
+
+/// Has C++ bring layout up to date for `read` of the geometry of `element`, and answers the facts of its document.
+///
+/// Can allocate and run layout. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn prepare_geometry_read(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    read: GeometryRead,
+) -> GeometryReadFacts {
+    let mut facts = GeometryReadFacts::default();
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.prepare_geometry_read)(element, read, &mut facts) };
+    facts
 }
 
 /// What the HTML fragment serialization algorithm asks C++ about a node, see [`html_serialization_step`].

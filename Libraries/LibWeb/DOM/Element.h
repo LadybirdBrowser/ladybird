@@ -318,8 +318,6 @@ public:
 
     int client_top() const;
     int client_left() const;
-    int client_width() const;
-    int client_height() const;
     [[nodiscard]] double current_css_zoom() const;
 
     void for_each_attribute(Function<void(Attr const&)>) const;
@@ -707,13 +705,10 @@ public:
     bool is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowHidden) const;
     bool is_viewport_propagation_source() const;
 
-    double scroll_top() const;
-    double scroll_left() const;
     void set_scroll_top(double y);
     void set_scroll_left(double x);
 
-    int scroll_width();
-    int scroll_height();
+    static void rust_prepare_geometry_read(Node*, RustFFI::GeometryRead, RustFFI::GeometryReadFacts*);
 
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;

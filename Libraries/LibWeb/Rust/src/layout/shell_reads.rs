@@ -341,13 +341,6 @@ pub extern "C" fn layout_row_paintable_layout_node_shell(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_is_positioned(host: &DocumentHost, slot: NodeSlotId) -> bool {
-    read_rows(host, |rows| {
-        rows.paintable_row_is_populated(slot) && crate::painting::style_queries::is_positioned(rows, slot)
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn layout_row_paintable_is_chrome_mirrored(host: &DocumentHost, slot: NodeSlotId) -> bool {
     read_rows(host, |rows| {
         crate::painting::chrome_geometry::is_chrome_mirrored(rows, slot)

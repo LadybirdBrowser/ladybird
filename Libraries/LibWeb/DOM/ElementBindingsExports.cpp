@@ -28,19 +28,9 @@ namespace Web::DOM {
 
 // The metrics of an element that web_dom_element_metric() reads.
 enum class ElementMetric : u8 {
-    ScrollTop,
-    ScrollLeft,
-    ScrollWidth,
-    ScrollHeight,
     ClientTop,
     ClientLeft,
-    ClientWidth,
-    ClientHeight,
     CurrentCSSZoom,
-    OffsetTop,
-    OffsetLeft,
-    OffsetWidth,
-    OffsetHeight,
 };
 
 // The objects of an element that web_dom_element_object() reads or makes.
@@ -105,7 +95,7 @@ extern "C" {
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
 double web_dom_element_metric(Element*, ElementMetric);
 void web_dom_element_set_scroll_position(Element*, bool is_left, double);
-Element* web_html_element_layout_parent(HTML::HTMLElement*, bool is_scroll_parent);
+Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
 bool web_dom_element_matches(RustFFI::HookException*, Element*, FlatPtr selectors, bool* result);
@@ -129,32 +119,12 @@ bool web_html_element_attach_internals(RustFFI::HookException*, HTML::HTMLElemen
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
     switch (metric) {
-    case ElementMetric::ScrollTop:
-        return element->scroll_top();
-    case ElementMetric::ScrollLeft:
-        return element->scroll_left();
-    case ElementMetric::ScrollWidth:
-        return element->scroll_width();
-    case ElementMetric::ScrollHeight:
-        return element->scroll_height();
     case ElementMetric::ClientTop:
         return element->client_top();
     case ElementMetric::ClientLeft:
         return element->client_left();
-    case ElementMetric::ClientWidth:
-        return element->client_width();
-    case ElementMetric::ClientHeight:
-        return element->client_height();
     case ElementMetric::CurrentCSSZoom:
         return element->current_css_zoom();
-    case ElementMetric::OffsetTop:
-        return as<HTML::HTMLElement>(*element).offset_top();
-    case ElementMetric::OffsetLeft:
-        return as<HTML::HTMLElement>(*element).offset_left();
-    case ElementMetric::OffsetWidth:
-        return as<HTML::HTMLElement>(*element).offset_width();
-    case ElementMetric::OffsetHeight:
-        return as<HTML::HTMLElement>(*element).offset_height();
     }
     VERIFY_NOT_REACHED();
 }
@@ -167,9 +137,9 @@ void web_dom_element_set_scroll_position(Element* element, bool is_left, double 
         element->set_scroll_top(value);
 }
 
-Element* web_html_element_layout_parent(HTML::HTMLElement* element, bool is_scroll_parent)
+Element* web_html_element_scroll_parent(HTML::HTMLElement* element)
 {
-    return (is_scroll_parent ? element->scroll_parent() : element->offset_parent()).ptr();
+    return element->scroll_parent().ptr();
 }
 
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
