@@ -1,0 +1,8 @@
+before any rule: rgb(0, 0, 0) rgb(0, 0, 0)
+with a rule reading the attribute: rgb(0, 0, 0) rgb(0, 128, 0)
+arriving under the rule: rgb(0, 128, 0) rgb(0, 0, 0)
+after changes: rgb(0, 128, 0) rgb(0, 0, 0) rgb(0, 128, 0) rgb(0, 128, 0)
+without the rule: rgb(0, 0, 0)
+attribute: display: inline-block;
+attr(): "display: inline-block;" " / "
+attr() of an arrival: "display: inline;" " / "
