@@ -422,7 +422,7 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     let mut event_init = MessageEventInit::new(vm);
     // SAFETY: C++ gives up the string.
     let data = unsafe { Utf16String::from_raw_owned(data) };
-    event_init.data = Value::from_string(PrimitiveString::create(vm, data));
+    event_init.data = Value::from_string(PrimitiveString::create(vm, data)).into();
     // SAFETY: The caller lends the ports for the call.
     for &port in unsafe { ak::slice_from_raw_parts(ports, count) } {
         // SAFETY: Each port is a live MessagePort.

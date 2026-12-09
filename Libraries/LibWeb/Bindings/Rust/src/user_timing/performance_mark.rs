@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value, utf16_formatted};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::window_or_worker_global_scope::structured_clone;
 use crate::navigation_timing::performance_timing::is_performance_timing_attribute;
@@ -27,7 +27,7 @@ unsafe extern "C" {
 
 // https://w3c.github.io/user-timing/#dictdef-performancemarkoptions
 pub(crate) struct PerformanceMarkOptions {
-    pub(crate) detail: Option<Value>,
+    pub(crate) detail: Option<StoredValue>,
     pub(crate) start_time: Option<f64>,
 }
 
@@ -36,7 +36,7 @@ pub(crate) struct PerformanceMarkOptions {
 pub(crate) struct PerformanceMark {
     entry: PerformanceEntry,
     /// https://w3c.github.io/user-timing/#dom-performancemark-detail
-    detail: Value,
+    detail: StoredValue,
 }
 
 impl Wrappable for PerformanceMark {}
@@ -57,10 +57,10 @@ impl PerformanceMark {
     }
 
     // https://w3c.github.io/user-timing/#dom-performancemark-detail
-    pub(crate) fn detail(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn detail<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // NB: The detail was structured-cloned when this entry was created, so it is returned as is to script of the
         //     world of its realm.
-        Ok(value_for_world_of_call(cx, self.detail))
+        Ok(self.detail.load(cx))
     }
 }
 
@@ -119,13 +119,15 @@ pub(crate) fn run_the_performance_mark_constructor(
 
     // 2. Create a new PerformanceMark object (entry).
     let detail = match mark_options.detail {
-        Some(detail) if !detail.is_null() => structured_clone(&CallContext::new(vm, relevant_realm), detail, &[])?,
+        Some(detail) if !detail.is_null() => {
+            structured_clone(&CallContext::new(vm, relevant_realm), detail.raw(), &[])?
+        }
         _ => Value::NULL,
     };
 
     let entry = allocate(vm, |_| PerformanceMark {
         entry: PerformanceEntry::new(name, entry_type, start_time, duration),
-        detail,
+        detail: detail.into(),
     });
     let any_entry = AnyPerformanceEntry::PerformanceMark(entry);
     any_entry.entry().set_object(any_entry);

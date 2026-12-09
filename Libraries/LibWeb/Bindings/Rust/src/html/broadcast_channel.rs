@@ -326,7 +326,7 @@ impl BroadcastChannel {
         // 4. Fire an event named message at destination, using MessageEvent, with the data attribute initialized to data and
         //    its origin initialized to sourceOrigin.
         let mut event_init = MessageEventInit::new(vm);
-        event_init.data = data;
+        event_init.data = data.into();
         let event = MessageEvent::create(
             vm,
             target_realm,

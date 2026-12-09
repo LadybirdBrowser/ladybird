@@ -8,18 +8,19 @@
 
 //! CustomEvent, https://dom.spec.whatwg.org/#interface-customevent
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Object, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Object, Trace, Value, Vm};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
@@ -27,7 +28,7 @@ use crate::dom::event::EventInit;
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
 pub(crate) struct CustomEventInit {
     pub(crate) parent: EventInit,
-    pub(crate) detail: Value,
+    pub(crate) detail: StoredValue,
 }
 
 // https://dom.spec.whatwg.org/#customevent
@@ -35,7 +36,7 @@ pub(crate) struct CustomEventInit {
 pub(crate) struct CustomEvent {
     event: CppEvent,
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent-type-bubbles-cancelable-detail-detail
-    detail: GcRefCell<Value>,
+    detail: Cell<StoredValue>,
 }
 
 impl Wrappable for CustomEvent {
@@ -60,7 +61,7 @@ impl CustomEvent {
         );
         let object = allocate(vm, |_| CustomEvent {
             event,
-            detail: GcRefCell::new(event_init.detail),
+            detail: Cell::new(event_init.detail),
         });
         object.event.set_owner(object);
         object
@@ -84,19 +85,18 @@ impl CustomEvent {
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-detail
-    pub(crate) fn detail(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        let detail = *self.detail.borrow();
-        Ok(value_for_world_of_call(cx, detail))
+    pub(crate) fn detail<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.detail.get().load(cx))
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent
-    pub(crate) fn init_custom_event(
+    pub(crate) fn init_custom_event<'w>(
         &self,
-        cx: &mut CallContext,
+        _: &mut BrandedCallContext<'w>,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,
-        detail: Value,
+        detail: world::Value<'w>,
     ) -> WebIdlResult<()> {
         // 1. If this’s dispatch flag is set, then return.
         if self.event.dispatched() {
@@ -107,7 +107,7 @@ impl CustomEvent {
         self.event.initialize_event(&r#type, bubbles, cancelable);
 
         // 3. Set this’s detail attribute to detail.
-        *self.detail.borrow_mut(cx.vm()) = detail;
+        self.detail.set(StoredValue::store(detail));
         Ok(())
     }
 }
@@ -147,7 +147,7 @@ pub(crate) fn create_trusted_custom_event(
             cancelable: false,
             composed: false,
         },
-        detail,
+        detail: detail.into(),
     };
     let event = CustomEvent::create(vm, time_stamp, r#type, event_init);
     event.event().as_ptr()
@@ -163,7 +163,7 @@ pub extern "C" fn web_rust_custom_event_create_for_create_event(time_stamp: f64)
             cancelable: false,
             composed: false,
         },
-        detail: Value::NULL,
+        detail: StoredValue::NULL,
     };
     CustomEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
         .event()

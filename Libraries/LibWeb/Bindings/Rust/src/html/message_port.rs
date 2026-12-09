@@ -554,7 +554,7 @@ impl MessagePort {
 
         // 7. Fire an event named message at messageEventTarget, using MessageEvent, with the data attribute initialized to messageClone and the ports attribute initialized to newPorts.
         let mut event_init = MessageEventInit::new(vm);
-        event_init.data = message_clone;
+        event_init.data = message_clone.into();
         event_init.ports = new_ports;
         let event = MessageEvent::create(vm, target_realm, &Utf16String::from_utf8("message"), event_init, None);
         message_event_target.dispatch_event(event.event());

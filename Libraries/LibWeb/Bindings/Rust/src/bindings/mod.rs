@@ -52,6 +52,7 @@ pub(crate) mod services;
 pub(crate) mod setlike;
 pub(crate) mod structured_data;
 pub(crate) mod testing;
+pub(crate) mod world;
 pub(crate) mod world_boundary;
 pub(crate) mod world_value;
 pub(crate) mod wrapper;

@@ -7,11 +7,11 @@
 
 //! IDBCursorWithValue, https://w3c.github.io/IndexedDB/#idbcursorwithvalue
 
-use libjs_rust::api::{Trace, Value};
+use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Wrappable};
-use crate::bindings::world_value::value_for_world_of_call;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::indexed_db::idb_cursor::IDBCursor;
 
 // https://w3c.github.io/IndexedDB/#idbcursorwithvalue
@@ -34,13 +34,10 @@ impl IDBCursorWithValue {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursorwithvalue-value
-    pub(crate) fn value(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn value<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The value getter steps are to return this’s current value.
         // NB: The value is of the realm of the call that iterated the cursor, so script of another world gets its own
         //     view of it.
-        Ok(value_for_world_of_call(
-            cx,
-            self.cursor.current_value().unwrap_or(Value::UNDEFINED),
-        ))
+        Ok(self.cursor.current_value().unwrap_or(StoredValue::UNDEFINED).load(cx))
     }
 }

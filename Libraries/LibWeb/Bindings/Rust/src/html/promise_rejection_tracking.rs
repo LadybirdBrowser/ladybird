@@ -9,7 +9,7 @@
 //! https://html.spec.whatwg.org/multipage/webappapis.html#unhandled-promise-rejections
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcWeak, Object, Promise, Realm, RejectionOperation, ScriptOrModule, Vm, wrappable_of};
+use libjs_rust::api::{Gc, GcWeak, Promise, Realm, RejectionOperation, ScriptOrModule, Value, Vm, wrappable_of};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
@@ -62,8 +62,8 @@ fn create_promise_rejection_event(
                 cancelable,
                 composed: false,
             },
-            promise: promise.upcast::<Object>(),
-            reason: Some(promise.result()),
+            promise: Value::from_object(promise).into(),
+            reason: Some(promise.result().into()),
         },
     );
     event.set_for_world_of(promise.shape().realm());

@@ -555,7 +555,7 @@ impl WebSocket {
                 //    attribute initialized to the serialization of the WebSocket object’s url’s origin, and the data
                 //    attribute initialized to dataForEvent.
                 let mut event_init = MessageEventInit::new(vm);
-                event_init.data = data_for_event;
+                event_init.data = data_for_event.into();
                 let origin = this.url.get().expect("The constructor sets the URL").origin();
                 let event =
                     MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, Some(origin));

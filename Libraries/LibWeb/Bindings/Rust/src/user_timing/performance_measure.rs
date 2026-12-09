@@ -10,15 +10,15 @@
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::world_value::value_for_world_of_call;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 
 // https://w3c.github.io/user-timing/#extensions-performance-interface
 #[derive(Default)]
 pub(crate) struct PerformanceMeasureOptions {
-    pub(crate) detail: Option<Value>,
+    pub(crate) detail: Option<StoredValue>,
     pub(crate) start: Option<DOMStringOrDouble>,
     pub(crate) duration: Option<f64>,
     pub(crate) end: Option<DOMStringOrDouble>,
@@ -35,7 +35,7 @@ pub(crate) enum DOMStringOrDouble {
 pub(crate) struct PerformanceMeasure {
     entry: PerformanceEntry,
     /// https://w3c.github.io/user-timing/#dom-performancemeasure-detail
-    detail: Value,
+    detail: StoredValue,
 }
 
 impl Wrappable for PerformanceMeasure {}
@@ -48,10 +48,10 @@ impl Inherits<PerformanceEntry> for PerformanceMeasure {
 
 impl PerformanceMeasure {
     // https://w3c.github.io/user-timing/#dom-performancemeasure-detail
-    pub(crate) fn detail(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn detail<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // NB: The detail was structured-cloned when this entry was created, so it is returned as is to script of the
         //     world of its realm.
-        Ok(value_for_world_of_call(cx, self.detail))
+        Ok(self.detail.load(cx))
     }
 }
 
@@ -65,7 +65,7 @@ impl PerformanceMeasure {
     ) -> Ref<Self> {
         let entry = allocate(vm, |_| Self {
             entry: PerformanceEntry::new(measure_name, Utf16String::from_utf8("measure"), start_time, duration),
-            detail,
+            detail: detail.into(),
         });
         let any_entry = AnyPerformanceEntry::PerformanceMeasure(entry);
         any_entry.entry().set_object(any_entry);

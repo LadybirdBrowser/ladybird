@@ -5,5 +5,7 @@ ErrorEvent.error: true, true, same value: true
 CustomEvent.detail of a WindowProxy: true
 CustomEvent.detail of a Location: true
 CustomEvent.detail read again while it is cloned: same value: true, true
+CustomEvent.detail reinitialized while it is cloned: 1, 2
+MessageEvent.data reinitialized while it is cloned: 1, 2
 MessageEvent.data of postMessage(): true, true, same value: true
 CustomEvent.detail of the world in the main world: true, true

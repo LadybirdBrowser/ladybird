@@ -401,7 +401,7 @@ impl Performance {
         if let Some(options_detail) = options.and_then(|options| options.detail)
             && !options_detail.is_null()
         {
-            detail = structured_clone(&CallContext::new(vm, self.realm), options_detail, &[])?;
+            detail = structured_clone(&CallContext::new(vm, self.realm), options_detail.raw(), &[])?;
         }
         let entry = PerformanceMeasure::create(vm, measure_name, start_time, duration, detail);
 

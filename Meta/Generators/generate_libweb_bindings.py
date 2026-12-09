@@ -18,6 +18,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from Generators.libweb_bindings import interfaces
 from Generators.libweb_bindings import rust_bindings
+from Generators.libweb_bindings import rust_types
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
@@ -242,6 +243,8 @@ def main() -> int:
 
     context = GenerationContext(modules)
     modules = context.modules
+    # NB: The list says which definitions the Rust bindings pass script values without the brand of a wrapper world.
+    dependency_paths.append(rust_types.RAW_SCRIPT_VALUE_DEFINITIONS_PATH)
 
     interface_sets = collect_interface_sets(modules)
 
@@ -290,6 +293,12 @@ def main() -> int:
     rust_bindings_path = output_directory / "RustBindings.rs"
     write_generated_file(rust_bindings_path, write_rust_bindings, context, usage, interface_sets)
     output_files.append(rust_bindings_path)
+
+    try:
+        rust_types.check_raw_script_value_definitions()
+    except rust_bindings.UnsupportedByRustBindings as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
 
     if arguments.depfile is not None:
         generate_depfile(arguments.depfile, dependency_paths, output_files)
