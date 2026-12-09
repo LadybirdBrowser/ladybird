@@ -552,8 +552,6 @@ set(SOURCES
     SVG/SMILTimeContainer.cpp
     SVG/SVGAElement.cpp
     SVG/SVGAngle.cpp
-    SVG/SVGAnimatedLengthList.cpp
-    SVG/SVGAnimatedNumberList.cpp
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp
@@ -577,7 +575,6 @@ set(SOURCES
     SVG/SVGSymbolElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextElement.cpp
-    SVG/SVGTextPathElement.cpp
     SVG/SVGTextPositioningElement.cpp
     SVG/SVGTitleElement.cpp
     SVG/SVGTSpanElement.cpp
@@ -845,6 +842,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGRectElement.h
         SVG/SVGStopElement.h
         SVG/SVGSwitchElement.h
+        SVG/SVGTextPathElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)

@@ -16,14 +16,15 @@ use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::layout_changes::set_svg_attribute_facts;
 use crate::layout::svg_formatting_context::{
-    FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgNumberPercentage, FfiSvgTextPosition, SVG_GEOMETRY_KIND_CIRCLE,
-    SVG_GEOMETRY_KIND_ELLIPSE, SVG_GEOMETRY_KIND_LINE, SVG_GEOMETRY_KIND_NONE, SVG_GEOMETRY_KIND_PATH,
-    SVG_GEOMETRY_KIND_POLYGON, SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT,
+    FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgNumberPercentage, SVG_GEOMETRY_KIND_CIRCLE, SVG_GEOMETRY_KIND_ELLIPSE,
+    SVG_GEOMETRY_KIND_LINE, SVG_GEOMETRY_KIND_NONE, SVG_GEOMETRY_KIND_PATH, SVG_GEOMETRY_KIND_POLYGON,
+    SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT,
 };
 use crate::render_state::DocumentHost;
 use crate::svg::attribute_parser::{parse_svg_number, parse_svg_number_percentage, parse_svg_points};
 use crate::svg::paint_servers::write_pattern_facts;
 use crate::svg::resources::write_resource_facts;
+use crate::svg::text::{text_positions, write_text_facts};
 use crate::svg::view_box::write_view_box_facts;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -106,9 +107,8 @@ pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[F
 }
 
 /// Publishes what the attributes of the SVG element `element` parse to: `facts`, which C++ parsed, with the geometry of
-/// a shape, the areas and coordinate systems of a mask, clip path or pattern, and the view box and
-/// ‘preserveAspectRatio’ of an element that fits its content into a viewport written into it, and `text_positions`, the
-/// length lists of a text positioning element.
+/// a shape, the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of
+/// an element that fits its content into a viewport, and what positions, fits and references text written into it.
 ///
 /// # Safety
 ///
@@ -119,7 +119,6 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     host: &DocumentHost,
     element: &NodeCell,
     facts: &FfiSvgAttributeFacts,
-    text_positions: ak::Span<'_, FfiSvgTextPosition>,
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -127,6 +126,7 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     let mut facts = *facts;
     write_pattern_facts(&mut main_thread, element, &mut facts);
+    write_text_facts(&mut main_thread, host, element, &mut facts);
     let node = element.read(&main_thread);
     let style_node = node
         .core()
@@ -136,11 +136,5 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     write_geometry_facts(element, &mut facts);
     write_resource_facts(element, &mut facts);
     write_view_box_facts(element, &mut facts);
-    set_svg_attribute_facts(
-        host,
-        style_node,
-        facts,
-        shape_points(element),
-        text_positions.as_slice().into(),
-    );
+    set_svg_attribute_facts(host, style_node, facts, shape_points(element), text_positions(element));
 }

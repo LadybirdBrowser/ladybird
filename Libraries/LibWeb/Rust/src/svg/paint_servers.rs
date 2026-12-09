@@ -92,7 +92,7 @@ fn is_gradient(class_id: NodeClassId) -> bool {
 }
 
 /// The ID that the fragment of the URL of the href of `element` names, if any.
-fn referenced_id(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Vec<u16>> {
+pub(crate) fn referenced_id(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Vec<u16>> {
     let link = {
         let view = element.read(main_thread).as_element()?;
         attribute(view, "href")

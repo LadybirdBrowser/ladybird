@@ -172,7 +172,7 @@ fn is_container_relative(unit: &str) -> bool {
     unit.starts_with("cq")
 }
 
-fn length_unit(name: &str) -> u8 {
+pub(crate) fn length_unit(name: &str) -> u8 {
     let Some((DimensionType::Length, unit)) = dimension_for_unit(name) else {
         unreachable!("{name} is a length unit");
     };

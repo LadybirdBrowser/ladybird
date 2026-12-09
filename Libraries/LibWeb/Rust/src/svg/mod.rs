@@ -13,6 +13,7 @@ mod path_parser;
 pub(crate) mod reflected_objects;
 pub(crate) mod resources;
 pub(crate) mod stroke_style;
+pub(crate) mod text;
 pub(crate) mod view_box;
 
 pub use attribute_parser::{
@@ -21,3 +22,4 @@ pub use attribute_parser::{
     parse_svg_points, parse_svg_preserve_aspect_ratio, parse_svg_table_values, parse_svg_transform, parse_svg_view_box,
 };
 pub use path_parser::*;
+pub use text::parse_svg_length_list;
