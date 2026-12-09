@@ -505,16 +505,12 @@
         {
           "type": "git",
           "url": "https://github.com/FFmpeg/FFmpeg.git",
-          "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
-          "tag": "n9.0.2"
+          "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+          "tag": "n9.1"
         },
         {
           "type": "patch",
           "path": "../vcpkg/overlay-ports/ffmpeg/0100-ladybird-symbol-version-nodes.patch"
-        },
-        {
-          "type": "patch",
-          "path": "../vcpkg/overlay-ports/ffmpeg/0101-vulkan-decode-dpb-distinct-no-drm-modifiers.patch"
         },
         {
           "type": "patch",
