@@ -51,7 +51,6 @@ use super::context::Generator;
 use super::context::changes_environment_state;
 use super::emitter::AssembledBytecode;
 use super::emitter::BlockEncoder;
-use super::emitter::BlockPosition;
 use super::emitter::FIRST_WIDE_SLOT;
 use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
@@ -318,8 +317,8 @@ impl Stream {
             None => offset,
         };
         for position in &mut self.current.label_positions {
-            let offset = position.offset + head_size;
-            position.offset = match edit_of(offset) {
+            let offset = *position + head_size;
+            *position = match edit_of(offset) {
                 Some(edit) if offset < edit.at + edit.length => offset + edit.copy,
                 Some(edit) => offset + edit.after,
                 None => offset,
@@ -634,7 +633,7 @@ struct BodyStart {
 pub(super) struct Segment {
     bytes: Vec<u8>,
     operand_positions: Vec<OperandPosition>,
-    label_positions: Vec<BlockPosition>,
+    label_positions: Vec<u32>,
     /// Where a class body makes the code strict in a function that is not.
     strict_ranges: Vec<StrictRange>,
     /// (offset of the first instruction from there on, where in the source that came from)
@@ -905,6 +904,8 @@ impl Generator<'_> {
             return;
         };
         let head = std::mem::take(&mut stream.body_head);
+        // NB: Only the labels of the body get relocated.
+        debug_assert!(head.label_positions.is_empty());
         let size = u32_from_usize(head.bytes.len());
         if size == 0 {
             stream.body_head = head;
@@ -918,7 +919,7 @@ impl Generator<'_> {
             position.offset += size;
         }
         for position in &mut current.label_positions[start.label_positions..] {
-            position.offset += size;
+            *position += size;
         }
         for range in &mut current.strict_ranges[start.strict_ranges..] {
             *range = range.shifted(size);
@@ -4343,6 +4344,8 @@ impl Generator<'_> {
         }
         let stream = &mut self.context.stream;
         let head = &stream.head;
+        // NB: Only the labels of the segment get relocated.
+        debug_assert!(head.label_positions.is_empty());
         let segment = &mut stream.current;
         let head_size = u32_from_usize(head.bytes.len());
         let mut exception_handlers = Vec::new();
@@ -4407,7 +4410,7 @@ impl Generator<'_> {
             bytecode[offset as usize] = u8::try_from(slot).expect("frame slots that instructions name fit in 8 bits");
         }
         for position in &segment.label_positions {
-            let at = (position.offset + head_size) as usize;
+            let at = (position + head_size) as usize;
             let bytes = &mut bytecode[at..at + 4];
             let label = u32::from_ne_bytes((&*bytes).try_into().expect("a label is four bytes"));
             bytes.copy_from_slice(&(stream.labels[label as usize] + head_size).to_ne_bytes());
