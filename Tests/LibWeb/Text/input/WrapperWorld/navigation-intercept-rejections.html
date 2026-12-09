@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A handler that script of a world other than the main one gives intercept() rejects the promises of the
+    // navigation, which are of the main world, with its reason as the main world sees it.
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", () => setTimeout(resolve, 0)));
+        window.marker = "main";
+        internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            navigation.addEventListener("navigate", event => {
+                event.intercept({ handler: () => Promise.reject(new TypeError("rejected by the handler")) });
+            }, { once: true });
+        `);
+        const describe = reason => {
+            if (reason instanceof Error)
+                return reason.name + ": " + reason.message + ", an Error of this world";
+            return "an object of the world of " + reason.constructor.constructor("return this")().marker;
+        };
+        const result = navigation.navigate("#intercepted");
+        const promises = [
+            ["NavigationResult.committed", result.committed],
+            ["NavigationResult.finished", result.finished],
+            ["NavigationTransition.finished", navigation.transition.finished],
+        ];
+        for (const [name, promise] of promises) {
+            try {
+                await promise;
+                println(name + ": fulfilled");
+            } catch (reason) {
+                println(name + ": " + describe(reason));
+            }
+        }
+    });
+</script>
