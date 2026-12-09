@@ -906,7 +906,7 @@ impl CompositorCore {
             }
             ContextTimer::SurplusStoreRetirement => self.retire_idle_surplus_backing_stores(context_id),
             ContextTimer::HiddenStoreRetirement => self.retire_backing_stores_of_hidden_context(context_id),
-            ContextTimer::HiddenTileDrop => self.drop_tiles_of_hidden_context(context_id),
+            ContextTimer::HiddenTileDrop => self.drop_tiles_and_images_of_hidden_context(context_id),
             ContextTimer::SpareTileEviction => {
                 if let Some(presenting) = self.presenting_of(context_id) {
                     let environment = self.environment(
