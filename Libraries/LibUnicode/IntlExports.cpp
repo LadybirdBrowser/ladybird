@@ -287,6 +287,29 @@ extern "C" void unicode_collator_destroy(void* collator)
     delete static_cast<Unicode::Collator*>(collator);
 }
 
+extern "C" void* unicode_collator_create_substring_searcher(void const* collator, UnicodeIntlText haystack, UnicodeIntlText needle)
+{
+    VERIFY(collator);
+    return static_cast<Unicode::Collator const*>(collator)->create_substring_searcher(text_view(haystack), text_view(needle)).leak_ptr();
+}
+
+extern "C" bool unicode_substring_searcher_find_from(void* searcher, size_t offset, size_t* start, size_t* end)
+{
+    VERIFY(searcher);
+    auto match = static_cast<Unicode::Collator::SubstringSearcher*>(searcher)->find_from(offset);
+    if (!match.has_value())
+        return false;
+    *start = match->start;
+    *end = match->end;
+    return true;
+}
+
+extern "C" void unicode_substring_searcher_destroy(void* searcher)
+{
+    VERIFY(searcher);
+    delete static_cast<Unicode::Collator::SubstringSearcher*>(searcher);
+}
+
 static Vector<Utf16String> string_list(UnicodeIntlText const* list, size_t list_size)
 {
     Vector<Utf16String> strings;

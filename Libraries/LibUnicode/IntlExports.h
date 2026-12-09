@@ -73,6 +73,9 @@ u8 unicode_collator_compare(void const* collator, UnicodeIntlText lhs, UnicodeIn
 u8 unicode_collator_sensitivity(void const* collator);
 bool unicode_collator_ignore_punctuation(void const* collator);
 void unicode_collator_destroy(void* collator);
+void* unicode_collator_create_substring_searcher(void const* collator, UnicodeIntlText haystack, UnicodeIntlText needle);
+bool unicode_substring_searcher_find_from(void* searcher, size_t offset, size_t* start, size_t* end);
+void unicode_substring_searcher_destroy(void* searcher);
 
 void* unicode_list_format_create(UnicodeIntlText locale, u8 type, u8 style);
 void unicode_list_format_format(void const* list_format, UnicodeIntlText const* list, size_t list_size, UnicodeTextMappingOutput);
