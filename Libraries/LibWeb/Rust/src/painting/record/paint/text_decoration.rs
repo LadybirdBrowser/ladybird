@@ -55,6 +55,8 @@ pub(crate) struct TextDecorationSet {
     /// text-underline-position: right asks for in vertical text.
     pub lines_swap_sides: bool,
     pub skip_ink: u8,
+    /// Whether text-orientation: sideways sets the decorating box's text in horizontal typographic mode.
+    pub text_is_sideways: bool,
 }
 
 impl TextDecorationSet {
@@ -251,6 +253,9 @@ pub(crate) fn decoration_sets_for_span(
                 let source = crate::painting::text_fragment::style_source(arena, fragment);
                 first_available_font(arena, source).unwrap_or_else(|| decorating_font.clone())
             };
+            // NB: Like the position of the lines, the typographic mode they follow is that of the decorating box.
+            set.text_is_sideways =
+                decorating_style.text_orientation() == crate::css::css_enums::text_orientation::SIDEWAYS;
             set.decorating_font_pixel_size = decorating_font.facts().pixel_size;
             set.decorating_font_descent = decorating_font.facts().descent;
             set.decorating_font_point_size = decorating_font.facts().point_size as i32;
@@ -874,11 +879,13 @@ impl DecorationLayout {
         let mut box_in_frame = fragment_box;
         // https://drafts.csswg.org/css-text-decor-4/#text-underline-position-property
         // NB: left and right apply in vertical typographic modes only, where the glyphs of a sideways run are turned
-        //     clockwise, so the line-under side of the text is on the left.
-        let is_vertical_typographic_mode = matches!(
+        //     clockwise, so the line-under side of the text is on the left. text-orientation: sideways sets the text
+        //     of a vertical writing mode in horizontal typographic mode, as sideways-rl does.
+        let is_vertical_typographic_mode = (matches!(
             writing_mode,
             crate::css::css_enums::writing_mode::VERTICAL_RL | crate::css::css_enums::writing_mode::VERTICAL_LR
-        ) || is_upright;
+        ) || is_upright)
+            && !set.text_is_sideways;
         // NB: An underline of vertical text that's left to the user agent goes under the em box rather than at the
         //     alphabetic baseline, so that it lines up with the underline of upright glyphs in the same line.
         if is_vertical_typographic_mode {
