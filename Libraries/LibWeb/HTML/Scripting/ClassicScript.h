@@ -25,7 +25,9 @@ public:
         No,
         Yes,
     };
-    static GC::Ref<ClassicScript> create(ByteString filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, MutedErrors = MutedErrors::No, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No);
+    // NB: A script of world_realm, the realm of a wrapper world other than the main one whose settings object is the
+    //     given one, has its record in that realm, and reports its errors to the global object of that realm.
+    static GC::Ref<ClassicScript> create(ByteString filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, MutedErrors = MutedErrors::No, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No, GC::Ptr<GC::Cell> world_realm = {});
     static GC::Ref<ClassicScript> create_from_compilation(ByteString filename, ScriptCompilation, EnvironmentSettingsObject&, URL::URL base_url, MutedErrors);
 
     // Runs the script with rethrow errors set to false, and returns whether its evaluation status is a normal

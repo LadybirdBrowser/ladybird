@@ -273,15 +273,15 @@ extern "C" Script* web_html_active_script();
 extern "C" void web_html_invoke_timer_handler(WebIDL::CallbackType&, DOM::EventTarget& global_scope, bool is_window, GC::Cell* arguments);
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
-WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::set_timeout(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments)
+WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::set_timeout(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments, GC::Ptr<GC::Cell> world_realm)
 {
-    return run_timer_initialization_steps(move(handler), timeout, arguments, Repeat::No);
+    return run_timer_initialization_steps(move(handler), timeout, arguments, world_realm, Repeat::No);
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-setinterval
-WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::set_interval(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments)
+WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::set_interval(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments, GC::Ptr<GC::Cell> world_realm)
 {
-    return run_timer_initialization_steps(move(handler), timeout, arguments, Repeat::Yes);
+    return run_timer_initialization_steps(move(handler), timeout, arguments, world_realm, Repeat::Yes);
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout
@@ -316,7 +316,7 @@ void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
-WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initialization_steps(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments, Repeat repeat, Optional<i32> previous_id)
+WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initialization_steps(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments, GC::Ptr<GC::Cell> world_realm, Repeat repeat, Optional<i32> previous_id)
 {
     // 1. If handler is not a Function and previousId was not given:
     if (!handler.has<GC::Ref<WebIDL::CallbackType>>() && !previous_id.has_value()) {
@@ -382,7 +382,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
     // FIXME: 8. Let uniqueHandle be null.
 
     // 9. Let task be a task that runs the following substeps:
-    auto task = GC::create_function(GC::Heap::the(), GC::captures(this_impl(), move(function_or_string), timeout, arguments, repeat, id, initiating_script), [](auto& this_object, auto& handler, auto& timeout, auto& arguments, auto& repeat, auto& id, auto& initiating_script) {
+    auto task = GC::create_function(GC::Heap::the(), GC::captures(this_impl(), move(function_or_string), timeout, arguments, world_realm, repeat, id, initiating_script), [](auto& this_object, auto& handler, auto& timeout, auto& arguments, auto& world_realm, auto& repeat, auto& id, auto& initiating_script) {
         auto& self = as<WindowOrWorkerGlobalScopeMixin>(this_object);
 
         // FIXME: 1. Assert: uniqueHandle is a unique internal value, not null.
@@ -436,8 +436,11 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
                 }
 
                 // 6. Let script be the result of creating a classic script given handler, settings object, base URL, and fetch options.
+                // AD-HOC: The settings object of the realm of a wrapper world other than the main one is that of the
+                //         principal realm, whose scripts are of the main world. The string of script of that world is
+                //         a script of the realm of that world instead.
                 auto filename = initiating_script ? initiating_script->filename() : base_url.to_byte_string();
-                auto script = ClassicScript::create(move(filename), source, settings_object, move(base_url));
+                auto script = ClassicScript::create(move(filename), source, settings_object, move(base_url), 1, ClassicScript::MutedErrors::No, ScriptRegistry::IsInlineSource::No, world_realm);
                 script->set_fetch_options(move(options));
 
                 // 7. Run the classic script script.
@@ -453,7 +456,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
         switch (repeat) {
         // 9. If repeat is true, then perform the timer initialization steps again, given global, handler, timeout, arguments, true, and id.
         case Repeat::Yes:
-            MUST(self.run_timer_initialization_steps(handler, timeout, arguments, repeat, id));
+            MUST(self.run_timer_initialization_steps(handler, timeout, arguments, world_realm, repeat, id));
             break;
 
         // 10. Otherwise, remove global's map of active timers[id].

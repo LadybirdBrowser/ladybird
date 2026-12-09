@@ -1,2 +1,2 @@
-ran in the extension world: eval, Function
-ran in the main world: setTimeout, setInterval
+ran in the extension world: setTimeout, setInterval, eval, Function
+ran in the main world: nothing

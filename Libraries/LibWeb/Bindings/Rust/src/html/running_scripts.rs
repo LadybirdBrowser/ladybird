@@ -105,7 +105,7 @@ pub(crate) fn run_a_classic_script(
             clean_up_after_running_script(vm, &settings);
 
             // 2. Throw a "NetworkError" DOMException.
-            let cx = CallContext::new(vm, settings.realm());
+            let cx = CallContext::new(vm, state.world_realm().unwrap_or_else(|| settings.realm()));
             let exception = Exception::Dom("NetworkError", ak::Utf16String::from_utf8("Script error.")).throw(&cx);
             log_exception_if_enabled(vm, exception.value());
             return Err(exception);
@@ -113,14 +113,12 @@ pub(crate) fn run_a_classic_script(
 
         // 3. Otherwise, rethrow errors is false. Perform the following steps:
         // 1. Report an exception given by evaluationStatus.[[Value]] for script's settings object's global object.
-        report_an_exception(
-            vm,
-            settings.global_object(),
-            exception.value(),
-            None,
-            OmitError::No,
-            Some(script),
-        );
+        // NB: A script of a wrapper world other than the main one reports it for the global object of the realm of
+        //     that world, as script of the main world must not see what it threw.
+        let global = state
+            .world_realm()
+            .map_or_else(|| settings.global_object(), |realm| realm.global_object());
+        report_an_exception(vm, global, exception.value(), None, OmitError::No, Some(script));
 
         // 2. Clean up after running script with settings.
         clean_up_after_running_script(vm, &settings);

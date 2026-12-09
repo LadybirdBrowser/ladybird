@@ -28,6 +28,7 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
@@ -220,6 +221,7 @@ unsafe extern "C" {
         timeout: i32,
         arguments: *mut c_void,
         repeat: bool,
+        world_realm: *mut c_void,
         id: *mut i32,
     ) -> bool;
     fn web_html_global_scope_clear_timer(global_scope: *mut c_void, is_window: bool, id: i32, repeat: bool);
@@ -424,10 +426,23 @@ fn set_timer(
             .cast(),
         _ => core::ptr::null_mut(),
     };
+    // NB: The string of a handler is a script of the realm of the call if that is of a wrapper world other than the
+    //     main one, as the realm of such a world has the settings object of the principal realm, whose scripts are of
+    //     the main world. The realm of the call is the realm of the this value, which for a world other than the main
+    //     one is the one realm of that world, so it is the realm of the caller as well, even for the setTimeout() of
+    //     another Window.
+    let world_realm = match &handler {
+        TimerHandler::DOMString(_) | TimerHandler::TrustedScript(_)
+            if !wrapper_world_of(cx.vm(), cx.realm()).is_main_world() =>
+        {
+            cx.realm().as_ptr().cast()
+        }
+        _ => core::ptr::null_mut(),
+    };
     let mut exception = HookException::new();
     let mut id = 0;
-    // SAFETY: The slot holds no exception, the global scope, the handler and the arguments are live, and the string is
-    //         lent for the call.
+    // SAFETY: The slot holds no exception, the global scope, the handler, the arguments and the realm are live, and the
+    //         string is lent for the call.
     let completed = unsafe {
         web_html_global_scope_set_timer(
             &raw mut exception,
@@ -439,6 +454,7 @@ fn set_timer(
             timeout,
             arguments,
             repeat,
+            world_realm,
             &raw mut id,
         )
     };
