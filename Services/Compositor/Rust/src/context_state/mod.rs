@@ -799,6 +799,7 @@ impl ContextState {
             ContextTimer::BackingStoreShrink
             | ContextTimer::SurplusStoreRetirement
             | ContextTimer::HiddenStoreRetirement
+            | ContextTimer::HiddenLastStoreRetirement
             | ContextTimer::HiddenTileDrop
             | ContextTimer::SpareTileEviction
             | ContextTimer::TileRasterScratchSurfaceRelease => {}

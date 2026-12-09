@@ -571,6 +571,18 @@ impl BackingStores {
         retired_bitmap_ids
     }
 
+    /// A context hidden for long gives up the store that holds its latest frame too, whoever still holds it, and gets
+    /// a new allocation when it is shown. Answers the stores that were retired, or none while one is rendered into.
+    pub fn retire_every_store(&mut self) -> Option<Vec<i32>> {
+        if self.is_rendering() {
+            return None;
+        }
+        let retired_bitmap_ids = self.stores.drain(..).map(|store| store.bitmap_id).collect();
+        self.latest_rendered_store_index = None;
+        self.invalidate();
+        Some(retired_bitmap_ids)
+    }
+
     /// Whether a store that the hidden context does not keep is still rendered into, shown, or read by the window
     /// server, and can be retired once it no longer is.
     pub fn has_stores_left_to_retire_while_hidden(&self) -> bool {
@@ -867,6 +879,33 @@ mod tests {
         // The added store was not rendered into since it was added, so it goes at the next check.
         assert_eq!(stores.retire_idle_surplus_stores(), added.bitmap_ids);
         assert!(!stores.has_surplus_stores());
+    }
+
+    #[test]
+    fn a_context_hidden_for_long_gives_up_every_store_and_is_allocated_new_ones() {
+        let (mut stores, outcome) = allocated(StorePublication::Published, false);
+        let AllocationOutcome::ForViewer(publication) = outcome else {
+            panic!("published stores go to the presentation");
+        };
+        let (rendered, _) = stores.acquire_render_target().unwrap();
+        // A store that is rendered into stays until it is done.
+        assert_eq!(stores.retire_every_store(), None);
+        stores.complete_rendering(rendered);
+        let mut retired = stores.retire_every_store().unwrap();
+        retired.sort_unstable();
+        assert_eq!(retired, publication.bitmap_ids);
+        assert!(!stores.is_valid());
+        assert!(stores.latest_rendered_surface().is_none());
+        assert!(stores.add_stores_up_to_initial_count(&mut factory(None)).is_none());
+        let allocation = stores
+            .resize_if_needed(VIEWPORT, false, StorePublication::Published)
+            .unwrap();
+        assert!(
+            !allocation
+                .bitmap_ids
+                .iter()
+                .any(|bitmap_id| retired.contains(bitmap_id))
+        );
     }
 
     #[test]
