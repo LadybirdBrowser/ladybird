@@ -1459,6 +1459,67 @@ void Document::recompute_search_text_paint_states(Layout::BegunRead const& read)
     paint_state().recompute_search_text_states(read, *this, m_find_in_page_active_match, m_find_in_page_highlighted_matches);
 }
 
+static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
+{
+    switch (value.to_keyword()) {
+    case CSS::Keyword::Start:
+        return Bindings::ScrollLogicalPosition::Start;
+    case CSS::Keyword::Center:
+        return Bindings::ScrollLogicalPosition::Center;
+    case CSS::Keyword::End:
+        return Bindings::ScrollLogicalPosition::End;
+    default:
+        return {};
+    }
+}
+
+struct ScrollSnapAlignment {
+    Optional<Bindings::ScrollLogicalPosition> block;
+    Optional<Bindings::ScrollLogicalPosition> inline_;
+};
+
+// https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-align
+// The alignments the element's scroll-snap-align gives it in the block and inline axes, where it gives one.
+static ScrollSnapAlignment scroll_snap_alignment_of(Element const& element)
+{
+    auto style = element.computed_style();
+    if (!style)
+        return {};
+    auto value = style->computed_style_value(CSS::PropertyID::ScrollSnapAlign);
+    if (!value)
+        return {};
+    if (value->is_value_list() && value->as_value_list().size() > 0) {
+        auto values = value->as_value_list().values();
+        return { scroll_position_for_snap_alignment(values.first()), scroll_position_for_snap_alignment(values.last()) };
+    }
+    auto position = scroll_position_for_snap_alignment(*value);
+    return { position, position };
+}
+
+// The options an element that a fragment indicates is scrolled into view with: block "start" and inline "nearest",
+// unless its scroll-snap-align says otherwise.
+static HTML::ScrollIntoViewOptions scroll_options_for_element_fragment(Document& document, Element const& element)
+{
+    HTML::ScrollIntoViewOptions scroll_options;
+    scroll_options.block = Bindings::ScrollLogicalPosition::Start;
+    scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
+
+    // https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-area
+    // The UA should use the element's scroll snap area to determine which area to bring into view, even when snapping
+    // is off or not applied on this element.
+    // INTEROP: The spec does not say how to align that area. The element's scroll-snap-align decides it where it gives
+    //          an alignment, as Gecko does.
+    // NB: Layout is brought up to date first, as a container query can give the element another alignment once it
+    //     knows its container's new size.
+    document.update_layout(UpdateLayoutReason::ElementScrollIntoView);
+    auto snap_alignment = scroll_snap_alignment_of(element);
+    if (snap_alignment.block.has_value())
+        scroll_options.block = *snap_alignment.block;
+    if (snap_alignment.inline_.has_value())
+        scroll_options.inline_ = *snap_alignment.inline_;
+    return scroll_options;
+}
+
 static bool realign_find_in_page_match_to_its_text(Range& match, Utf16String const& text)
 {
     if (match.collapsed())
@@ -5054,9 +5115,7 @@ void Document::scroll_to_the_fragment(bool allow_text_directive_scroll)
                 block_position,
                 Bindings::ScrollLogicalPosition::Nearest);
         } else {
-            HTML::ScrollIntoViewOptions scroll_options;
-            scroll_options.block = block_position;
-            scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
+            auto scroll_options = scroll_options_for_element_fragment(*this, *target);
             target->scroll_into_view(scroll_options, nullptr);
             if (auto navigable = this->navigable(); navigable && !is_completely_loaded()) {
                 m_element_fragment_scrolled_to_while_loading = *target;
@@ -5158,10 +5217,7 @@ void Document::scroll_to_the_element_fragment_again_if_nothing_scrolled_since()
     if (!element || element.ptr() != target_element() || !scroll_offset.has_value() || !navigable
         || navigable->viewport_scroll_offset() != *scroll_offset)
         return;
-    HTML::ScrollIntoViewOptions scroll_options;
-    scroll_options.block = Bindings::ScrollLogicalPosition::Start;
-    scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
-    element->scroll_into_view(scroll_options, nullptr);
+    element->scroll_into_view(scroll_options_for_element_fragment(*this, *element), nullptr);
 }
 
 void Document::schedule_text_fragment_search_after_parser_progress(Badge<HTML::HTMLParser>)

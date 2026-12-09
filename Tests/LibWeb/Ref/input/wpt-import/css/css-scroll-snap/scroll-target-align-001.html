@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<title>#target and snap position with snapping off (y-axis)</title>
+<link rel='author' title='Elika J. Etemad' href='http://fantasai.inkedblade.net/contact'>
+<link rel='help' href='https://www.w3.org/TR/css-scroll-snap-1/#choosing'>
+<link rel='match' href='../../../../expected/wpt-import/css/css-scroll-snap/scroll-target-001-ref.html'>
+<meta name="fuzzy" content="maxDifference=0-110; totalPixels=0-20">
+<meta name="flags" content="may">
+<meta name='assert'
+      content="Test passes if scroll snapping is honored
+               on a scroll container with 'scroll-snap-type: none'
+               when navigating to an element with the target fragment ID.">
+
+<style type='text/css'>
+  iframe {
+    border: solid blue 4px;
+    height: 80px;
+    width: calc(100% - 8px);
+  }
+</style>
+
+<div id='instructions'>Test passes if there is a green stripe across the second quarter of the box below and no red.</div>
+
+<iframe class="container" src="support/scroll-target-align-001-iframe.html#target">This UA doesn't support iframes; please request a custom version of this test!</iframe>
