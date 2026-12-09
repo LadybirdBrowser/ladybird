@@ -539,15 +539,65 @@ static DOM::AbstractElement anonymous_target(RustFFI::FfiScrollTimelineSource co
     return DOM::AbstractElement { *static_cast<DOM::Element*>(source.target), pseudo_element };
 }
 
+// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
+// NB: This is Document::scrolling_element(), but without updating layout, as the source of a timeline is also found
+//     while layout is updated. It reads the box and the style that the document has.
+static GC::Ptr<DOM::Element const> scrolling_element_without_layout_update(DOM::Document const& document)
+{
+    // 1. If the Document is in quirks mode, follow these substeps:
+    if (document.in_quirks_mode()) {
+        // 1. If the body element exists, and it is not potentially scrollable, return the body element and abort
+        //    these steps. For this purpose, a value of overflow:clip on the the body element's parent element must be
+        //    treated as overflow:hidden.
+        // 2. Return null and abort these steps.
+        auto const* body = document.body();
+        if (!body)
+            return nullptr;
+
+        // https://drafts.csswg.org/cssom-view/#potentially-scrollable
+        auto is_potentially_scrollable = [&] {
+            // - body has an associated box.
+            if (!body->has_layout_box())
+                return false;
+
+            // - body's parent element's computed value of the overflow-x or overflow-y properties is neither visible
+            //   nor clip.
+            // NB: overflow:clip counts as overflow:hidden here, see above.
+            auto parent_reset_bits = body->parent_element()->style_reset_bits();
+            if (!parent_reset_bits.has_value())
+                return false;
+            if (CSS::overflow_x_from_reset_bits(*parent_reset_bits) == CSS::Overflow::Visible || CSS::overflow_y_from_reset_bits(*parent_reset_bits) == CSS::Overflow::Visible)
+                return false;
+
+            // - body's computed value of the overflow-x or overflow-y properties is neither visible nor clip.
+            auto reset_bits = body->style_reset_bits();
+            if (!reset_bits.has_value())
+                return false;
+            if (first_is_one_of(CSS::overflow_x_from_reset_bits(*reset_bits), CSS::Overflow::Visible, CSS::Overflow::Clip) || first_is_one_of(CSS::overflow_y_from_reset_bits(*reset_bits), CSS::Overflow::Visible, CSS::Overflow::Clip))
+                return false;
+
+            return true;
+        };
+        return is_potentially_scrollable() ? nullptr : body;
+    }
+
+    // 2. If there is a root element, return the root element and abort these steps.
+    // 3. Return null.
+    return document.document_element();
+}
+
 // https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-source
 static GC::Ptr<DOM::Element const> scroll_timeline_source(RustFFI::FfiScrollTimelineSource const& source)
 {
     if (!source.is_anonymous)
         return static_cast<DOM::Element const*>(source.element);
     auto target = anonymous_target(source);
+
+    // NB: The scroll container that functions as the viewport's is the document's scrollingElement, which is the body
+    //     element in quirks mode.
     switch (static_cast<CSS::Scroller>(source.scroller)) {
     case CSS::Scroller::Root:
-        return target.document().document_element();
+        return scrolling_element_without_layout_update(target.document());
     case CSS::Scroller::Nearest: {
         GC::Ptr<DOM::Element const> ancestor = target.flat_tree_parent_element();
 
@@ -561,6 +611,9 @@ static GC::Ptr<DOM::Element const> scroll_timeline_source(RustFFI::FfiScrollTime
             ancestor = ancestor->flat_tree_parent_element();
         }
 
+        // NB: A target that is not in the document has no ancestors, and so no nearest scroll container.
+        if (ancestor && ancestor->is_document_element())
+            return scrolling_element_without_layout_update(target.document());
         return ancestor;
     }
     case CSS::Scroller::Self:
@@ -586,9 +639,10 @@ void web_animation_find_scroll_timeline_boxes(RustFFI::FfiScrollTimelineSource c
 
     // https://drafts.csswg.org/scroll-animations-1/#scroll-notation
     // References to the root element propagate to the document viewport (which functions as its scroll container).
+    // NB: So do references to the document's scrollingElement, which is the body element in quirks mode.
     auto const element = scroll_timeline_source(*source);
     Variant<GC::Ptr<DOM::Element const>, GC::Ptr<DOM::Document>> propagated_source = element;
-    if (element && element.ptr() == element->document().document_element())
+    if (element && (element.ptr() == element->document().document_element() || element == scrolling_element_without_layout_update(element->document())))
         propagated_source = element->owner_document();
     if (propagated_source.visit([](auto const& source) { return source == nullptr; }))
         return measure(context, &boxes);
@@ -633,8 +687,9 @@ DOM::Element* web_animation_scroll_timeline_source(RustFFI::FfiScrollTimelineSou
             if (!element->has_style() || element->installed_style().display_is_none())
                 return nullptr;
         }
-    } else if (source->is_anonymous && static_cast<CSS::Scroller>(source->scroller) == CSS::Scroller::Nearest) {
-        // The nearest scroll container is the nearest one by used overflow, which layout decides.
+    } else if (source->is_anonymous && static_cast<CSS::Scroller>(source->scroller) != CSS::Scroller::Self) {
+        // The nearest scroll container is the nearest one by used overflow, which layout decides. So is whether the body
+        // element is the scrollingElement that stands for the viewport in quirks mode.
         anonymous_target(*source).document().update_layout(DOM::UpdateLayoutReason::ScrollTimelineSource);
     }
     return const_cast<DOM::Element*>(scroll_timeline_source(*source).ptr());
