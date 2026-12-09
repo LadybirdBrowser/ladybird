@@ -742,6 +742,13 @@ pub struct ElementStepHooks {
     /// See [`prepare_geometry_read`].
     pub prepare_geometry_read:
         unsafe extern "C" fn(element: RawNodeRef, read: GeometryRead, facts: &mut GeometryReadFacts),
+    /// See [`scroll_step`].
+    pub scroll_step: unsafe extern "C" fn(
+        element: RawNodeRef,
+        step: ScrollStep,
+        arguments: &ScrollStepArguments,
+        promise: *mut c_void,
+    ) -> bool,
     /// See [`html_serialization_step`].
     pub html_serialization_step:
         unsafe extern "C" fn(node: RawNodeRef, step: HtmlSerializationStep, string: &mut usize) -> bool,
@@ -4389,6 +4396,12 @@ pub enum GeometryRead {
     /// Finds the box whose committed rect answers getClientRects() for the element, or brings layout up to date for
     /// it, where the document has a navigable.
     ClientRects,
+    /// Brings the whole layout up to date, as scroll() reads it.
+    ElementScroll,
+    /// Brings the whole layout up to date, as setting scrollTop reads it.
+    ElementSetScrollTop,
+    /// Brings the whole layout up to date, as setting scrollLeft reads it.
+    ElementSetScrollLeft,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
@@ -4435,6 +4448,57 @@ pub(crate) fn prepare_geometry_read(
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.prepare_geometry_read)(element, read, &mut facts) };
     facts
+}
+
+/// What scrolling an element asks C++ to do or answer, see [`scroll_step`].
+/// https://drafts.csswg.org/cssom-view/#element-scrolling-members
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollStep {
+    /// Resolves the promise.
+    ResolvePromise,
+    /// Invokes scroll() on the window of the element's document with x and y as arguments, and resolves the promise,
+    /// if any, with the promise that returns.
+    ScrollWindow,
+    /// Performs a scroll of the element to the position, with the behavior, where its document has a navigable, and
+    /// resolves the promise, if any, with the promise that returns, or else resolves it.
+    ScrollElement,
+    /// Whether the element's own scroll offset is zero and, once style is up to date, its computed scroll snap
+    /// strictness is none.
+    IsUnscrolledAndDoesNotSnap,
+}
+
+/// The arguments of a [`ScrollStep`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScrollStepArguments {
+    /// For [`ScrollStep::ScrollWindow`], the arguments of scroll().
+    pub x: f64,
+    pub y: f64,
+    /// For [`ScrollStep::ScrollElement`], the position to scroll to, as raw CSS pixels.
+    pub position_x: i32,
+    pub position_y: i32,
+    /// For [`ScrollStep::ScrollElement`], the Bindings::ScrollBehavior of the scroll.
+    pub behavior: u8,
+    /// The displacement of a scrollBy() call that the scroll is, as raw CSS pixels, where it is one.
+    pub has_relative_displacement: bool,
+    pub relative_displacement_x: i32,
+    pub relative_displacement_y: i32,
+}
+
+/// Has C++ do `step` of scrolling `element`, with `promise`, a WebIDL::Promise, or null. Can allocate and run layout.
+/// Can run script where `promise` is not null: resolving it with the promise of the scroll reads the `then` of that
+/// promise. The events of a scroll fire later.
+#[inline]
+pub(crate) fn scroll_step(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    step: ScrollStep,
+    arguments: &ScrollStepArguments,
+    promise: *mut c_void,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element and a live promise or null.
+    unsafe { (hooks(main_thread).element_steps.scroll_step)(element, step, arguments, promise) }
 }
 
 /// What the HTML fragment serialization algorithm asks C++ about a node, see [`html_serialization_step`].

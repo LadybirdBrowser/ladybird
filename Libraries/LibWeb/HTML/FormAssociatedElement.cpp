@@ -787,7 +787,7 @@ void FormAssociatedTextControlElement::move_cursor_by_page(bool forward, Collaps
     // NB: Moving the cursor by a page scrolls the text control by the same page, so the cursor keeps its place in the
     //     view. Extending the selection by a page only reveals its end, as any selection change does.
     if (collapse == CollapseSelection::Yes)
-        element.set_scroll_top(DOM::RustFFI::rust_dom_element_layout_metric(&element, DOM::RustFFI::LayoutMetric::ScrollTop) + (forward ? distance : -distance));
+        DOM::RustFFI::rust_dom_element_set_scroll_position(&element, DOM::RustFFI::LayoutMetric::ScrollTop, DOM::RustFFI::rust_dom_element_layout_metric(&element, DOM::RustFFI::LayoutMetric::ScrollTop) + (forward ? distance : -distance));
 
     move_cursor_on_lines(forward ? Layout::RustFFI::FfiTextCaretMovement::NextPage : Layout::RustFFI::FfiTextCaretMovement::PreviousPage, collapse, distance);
 }

@@ -12,7 +12,7 @@
 //! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
 
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
-use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
+use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ScrollStep, ScrollStepArguments};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -500,6 +500,391 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
             .round()
             .to_int()
     })
+}
+
+/// https://drafts.csswg.org/cssom-view/#normalize-non-finite-values
+fn normalize_non_finite_values(value: f64) -> f64 {
+    // When asked to normalize non-finite values for a value x, if x is one of the three special floating point literal
+    // values (Infinity, -Infinity or NaN), then x must be changed to the value 0. [WEBIDL]
+    if value.is_finite() { value } else { 0.0 }
+}
+
+/// Resolves `promise`, a WebIDL::Promise, or null.
+fn resolve_promise(main_thread: &mut MainThread<'_>, element: NodeRef, promise: *mut core::ffi::c_void) {
+    if !promise.is_null() {
+        hooks::scroll_step(
+            main_thread,
+            element,
+            ScrollStep::ResolvePromise,
+            &ScrollStepArguments::default(),
+            promise,
+        );
+    }
+}
+
+/// The arguments of a scroll step for a scrollBy() call that is `relative_displacement`, if any.
+fn scroll_step_arguments(relative_displacement: Option<CssPixelPoint>) -> ScrollStepArguments {
+    let displacement = relative_displacement.unwrap_or_default();
+    ScrollStepArguments {
+        has_relative_displacement: relative_displacement.is_some(),
+        relative_displacement_x: displacement.x.raw_value(),
+        relative_displacement_y: displacement.y.raw_value(),
+        ..ScrollStepArguments::default()
+    }
+}
+
+/// Invokes scroll() on the window of the document of `element` with `x` and `y` as arguments, and resolves `promise`
+/// with the promise that returns.
+fn scroll_window(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    x: f64,
+    y: f64,
+    relative_displacement: Option<CssPixelPoint>,
+    promise: *mut core::ffi::c_void,
+) {
+    let arguments = ScrollStepArguments {
+        x,
+        y,
+        ..scroll_step_arguments(relative_displacement)
+    };
+    hooks::scroll_step(main_thread, element, ScrollStep::ScrollWindow, &arguments, promise);
+}
+
+/// The scroll offset of the scrolling box of `element` and its effective zoom, or none if the element does not have an
+/// associated box, or the box is not a scroll container.
+fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(CssPixelPoint, f64)> {
+    let host = host_of(main_thread, element)?;
+    let slot = layout_node(main_thread, host, element)?;
+    let (effective_zoom, has_committed_box) = host.read_rows(forced_read(), false, |rows| {
+        style_queries::is_scroll_container(rows, slot)
+            .then(|| (effective_zoom(rows, slot), rows.paintable_row_is_populated(slot)))
+    })?;
+    let scroll_offset = if has_committed_box {
+        host.ask(forced_read(), |state| state.arena_mut().row_scroll_offset(slot))
+    } else {
+        CssPixelPoint::default()
+    };
+    Some((scroll_offset, effective_zoom))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
+fn set_scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric, value: f64) {
+    let is_top = metric == LayoutMetric::ScrollTop;
+
+    // 1. Let y be the given value.
+    // 2. Normalize non-finite values for y.
+    let value = normalize_non_finite_values(value);
+
+    // 3. Let document be the element’s node document.
+    let document = element.document();
+
+    // 4. If document is not the active document, terminate these steps.
+    let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState);
+    if !facts.is_active {
+        return;
+    }
+
+    // 5. Let window be the value of document’s defaultView attribute.
+    // FIXME: The specification expects defaultView to be a Window object, but defaultView actually returns a
+    //        WindowProxy object.
+    // 6. If window is null, terminate these steps.
+    if document.window().is_none() {
+        return;
+    }
+
+    // 7. If the element is the root element and document is in quirks mode, terminate these steps.
+    let (is_root, is_body) = root_and_body(element);
+    let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
+    if is_root && in_quirks_mode {
+        return;
+    }
+
+    // NB: The other coordinate that scroll() on window is invoked with is scrollX or scrollY on window.
+    let scroll_window_to = |main_thread: &mut MainThread<'_>, facts: &GeometryReadFacts| {
+        let viewport = viewport_rect(facts);
+        let (x, y) = if is_top {
+            (viewport.x.to_double(), value)
+        } else {
+            (value, viewport.y.to_double())
+        };
+        scroll_window(main_thread, element, x, y, None, core::ptr::null_mut());
+    };
+
+    // 8. If the element is the root element invoke scroll() on window with scrollX on window as first argument and y
+    //    as second argument, and terminate these steps.
+    if is_root {
+        scroll_window_to(main_thread, &facts);
+        return;
+    }
+
+    // NOTE: Ensure that layout is up-to-date before looking at metrics or scrolling the page.
+    let read = if is_top {
+        GeometryRead::ElementSetScrollTop
+    } else {
+        GeometryRead::ElementSetScrollLeft
+    };
+    hooks::prepare_geometry_read(main_thread, element, read);
+
+    // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
+    //    scrollable, invoke scroll() on window with scrollX as first argument and y as second argument, and terminate
+    //    these steps.
+    if is_body && in_quirks_mode {
+        // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
+        //     viewport, so the scroll position of the window is read after it.
+        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable);
+        if !facts.is_potentially_scrollable {
+            scroll_window_to(main_thread, &facts);
+            return;
+        }
+    }
+
+    // 10. If the element does not have any associated box, the element has no associated scrolling box, or the element
+    //     has no overflow, terminate these steps.
+    // FIXME: or the element has no overflow.
+    let Some((mut scroll_offset, effective_zoom)) = scrolling_box_of(main_thread, element) else {
+        return;
+    };
+
+    // 11. Scroll the element to scrollLeft,y, with the scroll behavior being "auto".
+    // NB: The value is unscaled, as scrollTop answers it.
+    let scaled = CssPixels::nearest_value_for(value * effective_zoom);
+    if is_top {
+        scroll_offset.y = scaled;
+    } else {
+        scroll_offset.x = scaled;
+    }
+    let arguments = ScrollStepArguments {
+        position_x: scroll_offset.x.raw_value(),
+        position_y: scroll_offset.y.raw_value(),
+        behavior: SCROLL_BEHAVIOR_AUTO,
+        ..ScrollStepArguments::default()
+    };
+    hooks::scroll_step(
+        main_thread,
+        element,
+        ScrollStep::ScrollElement,
+        &arguments,
+        core::ptr::null_mut(),
+    );
+}
+
+/// The Bindings::ScrollBehavior "auto".
+const SCROLL_BEHAVIOR_AUTO: u8 = 0;
+
+/// The members of ScrollToOptions that scroll() and scrollBy() read.
+/// https://drafts.csswg.org/cssom-view/#dictdef-scrolltooptions
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScrollToOptions {
+    pub left: Option<f64>,
+    pub top: Option<f64>,
+    /// The Bindings::ScrollBehavior of the behavior member.
+    pub behavior: u8,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scroll
+fn scroll(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    options: ScrollToOptions,
+    promise: *mut core::ffi::c_void,
+    relative_displacement: Option<CssPixelPoint>,
+) {
+    // 1. If invoked with one argument, follow these substeps:
+    //     1. Let options be the argument.
+    //     2. Normalize non-finite values for left and top dictionary members of options, if present.
+    //     3. Let x be the value of the left dictionary member of options, if present, or the element’s current scroll
+    //        position on the x axis otherwise.
+    //     4. Let y be the value of the top dictionary member of options, if present, or the element’s current scroll
+    //        position on the y axis otherwise.
+    let x = options.left.map_or_else(
+        || scroll_position(main_thread, element, LayoutMetric::ScrollLeft),
+        normalize_non_finite_values,
+    );
+    let y = options.top.map_or_else(
+        || scroll_position(main_thread, element, LayoutMetric::ScrollTop),
+        normalize_non_finite_values,
+    );
+
+    // 3. Let document be the element’s node document.
+    let document = element.document();
+
+    // 4. If document is not the active document, return a resolved Promise and abort the remaining steps.
+    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+        resolve_promise(main_thread, element, promise);
+        return;
+    }
+
+    // 5. Let window be the value of document’s defaultView attribute.
+    // FIXME: The specification expects defaultView to be a Window object, but defaultView actually returns a
+    //        WindowProxy object.
+    // 6. If window is null, return a resolved Promise and abort the remaining steps.
+    if document.window().is_none() {
+        resolve_promise(main_thread, element, promise);
+        return;
+    }
+
+    // 7. If the element is the root element and document is in quirks mode, return a resolved Promise and abort the
+    //    remaining steps.
+    let (is_root, is_body) = root_and_body(element);
+    let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
+    if is_root && in_quirks_mode {
+        resolve_promise(main_thread, element, promise);
+        return;
+    }
+
+    // OPTIMIZATION: Scrolling an unscrolled element to (0, 0) is a no-op as long as the element is not eligible to be
+    //               the Document.scrollingElement.
+    if x == 0.0
+        && y == 0.0
+        && !is_body
+        && !is_root
+        && hooks::scroll_step(
+            main_thread,
+            element,
+            ScrollStep::IsUnscrolledAndDoesNotSnap,
+            &ScrollStepArguments::default(),
+            core::ptr::null_mut(),
+        )
+    {
+        resolve_promise(main_thread, element, promise);
+        return;
+    }
+
+    // NB: Ensure that layout is up-to-date before looking at metrics.
+    hooks::prepare_geometry_read(main_thread, element, GeometryRead::ElementScroll);
+
+    // 8. If the element is the root element, return the Promise returned by scroll() on window after the method is
+    //    invoked with scrollX on window as first argument and y as second argument, and abort the remaining steps.
+    // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
+    //    scrollable, return the Promise returned by scroll() on window after the method is invoked with options as the
+    //    only argument, and abort the remaining steps.
+    if is_root
+        || (is_body
+            && in_quirks_mode
+            && !hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable)
+                .is_potentially_scrollable)
+    {
+        scroll_window(main_thread, element, x, y, relative_displacement, promise);
+        return;
+    }
+
+    // 10. If the element does not have any associated box, the element has no associated scrolling box, or the element
+    //     has no overflow, return a resolved Promise and abort the remaining steps.
+    // FIXME: or the element has no overflow
+    let Some((_, zoom)) = scrolling_box_of(main_thread, element) else {
+        resolve_promise(main_thread, element, promise);
+        return;
+    };
+
+    // 11. Scroll the element to x,y, with the scroll behavior being the value of the behavior dictionary member of
+    //     options. Let scrollPromise be the Promise returned from this step.
+    // NB: The position is unscaled, as scrollLeft and scrollTop answer it.
+    let relative_displacement = relative_displacement.map(|displacement| {
+        if zoom == 1.0 {
+            return displacement;
+        }
+        CssPixelPoint::new(
+            CssPixels::nearest_value_for(displacement.x.to_double() * zoom),
+            CssPixels::nearest_value_for(displacement.y.to_double() * zoom),
+        )
+    });
+    let arguments = ScrollStepArguments {
+        position_x: CssPixels::nearest_value_for(x * zoom).raw_value(),
+        position_y: CssPixels::nearest_value_for(y * zoom).raw_value(),
+        behavior: options.behavior,
+        ..scroll_step_arguments(relative_displacement)
+    };
+    hooks::scroll_step(main_thread, element, ScrollStep::ScrollElement, &arguments, promise);
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
+fn scroll_by(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    options: ScrollToOptions,
+    promise: *mut core::ffi::c_void,
+) {
+    // 1. If invoked with one argument, follow these substeps:
+    //    1. Let options be the argument.
+    //    2. Normalize non-finite values for left and top dictionary members of options, if present.
+    let left = options.left.map_or(0.0, normalize_non_finite_values);
+    let top = options.top.map_or(0.0, normalize_non_finite_values);
+
+    // 3. Add the value of scrollLeft to the left dictionary member.
+    let scroll_left = scroll_position(main_thread, element, LayoutMetric::ScrollLeft) + left;
+
+    // 4. Add the value of scrollTop to the top dictionary member.
+    let scroll_top = scroll_position(main_thread, element, LayoutMetric::ScrollTop) + top;
+
+    // 5. Return the Promise returned by scroll() after the method is invoked with options as the only argument.
+    let relative_displacement =
+        CssPixelPoint::new(CssPixels::nearest_value_for(left), CssPixels::nearest_value_for(top));
+    let options = ScrollToOptions {
+        left: Some(scroll_left),
+        top: Some(scroll_top),
+        ..options
+    };
+    scroll(main_thread, element, options, promise, Some(relative_displacement));
+}
+
+/// Which of the scrolling methods of an element [`element_scroll`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElementScroll {
+    Scroll,
+    ScrollBy,
+}
+
+/// Runs scroll() or scrollBy() on `element` with `options`, and resolves `promise`, a WebIDL::Promise, or null, as the
+/// method's promise.
+/// https://drafts.csswg.org/cssom-view/#dom-element-scroll
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
+///
+/// # Safety
+///
+/// The element must be live, the promise live or null, and the call must be made on the main thread.
+pub unsafe fn element_scroll(
+    element: &NodeCell,
+    method: ElementScroll,
+    options: ScrollToOptions,
+    promise: *mut core::ffi::c_void,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    match method {
+        ElementScroll::Scroll => scroll(&mut main_thread, element, options, promise, None),
+        ElementScroll::ScrollBy => scroll_by(&mut main_thread, element, options, promise),
+    }
+}
+
+/// Sets scrollTop or scrollLeft, as `metric` names, of `element` to `value`.
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
+    assert!(matches!(metric, LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft));
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    set_scroll_position(&mut main_thread, element, metric, value);
+}
+
+/// Sets scrollTop or scrollLeft, as `metric` names, of `element` to `value`, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { element_set_scroll_position(element, metric, value) }
 }
 
 /// The member `metric` of `element`, an HTML element for the members of HTMLElement.

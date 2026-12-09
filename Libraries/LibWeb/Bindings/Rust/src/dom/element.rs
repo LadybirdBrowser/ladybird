@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
-use libweb_rust::dom::cssom_view::LayoutMetric;
+use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 
 use super::document::CppDocument;
 use super::document_or_shadow_root::{NodeCollection, node_collection};
@@ -594,7 +594,6 @@ enum ElementMetric {
 
 unsafe extern "C" {
     fn web_dom_element_metric(element: *mut c_void, metric: ElementMetric) -> f64;
-    fn web_dom_element_set_scroll_position(element: *mut c_void, is_left: bool, value: f64);
 }
 
 /// The metric of the element.
@@ -618,9 +617,9 @@ pub(crate) fn long_layout_metric(this: &DomNode, metric: LayoutMetric) -> WebIdl
     Ok(layout_metric(this, metric) as i32)
 }
 
-fn set_scroll_position(this: &DomNode, is_left: bool, value: f64) -> WebIdlResult<()> {
+fn set_scroll_position(this: &DomNode, metric: LayoutMetric, value: f64) -> WebIdlResult<()> {
     // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe { web_dom_element_set_scroll_position(NonNull::from(this.cell()).cast().as_ptr(), is_left, value) };
+    unsafe { libweb_rust::dom::cssom_view::element_set_scroll_position(this.cell(), metric, value) };
     Ok(())
 }
 
@@ -631,7 +630,7 @@ pub(crate) fn scroll_top(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f6
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 pub(crate) fn set_scroll_top(this: &DomNode, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
-    set_scroll_position(this, false, value)
+    set_scroll_position(this, LayoutMetric::ScrollTop, value)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
@@ -641,7 +640,7 @@ pub(crate) fn scroll_left(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 pub(crate) fn set_scroll_left(this: &DomNode, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
-    set_scroll_position(this, true, value)
+    set_scroll_position(this, LayoutMetric::ScrollLeft, value)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollwidth
@@ -715,14 +714,6 @@ enum PointerCapture {
     Has = 2,
 }
 
-/// The scrolling methods of an element that web_dom_element_scroll() and web_dom_element_scroll_to_coordinates() run.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum ElementScroll {
-    Scroll = 0,
-    ScrollBy = 1,
-}
-
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
     fn web_dom_element_matches(
@@ -746,23 +737,6 @@ unsafe extern "C" {
         result: *mut *mut c_void,
     ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
-    fn web_dom_element_scroll(
-        element: *mut c_void,
-        kind: ElementScroll,
-        behavior: u8,
-        has_left: bool,
-        left: f64,
-        has_top: bool,
-        top: f64,
-        promise: *mut c_void,
-    );
-    fn web_dom_element_scroll_to_coordinates(
-        element: *mut c_void,
-        kind: ElementScroll,
-        x: f64,
-        y: f64,
-        promise: *mut c_void,
-    );
     fn web_dom_element_scroll_into_view(
         element: *mut c_void,
         behavior: u8,
@@ -1013,24 +987,30 @@ pub(crate) fn check_visibility(
 }
 
 fn scroll_with_options(this: &DomNode, kind: ElementScroll, options: &ScrollToOptions, promise: WebIdlPromise) {
-    // SAFETY: The node is a live element, and the promise is live.
-    unsafe {
-        web_dom_element_scroll(
-            this.as_ptr(),
-            kind,
-            options.parent.behavior as u8,
-            options.left.is_some(),
-            options.left.unwrap_or_default(),
-            options.top.is_some(),
-            options.top.unwrap_or_default(),
-            promise.as_ptr().cast(),
-        );
-    }
+    let options = libweb_rust::dom::cssom_view::ScrollToOptions {
+        left: options.left,
+        top: options.top,
+        behavior: options.parent.behavior as u8,
+    };
+    // SAFETY: The node is a live element, the promise is live, and the bindings run on the main thread.
+    unsafe { element_scroll(this.cell(), kind, options, promise.as_ptr().cast()) };
 }
 
 fn scroll_with_coordinates(this: &DomNode, kind: ElementScroll, x: f64, y: f64, promise: WebIdlPromise) {
-    // SAFETY: The node is a live element, and the promise is live.
-    unsafe { web_dom_element_scroll_to_coordinates(this.as_ptr(), kind, x, y, promise.as_ptr().cast()) };
+    // 2. If invoked with two arguments, follow these substeps:
+    //     1. Let options be null converted to a ScrollToOptions dictionary. [WEBIDL]
+    //     2. Let x and y be the arguments, respectively.
+    //     3. Normalize non-finite values for x and y.
+    //     4. Let the left dictionary member of options have the value x.
+    //     5. Let the top dictionary member of options have the value y.
+    // NB: scroll() and scrollBy() with options normalize the values.
+    let options = libweb_rust::dom::cssom_view::ScrollToOptions {
+        left: Some(x),
+        top: Some(y),
+        behavior: ScrollBehavior::Auto as u8,
+    };
+    // SAFETY: The node is a live element, the promise is live, and the bindings run on the main thread.
+    unsafe { element_scroll(this.cell(), kind, options, promise.as_ptr().cast()) };
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview
