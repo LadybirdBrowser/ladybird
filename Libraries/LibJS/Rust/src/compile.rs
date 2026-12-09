@@ -370,49 +370,6 @@ impl CompiledProgram {
     }
 }
 
-/// Returns the name of the binding that holds the value of `export default <expression>`, if the module has one.
-pub(crate) fn module_default_export_binding_name(scope: &ast::Scope) -> Option<Utf16String> {
-    for child in &scope.children {
-        let StatementKind::Export(export_data) = child.kind() else {
-            continue;
-        };
-        if !export_data.is_default_export {
-            continue;
-        }
-        let entries = export_data.entries();
-        if entries.len() != 1 {
-            continue;
-        }
-
-        // If the default export is not a declaration (function/class/etc.),
-        // its binding name is the local_or_import_name.
-        let is_declaration = export_data.statement.as_ref().is_some_and(|statement| {
-            matches!(
-                statement.kind(),
-                StatementKind::FunctionDeclaration(_) | StatementKind::ClassDeclaration(_)
-            )
-        });
-        if is_declaration {
-            continue;
-        }
-
-        let entry = &entries[0];
-        let is_specific_import_export = scope.children.iter().any(|child| {
-            let StatementKind::Import(import_data) = child.kind() else {
-                return false;
-            };
-            import_data.entries().iter().any(|import_entry| {
-                entry.local_or_import_name.as_ref() == Some(&import_entry.local_name)
-                    && import_entry.import_name.is_some()
-            })
-        });
-        if !is_specific_import_export {
-            return entry.local_or_import_name.clone();
-        }
-    }
-    None
-}
-
 // 8.2.8 Static Semantics: VarDeclaredNames, https://tc39.es/ecma262/#sec-static-semantics-vardeclarednames
 /// Collects the VarDeclaredNames of a ModuleItem.
 pub(crate) fn collect_module_var_names(statement: &ast::Statement, f: &mut dyn FnMut(Utf16View<'_>)) {
@@ -636,7 +593,6 @@ pub struct ModuleLexicalBinding {
 pub struct ModuleDeclarations {
     pub has_top_level_await: bool,
     pub import_entries: Vec<ModuleImportEntry>,
-    pub default_export_binding_name: Option<Utf16String>,
     pub local_export_entries: Vec<ModuleExportEntry>,
     pub indirect_export_entries: Vec<ModuleExportEntry>,
     pub star_export_entries: Vec<ModuleExportEntry>,
@@ -694,7 +650,6 @@ fn collect_module_declarations(
     let mut declarations = ModuleDeclarations {
         has_top_level_await: tree.has_top_level_await(),
         import_entries: Vec::new(),
-        default_export_binding_name: module_default_export_binding_name(scope),
         local_export_entries: Vec::new(),
         indirect_export_entries: Vec::new(),
         star_export_entries: Vec::new(),
@@ -792,6 +747,14 @@ fn collect_module_declarations(
             other => (other, false),
         };
         match declaration {
+            // An export default AssignmentExpression binds its value to "*default*".
+            StatementKind::Expression(_) if is_exported => {
+                declarations.lexical_bindings.push(ModuleLexicalBinding {
+                    name: Utf16String::from_utf16(utf16!("*default*")),
+                    is_constant: false,
+                    function_index: None,
+                });
+            }
             StatementKind::FunctionDeclaration(function_declaration) => {
                 let is_anonymous_default_export =
                     is_exported && function_declaration.name.is_some_and(|name| name.text() == "*default*");
@@ -849,13 +812,12 @@ fn collect_module_declarations(
         }
     }
 
-    // InitializeEnvironment creates the var bindings first, followed by lexical declarations and the default export.
+    // InitializeEnvironment creates the var bindings first, followed by lexical declarations.
     let fly_string = |name: &Utf16String| Utf16View::of_string(name).to_utf16_fly_string();
     let binding_names = declarations
         .var_names
         .iter()
         .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
-        .chain(declarations.default_export_binding_name.iter())
         .map(fly_string)
         .collect();
     let import_names = declarations
