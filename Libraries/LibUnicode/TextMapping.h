@@ -25,6 +25,17 @@ struct UnicodeTextMappingOutput {
     void (*append_edit)(void*, size_t source_start, size_t source_length, size_t destination_start, size_t destination_length);
 };
 
+// The time around a point in time in which a time zone keeps one UTC offset. Times are in milliseconds since the epoch.
+struct UnicodeTimeZoneOffsetPeriod {
+    // The transition that starts the period, or the lowest i64 if there is none.
+    i64 start_milliseconds;
+    // The transition that ends the period and is not part of it, or the highest i64 if there is none.
+    i64 end_milliseconds;
+    i64 offset_nanoseconds;
+    // The UTC offset before the transition that starts the period, or that of the period if there is none.
+    i64 previous_offset_nanoseconds;
+};
+
 extern "C" {
 void unicode_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, UnicodeTextMappingOutput);
 void unicode_apply_fullwidth_mapping(u16 const* text, size_t length, UnicodeTextMappingOutput);
@@ -38,6 +49,7 @@ bool unicode_resolve_primary_time_zone(u16 const* time_zone, size_t length, Unic
 bool unicode_time_zone_offset(u16 const* time_zone, size_t length, i64 seconds, u32 nanoseconds, bool is_local, i64* offset_nanoseconds, bool* in_dst);
 size_t unicode_disambiguated_time_zone_offsets(u16 const* time_zone, size_t length, i64 seconds, u32 nanoseconds, i64* offset_nanoseconds, bool* in_dst, size_t capacity);
 bool unicode_time_zone_transition(u16 const* time_zone, size_t length, i64 seconds, u32 nanoseconds, u8 direction, bool include_given_time, u8 transition_rule, i64* transition_milliseconds);
+bool unicode_time_zone_offset_period(u16 const* time_zone, size_t length, i64 seconds, u32 nanoseconds, UnicodeTimeZoneOffsetPeriod*);
 bool unicode_time_zone_display_name(u8 const* locale, size_t locale_length, u8 const* time_zone, size_t time_zone_length, bool in_dst, double time, UnicodeTextMappingOutput);
 void unicode_default_locale(UnicodeTextMappingOutput);
 size_t unicode_quotation_mark(u16 const* language, size_t length, bool open, bool alternate, u16 const** result);

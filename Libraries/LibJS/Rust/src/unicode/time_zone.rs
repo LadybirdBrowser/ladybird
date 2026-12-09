@@ -55,6 +55,13 @@ unsafe extern "C" {
         transition_rule: u8,
         transition_milliseconds: *mut i64,
     ) -> bool;
+    fn unicode_time_zone_offset_period(
+        time_zone: *const u16,
+        length: usize,
+        seconds: i64,
+        nanoseconds: u32,
+        period: *mut TimeZoneOffsetPeriod,
+    ) -> bool;
 }
 
 /// AK::UnixDateTime, as the whole seconds since the epoch and the nanoseconds within that second, the way the C
@@ -131,6 +138,20 @@ pub struct TimeZoneTransitionOptions {
     pub direction: TransitionDirection,
     pub include_given_time: IncludeGivenTime,
     pub transition_rule: TransitionRule,
+}
+
+/// UnicodeTimeZoneOffsetPeriod: the time around a point in time in which a time zone keeps one UTC offset. Times are in
+/// milliseconds since the epoch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct TimeZoneOffsetPeriod {
+    /// The transition that starts the period, or the lowest i64 if there is none.
+    pub start_milliseconds: i64,
+    /// The transition that ends the period and is not part of it, or the highest i64 if there is none.
+    pub end_milliseconds: i64,
+    pub offset_nanoseconds: i64,
+    /// The UTC offset before the transition that starts the period, or that of the period if there is none.
+    pub previous_offset_nanoseconds: i64,
 }
 
 fn code_units_of(time_zone: Utf16View<'_>) -> Vec<u16> {
@@ -264,4 +285,22 @@ pub fn get_time_zone_transition(
         )
     };
     found.then_some(transition_milliseconds)
+}
+
+/// The period around the UTC time `time` in which `time_zone` keeps one UTC offset. Returns None if LibUnicode does not
+/// know the time zone.
+pub fn time_zone_offset_period(time_zone: Utf16View<'_>, time: UnixDateTime) -> Option<TimeZoneOffsetPeriod> {
+    let time_zone = code_units_of(time_zone);
+    let mut period = TimeZoneOffsetPeriod::default();
+    // SAFETY: The time zone buffer is valid for its length, and the period is written into a local.
+    let found = unsafe {
+        unicode_time_zone_offset_period(
+            time_zone.as_ptr(),
+            time_zone.len(),
+            time.seconds,
+            time.nanoseconds,
+            &raw mut period,
+        )
+    };
+    found.then_some(period)
 }

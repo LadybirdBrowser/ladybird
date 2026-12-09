@@ -139,3 +139,97 @@ test("local time in a gap or overlap in 2500", () => {
         setTimeZone(originalTimeZone);
     }
 });
+
+test("local time on both sides of a time zone transition", () => {
+    const originalTimeZone = setTimeZone("America/New_York");
+    try {
+        // Daylight saving time starts at 07:00 UTC on March 8, 2026 and ends at 06:00 UTC on November 1, 2026.
+        const start = Date.UTC(2026, 2, 8, 7);
+        const end = Date.UTC(2026, 10, 1, 6);
+        const expectations = [
+            [start - 1, 300, 1],
+            [start, 240, 3],
+            [end - 1, 240, 1],
+            [end, 300, 1],
+        ];
+
+        // In time order, and then in the opposite order.
+        for (const [time, timezoneOffset, hours] of [...expectations, ...expectations.toReversed()]) {
+            expect(new Date(time).getTimezoneOffset()).toBe(timezoneOffset);
+            expect(new Date(time).getHours()).toBe(hours);
+        }
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});
+
+test("UTC time of a local time on both sides of a time zone transition", () => {
+    const originalTimeZone = setTimeZone("America/New_York");
+    try {
+        // The clocks go from 02:00 to 03:00 on March 8, 2026 and from 02:00 back to 01:00 on November 1, 2026.
+        const expectations = [
+            [[2026, 2, 8, 1, 59, 59, 999], Date.UTC(2026, 2, 8, 6, 59, 59, 999)],
+            [[2026, 2, 8, 2, 0], Date.UTC(2026, 2, 8, 7, 0)],
+            [[2026, 2, 8, 2, 59, 59, 999], Date.UTC(2026, 2, 8, 7, 59, 59, 999)],
+            [[2026, 2, 8, 3, 0], Date.UTC(2026, 2, 8, 7, 0)],
+            [[2026, 10, 1, 0, 59, 59, 999], Date.UTC(2026, 10, 1, 4, 59, 59, 999)],
+            [[2026, 10, 1, 1, 0], Date.UTC(2026, 10, 1, 5, 0)],
+            [[2026, 10, 1, 1, 59, 59, 999], Date.UTC(2026, 10, 1, 5, 59, 59, 999)],
+            [[2026, 10, 1, 2, 0], Date.UTC(2026, 10, 1, 7, 0)],
+        ];
+
+        // In time order, and then in the opposite order.
+        for (const [fields, time] of [...expectations, ...expectations.toReversed()]) {
+            expect(new Date(...fields).getTime()).toBe(time);
+        }
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});
+
+test("local time across a day that the time zone skips", () => {
+    const originalTimeZone = setTimeZone("Pacific/Apia");
+    try {
+        // Samoa went from UTC-10 to UTC+14 at 10:00 UTC on December 30, 2011, which skips that day.
+        const transition = Date.UTC(2011, 11, 30, 10);
+        expect(new Date(transition - 1).getDate()).toBe(29);
+        expect(new Date(transition).getDate()).toBe(31);
+        expect(new Date(2011, 11, 29, 23, 59, 59, 999).getTime()).toBe(transition - 1);
+        expect(new Date(2011, 11, 30, 12).getTime()).toBe(Date.UTC(2011, 11, 30, 22));
+        expect(new Date(2011, 11, 31).getTime()).toBe(transition);
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});
+
+test("local time in many years, in both directions", () => {
+    const originalTimeZone = setTimeZone("America/New_York");
+    try {
+        // More years than the number of UTC offset periods that the runtime remembers, each one two times.
+        for (let pass = 0; pass < 2; ++pass) {
+            for (let year = 1980; year < 2280; ++year) {
+                expect(new Date(Date.UTC(year, 0, 15, 12)).getHours()).toBe(7);
+                expect(new Date(Date.UTC(year, 6, 15, 12)).getHours()).toBe(8);
+                expect(new Date(year, 0, 15, 7).getTime()).toBe(Date.UTC(year, 0, 15, 12));
+                expect(new Date(year, 6, 15, 8).getTime()).toBe(Date.UTC(year, 6, 15, 12));
+            }
+        }
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});
+
+test("a time zone change replaces the remembered UTC offsets", () => {
+    const originalTimeZone = setTimeZone("America/New_York");
+    try {
+        const date = new Date(Date.UTC(2026, 6, 1, 12));
+        expect(date.getHours()).toBe(8);
+        expect(new Date(2026, 6, 1, 8).getTime()).toBe(date.getTime());
+
+        setTimeZone("Asia/Tokyo");
+        expect(date.getHours()).toBe(21);
+        expect(new Date(2026, 6, 1, 21).getTime()).toBe(date.getTime());
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});

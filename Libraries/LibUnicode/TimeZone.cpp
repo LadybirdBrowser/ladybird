@@ -400,3 +400,39 @@ extern "C" bool unicode_time_zone_transition(u16 const* time_zone, size_t length
     *transition_milliseconds = transition->transition.to_milliseconds();
     return true;
 }
+
+extern "C" bool unicode_time_zone_offset_period(u16 const* time_zone, size_t length, i64 seconds, u32 nanoseconds, UnicodeTimeZoneOffsetPeriod* period)
+{
+    auto time_zone_data = Unicode::TimeZoneData::for_time_zone(Utf16View { reinterpret_cast<char16_t const*>(time_zone), length });
+    if (!time_zone_data.has_value())
+        return false;
+
+    auto& basic_time_zone = as<icu::BasicTimeZone>(time_zone_data->time_zone());
+    auto icu_time = Unicode::to_icu_time(unix_date_time_from_parts(seconds, nanoseconds));
+
+    UErrorCode status = U_ZERO_ERROR;
+    i32 raw_offset = 0;
+    i32 dst_offset = 0;
+    basic_time_zone.getOffset(icu_time, false, raw_offset, dst_offset, status);
+    if (Unicode::icu_failure(status))
+        return false;
+
+    auto offset = AK::Duration::from_milliseconds(raw_offset + dst_offset);
+    *period = {
+        .start_milliseconds = NumericLimits<i64>::min(),
+        .end_milliseconds = NumericLimits<i64>::max(),
+        .offset_nanoseconds = offset.to_nanoseconds(),
+        .previous_offset_nanoseconds = offset.to_nanoseconds(),
+    };
+
+    icu::TimeZoneTransition transition;
+    if (basic_time_zone.getPreviousTransition(icu_time, true, transition)) {
+        auto const& previous_rule = *transition.getFrom();
+        period->start_milliseconds = static_cast<i64>(transition.getTime());
+        period->previous_offset_nanoseconds = AK::Duration::from_milliseconds(previous_rule.getRawOffset() + previous_rule.getDSTSavings()).to_nanoseconds();
+    }
+    if (basic_time_zone.getNextTransition(icu_time, false, transition))
+        period->end_milliseconds = static_cast<i64>(transition.getTime());
+
+    return true;
+}
