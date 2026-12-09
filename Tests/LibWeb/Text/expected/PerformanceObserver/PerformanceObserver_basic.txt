@@ -1,6 +1,5 @@
 TypeError: Must specify one of entryTypes or type
-TypeError: Cannot specify type or buffered if entryTypes is specified
-TypeError: Cannot specify type or buffered if entryTypes is specified
+TypeError: Cannot specify type if entryTypes is specified
 InvalidModificationError: Cannot change a PerformanceObserver from observing multiple types to observing a single type
 observer === globalObserver: true
 list instanceof PerformanceObserverEntryList: true
