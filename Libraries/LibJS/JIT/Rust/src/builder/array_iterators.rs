@@ -53,9 +53,6 @@ impl<'a> GraphBuilder<'a, '_> {
     /// one again then.
     pub(super) fn try_build_get_iterator(
         &mut self,
-        dst_iterator_object: Operand,
-        dst_iterator_next: Operand,
-        dst_iterator_done: Operand,
         iterable: Operand,
         hint: u8,
         fast_array_mode_allowed: bool,
@@ -99,10 +96,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let array = self.emit(Op::OpenArrayIteration, &[iterable], Some(Repr::Tagged));
         let array = self.branch_if_empty(&mut slow_paths, array);
         let outputs = self.join_paths(slow_paths, &[first_index, array, not_done], |_, _| {});
-        self.write(dst_iterator_object, outputs[0])?;
-        self.write(dst_iterator_next, outputs[1])?;
-        self.write(dst_iterator_done, outputs[2])?;
-        Ok(Some(Flow::Continue))
+        self.write_joined_outputs(outputs).map(Some)
     }
 
     /// Builds `IteratorNextUnpack` (`Handling::Expanded`) for arrays with
@@ -119,13 +113,12 @@ impl<'a> GraphBuilder<'a, '_> {
     /// iterators whose next method is the builtin one hold the array and the
     /// index, if the realm's array iterators had that method when the
     /// snapshot was taken.
-    pub(super) fn try_build_iterator_next_unpack(
+    pub(super) fn build_iterator_next_unpack(
         &mut self,
-        dst_value: Operand,
         iterator_object: Operand,
         iterator_next: Operand,
         iterator_done: Operand,
-    ) -> Result<Option<Flow>, CompileFailure> {
+    ) -> Result<Flow, CompileFailure> {
         let iterator = self.read(iterator_object)?;
         let next = self.read(iterator_next)?;
         let iterator_is_done = self.read(iterator_done)?;
@@ -171,8 +164,7 @@ impl<'a> GraphBuilder<'a, '_> {
         //     path.
         let Some(builtin_next) = self.array_iterator_next() else {
             let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
-            self.write_iterator_next_unpack_outputs(outputs, dst_value, iterator_object, iterator_done)?;
-            return Ok(Some(Flow::Continue));
+            return self.write_joined_outputs(outputs);
         };
         let started = self.start_next_case(&mut slow_paths);
         debug_assert!(started, "values other than indices go on to the next case");
@@ -215,8 +207,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
         self.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
         let outputs = self.join_paths(slow_paths, &[element, iterator, iterator_is_done], |_, _| {});
-        self.write_iterator_next_unpack_outputs(outputs, dst_value, iterator_object, iterator_done)?;
-        Ok(Some(Flow::Continue))
+        self.write_joined_outputs(outputs)
     }
 
     /// The element of `array` at `index`, which is below its length: holes
@@ -235,20 +226,5 @@ impl<'a> GraphBuilder<'a, '_> {
         let index = self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, capacity], true);
         let element = self.load_element(kind, array, index);
         self.branch_if_empty(slow_paths, element)
-    }
-
-    /// Writes the outputs of `IteratorNextUnpack`, in the order of the
-    /// outputs of its slow path.
-    fn write_iterator_next_unpack_outputs(
-        &mut self,
-        outputs: &[NodeId],
-        dst_value: Operand,
-        iterator_object: Operand,
-        iterator_done: Operand,
-    ) -> Result<(), CompileFailure> {
-        self.write(dst_value, outputs[0])?;
-        self.write(iterator_object, outputs[1])?;
-        self.write(iterator_done, outputs[2])?;
-        Ok(())
     }
 }
