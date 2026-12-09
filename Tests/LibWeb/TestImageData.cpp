@@ -8,7 +8,6 @@
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Testing.h>
-#include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -40,21 +39,30 @@ TEST_CASE(construct_views_the_pixels_of_its_data)
 {
     auto& settings_object = Web::Bindings::create_a_window_for_testing().relevant_settings_object();
 
-    auto wrapper = evaluate_script_for_testing(settings_object, R"~~~(
-        var data = new Uint8ClampedArray(8);
-        new ImageData(data, 2, 1);
+    auto result = evaluate_script_for_testing(settings_object, R"~~~(
+        const data = new Uint8ClampedArray(8);
+        const image = new ImageData(data, 2, 1);
+        data[0] = 7;
+        data[7] = 9;
+        const context = new OffscreenCanvas(2, 1).getContext("2d");
+        let threw_before_detaching = false;
+        try {
+            context.putImageData(image, 0, 0);
+        } catch {
+            threw_before_detaching = true;
+        }
+        const views_the_data = image.width === 2 && image.height === 1 && image.data === data && image.data[0] === 7 && image.data[7] === 9;
+        data.buffer.transfer();
+        // The pixels of an ImageData whose buffer is detached cannot be read.
+        let error_name = "";
+        try {
+            context.putImageData(image, 0, 0);
+        } catch (error) {
+            error_name = error.name;
+        }
+        views_the_data && !threw_before_detaching && error_name === "InvalidStateError";
     )~~~"_utf16);
 
-    EXPECT(wrapper.rust_interface_cell);
-    auto* image_data = static_cast<Web::HTML::ImageData*>(wrapper.rust_interface_cell.ptr());
-    EXPECT_EQ(image_data->width(), 2u);
-    EXPECT_EQ(image_data->height(), 1u);
-    EXPECT(image_data->pixels());
-    (void)evaluate_script_for_testing(settings_object, "data[0] = 7; data[7] = 9;"_utf16);
-    EXPECT_EQ(image_data->pixels()[0], 7);
-    EXPECT_EQ(image_data->pixels()[7], 9);
-
-    (void)evaluate_script_for_testing(settings_object, "data.buffer.transfer();"_utf16);
-    EXPECT(image_data->is_detached());
-    EXPECT_EQ(image_data->pixels(), nullptr);
+    EXPECT(result.type == Web::Bindings::ScriptResultForTesting::Type::Boolean);
+    EXPECT(result.boolean);
 }
