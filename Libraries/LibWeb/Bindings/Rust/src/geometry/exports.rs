@@ -10,14 +10,13 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{MarkedVec, Vm};
+use libjs_rust::api::Vm;
 
 use super::dom_matrix::DOMMatrix;
 use super::dom_matrix_read_only::DOMMatrixReadOnly;
 use super::dom_point::DOMPoint;
 use super::dom_point_read_only::DOMPointReadOnly;
 use super::dom_rect::DOMRect;
-use super::dom_rect_list::DOMRectList;
 use super::dom_rect_read_only::DOMRectReadOnly;
 use super::matrix::{ColumnMajor, Matrix4};
 use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
@@ -52,19 +51,6 @@ pub extern "C" fn web_dom_rect_read_only_create(x: f64, y: f64, width: f64, heig
 pub extern "C" fn web_dom_rect_create(x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
     let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMRect::new(x, y, width, height)))
-}
-
-/// A new DOMRectList of new DOMRects, whose x, y, width and height are the groups of four values of `rects`.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_rect_list_create(rects: ak::Span<'_, [f64; 4]>) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // NB: Creating a rectangle can collect, so the rectangles created before it are kept in a MarkedVec until the
-    //     list holds them.
-    let created = MarkedVec::with_capacity(vm, rects.as_slice().len());
-    for &[x, y, width, height] in rects.as_slice() {
-        created.push(allocate(vm, |_| DOMRect::new(x, y, width, height)));
-    }
-    cell_into_abi(allocate(vm, |defer_gc| DOMRectList::new(defer_gc, &created.values())))
 }
 
 /// A new DOMMatrix whose elements m11, m12, m13, m14, m21, ..., m44 are the values, in that order.

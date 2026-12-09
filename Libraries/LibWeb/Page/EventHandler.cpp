@@ -4362,9 +4362,7 @@ void EventHandler::run_activation_behavior(DOM::Node const& node, unsigned butto
 
 static bool range_contains_viewport_position(DOM::Range& range, CSSPixelPoint viewport_position)
 {
-    return any_of(range.client_rects(), [&](auto const& rect) {
-        return rect.contains(viewport_position.to_type<double>());
-    });
+    return DOM::RustFFI::rust_dom_range_client_rects_contain_point(&range, viewport_position.x().to_double(), viewport_position.y().to_double());
 }
 
 static bool node_or_ancestor_listens_for_contextmenu(DOM::Node const& node)

@@ -15,10 +15,16 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ScrollStep, ScrollStepArguments};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::layout::FfiCssPixelRect;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::layout::script_entries::{TextRange, text_range_rects};
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
+use crate::painting::paintable_data::{
+    SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
+};
 use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping, resolved_viewport_mapping};
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
@@ -1090,4 +1096,296 @@ pub(crate) fn bounding_client_rect_contains(
     let (left, top) = (rect.x.to_double(), rect.y.to_double());
     let (right, bottom) = (left + rect.width.to_double(), top + rect.height.to_double());
     x >= left && x < right && y >= top && y < bottom
+}
+
+/// A rectangle that getClientRects() of a range answers, in the coordinates of the viewport.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClientRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl ClientRect {
+    fn of(rect: CssPixelRect) -> Self {
+        Self {
+            x: rect.x.to_double(),
+            y: rect.y.to_double(),
+            width: rect.width.to_double(),
+            height: rect.height.to_double(),
+        }
+    }
+
+    /// The rect as single-precision floats hold it.
+    fn rounded_to_float(self) -> Self {
+        let round = |value: f64| f64::from(value as f32);
+        Self {
+            x: round(self.x),
+            y: round(self.y),
+            width: round(self.width),
+            height: round(self.height),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self.width <= 0.0 || self.height <= 0.0
+    }
+
+    /// The smallest rect that contains this rect and `other`, or the one of them that is not empty.
+    fn united(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let left = self.x.min(other.x);
+        let top = self.y.min(other.y);
+        let right = (self.x + self.width).max(other.x + other.width);
+        let bottom = (self.y + self.height).max(other.y + other.height);
+        Self {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        }
+    }
+}
+
+/// The node after `node` and its descendants in tree order.
+fn next_after_subtree(node: NodeRef) -> Option<NodeRef> {
+    core::iter::successors(Some(node), |node| node.parent()).find_map(|node| node.next_sibling())
+}
+
+/// The node after `node` in tree order.
+fn next_in_pre_order(node: NodeRef) -> Option<NodeRef> {
+    node.first_child().or_else(|| next_after_subtree(node))
+}
+
+/// The child of `node` at `index`, if it has one.
+fn child_at_index(node: NodeRef, index: u32) -> Option<NodeRef> {
+    core::iter::successors(node.first_child(), |child| child.next_sibling()).nth(index as usize)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
+fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Vec<ClientRect> {
+    let start_container = NodeRef::from(range_boundary_points(main_thread, range).0.0);
+
+    // 1. return an empty DOMRectList object if the range is not in the document
+    let facts = hooks::prepare_geometry_read(main_thread, start_container, GeometryRead::RangeClientRects);
+    if !facts.has_navigable {
+        return Vec::new();
+    }
+    let ((start_container, start_offset), (end_container, end_offset)) = range_boundary_points(main_thread, range);
+    let (start_container, end_container) = (NodeRef::from(start_container), NodeRef::from(end_container));
+    let mut rects = Vec::new();
+    let mut viewport_mapping = None;
+
+    // 2. Iterate the node included in Range
+    let start_node = if start_container.class_id().is_a(NodeClassId::Text) {
+        Some(start_container)
+    } else if let Some(start_child) = child_at_index(start_container, start_offset) {
+        Some(start_child)
+    } else if start_container.last_child().is_some() {
+        next_after_subtree(start_container)
+    } else {
+        next_in_pre_order(start_container)
+    };
+
+    // The first node in tree order that follows the range. An element end offset counts children, so every
+    // descendant of the children before it is inside the range.
+    let stop_node = if matches!(
+        end_container.node_type(),
+        NodeType::TEXT_NODE
+            | NodeType::CDATA_SECTION_NODE
+            | NodeType::PROCESSING_INSTRUCTION_NODE
+            | NodeType::COMMENT_NODE
+    ) {
+        next_in_pre_order(end_container)
+    } else if let Some(end_child) = child_at_index(end_container, end_offset) {
+        Some(end_child)
+    } else {
+        next_after_subtree(end_container)
+    };
+
+    let mut node = start_node;
+    while let Some(current) = node.filter(|&node| Some(node) != stop_node) {
+        node = next_in_pre_order(current);
+
+        // NB: Only a boundary point's own container is partially selected. The offsets of an element container
+        //     count children, so the child nodes they select are selected in full.
+        let selection_state = match (current == start_container, current == end_container) {
+            (true, true) => SELECTION_STATE_START_AND_END,
+            (true, false) => SELECTION_STATE_START,
+            (false, true) => SELECTION_STATE_END,
+            (false, false) => SELECTION_STATE_FULL,
+        };
+
+        if current.is_element() {
+            // 1. For each element selected by the range, whose parent is not selected by the range, include the border
+            //    areas returned by invoking getClientRects() on the element.
+            let contains = |node: NodeRef| range_contains_node(main_thread, range, node.read(main_thread));
+            let is_outermost_contained = contains(current) && current.parent().is_none_or(|parent| !contains(parent));
+            if is_outermost_contained {
+                rects.extend(client_rects_of(main_thread, current).into_iter().map(ClientRect::of));
+                // NB: Reading the rects of an element can lay out again, so the next text node resolves the mapping
+                //     against the layout it reads.
+                viewport_mapping = None;
+            }
+        } else if current.node_type() == NodeType::TEXT_NODE {
+            // 2. For each Text node selected or partially selected by the range (including when the boundary-points
+            //    are identical), include scaled DOMRect object (for the part that is selected, not the whole line box).
+            // A text node without a box renders nothing, so it has no rects.
+            let Some(host) = host_of(main_thread, current) else {
+                continue;
+            };
+            let Some(slot) = layout_node(main_thread, host, current) else {
+                continue;
+            };
+
+            if viewport_mapping.is_none() {
+                let visual_contexts_need_update =
+                    facts.has_layout_root && host.paint_preparation().visual_contexts_need_update.get();
+                let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
+                let needs_no_visual_context_update = visual_contexts_need_update
+                    && host.read_rows(forced_read(), false, |rows| {
+                        client_rects::can_compute_client_rects_without_visual_context_update(
+                            rows,
+                            slot,
+                            viewport_scroll_offset_is_zero,
+                        )
+                    });
+                if !needs_no_visual_context_update {
+                    viewport_mapping = Some(if facts.is_rendered {
+                        let read = host.begun_read_of_script_call(forced_read());
+                        // SAFETY: The host is the live host of the range's document, and the call is made on its
+                        //         thread.
+                        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+                    } else {
+                        ResolvedViewportMapping::unmapped()
+                    });
+                }
+            }
+
+            let (filter_dom_start, filter_dom_end) = match selection_state {
+                SELECTION_STATE_START_AND_END => (start_offset as usize, end_offset as usize),
+                SELECTION_STATE_START => (start_offset as usize, usize::MAX),
+                SELECTION_STATE_END => (0, end_offset as usize),
+                _ => (0, usize::MAX),
+            };
+            let mapping = viewport_mapping
+                .as_ref()
+                .map_or_else(ViewportMapping::default, ResolvedViewportMapping::mapping);
+            let text_range = TextRange {
+                selection_state,
+                range_start_offset: start_offset as usize,
+                range_end_offset: end_offset as usize,
+                filter_dom_start,
+                filter_dom_end,
+            };
+            host.read_rows(forced_read(), false, |rows| {
+                text_range_rects(rows, slot, text_range, &mapping, |rect| {
+                    rects.push(ClientRect::of(rect).rounded_to_float());
+                });
+            });
+        }
+    }
+    rects
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
+fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCell) -> ClientRect {
+    // 1. Let list be the result of invoking getClientRects() on element.
+    let list = range_client_rects(main_thread, range);
+
+    // 2. If the list is empty return a DOMRect object whose x, y, width and height members are zero.
+    let Some(&first) = list.first() else {
+        return ClientRect::default();
+    };
+
+    // 3. If all rectangles in list have zero width or height, return the first rectangle in list.
+    let has_zero_width_or_height = |rect: &ClientRect| rect.width == 0.0 || rect.height == 0.0;
+    if list.iter().all(has_zero_width_or_height) {
+        return first;
+    }
+
+    // 4. Otherwise, return a DOMRect object describing the smallest rectangle that includes all of the rectangles in
+    //    list of which the height or width is not zero.
+    list[1..]
+        .iter()
+        .filter(|rect| !has_zero_width_or_height(rect))
+        .fold(first, |bounding_rect, &rect| bounding_rect.united(rect))
+        .rounded_to_float()
+}
+
+/// The rects that getClientRects() answers for `range`.
+/// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+pub unsafe fn range_get_client_rects(range: &RangeCell) -> Vec<ClientRect> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    range_client_rects(&mut main_thread, range)
+}
+
+/// The rect that getBoundingClientRect() answers for `range`.
+/// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+pub unsafe fn range_get_bounding_client_rect(range: &RangeCell) -> ClientRect {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    range_bounding_client_rect(&mut main_thread, range)
+}
+
+/// The rects that getClientRects() answers for `range`, handed to `push_rect` in order, for C++.
+///
+/// # Safety
+///
+/// The range must be live, the call must be made on the main thread, and the callback must be sound to call with
+/// `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_client_rects(
+    range: &RangeCell,
+    context: *mut core::ffi::c_void,
+    push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, ClientRect),
+) {
+    // SAFETY: Guaranteed by the caller.
+    for rect in unsafe { range_get_client_rects(range) } {
+        // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
+        unsafe { push_rect(context, rect) };
+    }
+}
+
+/// Whether one of the rects that getClientRects() answers for `range` contains the point (`x`, `y`), in the coordinates
+/// of the viewport, for C++.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_client_rects_contain_point(range: &RangeCell, x: f64, y: f64) -> bool {
+    // NB: A rect contains the points of its left and top edges, but not those of its right and bottom edges, so that
+    //     the empty rect of a collapsed range contains no point.
+    // SAFETY: Guaranteed by the caller.
+    unsafe { range_get_client_rects(range) }
+        .iter()
+        .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+}
+
+/// The rect that getBoundingClientRect() answers for `range`, for C++.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_bounding_client_rect(range: &RangeCell) -> ClientRect {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { range_get_bounding_client_rect(range) }
 }

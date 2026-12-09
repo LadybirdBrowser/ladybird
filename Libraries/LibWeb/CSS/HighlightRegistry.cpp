@@ -146,9 +146,7 @@ bool web_css_highlight_registry_range_is_hit(void* raw_abstract_range, float x, 
     // 3. If the coordinates x,y fall inside at least one of the DOMRects returned by calling getClientRects()
     //    on range, then append abstractRange to result.ranges.
     // NB: A rect is treated as half-open, so that the empty rect of a collapsed range is never hit.
-    return any_of(range->client_rects(), [&](Gfx::DoubleRect const& rect) {
-        return x >= rect.left() && x < rect.right() && y >= rect.top() && y < rect.bottom();
-    });
+    return DOM::RustFFI::rust_dom_range_client_rects_contain_point(range.ptr(), x, y);
 }
 
 }

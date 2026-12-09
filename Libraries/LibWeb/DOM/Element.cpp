@@ -85,7 +85,6 @@
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Geometry/DOMRect.h>
-#include <LibWeb/Geometry/DOMRectList.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -2915,22 +2914,23 @@ bool Element::is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowH
 
 void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read, RustFFI::GeometryReadFacts* facts)
 {
-    auto& element = as<Element>(*node);
-    auto& document = element.document();
+    auto& document = node->document();
     Layout::ForcedReadScope begun_read { document };
     facts->committed_box = Compositing::RustFFI::INVALID_NODE_SLOT_INDEX;
+    // NB: Only the reads of a range are made for a node that may not be an element.
+    auto element = [&]() -> Element& { return as<Element>(*node); };
     auto answer_committed_box = [&](UpdateLayoutReason reason) {
-        if (auto const* layout_node = document.box_whose_committed_size_answers_read(element, reason, begun_read))
+        if (auto const* layout_node = document.box_whose_committed_size_answers_read(element(), reason, begun_read))
             facts->committed_box = Layout::Node::slot_id(layout_node).index;
     };
     switch (read) {
     case RustFFI::GeometryRead::DocumentState:
         break;
     case RustFFI::GeometryRead::ScrollTop:
-        document.update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementScrollTop);
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::ElementScrollTop);
         break;
     case RustFFI::GeometryRead::ScrollLeft:
-        document.update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementScrollLeft);
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::ElementScrollLeft);
         break;
     case RustFFI::GeometryRead::ScrollWidth:
         document.update_layout(UpdateLayoutReason::ElementScrollWidth);
@@ -2945,10 +2945,10 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         answer_committed_box(UpdateLayoutReason::ElementClientHeight);
         break;
     case RustFFI::GeometryRead::OffsetTop:
-        document.update_layout_if_needed_for_node(element, UpdateLayoutReason::HTMLElementOffsetTop);
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLElementOffsetTop);
         break;
     case RustFFI::GeometryRead::OffsetLeft:
-        document.update_layout_if_needed_for_node(element, UpdateLayoutReason::HTMLElementOffsetLeft);
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLElementOffsetLeft);
         break;
     case RustFFI::GeometryRead::OffsetWidth:
         answer_committed_box(UpdateLayoutReason::HTMLElementOffsetWidth);
@@ -2957,10 +2957,10 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         answer_committed_box(UpdateLayoutReason::HTMLElementOffsetHeight);
         break;
     case RustFFI::GeometryRead::OffsetParent:
-        document.update_layout_if_needed_for_node(element, UpdateLayoutReason::HTMLElementOffsetParent);
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLElementOffsetParent);
         break;
     case RustFFI::GeometryRead::IsPotentiallyScrollable:
-        facts->is_potentially_scrollable = element.is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowHidden::No);
+        facts->is_potentially_scrollable = element().is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowHidden::No);
         break;
     case RustFFI::GeometryRead::ElementScroll:
         document.update_layout(UpdateLayoutReason::ElementScroll);
@@ -2971,13 +2971,17 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::ElementSetScrollLeft:
         document.update_layout(UpdateLayoutReason::ElementSetScrollLeft);
         break;
+    case RustFFI::GeometryRead::RangeClientRects:
+        if (document.navigable())
+            document.update_layout(UpdateLayoutReason::RangeGetClientRects);
+        break;
     case RustFFI::GeometryRead::ClientRects: {
         if (!document.navigable())
             break;
         // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no
         //     visual context.
         CSSPixelPoint viewport_scroll_offset_to_take_off;
-        if (auto const* layout_node = document.box_whose_committed_rect_answers_read(element, begun_read, viewport_scroll_offset_to_take_off)) {
+        if (auto const* layout_node = document.box_whose_committed_rect_answers_read(element(), begun_read, viewport_scroll_offset_to_take_off)) {
             facts->committed_box = Layout::Node::slot_id(layout_node).index;
             facts->committed_rect_scroll_offset_x = viewport_scroll_offset_to_take_off.x().raw_value();
             facts->committed_rect_scroll_offset_y = viewport_scroll_offset_to_take_off.y().raw_value();
@@ -3463,16 +3467,13 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
                 // AD-HOC: A range is scrolled to by its beginning, as text-fragment and find-in-page scrolling show a
                 //         match. Using the union of every client rect can put the beginning of a long passage outside
                 //         the viewport.
-                auto rects = range->client_rects();
-                if (rects.is_empty())
-                    return CSSPixelRect {};
-                auto const& rect = rects.first();
-                return CSSPixelRect {
-                    CSSPixels::nearest_value_for(rect.x()),
-                    CSSPixels::nearest_value_for(rect.y()),
-                    CSSPixels::nearest_value_for(rect.width()),
-                    CSSPixels::nearest_value_for(rect.height()),
-                };
+                Optional<CSSPixelRect> first_rect;
+                RustFFI::rust_dom_range_client_rects(range, &first_rect, [](void* first_rect, RustFFI::ClientRect rect) {
+                    auto& first = *static_cast<Optional<CSSPixelRect>*>(first_rect);
+                    if (!first.has_value())
+                        first = CSSPixelRect { CSSPixels::nearest_value_for(rect.x), CSSPixels::nearest_value_for(rect.y), CSSPixels::nearest_value_for(rect.width), CSSPixels::nearest_value_for(rect.height) };
+                });
+                return first_rect.value_or({});
             });
     };
     auto target_bounding_border_box = get_target_bounding_border_box(current_target);

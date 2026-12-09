@@ -36,8 +36,8 @@ interface Range : AbstractRange {
     [ImplementedIn=Rust] boolean intersectsNode(Node node);
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-range-interface
-    DOMRectList getClientRects();
-    [NewObject] DOMRect getBoundingClientRect();
+    [ImplementedIn=Rust] DOMRectList getClientRects();
+    [NewObject, ImplementedIn=Rust] DOMRect getBoundingClientRect();
 
     [ImplementedIn=Rust] stringifier;
 

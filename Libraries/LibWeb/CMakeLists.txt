@@ -270,7 +270,6 @@ set(SOURCES
     Geometry/DOMPoint.cpp
     Geometry/DOMPointReadOnly.cpp
     Geometry/DOMRect.cpp
-    Geometry/DOMRectList.cpp
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
     HTML/AnimationFrameCallbackDriver.cpp

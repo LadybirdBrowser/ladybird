@@ -4402,6 +4402,9 @@ pub enum GeometryRead {
     ElementSetScrollTop,
     /// Brings the whole layout up to date, as setting scrollLeft reads it.
     ElementSetScrollLeft,
+    /// Brings the whole layout up to date, as getClientRects() of a range reads it, where the document of the node, a
+    /// boundary point's node, has a navigable.
+    RangeClientRects,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

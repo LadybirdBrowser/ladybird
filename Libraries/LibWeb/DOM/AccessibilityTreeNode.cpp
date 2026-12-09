@@ -235,7 +235,7 @@ static Optional<TextRow> text_row(DOM::Text const& text_node, Document const& do
 
 static Optional<CSSPixelRect> text_bounding_client_rect(Document const& document, TextRow row)
 {
-    // The same test as Document::can_compute_client_rects_without_accumulated_visual_contexts_update(), for a row.
+    // The same test as getClientRects() of a range makes for a text node, see Rust/src/dom/cssom_view.rs, for a row.
     auto can_skip_visual_context_update = [&] {
         if (!document.has_layout_box() || !Layout::RustFFI::document_host_visual_contexts_need_update(row.host))
             return false;
