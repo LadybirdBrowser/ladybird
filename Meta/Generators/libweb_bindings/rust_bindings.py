@@ -615,6 +615,30 @@ def implementation_method_signatures(
         check_not_branded(
             [members.indexed_property_setter.value_parameter.type], f"the indexed property setter of {interface.name}"
         )
+    if members.named_properties is not None:
+        named_properties = members.named_properties
+        check_not_branded(
+            [named_properties.getter.operation.return_type], f"the named property getter of {interface.name}"
+        )
+        if named_properties.setter is not None:
+            check_not_branded(
+                [named_properties.setter.operation.parameters[1].type],
+                f"the named property setter of {interface.name}",
+            )
+    if members.async_iterator is not None:
+        # NB: The values that the iteration gives settle promises, which convert them for the world of each.
+        check_not_branded(
+            [parameter.type for parameter in members.async_iterator.parameters],
+            f"the asynchronously iterable declaration of {interface.name}",
+        )
+    if members.pair_iterator is not None:
+        check_not_branded(
+            [members.pair_iterator.key_type, members.pair_iterator.value_type],
+            f"the pair iterator of {interface.name}",
+        )
+    if members.setlike is not None:
+        # NB: The values of a maplike declaration are converted for the world of the call, see bindings/maplike.rs.
+        check_not_branded([members.setlike.value_type], f"the setlike declaration of {interface.name}")
     for attribute in members.static_attributes:
         check_not_branded([attribute.attribute.type], f"{interface.name}.{attribute.attribute.name}")
     for operation_set in members.static_operation_sets:
@@ -669,6 +693,8 @@ def implementation_method_signatures(
             what = f"{interface.name}.{operation_set.name}()"
             branded = brands_member(interface, operation_value_types(overload.operation), what, context)
             if overload.implementation_parameters is not None:
+                # NB: The parameters are those of the longest overload, which need not be this one.
+                check_not_branded([parameter.type for parameter in overload.implementation_parameters], what)
                 parameters = "".join(
                     f", {rust_identifier(parameter.name)}: "
                     + (
