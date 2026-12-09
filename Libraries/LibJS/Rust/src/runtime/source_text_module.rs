@@ -14,7 +14,6 @@ use libgc_api::Trace;
 use crate::ast::ProgramType;
 use crate::bytecode::executable::Executable;
 use crate::compile::{CompiledModule, ModuleDeclarations, ParsedProgram, compile_module, parse};
-use crate::fast_hash::HashSet;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -581,26 +580,20 @@ impl SourceTextModule {
 
         // 19. Let varDeclarations be the VarScopedDeclarations of code.
         // 20. Let declaredVarNames be a new empty List.
-        // OPTIMIZATION: A set, as a bundled module can declare tens of thousands of names.
-        let mut declared_var_names =
-            HashSet::with_capacity_and_hasher(self.var_declared_names.len(), Default::default());
-
         // 21. For each element d of varDeclarations, do
         // a. For each element dn of the BoundNames of d, do
+        // NB: The names are distinct, so none of them is an element of declaredVarNames yet.
         for name in &self.var_declared_names {
             // i. If dn is not an element of declaredVarNames, then
-            if !declared_var_names.contains(name) {
-                // 1. Perform ! env.CreateMutableBinding(dn, false).
-                environment.create_mutable_binding(vm, name, false).must();
+            // 1. Perform ! env.CreateMutableBinding(dn, false).
+            environment.create_mutable_binding(vm, name, false).must();
 
-                // 2. Perform ! env.InitializeBinding(dn, undefined, normal).
-                environment
-                    .initialize_binding(vm, name, Value::UNDEFINED, InitializeBindingHint::Normal)
-                    .must();
+            // 2. Perform ! env.InitializeBinding(dn, undefined, normal).
+            environment
+                .initialize_binding(vm, name, Value::UNDEFINED, InitializeBindingHint::Normal)
+                .must();
 
-                // 3. Append dn to declaredVarNames.
-                declared_var_names.insert(name.clone());
-            }
+            // 3. Append dn to declaredVarNames.
         }
 
         // 22. Let lexDeclarations be the LexicallyScopedDeclarations of code.

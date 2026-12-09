@@ -42,7 +42,6 @@ use crate::utf16::Utf16View;
 use crate::work_zone::with_work_zone;
 use ak::Utf16String;
 use libjs_parser::base::OutOfStack;
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -784,11 +783,13 @@ fn collect_module_declarations(
         }
     }
 
+    let mut var_names = indexmap::IndexSet::new();
     for child in &scope.children {
         collect_module_var_names(&child, &mut |name| {
-            declarations.var_names.push(name.into());
+            var_names.insert(Utf16String::from(name));
         });
     }
+    declarations.var_names = var_names.into_iter().collect();
 
     let mut functions = Vec::new();
     for child in &scope.children {
@@ -859,11 +860,9 @@ fn collect_module_declarations(
 
     // InitializeEnvironment creates the var bindings first, followed by lexical declarations and the default export.
     let fly_string = |name: &Utf16String| Utf16View::of_string(name).to_utf16_fly_string();
-    let mut seen_vars = HashSet::new();
     let binding_names = declarations
         .var_names
         .iter()
-        .filter(|name| seen_vars.insert(*name))
         .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
         .chain(declarations.default_export_binding_name.iter())
         .map(fly_string)
@@ -1588,6 +1587,16 @@ mod tests {
         assert_eq!(requests[1].module_specifier, Utf16String::from_utf8("b"));
         assert_eq!(requests[2].attributes[0].value, Utf16String::from_utf8("2"));
         assert_eq!(module.declarations.indirect_export_entries.len(), 1);
+    }
+
+    #[test]
+    fn module_var_names_keep_the_first_occurrence_of_each_name() {
+        let source = Utf16String::from_utf8("var a, b; if (false) { var b, c; } for (var a of []);");
+        let module = compile_module(parse(&source, ProgramType::Module, 1));
+        assert_eq!(
+            module.declarations.var_names,
+            ["a", "b", "c"].map(Utf16String::from_utf8)
+        );
     }
 
     fn first_payload(program: &CompiledProgram) -> Arc<FunctionPayload> {
