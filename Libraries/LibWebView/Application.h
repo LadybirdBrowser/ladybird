@@ -289,6 +289,7 @@ public:
     ErrorOr<IPC::TransportHandle> connect_new_compositor_canvas_client();
     // Counts the Compositor processes that were launched, so that a client can tell which one it is connected to.
     u64 compositor_generation() const { return m_compositor_generation; }
+    size_t compositor_restart_count() const { return m_compositor_restart_count; }
     void register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
     ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
     void update_compositor_viewport(Web::CompositorContextId, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress = Compositing::WindowResizingInProgress::No);
@@ -704,6 +705,7 @@ private:
     size_t m_compositor_restart_count { 0 };
     // Set when the Browser ends a Compositor to relaunch it with other features, which does not count as a crash.
     bool m_compositor_relaunch_is_planned { false };
+    RefPtr<Core::Timer> m_compositor_relaunch_timer;
     ByteString m_compositor_launched_features;
     bool m_compositor_gpu_painting_enabled { true };
 
