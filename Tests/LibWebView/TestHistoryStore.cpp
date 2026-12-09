@@ -386,6 +386,65 @@ TEST_CASE(history_favicon_updates_entry)
     EXPECT(store->referenced_favicon_hashes().is_empty());
 }
 
+static void record_root_favicon_visits(WebView::HistoryStore& history, WebView::FaviconStore& favicons)
+{
+    auto older_page = parse_url("https://www.example.com/older"sv);
+    auto newer_page = parse_url("https://www.example.com/newer"sv);
+    auto custom_icon_page = parse_url("https://www.example.com/custom"sv);
+    auto older_hash = favicons.add_favicon(MUST(ByteBuffer::copy("older root icon"sv.bytes()))).release_value();
+    auto newer_hash = favicons.add_favicon(MUST(ByteBuffer::copy("newer root icon"sv.bytes()))).release_value();
+    auto custom_hash = favicons.add_favicon(MUST(ByteBuffer::copy("custom icon"sv.bytes()))).release_value();
+
+    history.record_visit(older_page, {}, UnixDateTime::from_seconds_since_epoch(10));
+    history.update_favicon(older_page, older_hash, true);
+    history.record_visit(newer_page, {}, UnixDateTime::from_seconds_since_epoch(20));
+    history.update_favicon(newer_page, newer_hash, true);
+    history.record_visit(custom_icon_page, {}, UnixDateTime::from_seconds_since_epoch(30));
+    history.update_favicon(custom_icon_page, custom_hash);
+}
+
+static void expect_root_favicon_fallback(WebView::HistoryStore& history)
+{
+    auto unvisited_page = parse_url("http://example.com/unvisited"sv);
+    EXPECT(!history.entry_for_url(unvisited_page).has_value());
+    auto favicon = history.root_favicon_for_url(unvisited_page);
+    VERIFY(favicon.has_value());
+    EXPECT(favicon->bytes() == "newer root icon"sv.bytes());
+
+    EXPECT(!history.root_favicon_for_url(parse_url("https://sub.example.com/"sv)).has_value());
+    EXPECT(!history.root_favicon_for_url(parse_url("https://example.com:8443/"sv)).has_value());
+    EXPECT(history.entry_for_url(parse_url("https://www.example.com/newer"sv))->favicon_root_site.has_value());
+    EXPECT(!history.entry_for_url(parse_url("https://www.example.com/custom"sv))->favicon_root_site.has_value());
+
+    history.remove_entries_accessed_since(UnixDateTime::from_seconds_since_epoch(20));
+    favicon = history.root_favicon_for_url(unvisited_page);
+    VERIFY(favicon.has_value());
+    EXPECT(favicon->bytes() == "older root icon"sv.bytes());
+    history.remove_entries_for_same_site(unvisited_page);
+    EXPECT(!history.root_favicon_for_url(unvisited_page).has_value());
+}
+
+TEST_CASE(history_finds_a_cached_root_favicon_for_an_unvisited_page)
+{
+    auto favicons = WebView::FaviconStore::create();
+    auto history = WebView::HistoryStore::create(*favicons);
+    record_root_favicon_visits(*history, *favicons);
+    expect_root_favicon_fallback(*history);
+}
+
+TEST_CASE(persisted_history_finds_a_cached_root_favicon_for_an_unvisited_page)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    {
+        auto history = create_persisted_store(*database);
+        auto favicons = TRY_OR_FAIL(WebView::FaviconStore::create(*database));
+        record_root_favicon_visits(*history, *favicons);
+    }
+
+    auto history = TRY_OR_FAIL(WebView::HistoryStore::create(*database));
+    expect_root_favicon_fallback(*history);
+}
+
 TEST_CASE(history_autocomplete_entries_include_metadata)
 {
     auto favicon_store = WebView::FaviconStore::create();

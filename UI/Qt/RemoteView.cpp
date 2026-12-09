@@ -708,16 +708,21 @@ Vector<RemoteView::SessionHistoryTraversalMenuItem> RemoteView::session_history_
 void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources)
 {
     m_favicon_hash.clear();
+    m_favicon_is_root = false;
     if (!favicon.has_value())
         return;
 
     if (auto favicon_png = Gfx::PNGWriter::encode(*favicon); !favicon_png.is_error())
         m_favicon_hash = Application::favicon_store(is_private()).add_favicon(favicon_png.release_value());
-    if (!m_favicon_hash.has_value() || is_private() == WebView::IsPrivate::Yes)
+    if (!m_favicon_hash.has_value())
         return;
 
     auto page_url = url();
-    Application::history_store().update_favicon(page_url, *m_favicon_hash);
+    m_favicon_is_root = icon_url.has_value() && WebView::is_root_favicon(page_url, *icon_url);
+    if (is_private() == WebView::IsPrivate::Yes)
+        return;
+
+    Application::history_store().update_favicon(page_url, *m_favicon_hash, m_favicon_is_root);
     Application::bookmark_store().update_favicon(page_url, *m_favicon_hash, icon_url, redirect_sources);
 }
 
@@ -736,7 +741,7 @@ void RemoteView::did_change_visited_page_title(URL::URL const& url, String const
 void RemoteView::did_finish_loading(URL::URL const& url)
 {
     if (is_private() == WebView::IsPrivate::No && m_favicon_hash.has_value())
-        Application::history_store().update_favicon(url, *m_favicon_hash);
+        Application::history_store().update_favicon(url, *m_favicon_hash, m_favicon_is_root);
 }
 
 // The browser's own strings are English, so languages are named in English.

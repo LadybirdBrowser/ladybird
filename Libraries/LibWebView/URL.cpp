@@ -498,4 +498,38 @@ Optional<String> normalize_url_for_history(URL::URL const& url)
     return normalized_url;
 }
 
+URL::URL favicon_page_url(URL::URL url)
+{
+    if (url.includes_credentials()) {
+        url.set_username(""sv);
+        url.set_password(""sv);
+    }
+    return url;
+}
+
+Optional<String> favicon_site_key(URL::URL const& url)
+{
+    if (!url.scheme().is_one_of("http"sv, "https"sv))
+        return {};
+
+    auto host = url.serialized_host();
+    if (host.starts_with("www."sv))
+        host = host.substring_view(4);
+    if (host.is_empty())
+        return {};
+
+    if (auto port = url.port(); port.has_value())
+        return MUST(String::formatted("{}:{}", host, *port));
+    return MUST(String::from_utf8(host));
+}
+
+bool is_root_favicon(URL::URL const& page_url, URL::URL const& icon_url)
+{
+    if (icon_url.serialize_path() != "/favicon.ico"sv || icon_url.query().has_value() || icon_url.fragment().has_value())
+        return false;
+
+    auto icon_site = favicon_site_key(icon_url);
+    return icon_site.has_value() && icon_site == favicon_site_key(page_url);
+}
+
 }
