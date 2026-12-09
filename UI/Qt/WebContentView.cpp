@@ -3316,7 +3316,7 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
     auto modifiers = get_modifiers_from_qt_key_event(event);
 
     auto text = event.text();
-    auto code_point = text.isEmpty() ? 0u : event.text()[0].unicode();
+    auto code_point = first_code_point_of_qstring(text);
     auto should_insert_text = type == Web::KeyEvent::Type::KeyDown && !text.isEmpty();
 
     auto to_web_event = [&]() -> Web::KeyEvent {

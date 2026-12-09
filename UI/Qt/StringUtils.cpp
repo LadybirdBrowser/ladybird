@@ -74,3 +74,12 @@ Optional<URL::URL> ak_url_from_qurl(QUrl const& qurl)
     auto encoded_url = qurl.toEncoded();
     return URL::Parser::basic_parse(StringView(encoded_url.constData(), encoded_url.size()));
 }
+
+u32 first_code_point_of_qstring(QString const& string)
+{
+    if (string.isEmpty())
+        return 0;
+    if (string.size() > 1 && string[0].isHighSurrogate() && string[1].isLowSurrogate())
+        return QChar::surrogateToUcs4(string[0], string[1]);
+    return string[0].unicode();
+}

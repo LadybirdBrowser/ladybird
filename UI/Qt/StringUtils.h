@@ -45,6 +45,9 @@ QByteArray qbytearray_from_ak_string(StringView);
 
 Optional<URL::URL> ak_url_from_qurl(QUrl const&);
 
+// The first code point of a string, with a surrogate pair decoded as one; 0 for an empty string.
+u32 first_code_point_of_qstring(QString const&);
+
 namespace AK {
 
 template<>

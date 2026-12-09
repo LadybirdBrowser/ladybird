@@ -39,3 +39,16 @@ TEST_CASE(qurl_conversion_has_no_url_when_the_url_parser_rejects_it)
         EXPECT(!ak_url_from_qurl(qurl).has_value());
     }
 }
+
+TEST_CASE(first_code_point_of_qstring_decodes_a_surrogate_pair)
+{
+    EXPECT_EQ(first_code_point_of_qstring(QString {}), 0u);
+    EXPECT_EQ(first_code_point_of_qstring(QStringLiteral("a")), static_cast<u32>('a'));
+    EXPECT_EQ(first_code_point_of_qstring(QString::fromUtf8("\xc3\xa9")), 0xE9u);
+    EXPECT_EQ(first_code_point_of_qstring(QString::fromUtf8("\xf0\x9f\x98\x80")), 0x1F600u);
+    EXPECT_EQ(first_code_point_of_qstring(QString::fromUtf8("\xf0\x9f\x98\x80x")), 0x1F600u);
+
+    // A lone surrogate stays as it is, for the receiver to reject.
+    QString lone_high_surrogate { QChar { static_cast<char16_t>(0xD83D) } };
+    EXPECT_EQ(first_code_point_of_qstring(lone_high_surrogate), 0xD83Du);
+}
