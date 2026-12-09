@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one gets the promises that operations with C++ steps return in its own
+    // realm, settled with values of its own world, and their rejections that it does not handle are reported to that
+    // world only.
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const listen = `(lines, world) => {
+            window.addEventListener("unhandledrejection", event => {
+                if (event.reason.message === "sentinel")
+                    document.dispatchEvent(new CustomEvent("sentinel", { detail: world }));
+                else
+                    lines.push(world + " unhandledrejection: " + event.reason.name + ", a promise of this realm: " + (event.promise instanceof Promise));
+            });
+        }`;
+        const lines = [];
+        eval(listen)(lines, "main");
+        const sentinels = new Set();
+        const bothSentinels = new Promise(resolve => document.addEventListener("sentinel", event => {
+            sentinels.add(event.detail);
+            if (sentinels.size === 2)
+                resolve();
+        }));
+
+        println(await inWorld(`(async () => {
+            var lines = [];
+            (${listen})(lines, "extension");
+            const describe = async promise => {
+                const ofThisRealm = promise instanceof Promise;
+                try {
+                    const value = await promise;
+                    return "a promise of this realm: " + ofThisRealm + ", fulfilled with " + (value === undefined ? "undefined" : (value instanceof Object ? "an object of this realm: " : "an object of another realm: ") + value.constructor.name);
+                } catch (error) {
+                    return "a promise of this realm: " + ofThisRealm + ", rejected with " + error.name + ", of this realm: " + (error instanceof DOMException || error instanceof Error);
+                }
+            };
+            const connection = new RTCPeerConnection();
+            const sender = connection.addTransceiver("audio").sender;
+            const results = [
+                "RTCPeerConnection.getStats(): " + await describe(connection.getStats()),
+                "RTCPeerConnection.createOffer(): " + await describe(connection.createOffer()),
+                "RTCRtpSender.replaceTrack(): " + await describe(sender.replaceTrack(null)),
+                "RTCRtpSender.replaceTrack() with a track of another kind: " + await describe(sender.replaceTrack(document.createElement("canvas").captureStream().getVideoTracks()[0])),
+            ];
+            connection.close();
+            results.push("RTCPeerConnection.createOffer() after close(): " + await describe(connection.createOffer()));
+            results.push("RTCPeerConnection.addIceCandidate() after close(): " + await describe(connection.addIceCandidate()));
+            globalThis.extensionLines = lines;
+            connection.createOffer();
+            Promise.reject(new Error("sentinel"));
+            return results.join("\\n");
+        })()`));
+        Promise.reject(new Error("sentinel"));
+        await bothSentinels;
+        for (const line of [...lines, ...inWorld(`extensionLines`)])
+            println(line);
+        done();
+    });
+</script>

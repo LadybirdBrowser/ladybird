@@ -1,0 +1,7 @@
+RTCPeerConnection.getStats(): a promise of this realm: false, fulfilled with an object of another realm: RTCStatsReport
+RTCPeerConnection.createOffer(): a promise of this realm: false, fulfilled with an object of another realm: Object
+RTCRtpSender.replaceTrack(): a promise of this realm: false, fulfilled with undefined
+RTCRtpSender.replaceTrack() with a track of another kind: a promise of this realm: false, rejected with TypeError, of this realm: false
+RTCPeerConnection.createOffer() after close(): a promise of this realm: false, rejected with InvalidStateError, of this realm: false
+RTCPeerConnection.addIceCandidate() after close(): a promise of this realm: false, rejected with InvalidStateError, of this realm: false
+main unhandledrejection: InvalidStateError, a promise of this realm: true
