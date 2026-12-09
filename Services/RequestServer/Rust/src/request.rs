@@ -2789,6 +2789,14 @@ impl Request {
             self.set_long_option(CURLOPT_NOBODY, 1);
         }
 
+        // INTEROP: libcurl adds "Expect: 100-continue" to an HTTP/1.1 request with a large body, then waits for the
+        //          server to answer before it sends the body. It also takes the interim response as the start of the
+        //          response, which makes the timing of the upload wrong. Tell curl to leave the header out by setting
+        //          a blank value, as other browsers never send it.
+        if !self.request_headers.contains(b"Expect") {
+            curl_headers.append("Expect:");
+        }
+
         // INTEROP: Ask HTTP/1.x servers to keep the connection alive. curl leaves this header out of HTTP/2 and HTTP/3
         //          requests, which have no Connection header.
         if !self.request_headers.contains(b"Connection") {
