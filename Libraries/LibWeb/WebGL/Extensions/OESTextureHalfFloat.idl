@@ -1,0 +1,5 @@
+// https://registry.khronos.org/webgl/extensions/OES_texture_half_float/
+[Exposed=(Window,Worker), ImplementedIn=Rust, LegacyNoInterfaceObject]
+interface OESTextureHalfFloat {
+    const GLenum HALF_FLOAT_OES = 0x8D61;
+};
