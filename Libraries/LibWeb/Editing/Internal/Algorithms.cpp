@@ -80,7 +80,7 @@ GC::Ptr<DOM::Range> active_range(DOM::Document const& document)
 void autolink(DOM::BoundaryPoint point)
 {
     // 1. While (node, end offset)'s previous equivalent point is not null, set it to its previous equivalent point.
-    point = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(point.node.ptr(), point.offset, DOM::RustFFI::EquivalentPoint::First));
+    point = equivalent_point(point, DOM::RustFFI::EquivalentPoint::First);
 
     // 2. If node is not a Text node, or has an a ancestor, do nothing and abort these steps.
     if (!is<DOM::Text>(*point.node) || point.node->first_ancestor_of_type<HTML::HTMLAnchorElement>())
@@ -607,16 +607,16 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     };
 
     // 2. Canonicalize whitespace at the active range's start.
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
+    canonicalize_whitespace(active_range(document)->start(), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // 3. Canonicalize whitespace at the active range's end.
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->end()), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
+    canonicalize_whitespace(active_range(document)->end(), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // 4. Let (start node, start offset) be the last equivalent point for the active range's start.
-    auto start = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(active_range(document)->start_container().ptr(), active_range(document)->start_offset(), DOM::RustFFI::EquivalentPoint::Last));
+    auto start = equivalent_point(active_range(document)->start(), DOM::RustFFI::EquivalentPoint::Last);
 
     // 5. Let (end node, end offset) be the first equivalent point for the active range's end.
-    auto end = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(active_range(document)->end_container().ptr(), active_range(document)->end_offset(), DOM::RustFFI::EquivalentPoint::First));
+    auto end = equivalent_point(active_range(document)->end(), DOM::RustFFI::EquivalentPoint::First);
 
     // 6. If (end node, end offset) is not after (start node, start offset):
     auto relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(end, start);
@@ -712,7 +712,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         MUST(delete_data(static_cast<DOM::Text&>(*start.node), start.offset, end.offset - start.offset));
 
         // 2. Canonicalize whitespace at (start node, start offset), with fix collapsed space false.
-        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(start), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
+        canonicalize_whitespace(start, DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
         // 3. If direction is "forward", call collapseToStart() on the context object's selection.
         if (direction == Selection::Direction::Forwards) {
@@ -813,10 +813,10 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         MUST(delete_data(static_cast<DOM::Text&>(*end.node), 0, end.offset));
 
     // 27. Canonicalize whitespace at the active range's start, with fix collapsed space false.
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
+    canonicalize_whitespace(active_range(document)->start(), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
     // 28. Canonicalize whitespace at the active range's end, with fix collapsed space false.
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->end()), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
+    canonicalize_whitespace(active_range(document)->end(), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
     // 30. If block merging is false, or start block or end block is null, or start block is not in the same editing
     //     host as end block, or start block and end block are the same:

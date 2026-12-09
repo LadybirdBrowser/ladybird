@@ -42,14 +42,23 @@ enum class SelectionsListState : u8 {
 
 using Selection::Selection;
 
-inline DOM::BoundaryPoint boundary_point_from_rust(DOM::RustFFI::EditingBoundaryPoint point)
+inline DOM::BoundaryPoint equivalent_point(DOM::BoundaryPoint point, DOM::RustFFI::EquivalentPoint which)
 {
-    return { *point.node, point.offset };
+    DOM::RustFFI::EditingBoundaryPoint result {};
+    DOM::RustFFI::rust_editing_equivalent_point(point.node.ptr(), point.offset, which, &result);
+    return { *result.node, result.offset };
 }
 
-inline DOM::RustFFI::EditingBoundaryPoint boundary_point_to_rust(DOM::BoundaryPoint point)
+inline DOM::BoundaryPoint end_boundary_of_node(DOM::Node& node)
 {
-    return { point.node.ptr(), point.offset };
+    DOM::RustFFI::EditingBoundaryPoint result {};
+    DOM::RustFFI::rust_editing_end_boundary_of_node(&node, &result);
+    return { *result.node, result.offset };
+}
+
+inline void canonicalize_whitespace(DOM::BoundaryPoint point, DOM::RustFFI::CanonicalizeWhitespaceMode mode)
+{
+    DOM::RustFFI::rust_editing_canonicalize_whitespace(point.node.ptr(), point.offset, mode);
 }
 
 // Below algorithms are specified here:
