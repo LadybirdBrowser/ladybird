@@ -2079,10 +2079,12 @@ impl Generator<'_> {
         let is_program = self.context.scope.program.is_some();
         let has_direct_eval = self.has_direct_eval();
 
-        // NB: All bindings are known by now, so that all nested functions share what they see of this function.
-        let enclosing_environment_scope = self.capture_environment_coordinate_scopes();
-        self.end_environment_coordinate_scopes();
         let nested_count = self.context.scope.nested_functions.len();
+        // NB: All bindings are known by now, so the nested functions can share the enclosing scope.
+        let enclosing_environment_scope = (nested_count != 0)
+            .then(|| self.capture_environment_coordinate_scopes())
+            .flatten();
+        self.end_environment_coordinate_scopes();
         let enclosing_code = if nested_count == 0 || is_program {
             self.enclosing_code.clone()
         } else {
