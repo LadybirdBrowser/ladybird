@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A pushState() entry shares its document state with the entry it was pushed from. A redirected reload of the
+    // pushed entry gives it a document state of its own, so going back to the first entry, whose document the reload
+    // replaced, loads that document again.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // Repeated runs of this test share the frame's session storage, so its key is per-run.
+        const runId = crypto.randomUUID();
+        const navigationType = `performance.getEntriesByType("navigation")[0].type`;
+
+        const landedUrl = await server.createEcho("GET", "/landed", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    parent.postMessage({ url: location.href, navigationType: ${navigationType} }, "*");
+                    onload = () => setTimeout(() => history.back());
+                <\/script>`,
+        });
+        const pushedUrl = await server.createEcho("GET", "/pushed", {
+            status: 302,
+            headers: { Location: landedUrl },
+        });
+        const startUrl = await server.createEcho("GET", "/start", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    if (!sessionStorage.getItem("${runId}")) {
+                        sessionStorage.setItem("${runId}", "reloading");
+                        onload = () => setTimeout(() => {
+                            history.pushState(null, "", "${pushedUrl}");
+                            location.reload();
+                        });
+                    } else {
+                        sessionStorage.removeItem("${runId}");
+                        parent.postMessage({ url: location.href, navigationType: ${navigationType} }, "*");
+                    }
+                <\/script>`,
+        });
+
+        const [reloaded, wentBack] = await new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            const messages = [];
+            window.addEventListener("message", e => {
+                if (e.source !== iframe.contentWindow)
+                    return;
+                messages.push(e.data);
+                if (messages.length === 2) {
+                    iframe.remove();
+                    resolve(messages);
+                }
+            });
+            document.body.appendChild(iframe);
+            iframe.src = startUrl;
+        });
+        println(`The reload loaded the document its fetch was redirected to: ${reloaded.url === landedUrl}`);
+        println(`Its navigation type: ${reloaded.navigationType}`);
+        println(`Going back loaded the first entry's document again: ${wentBack.url === startUrl}`);
+        println(`Its navigation type: ${wentBack.navigationType}`);
+    });
+</script>
