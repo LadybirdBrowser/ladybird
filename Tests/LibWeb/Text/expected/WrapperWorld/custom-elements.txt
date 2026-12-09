@@ -1,15 +1,14 @@
-get(): a value of the world of main
-whenDefined(): a value of the world of main
-define(): defined
-getName() of an own class: x-later
+get(): undefined
+whenDefined(): undefined
+define(): NotSupportedError, true
+getName() of an own class: null
 createElement(): an element of this world: true
 appended: true
-main whenDefined("x-pending"): a promise of this world: false
+main whenDefined("x-pending"): a promise of this world: true
 main whenDefined("x-pending") resolves with its constructor: true
-whenDefined() before the main world defines: a value of the world of main
+whenDefined() before the main world defines: undefined
 upgrade(): the element of the other world is of its world: true
-main get("x-later"): a value of the world of extension
+main get("x-later"): undefined
 constructor: this is of the world of main
 connectedCallback: this is of the world of main
-main whenDefined("x-later"): a value of the world of extension
 upgrade constructor: this is of the world of main
