@@ -104,7 +104,7 @@ impl AvailableImages {
         // SAFETY: The document keeps the image data of its entries alive.
         let has_clients =
             |entry: &Entry| unsafe { web_html_decoded_image_data_has_clients(entry.image_data.0.as_ptr()) };
-        let mut images = self.images.borrow_mut();
+        // NB: Only shared borrows of the map span the calls to C++, see rust_html_available_images_visit().
         let cache_size = |images: &HashMap<AvailableImageKey, Entry>| {
             images
                 .values()
@@ -117,9 +117,11 @@ impl AvailableImages {
                 })
         };
 
-        let mut size = cache_size(&images);
+        let mut size = cache_size(&self.images.borrow());
         while size.0 > external_memory_limit || size.1 > count_limit {
-            let least_recently_used = images
+            let least_recently_used = self
+                .images
+                .borrow()
                 .values()
                 .filter(|entry| !has_clients(entry))
                 .map(|entry| entry.cache_touch_serial)
@@ -129,9 +131,11 @@ impl AvailableImages {
             };
             // OPTIMIZATION: Every entry has a serial of its own, so removing the entry by its serial removes it without
             //               hashing its URL, which can be a long data: URL, again.
-            images.retain(|_, entry| entry.cache_touch_serial != serial);
+            self.images
+                .borrow_mut()
+                .retain(|_, entry| entry.cache_touch_serial != serial);
 
-            let new_size = cache_size(&images);
+            let new_size = cache_size(&self.images.borrow());
             if new_size == size {
                 break;
             }
@@ -168,9 +172,12 @@ pub unsafe extern "C" fn rust_html_available_images_visit(
     visitor: *mut c_void,
     visit: unsafe extern "C" fn(visitor: *mut c_void, image_data: *mut c_void),
 ) {
-    // SAFETY: Guaranteed by the caller. The main thread allocates no cell while it borrows the map, so a collection
-    //         never finds it borrowed.
-    let images = unsafe { images.images.try_borrow_unguarded() }.expect("a collection finds the list unborrowed");
+    // NB: A collection finds the map unborrowed or borrowed shared, never borrowed mutably: every mutable borrow of it
+    //     is a span of Rust code that calls nothing else, and so allocates no cell. The calls to C++ that pruning
+    //     makes, which only answer facts of image data, are made under shared borrows.
+    // SAFETY: Guaranteed by the caller. Nothing changes the map while the visit reads it, as said above.
+    let images =
+        unsafe { images.images.try_borrow_unguarded() }.expect("a collection never finds the list borrowed mutably");
     for entry in images.values() {
         // SAFETY: The visitor is the caller's, and the image data is live.
         unsafe { visit(visitor, entry.image_data.0.as_ptr()) };
