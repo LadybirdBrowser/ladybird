@@ -385,15 +385,10 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
                 move(result.all_durations),
                 first_frame.release_value());
         } else {
-            // Single-shot decode: create BitmapDecodedImageData as before.
-            Vector<BitmapDecodedImageData::Frame> frames;
-            for (auto& frame : result.frames) {
-                frames.append(BitmapDecodedImageData::Frame {
-                    .frame = TRY(Gfx::DecodedImageFrame::create(*frame.bitmap, result.color_space, move(result.gain_map))),
-                    .duration = static_cast<int>(frame.duration),
-                });
-            }
-            strong_this->m_image_data = BitmapDecodedImageData::create(move(frames), result.loop_count, result.is_animated, move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes).release_value_but_fixme_should_propagate_errors();
+            // Single-shot decode: create BitmapDecodedImageData, which keeps only the first frame.
+            VERIFY(!result.frames.is_empty());
+            auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
+            strong_this->m_image_data = BitmapDecodedImageData::create(first_frame, result.frames.size(), move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes);
         }
         strong_this->m_image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         strong_this->handle_successful_resource_load();

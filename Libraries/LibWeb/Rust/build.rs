@@ -3260,6 +3260,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/constraint_validation.rs"),
             manifest_dir.join("src/html/html_element.rs"),
             manifest_dir.join("src/html/autocomplete.rs"),
+            manifest_dir.join("src/html/bitmap_image.rs"),
             manifest_dir.join("src/html/inner_text.rs"),
             manifest_dir.join("src/html/microsyntaxes.rs"),
             manifest_dir.join("src/html/text_directive.rs"),
