@@ -1,0 +1,9 @@
+While the pointer is locked, Ladybird scrolls from the pointer-lock
+target’s box, the element the wheel events go to. Firefox 151 does the
+same: In a headless Playwright run, a wheel over another scroller
+scrolled the lock target and left the box under the pointer alone.
+Chrome and WebKit refuse a headless pointer lock, so they were read in
+source only: Blink’s MouseWheelEventManager::HandleWheelEvent() makes
+the locked element the wheel target. WebKit’s PointerLockController::
+dispatchLockedWheelEvent() dispatches the event to the locked element,
+and scrolls nothing at all.
