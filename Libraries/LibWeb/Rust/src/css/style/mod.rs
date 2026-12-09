@@ -73,6 +73,7 @@ pub(crate) use crate::fast_hash;
 mod engine_handle;
 mod flush;
 mod font_resolution;
+pub(crate) use font_resolution::resolve_font_taking_reference;
 pub(crate) mod hover_lane;
 pub mod identities;
 pub mod index;

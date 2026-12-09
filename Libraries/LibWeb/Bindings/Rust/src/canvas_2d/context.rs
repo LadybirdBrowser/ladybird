@@ -21,9 +21,9 @@ use libgfx_rust::path::Path;
 use libgfx_rust::{AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, WindingRule};
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
-use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasStyleValue, parse_color};
+use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasParsedFont, CanvasStyleValue, parse_color};
 
-use super::canvas::{Canvas, FontSelection, ResolvedFont, StyleValue, font_metrics_of};
+use super::canvas::{Canvas, FontSelection, ResolvedFont, font_metrics_of};
 use super::drawing_state::{CanvasColor, DrawingState, FillOrStrokeStyle};
 use super::host::CompositorTransport;
 use crate::bindings::interface::Wrappable;
@@ -129,7 +129,7 @@ const MAX_COLOR_CACHE_INPUT_LENGTH: usize = 128;
 /// styles that it was resolved with.
 struct FontCacheEntry {
     input: Utf16String,
-    parsed_value: Option<StyleValue>,
+    parsed_value: Option<CanvasParsedFont>,
     resolved_font: Option<(FontSelection, ResolvedFont)>,
 }
 
@@ -702,7 +702,9 @@ impl ContextState {
             }
         }
 
-        let resolved_font = self.canvas.resolve_font(&parsed_value, font_selection);
+        let Some(resolved_font) = self.canvas.resolve_font(&parsed_value, font_selection) else {
+            return;
+        };
         if resolved_font.is_context_independent
             && let Some(entry) = self.font_cache.borrow_mut().last_mut()
             && entry.input == *font

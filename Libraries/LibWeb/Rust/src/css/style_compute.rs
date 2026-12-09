@@ -308,6 +308,13 @@ pub(crate) fn length_unit_is_container_relative(unit: u8) -> bool {
     )
 }
 
+pub(crate) fn length_unit_is_absolute(unit: u8) -> bool {
+    matches!(
+        length_unit_kinds().get(unit as usize),
+        Some(LengthUnitKind::Px | LengthUnitKind::Absolute { .. })
+    )
+}
+
 pub(crate) fn length_unit_is_absolute_or_local_font_relative(unit: u8) -> bool {
     matches!(
         length_unit_kinds().get(unit as usize),
@@ -814,8 +821,7 @@ fn compute_font_size(
 
 /// Computes the font-size property from its absolutized value. The font size
 /// inputs are raw CSSPixels values.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compute_font_size(
+pub(crate) fn rust_compute_font_size(
     absolutized_value: &StyleValueData,
     computed_math_depth: i32,
     inherited_font_size_raw: i32,

@@ -16,21 +16,12 @@
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibGfx/FontCascadeList.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontResolution.h>
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/Sizing.h>
+#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/Canvas2DContextBase.h>
@@ -62,25 +53,29 @@ namespace Web::HTML {
 
 namespace {
 
-// `ResolvedFontAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
-struct ResolvedFont {
-    // A Gfx::FontCascadeList with a reference that Rust takes over.
-    Gfx::FontCascadeList const* cascade { nullptr };
-    u64 environment_generation { 0 };
+// `CanvasFontMetrics` of Rust/src/css/canvas_values.rs.
+struct CanvasFontMetrics {
     double font_size { 0 };
-    // An AK::Utf16String that Rust takes over.
-    FlatPtr serialized { 0 };
-    bool is_context_independent { false };
+    float x_height { 0 };
+    float cap_height { 0 };
+    float zero_advance { 0 };
 };
 
-// `FontSelection` of Bindings/Rust/src/canvas_2d/canvas.rs: the text drawing styles of a context that select the fonts
-// of its text beside its font, by the indices of their values in their IDL enumerations.
-struct CanvasFontSelection {
-    u8 font_kerning { 0 };
-    u8 font_stretch { 4 };
-    u8 font_variant_caps { 0 };
-    u8 text_rendering { 0 };
+// `CanvasFontEnvironment` of Rust/src/css/canvas_values.rs: what the font of a context resolves against.
+struct CanvasFontEnvironment {
+    CSS::FontFaceSnapshot const* font_face_snapshot { nullptr };
+    CSS::FontCascadeMemo const* font_cascade_memo { nullptr };
+    u64 environment_generation { 0 };
+    CanvasFontMetrics default_font;
+    i32 inherited_font_size_raw { 0 };
+    i32 inherited_math_depth { 0 };
+    i32 computed_math_depth { 0 };
+    double inherited_font_weight { 0 };
+    i32 default_user_font_size_raw { 0 };
 };
+
+// `CanvasFontSteps` of Bindings/Rust/src/canvas_2d/canvas.rs.
+using CanvasFontSteps = void (*)(void* steps_context, CanvasFontEnvironment const&, CSS::ComputedValuesFFI::FfiLengthResolutionContext const*, CSS::StyleValueFFI::FfiElementFacts const*);
 
 // `CanvasImageSourceKind` of Bindings/Rust/src/canvas_2d/canvas.rs: the sources of images that are implemented in C++.
 enum class CanvasImageSourceKind : u8 {
@@ -160,13 +155,10 @@ EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* c
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
 bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas);
-CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen);
-void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CSS::StyleValue const* font, CanvasFontSelection, ResolvedFont* out_font);
+void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_default_font_metrics(float* out_metrics);
 bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
-void web_canvas_2d_style_value_ref(CSS::StyleValue const*);
-void web_canvas_2d_style_value_unref(CSS::StyleValue const*);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFacts* out_facts);
 bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u64* out_canvas_id, bool* out_source_is_2d);
@@ -277,56 +269,28 @@ EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* c
     return &host_from(canvas_host).canvas_relevant_settings_object();
 }
 
-// What an OffscreenCanvas resolves its font against, given the relevant settings object of the OffscreenCanvas.
+// https://drafts.csswg.org/css-font-loading/#font-source
+// The font source of an OffscreenCanvas, given its relevant settings object.
 // NB: The settings object only finds the global object and the fonts of the realm, which every world shares.
-class OffscreenCanvasFontSource {
-public:
-    explicit OffscreenCanvasFontSource(EnvironmentSettingsObject& settings_object)
-        : m_settings_object(settings_object)
-    {
-    }
+static CSS::FontComputer& offscreen_canvas_font_computer(EnvironmentSettingsObject& settings_object)
+{
+    // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
+    // 1. Let global be object's relevant global object.
+    auto& global_object = global_window_or_worker_global_scope(settings_object).this_impl();
 
-    // https://drafts.csswg.org/css-font-loading/#font-source
-    CSS::FontComputer& canvas_font_computer()
-    {
-        // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
-        // 1. Let global be object's relevant global object.
-        auto& global_object = global_window_or_worker_global_scope(*m_settings_object).this_impl();
+    // 2. If global is a Window object, then return global's associated Document.
+    if (auto* window = as_if<Window>(global_object))
+        return window->associated_document().font_computer();
 
-        // 2. If global is a Window object, then return global's associated Document.
-        if (auto* window = as_if<Window>(global_object))
-            return window->associated_document().font_computer();
-
-        // 3. Assert: global implements WorkerGlobalScope.
-        // 4. Return global.
-        return as<WorkerGlobalScope>(global_object).font_computer();
-    }
-
-    CSS::ComputationContext canvas_font_computation_context()
-    {
-        // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
-        CSS::Length::FontMetrics font_metrics { 10, Platform::FontPlugin::the().default_font(8)->pixel_metrics(), CSS::InitialValues::line_height() };
-        return CSS::ComputationContext {
-            .length_resolution_context = {
-                .viewport_rect = { 0, 0, 0, 0 },
-                .font_metrics = font_metrics,
-                .root_font_metrics = font_metrics },
-            // NB: We don't require an abstract element because tree counting and random() functions aren't allowed in
-            //     offscreen canvas context values
-            .abstract_element = {},
-            // NB: We don't require a color scheme since this is only used for resolving font values, not colors
-            .color_scheme = {}
-        };
-    }
-
-private:
-    GC::Ref<EnvironmentSettingsObject> m_settings_object;
-};
+    // 3. Assert: global implements WorkerGlobalScope.
+    // 4. Return global.
+    return as<WorkerGlobalScope>(global_object).font_computer();
+}
 
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object)
 {
     if (!canvas_host)
-        return OffscreenCanvasFontSource { *offscreen_settings_object }.canvas_font_computer().environment_generation();
+        return offscreen_canvas_font_computer(*offscreen_settings_object).environment_generation();
     return host_from(canvas_host).canvas_font_computer().environment_generation();
 }
 
@@ -349,194 +313,63 @@ bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas)
     return canvas_element.directionality() == DOM::Element::Directionality::Rtl;
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-font
-CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen)
-{
-    // The font IDL attribute, on setting, must be parsed as a CSS <'font'> value (but without supporting property-independent style sheet syntax like 'inherit'),
-    auto font_string = Utf16String::from_raw(font);
-    auto const parsing_context = canvas_is_offscreen
-        ? CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue }
-        : CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::OnScreenCanvasContextFontValue };
-    auto font_style_value = parse_css_value(parsing_context, font_string.utf16_view(), CSS::PropertyID::Font);
-
-    // If the new value is syntactically incorrect (including using property-independent style sheet syntax like 'inherit' or 'initial'), then it must be ignored, without assigning a new font value.
-    // NB: ShorthandStyleValue should be the only valid option here.
-    if (!font_style_value || !font_style_value->is_shorthand())
-        return nullptr;
-    return &font_style_value.release_nonnull().leak_ref();
-}
-
-void web_canvas_2d_style_value_ref(CSS::StyleValue const* style_value)
-{
-    style_value->ref();
-}
-
-void web_canvas_2d_style_value_unref(CSS::StyleValue const* style_value)
-{
-    style_value->unref();
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-font
-template<typename CanvasType>
-static void resolve_font(CanvasType& canvas_element, CSS::ShorthandStyleValue const& font_style_value, CanvasFontSelection font_selection, ResolvedFont& out_font)
-{
-    // and the resulting font must be assigned to the context, with the 'line-height' component forced to 'normal', with the 'font-size' component converted to CSS pixels,
-    // and with system fonts being computed to explicit values.
-
-    // OPTIMIZATION: A font whose size, weight, style and width are all absolute resolves to the same font whatever the
-    //               style of the canvas and the size of the viewport are. The context keeps such a font, so that it
-    //               does not resolve the same value again.
-    auto const is_context_independent = [&] {
-        auto font_size = font_style_value.longhand(CSS::PropertyID::FontSize);
-        if (!font_size->is_length() || !font_size->as_length().length().is_absolute())
-            return false;
-        auto font_weight = font_style_value.longhand(CSS::PropertyID::FontWeight);
-        if (!font_weight->is_number() && !first_is_one_of(font_weight->to_keyword(), CSS::Keyword::Normal, CSS::Keyword::Bold))
-            return false;
-        auto font_style = font_style_value.longhand(CSS::PropertyID::FontStyle);
-        if (!font_style->is_font_style())
-            return false;
-        if (auto angle = font_style->as_font_style().angle(); angle && !angle->is_angle())
-            return false;
-        auto font_width = font_style_value.longhand(CSS::PropertyID::FontWidth);
-        return font_width->is_keyword() || font_width->is_percentage();
-    }();
-
-    auto computed_math_depth = CSS::InitialValues::math_depth();
-
-    // FIXME: We will need to absolutize this once we support ident() functions
-    auto font_family = font_style_value.longhand(CSS::PropertyID::FontFamily);
-
-    Optional<DOM::AbstractElement> inheritance_parent;
-
-    if constexpr (SameAs<CanvasType, HTML::HTMLCanvasElement>) {
-        // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
-        //     display:none, where style updates leave it stale. Only then is its style computed again.
-        auto& document = canvas_element.document();
-        Layout::ForcedReadScope read { document };
-        document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-        auto const& style = canvas_element.installed_style();
-        if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))
-            document.update_style_for_element(DOM::AbstractElement { canvas_element });
-
-        if (canvas_element.navigable() && canvas_element.is_connected()) {
-            // NOTE: Since we can't set a math depth directly here we always use the inherited value for the computed value
-            computed_math_depth = canvas_element.template style_group<CSS::ComputedValues::FontValues>()->math_depth;
-
-            // NOTE: The canvas itself is considered the inheritance parent
-            inheritance_parent = canvas_element;
-        }
-    }
-
-    auto computation_context = canvas_element.canvas_font_computation_context();
-
-    auto const& computed_font_size = CSS::StyleComputer::compute_font_size(font_style_value.longhand(CSS::PropertyID::FontSize)->absolutized(computation_context), computed_math_depth, inheritance_parent, CSSPixels { 10 });
-    auto const& computed_font_style = CSS::StyleComputer::compute_font_style(font_style_value.longhand(CSS::PropertyID::FontStyle)->absolutized(computation_context));
-    auto const& computed_font_weight = CSS::StyleComputer::compute_font_weight(font_style_value.longhand(CSS::PropertyID::FontWeight)->absolutized(computation_context), inheritance_parent);
-    auto const& computed_font_width = CSS::StyleComputer::compute_font_width(font_style_value.longhand(CSS::PropertyID::FontWidth)->absolutized(computation_context));
-    // NB: This doesn't require absolutization since only the font-variant-caps longhand can be set and that can only be
-    //     a keyword value
-    auto const& computed_font_variant = font_style_value.longhand(CSS::PropertyID::FontVariant).release_nonnull();
-
-    auto resolved_font_style_value = CSS::ShorthandStyleValue::create(
-        CSS::PropertyID::Font,
-        {
-            // Set explicitly https://drafts.csswg.org/css-fonts/#font-prop
-            CSS::PropertyID::FontFamily,
-            CSS::PropertyID::FontSize,
-            CSS::PropertyID::FontWidth,
-            CSS::PropertyID::FontStyle,
-            CSS::PropertyID::FontVariant,
-            CSS::PropertyID::FontWeight,
-            CSS::PropertyID::LineHeight,
-
-            // Reset implicitly https://drafts.csswg.org/css-fonts/#font-prop
-            CSS::PropertyID::FontFeatureSettings,
-            CSS::PropertyID::FontKerning,
-            CSS::PropertyID::FontLanguageOverride,
-            CSS::PropertyID::FontOpticalSizing,
-            CSS::PropertyID::FontVariationSettings,
-            CSS::PropertyID::FontSizeAdjust,
-        },
-        {
-            // Set explicitly
-            *font_family,
-            computed_font_size,
-            computed_font_width,
-            computed_font_style,
-            computed_font_variant,
-            computed_font_weight,
-            property_initial_value(CSS::PropertyID::LineHeight), // NB: line-height is forced to normal (i.e. the initial value)
-
-            // Reset implicitly
-            property_initial_value(CSS::PropertyID::FontFeatureSettings),   // font-feature-settings
-            property_initial_value(CSS::PropertyID::FontKerning),           // font-kerning,
-            property_initial_value(CSS::PropertyID::FontLanguageOverride),  // font-language-override
-            property_initial_value(CSS::PropertyID::FontOpticalSizing),     // font-optical-sizing,
-            property_initial_value(CSS::PropertyID::FontVariationSettings), // font-variation-settings
-            property_initial_value(CSS::PropertyID::FontSizeAdjust),        // font-size-adjust
-        });
-
-    CSS::FontResolutionFeatureValues feature_values;
-    if (auto caps = computed_font_variant->as_shorthand().longhand(CSS::PropertyID::FontVariantCaps); caps->to_keyword() == CSS::Keyword::SmallCaps)
-        feature_values[to_underlying(CSS::FontResolutionFeatureInput::FontVariantCaps)] = caps;
-
-    // https://html.spec.whatwg.org/multipage/canvas.html#text-preparation-algorithm
-    // NB: The text preparation algorithm sets 'font-kerning', 'font-stretch', 'font-variant-caps' and SVG
-    //     'text-rendering' from the fontKerning, fontStretch, fontVariantCaps and textRendering attributes of the
-    //     context. They select the fonts of the text, so they are applied when the font is resolved.
-    // AD-HOC: fontStretch and fontVariantCaps only apply when they are not "normal", so that the font-stretch and
-    //         font-variant-caps components of the font still apply when they are.
-    auto computed_font_width_percentage = computed_font_width->as_percentage().percentage();
-    static constexpr Array<CSS::Keyword, 3> font_kerning_keywords { CSS::Keyword::Auto, CSS::Keyword::Normal, CSS::Keyword::None };
-    if (font_selection.font_kerning != 0 && font_selection.font_kerning < font_kerning_keywords.size())
-        feature_values[to_underlying(CSS::FontResolutionFeatureInput::FontKerning)] = CSS::KeywordStyleValue::create(font_kerning_keywords[font_selection.font_kerning]);
-    static constexpr Array<double, 9> font_stretch_percentages { 50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200 };
-    if (font_selection.font_stretch != 4 && font_selection.font_stretch < font_stretch_percentages.size())
-        computed_font_width_percentage = CSS::Percentage { font_stretch_percentages[font_selection.font_stretch] };
-    static constexpr Array<CSS::Keyword, 7> font_variant_caps_keywords { CSS::Keyword::Normal, CSS::Keyword::SmallCaps, CSS::Keyword::AllSmallCaps, CSS::Keyword::PetiteCaps, CSS::Keyword::AllPetiteCaps, CSS::Keyword::Unicase, CSS::Keyword::TitlingCaps };
-    if (font_selection.font_variant_caps != 0 && font_selection.font_variant_caps < font_variant_caps_keywords.size())
-        feature_values[to_underlying(CSS::FontResolutionFeatureInput::FontVariantCaps)] = CSS::KeywordStyleValue::create(font_variant_caps_keywords[font_selection.font_variant_caps]);
-    static constexpr Array<CSS::Keyword, 4> text_rendering_keywords { CSS::Keyword::Auto, CSS::Keyword::Optimizespeed, CSS::Keyword::Optimizelegibility, CSS::Keyword::Geometricprecision };
-    if (font_selection.text_rendering != 0 && font_selection.text_rendering < text_rendering_keywords.size())
-        feature_values[to_underlying(CSS::FontResolutionFeatureInput::TextRendering)] = CSS::KeywordStyleValue::create(text_rendering_keywords[font_selection.text_rendering]);
-
-    // https://drafts.csswg.org/css-font-loading/#font-source
-    auto& font_computer = canvas_element.canvas_font_computer();
-
-    auto font_size = computed_font_size->as_length().length().absolute_length_to_px();
-    auto cascade = CSS::resolve_font_for_style_values(font_computer,
-        {
-            .font_families = CSS::computed_font_families_from_style_value(*font_family),
-            .font_optical_sizing = CSS::FontOpticalSizing::Auto,
-            .font_size = font_size,
-            .font_slope = computed_font_style->as_font_style().to_font_slope(),
-            .font_weight = computed_font_weight->as_number().number(),
-            .font_width = computed_font_width_percentage,
-            .feature_values = move(feature_values),
-            .font_feature_values_scope = {},
-        });
-
-    out_font = {
-        .cascade = &cascade.leak_ref(),
-        .environment_generation = font_computer.environment_generation(),
-        .font_size = computed_font_size->as_length().length().absolute_length_to_px_without_rounding(),
-        // On getting, the font attribute must return the serialized form of the current font of the context (with no 'line-height' component).
-        .serialized = resolved_font_style_value->to_utf16_string(CSS::SerializationMode::ResolvedValue).into_raw(),
-        .is_context_independent = is_context_independent,
-    };
-}
-
+// Runs the steps with what the font of a context resolves against: the font source of its canvas, what the font
+// inherits, and for a canvas element, what its lengths resolve against.
 // NB: The canvas is null for an OffscreenCanvas, which passes its relevant settings object instead.
-void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CSS::StyleValue const* font, CanvasFontSelection font_selection, ResolvedFont* out_font)
+void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps steps, void* steps_context)
 {
-    auto const& font_style_value = font->as_shorthand();
+    CanvasFontEnvironment environment;
+    // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
+    auto default_metrics = Platform::FontPlugin::the().default_font(8)->pixel_metrics();
+    environment.default_font = { 10, default_metrics.x_height, default_metrics.cap_height, default_metrics.advance_of_ascii_zero };
+    environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
+    environment.inherited_math_depth = CSS::InitialValues::math_depth();
+    environment.computed_math_depth = CSS::InitialValues::math_depth();
+    environment.inherited_font_weight = CSS::InitialValues::font_weight();
+    environment.default_user_font_size_raw = CSS::StyleComputer::default_user_font_size().raw_value();
+    auto set_font_source = [&](CSS::FontComputer& font_computer) {
+        // NB: The snapshot and the memo stay live while the steps run, as the font computer holds them.
+        environment.font_face_snapshot = font_computer.font_face_snapshot().ptr();
+        environment.font_cascade_memo = &font_computer.font_cascade_memo();
+        environment.environment_generation = font_computer.environment_generation();
+    };
+
     if (!canvas) {
-        OffscreenCanvasFontSource font_source { *offscreen_settings_object };
-        resolve_font(font_source, font_style_value, font_selection, *out_font);
+        set_font_source(offscreen_canvas_font_computer(*offscreen_settings_object));
+        steps(steps_context, environment, nullptr, nullptr);
         return;
     }
-    resolve_font(*static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas)), font_style_value, font_selection, *out_font);
+
+    auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
+    // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
+    //     display:none, where style updates leave it stale. Only then is its style computed again.
+    auto& document = canvas_element.document();
+    Layout::ForcedReadScope read { document };
+    document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+    auto const& style = canvas_element.installed_style();
+    if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))
+        document.update_style_for_element(DOM::AbstractElement { canvas_element });
+
+    if (canvas_element.navigable() && canvas_element.is_connected()) {
+        // NOTE: Since we can't set a math depth directly here we always use the inherited value for the computed value
+        environment.computed_math_depth = canvas_element.style_group<CSS::ComputedValues::FontValues>()->math_depth;
+
+        // NOTE: The canvas itself is considered the inheritance parent
+        DOM::AbstractElement inheritance_parent { canvas_element };
+        if (inheritance_parent.has_style()) {
+            auto const& computed_style = inheritance_parent.computed_style();
+            environment.inherited_font_size_raw = computed_style->font_size().raw_value();
+            environment.inherited_math_depth = computed_style->math_depth();
+            environment.inherited_font_weight = computed_style->font_weight();
+        }
+    }
+    set_font_source(canvas_element.canvas_font_computer());
+
+    auto computation_context = canvas_element.canvas_font_computation_context();
+    auto length = CSS::to_ffi_length_resolution_context(computation_context.length_resolution_context);
+    CSS::ElementFactsForRust element_facts { &computation_context.length_resolution_context, computation_context.abstract_element };
+    auto ffi_element_facts = element_facts.to_ffi();
+    steps(steps_context, environment, &length, &ffi_element_facts);
 }
 
 // The viewport of the canvas element, and if asked, the computed style that its colors resolve against.
