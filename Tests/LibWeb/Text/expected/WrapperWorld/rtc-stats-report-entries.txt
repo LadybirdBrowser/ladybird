@@ -1,5 +1,5 @@
 entries: true
-get(): an object of the world of main, the same object again: true
-values(): an object of the world of main, the object of get(): true
-entries(): an object of the world of main
-forEach(): an object of the world of main
+get(): an object of this world, the same object again: true
+values(): an object of this world, the object of get(): true
+entries(): an object of this world
+forEach(): an object of this world

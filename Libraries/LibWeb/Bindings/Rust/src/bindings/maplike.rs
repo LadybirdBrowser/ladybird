@@ -17,6 +17,7 @@ use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
+use crate::bindings::world_value::value_for_world_of_call;
 
 /// What the implementation of an interface with a maplike declaration, whose keys are strings, implements.
 pub(crate) trait Maplike: Interface {
@@ -24,10 +25,14 @@ pub(crate) trait Maplike: Interface {
         map_has::<Self>(vm)
     }
 
-    // https://webidl.spec.whatwg.org/#dfn-map-entries
+    /// https://webidl.spec.whatwg.org/#dfn-map-entries
+    ///
+    /// NB: The map is one of the realm of the call, whose values are of the wrapper world of that realm, as the map
+    ///     iterators that script of the realm creates hand them out as they are.
     fn map_entries(&self, cx: &CallContext) -> Gc<Map>;
 
-    /// The value of the entry of the key, converted to a JS value, if there is one.
+    /// The value of the entry of the key, converted to a JS value, if there is one. The bindings hand script of another
+    /// world than that of the value what value_for_world_of_call() gives for it.
     fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
         let key = key.clone().to_js(cx).expect("a string converts to a JS value");
         self.map_entries(cx).map_get(key)
@@ -150,15 +155,12 @@ pub(crate) fn map_for_each<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     while !iterator.is_end() {
         // 1. Let jsKey be key converted to a JavaScript value.
         // 2. Let jsValue be value converted to a JavaScript value.
+        // NB: The keys are strings.
         let entry = iterator.current();
+        let value = value_for_world_of_call(&cx, entry.value);
 
         // 3. Perform ? Call(callbackFn, thisArg, « jsValue, jsKey, O »).
-        call(
-            vm,
-            callback,
-            this_arg,
-            &[entry.value, entry.key, Value::from_object(wrapper)],
-        )?;
+        call(vm, callback, this_arg, &[value, entry.key, Value::from_object(wrapper)])?;
         iterator.advance();
     }
 
@@ -186,7 +188,9 @@ pub(crate) fn map_get<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 
     // 7. If map[key] exists, then return map[key], converted to a JavaScript value.
     // 8. Return undefined.
-    Ok(implementation.map_value(&cx, &key).unwrap_or(Value::UNDEFINED))
+    Ok(implementation
+        .map_value(&cx, &key)
+        .map_or(Value::UNDEFINED, |value| value_for_world_of_call(&cx, value)))
 }
 
 // https://webidl.spec.whatwg.org/#js-map-has

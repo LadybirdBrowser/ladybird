@@ -19,6 +19,7 @@ use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{SecurityCheckType, Wrappable, allocate, this_implementation, wrap};
 use crate::bindings::maplike::Maplike;
 use crate::bindings::promise::{promise_from_abi, promise_realm, resolve_promise};
+use crate::bindings::world_value::value_for_world_of_call;
 
 // https://w3c.github.io/webrtc-stats/#dom-rtcstats
 #[cfg_attr(
@@ -67,7 +68,9 @@ impl Maplike for RTCStatsReport {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &self.entries {
             let key = key.clone().to_js(cx).expect("a string converts to a JS value");
-            map_entries.map_set(cx.vm(), key, Value::from_object(*value));
+            // NB: The objects of the statistics are of the realm of the report, which script of another world sees as
+            //     clones in its own realm.
+            map_entries.map_set(cx.vm(), key, value_for_world_of_call(cx, Value::from_object(*value)));
         }
         map_entries
     }
