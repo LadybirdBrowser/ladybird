@@ -243,11 +243,10 @@ impl Generator<'_> {
         let held = self.hold_registers();
         let environment = data.name.map(|name| self.begin_class_scope(name));
 
-        let raw_super_class = tree.extra_at(tree.node_b(class));
         let mut row = first_row;
-        let super_class = if raw_super_class != 0 {
-            let value = self.sweep_value(row, NodeId(raw_super_class))?;
-            row = raw_super_class as usize + 1;
+        let super_class = if let Some(super_class) = data.super_class {
+            let value = self.sweep_value(row, super_class)?;
+            row = super_class.index() + 1;
             let register = self.held_register();
             self.move_value_to(register, value);
             Some(register)
@@ -310,12 +309,11 @@ impl Generator<'_> {
             None => tree.extra_at(tree.node_b(class) + 5),
         };
         let constructor_sfd_index = self.register_function_of_class(constructor_row);
-        let source_start = data.source_text_start as usize;
         let blueprint_index = u32_from_usize(self.class_blueprints.len());
         self.class_blueprints.push(PendingClassBlueprint {
             name: data.name.map(|name| ak::Utf16String::from(tree.name_text(name))),
-            source_text_offset: source_start,
-            source_text_length: data.source_text_end as usize - source_start,
+            source_text_offset: data.source_text_start,
+            source_text_length: data.source_text_end - data.source_text_start,
             constructor_sfd_index,
             has_super_class: data.super_class.is_some(),
             has_name: data.name.is_some(),

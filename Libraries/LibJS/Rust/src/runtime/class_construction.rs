@@ -31,7 +31,7 @@ use crate::runtime::object::{PrivateElement, PrivateElementKind};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
-use crate::runtime::shared_function_instance_data::{ClassFieldInitializerName, ConstructorKind};
+use crate::runtime::shared_function_instance_data::ClassFieldInitializerName;
 use crate::runtime::value::PreferredType;
 
 fn running_execution_context(vm: &Vm) -> &ExecutionContext {
@@ -146,7 +146,6 @@ pub fn construct_class(
     let mut proto_parent = Some(realm.object_prototype());
     let mut constructor_parent = realm.function_prototype();
 
-    assert_eq!(heritage.is_some(), blueprint.has_super_class);
     if let Some(heritage) = heritage {
         // NB: The bytecode performs the steps that check the heritage, before evaluating the class elements.
         if heritage.proto_parent.is_null() {
@@ -163,7 +162,6 @@ pub fn construct_class(
 
     // FIXME: Step 14.a is done in the parser. By using a synthetic super(...args) which does not call @@iterator of %Array.prototype%
     let constructor_shared_data = executable.shared_function_data(blueprint.constructor_shared_function_data_index);
-    constructor_shared_data.set_is_class_constructor();
     let class_constructor = EcmascriptFunctionObject::create_from_function_data(
         vm,
         realm,
@@ -171,14 +169,6 @@ pub fn construct_class(
         vm.lexical_environment(),
         running_execution_context(vm).private_environment(),
     );
-
-    if let Some(source_code) = &blueprint.source_code {
-        class_constructor.set_source_text_range(
-            source_code,
-            blueprint.source_text_offset,
-            blueprint.source_text_length,
-        );
-    }
 
     class_constructor.set_inferred_name(vm, class_name, None);
     class_constructor.set_home_object_of_class_constructor(prototype);
@@ -189,10 +179,6 @@ pub fn construct_class(
         PropertyAttributes::new(0),
     );
     class_constructor.internal_set_prototype_of(vm, Some(constructor_parent))?;
-
-    if blueprint.has_super_class {
-        class_constructor.set_constructor_kind(ConstructorKind::Derived);
-    }
 
     prototype.define_direct_property(
         vm,

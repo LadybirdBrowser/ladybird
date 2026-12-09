@@ -332,10 +332,6 @@ fn parameter_names_of(parameter_names: &[Utf16FlyString]) -> Option<Box<Paramete
     }))
 }
 
-fn source_text_offset_or_length(offset_or_length: usize) -> u32 {
-    u32::try_from(offset_or_length).expect("a source code fits u32 code units")
-}
-
 impl SharedFunctionInstanceData {
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -479,15 +475,6 @@ impl SharedFunctionInstanceData {
         shared
     }
 
-    fn initialize_source_text_range(&self, source_text_offset: usize, source_text_length: usize) {
-        self.storage
-            .source_text_offset
-            .set(source_text_offset_or_length(source_text_offset));
-        self.storage
-            .source_text_length
-            .set(source_text_offset_or_length(source_text_length));
-    }
-
     /// vm.heap().allocate<SharedFunctionInstanceData>(vm, kind, name, function_length, formal_parameter_count, strict,
     /// is_arrow_function, has_simple_parameter_list, parameter_names_for_mapped_arguments, NoSharedFunctionDataList {},
     /// nullptr): shared data that has nothing to compile, such as the wrapper of a module with top-level await, whose
@@ -569,7 +556,11 @@ impl SharedFunctionInstanceData {
         self.update_can_inline_call();
     }
 
-    pub fn set_is_class_constructor(&self) {
+    /// The constructor uses the source text of the entire class, including when its constructor is implicit.
+    pub fn initialize_class_constructor(&self, is_derived: bool, source_text_offset: u32, source_text_length: u32) {
+        self.storage.source_text_offset.set(source_text_offset);
+        self.storage.source_text_length.set(source_text_length);
+        self.set_metadata_bit(asm_call_metadata::IS_DERIVED_CONSTRUCTOR, is_derived);
         self.set_metadata_bit(asm_call_metadata::IS_CLASS_CONSTRUCTOR, true);
         self.update_can_inline_call();
     }
@@ -621,17 +612,6 @@ impl SharedFunctionInstanceData {
         self.storage.source_code.set(None);
         self.storage.source_text_offset.set(0);
         self.storage.source_text_length.set(0);
-    }
-
-    pub fn set_source_text_range(
-        &self,
-        source_code: &Rc<SourceCode>,
-        source_text_offset: usize,
-        source_text_length: usize,
-    ) {
-        self.rare_data().source_text_owner.replace(Utf16String::default());
-        self.storage.source_code.set(Some(source_code.clone()));
-        self.initialize_source_text_range(source_text_offset, source_text_length);
     }
 
     pub fn source_code(&self) -> Option<Rc<SourceCode>> {
@@ -866,13 +846,6 @@ impl SharedFunctionInstanceData {
         } else {
             ConstructorKind::Base
         }
-    }
-
-    pub fn set_constructor_kind(&self, constructor_kind: ConstructorKind) {
-        self.set_metadata_bit(
-            asm_call_metadata::IS_DERIVED_CONSTRUCTOR,
-            constructor_kind == ConstructorKind::Derived,
-        );
     }
 
     pub fn uses_this(&self) -> bool {
