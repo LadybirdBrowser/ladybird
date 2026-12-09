@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<div id="outer"><span id="target">x</span></div>
+<script src="../../include.js"></script>
+<script>
+    test(() => {
+        for (let i = 0; i < 1100; i++) {
+            let css = "";
+            for (let j = 0; j < 70; j++)
+                css += `.sheet${i}-${j} .t${j} { color: rgb(0, ${i % 256}, ${j}); }\n`;
+            const style = document.createElement("style");
+            style.textContent = css;
+            document.head.appendChild(style);
+        }
+        target.className = "t5";
+        for (const sheet of [0, 1021, 1022, 1099]) {
+            outer.className = `sheet${sheet}-5`;
+            println(`sheet ${sheet}: ${getComputedStyle(target).color}`);
+        }
+    });
+</script>
