@@ -86,12 +86,19 @@ impl<'a> GraphBuilder<'a, '_> {
                 Some(flow) => Ok(flow),
                 None => self.build_generic(instruction, info),
             },
+            Instruction::IteratorStep {
+                iterator_object,
+                iterator_next,
+                iterator_done,
+            } => self.build_iterator_step(iterator_object, iterator_next, iterator_done, |[_, iterator, done]| {
+                [iterator, done]
+            }),
             Instruction::IteratorNextUnpack {
                 iterator_object,
                 iterator_next,
                 iterator_done,
                 ..
-            } => self.build_iterator_next_unpack(iterator_object, iterator_next, iterator_done),
+            } => self.build_iterator_step(iterator_object, iterator_next, iterator_done, |outputs| outputs),
             Instruction::ObjectPropertyIteratorNext {
                 dst_value,
                 receiver,

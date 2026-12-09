@@ -269,7 +269,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         O::ObjectPropertyIteratorNext => EXPANDED,
 
         // Iteration over arrays.
-        O::GetIterator | O::IteratorNextUnpack => EXPANDED,
+        O::GetIterator | O::IteratorStep | O::IteratorNextUnpack => EXPANDED,
 
         // The completion a generator resumed with, which the generator
         // object holds.
@@ -331,7 +331,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetLengthWithThis
         | O::GetMethod
         | O::GetObjectPropertyIterator
-        | O::IteratorStep
         | O::SetVariableBindingOfBlockFunction
         | O::IteratorToArray
         | O::CacheObjectShape

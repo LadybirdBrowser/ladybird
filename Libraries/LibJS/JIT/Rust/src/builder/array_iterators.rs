@@ -5,9 +5,9 @@
  */
 
 //! Iteration over arrays, built as IR: `GetIterator` iterates arrays in fast
-//! array mode, without an iterator, and `IteratorNextUnpack` steps that mode
-//! and array iterators like `%ArrayIteratorPrototype%.next` does. The slow
-//! paths of the instructions handle everything else.
+//! array mode, without an iterator. `IteratorStep` and `IteratorNextUnpack`
+//! advance both fast array iterations and array iterators like
+//! `%ArrayIteratorPrototype%.next`. Their slow paths handle other iterators.
 
 use super::Flow;
 use super::GraphBuilder;
@@ -99,12 +99,13 @@ impl<'a> GraphBuilder<'a, '_> {
         self.write_joined_outputs(outputs).map(Some)
     }
 
-    /// Builds `IteratorNextUnpack` (`Handling::Expanded`) for arrays with
+    /// Builds `IteratorStep` and `IteratorNextUnpack` for arrays with
     /// packed or holey elements, stepped like `%ArrayIteratorPrototype%.next`
     /// steps array iterators over their values: the element at the index,
     /// which moves on to the next one, or done once the index reaches the
     /// length of the array. Holes take the slow path, which looks them up in
-    /// the prototype chain.
+    /// the prototype chain even for an elision, since the array iterator
+    /// reads the element inside its next method.
     ///
     /// In fast array mode (see `get_iterator()` in the runtime), the iterator
     /// operand holds the index, an int32 until the slow path makes it a
@@ -113,11 +114,12 @@ impl<'a> GraphBuilder<'a, '_> {
     /// iterators whose next method is the builtin one hold the array and the
     /// index, if the realm's array iterators had that method when the
     /// snapshot was taken.
-    pub(super) fn build_iterator_next_unpack(
+    pub(super) fn build_iterator_step<const N: usize>(
         &mut self,
         iterator_object: Operand,
         iterator_next: Operand,
         iterator_done: Operand,
+        outputs: impl Fn([NodeId; 3]) -> [NodeId; N],
     ) -> Result<Flow, CompileFailure> {
         let iterator = self.read(iterator_object)?;
         let next = self.read(iterator_next)?;
@@ -130,7 +132,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let (exhausted, live) =
             self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[iterator_is_done, done]);
         self.block = exhausted;
-        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
         // Fast array mode.
         self.block = live;
@@ -146,7 +148,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: The done operand keeps the iteration done, also if the array
         //     grows.
         self.block = outside;
-        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
@@ -155,7 +157,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let one = self.int32_constant(1);
         let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
         let next_index = self.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[element, next_index, iterator_is_done]);
+        self.end_hot_path(&mut slow_paths, &outputs([element, next_index, iterator_is_done]));
 
         // Array iterators. NB: Without them, the other values take the slow
         //     path.
@@ -179,7 +181,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let array = self.emit(Op::LoadArrayIteratorArray, &[object], Some(Repr::Tagged));
         let (exhausted, live) = self.branch_both_ways(BranchCondition::Undefined, &[array]);
         self.block = exhausted;
-        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
@@ -195,7 +197,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: The array has no element at the index, so the iterator is done.
         self.block = outside;
         self.emit(Op::FinishArrayIterator, &[object], None);
-        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
@@ -203,7 +205,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let one = self.int32_constant(1);
         let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
         self.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
-        let outputs = self.join_paths(slow_paths, &[element, iterator, iterator_is_done], |_, _| {});
+        let outputs = self.join_paths(slow_paths, &outputs([element, iterator, iterator_is_done]), |_, _| {});
         self.write_joined_outputs(outputs)
     }
 
