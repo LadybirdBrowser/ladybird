@@ -3380,6 +3380,9 @@ JsonObject Internals::compare_layout_tree_with_full_rebuild()
     auto snapshot_layout_tree = [&]() {
         Layout::ForcedReadScope read { document };
         document.update_layout(DOM::UpdateLayoutReason::Debugging);
+        // NB: The dump goes into the documents that this one hosts, and reads their layout trees too.
+        if (auto navigable = document.navigable())
+            navigable->update_layout_of_hosted_inclusive_descendant_documents(DOM::UpdateLayoutReason::Debugging);
         VERIFY(document.layout_node(read));
 
         StringBuilder builder;
