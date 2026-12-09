@@ -118,6 +118,18 @@ test("toString shows the UTC offset of the time value, not of the local time", (
     setTimeZone(originalTimeZone);
 });
 
+test("toString in the last second before a transition that is before the epoch", () => {
+    const originalTimeZone = setTimeZone("America/New_York");
+    try {
+        // Daylight saving time ended at 06:00 UTC on October 26, 1969.
+        const transition = Date.UTC(1969, 9, 26, 6);
+        expect(new Date(transition - 1).toString().startsWith("Sun Oct 26 1969 01:59:59 GMT-0400 ")).toBeTrue();
+        expect(new Date(transition).toString().startsWith("Sun Oct 26 1969 01:00:00 GMT-0500 ")).toBeTrue();
+    } finally {
+        setTimeZone(originalTimeZone);
+    }
+});
+
 test("local time in a gap or overlap in 2500", () => {
     const originalTimeZone = setTimeZone("Australia/Sydney");
     try {

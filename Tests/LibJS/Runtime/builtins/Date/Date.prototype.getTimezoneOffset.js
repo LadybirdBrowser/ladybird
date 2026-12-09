@@ -27,4 +27,17 @@ describe("correct behavior", () => {
         const offset1 = d1.getTimezoneOffset();
         expect(offset0).toBe(offset1);
     });
+
+    test("the last second before a transition that is before the epoch", () => {
+        const originalTimeZone = setTimeZone("America/New_York");
+        try {
+            // Daylight saving time ended at 06:00 UTC on October 26, 1969.
+            const transition = Date.UTC(1969, 9, 26, 6);
+            expect(new Date(transition - 1000).getTimezoneOffset()).toBe(240);
+            expect(new Date(transition - 1).getTimezoneOffset()).toBe(240);
+            expect(new Date(transition).getTimezoneOffset()).toBe(300);
+        } finally {
+            setTimeZone(originalTimeZone);
+        }
+    });
 });

@@ -527,7 +527,7 @@ pub fn get_named_time_zone_offset_milliseconds(
     time_zone_identifier: Utf16View<'_>,
     epoch_milliseconds: f64,
 ) -> UnicodeTimeZoneOffset {
-    let seconds = epoch_milliseconds / 1000.0;
+    let seconds = (epoch_milliseconds / 1000.0).floor();
     let time = UnixDateTime::from_seconds_since_epoch(clip_double_to_sane_time(seconds));
 
     unicode_time_zone::time_zone_offset(time_zone_identifier, time, TimeZoneTime::Utc).expect("offset.has_value()")
@@ -633,7 +633,7 @@ pub fn local_time(time: f64) -> f64 {
         //     a. Let offsetNs be GetNamedTimeZoneOffsetNanoseconds(systemTimeZoneIdentifier, ℤ(ℝ(t) × 10^6)).
         // OPTIMIZATION: Code tends to call several getters on the same Date in a row, so remember the offset of the
         //               last second we looked up instead of asking the time zone database again.
-        let seconds = clip_double_to_sane_time(time / 1000.0);
+        let seconds = clip_double_to_sane_time((time / 1000.0).floor());
         if let Some((cached_seconds, cached_offset_nanoseconds)) = system_time_zone.last_offset
             && cached_seconds == seconds
         {
