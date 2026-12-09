@@ -186,19 +186,54 @@ CanvasHost::Canvas2DContext& CanvasHost::canvas_2d_context(Compositing::CanvasId
     return context->get<Canvas2DContext>();
 }
 
-bool CanvasHost::try_present_2d_context(Compositing::CanvasId canvas_id)
+bool CanvasHost::Canvas2DContext::is_double_buffered() const
 {
-    auto& context = canvas_2d_context(canvas_id);
+    return presented_surface != command_player->surface();
+}
+
+bool CanvasHost::present_copy_of_2d_context(Compositing::CanvasId canvas_id, Canvas2DContext& context, bool content_is_new)
+{
     auto presented_surface_or_error = present_into_surface_of_pool(context.presented_surfaces, context.command_player->surface(), m_skia_backend_context);
-    // The canvas goes on showing what it presented before, and presents again with its next commands.
+    // The canvas goes on showing what it showed before, and presents again with its next commands.
     if (presented_surface_or_error.is_error()) {
         dbgln("Unable to present a 2D canvas context: {}", presented_surface_or_error.error());
         return false;
     }
     auto presented_surface = presented_surface_or_error.release_value();
-    m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, *presented_surface);
+    if (content_is_new)
+        m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, *presented_surface);
+    else
+        m_canvas_surface_registry.move_canvas_content_to_surface(m_canvas_surface_owner_id, canvas_id, *presented_surface);
     context.presented_surface = presented_surface->painting_surface();
     return true;
+}
+
+bool CanvasHost::try_present_2d_context(Compositing::CanvasId canvas_id)
+{
+    auto& context = canvas_2d_context(canvas_id);
+    if (context.is_double_buffered())
+        return present_copy_of_2d_context(canvas_id, context, true);
+    // The surface the canvas shows already holds the new content.
+    m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, context.command_player->surface());
+    return true;
+}
+
+bool CanvasHost::try_stop_double_buffering_2d_context(Compositing::CanvasId canvas_id)
+{
+    auto& context = canvas_2d_context(canvas_id);
+    auto draw_surface = context.command_player->surface();
+    // NB: A canvas that draws in memory presents onto the GPU, where frames draw it without uploading it again.
+    if (draw_surface->skia_backend_context() != m_skia_backend_context)
+        return false;
+    m_canvas_surface_registry.move_canvas_content_to_surface(m_canvas_surface_owner_id, canvas_id, draw_surface);
+    context.presented_surface = move(draw_surface);
+    context.presented_surfaces = {};
+    return true;
+}
+
+bool CanvasHost::try_resume_double_buffering_2d_context(Compositing::CanvasId canvas_id)
+{
+    return present_copy_of_2d_context(canvas_id, canvas_2d_context(canvas_id), false);
 }
 
 bool CanvasHost::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const& fonts, Compositing::RegisteredTypefaces const& registered_typefaces)

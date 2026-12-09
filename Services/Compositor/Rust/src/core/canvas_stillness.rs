@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Tells contexts which of the canvases they draw are still.
+//! Tells contexts which of the canvases they draw are still, and has 2D canvases at rest give up the surfaces they
+//! present from.
 
 use super::CompositorCore;
 use super::messages::display_list_timing_enabled;
@@ -44,6 +45,11 @@ impl CompositorCore {
             if stopped_being_still && display_list_timing_enabled() {
                 let _ = writeln!(std::io::stderr(), "CANVAS_ANIMATED canvas={}", canvas.0);
             }
+            // An animated canvas presents from surfaces of its own, which the window server can show as they are.
+            if !self.canvas_activity.borrow().is_still(client, canvas) {
+                self.canvas_2d_contexts()
+                    .double_buffer_again_if_presented(client, &self.raster, canvas);
+            }
         }
         if some_canvas_stopped_being_still {
             self.still_canvases_of_client_changed(client, now);
@@ -69,6 +75,10 @@ impl CompositorCore {
         let canvases_that_came_to_rest = self.canvas_activity.borrow_mut().take_canvases_that_came_to_rest(now);
         let mut clients_whose_still_canvases_changed: Vec<WebContentClientId> = Vec::new();
         for canvas in &canvases_that_came_to_rest {
+            self.canvas_2d_contexts()
+                .stop_double_buffering(canvas.client, &self.raster, canvas.canvas, || {
+                    self.some_context_draws_canvas(canvas.client, canvas.canvas)
+                });
             if canvas.became_still && !clients_whose_still_canvases_changed.contains(&canvas.client) {
                 clients_whose_still_canvases_changed.push(canvas.client);
             }
@@ -88,6 +98,18 @@ impl CompositorCore {
             self.still_canvases_of_client_changed(client, now);
         }
         self.schedule_canvases_coming_to_rest(now);
+    }
+
+    pub(crate) fn some_context_draws_canvas(&self, client: WebContentClientId, canvas: CanvasId) -> bool {
+        self.contexts_of_client(client).any(|(context_id, context)| {
+            context
+                .borrow()
+                .display_list()
+                .is_some_and(|list| list.storage().summary().canvas_ids.binary_search(&canvas.0).is_ok())
+                || self
+                    .presenting_of(context_id)
+                    .is_some_and(|presenting| presenting.borrow().draws_canvas(canvas.0))
+        })
     }
 
     fn still_canvases_of_client_changed(&self, client: WebContentClientId, now: MonotonicTime) {

@@ -243,7 +243,9 @@ impl MessagesFromWebContent<'_> {
                 let canvases_that_presented = self
                     .core
                     .canvas_2d_contexts()
-                    .play_stream(self.client_id, self.core.raster(), &message.segments)
+                    .play_stream(self.client_id, self.core.raster(), &message.segments, &|canvas_id| {
+                        self.core.some_context_draws_canvas(self.client_id, canvas_id)
+                    })
                     .map_err(Misbehavior)?;
                 self.core
                     .canvases_changed(self.client_id, &canvases_that_presented, self.now);
