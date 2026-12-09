@@ -112,7 +112,7 @@ bool command_create_link_action(DOM::Document& document, Utf16View value)
             return IterationDecision::Continue;
         });
     };
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Any, [&](GC::Ref<DOM::Node> descendant) {
         set_value_for_ancestor_anchors(descendant);
         return TraversalDecision::Continue;
     });
@@ -815,7 +815,7 @@ Utf16String command_font_size_value(DOM::Document const& document)
     // 2. Let pixel size be the effective command value of the first formattable node that is effectively contained in
     //    the active range, or if there is no such node, the effective command value of the active range's start node,
     //    in either case interpreted as a number of pixels.
-    auto first_formattable_node = first_formattable_node_effectively_contained(range);
+    GC::Ptr<DOM::Node> first_formattable_node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable);
     GC::Ref<DOM::Node> node = first_formattable_node ? *first_formattable_node : *range->start_container();
     auto value = effective_command_value(node, CommandNames::fontSize);
     auto medium_font_size = medium_font_size_at(node);
@@ -2937,9 +2937,8 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
 {
     // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Element>> elements_to_remove;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (DOM::RustFFI::rust_editing_is_remove_format_candidate(&*descendant))
-            elements_to_remove.append(static_cast<DOM::Element&>(*descendant));
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::RemoveFormatCandidate, [&](GC::Ref<DOM::Node> descendant) {
+        elements_to_remove.append(static_cast<DOM::Element&>(*descendant));
         return TraversalDecision::Continue;
     });
 
@@ -2973,9 +2972,8 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
 
     // 5. Let node list consist of all editable nodes effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (descendant->is_editable())
-            node_list.append(descendant);
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Editable, [&](GC::Ref<DOM::Node> descendant) {
+        node_list.append(descendant);
         return TraversalDecision::Continue;
     });
 
@@ -3102,10 +3100,7 @@ bool command_subscript_indeterminate(DOM::Document const& document)
     bool has_subscript_value = false;
     bool has_other_value = false;
     bool has_mixed_value = false;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*descendant))
-            return TraversalDecision::Continue;
-
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
         auto node_value = effective_command_value(descendant, CommandNames::subscript);
         if (!node_value.has_value())
             return TraversalDecision::Continue;
@@ -3155,10 +3150,7 @@ bool command_superscript_indeterminate(DOM::Document const& document)
     bool has_superscript_value = false;
     bool has_other_value = false;
     bool has_mixed_value = false;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*descendant))
-            return TraversalDecision::Continue;
-
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
         auto node_value = effective_command_value(descendant, CommandNames::superscript);
         if (!node_value.has_value())
             return TraversalDecision::Continue;

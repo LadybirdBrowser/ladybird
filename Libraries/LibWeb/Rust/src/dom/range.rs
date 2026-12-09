@@ -1296,6 +1296,18 @@ fn stringify(main_thread: &MainThread<'_>, range: &RangeCore) -> ak::Utf16String
     s.into_string()
 }
 
+/// Whether `node` is contained in `range`.
+/// https://dom.spec.whatwg.org/#contained
+pub(crate) fn range_contains_node(main_thread: &MainThread<'_>, range: &RangeCell, node: Node<'_>) -> bool {
+    contains_node(main_thread, range.core(), node)
+}
+
+/// The common ancestor of `range`.
+/// https://dom.spec.whatwg.org/#concept-range-common-ancestor
+pub(crate) fn range_common_ancestor<'a>(main_thread: &'a MainThread<'_>, range: &RangeCell) -> Node<'a> {
+    get_the_common_ancestor(main_thread, range.core())
+}
+
 /// https://dom.spec.whatwg.org/#contained
 fn contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>) -> bool {
     // A node node is contained in a live range range if node’s root is range’s root, and (node, 0) is after range’s

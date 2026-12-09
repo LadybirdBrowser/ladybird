@@ -1604,48 +1604,6 @@ void indent(GC::RootVector<GC::Ref<DOM::Node>> node_list)
         fix_disallowed_ancestors_of_node(*new_parent);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#effectively-contained
-bool is_effectively_contained_in_range(GC::Ref<DOM::Node> node, GC::Ref<DOM::Range> range)
-{
-    // A node node is effectively contained in a range range if range is not collapsed, and at least one of the
-    // following holds:
-    if (range->collapsed())
-        return false;
-
-    // * node is contained in range.
-    if (range->contains_node(node))
-        return true;
-
-    // * node is range's start node, it is a Text node, and its length is different from range's start offset.
-    if (node == range->start_container() && is<DOM::Text>(*node) && node->length() != range->start_offset())
-        return true;
-
-    // * node is range's end node, it is a Text node, and range's end offset is not 0.
-    if (node == range->end_container() && is<DOM::Text>(*node) && range->end_offset() != 0)
-        return true;
-
-    // * node has at least one child; and all its children are effectively contained in range;
-    if (!node->has_children())
-        return false;
-    for (auto* child = node->first_child(); child; child = child->next_sibling()) {
-        if (!is_effectively_contained_in_range(*child, range))
-            return false;
-    }
-
-    // and either range's start node is not a descendant of node or is not a Text node or range's start offset is zero;
-    auto start_node = range->start_container();
-    if (start_node->is_descendant_of(node) && is<DOM::Text>(*start_node) && range->start_offset() != 0)
-        return false;
-
-    // and either range's end node is not a descendant of node or is not a Text node or range's end offset is its end
-    // node's length.
-    auto end_node = range->end_container();
-    if (end_node->is_descendant_of(node) && is<DOM::Text>(*end_node) && range->end_offset() != end_node->length())
-        return false;
-
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View local_name)
 {
@@ -2433,7 +2391,8 @@ Vector<RecordedOverride> record_current_states_and_values(DOM::Document const& d
     Vector<RecordedOverride> overrides;
 
     // 2. Let node be the first formattable node effectively contained in the active range, or null if there is none.
-    auto node = first_formattable_node_effectively_contained(active_range(document));
+    auto range = active_range(document);
+    GC::Ptr<DOM::Node> node = range ? DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable) : nullptr;
 
     // 3. If node is null, return overrides.
     if (!node)
@@ -2567,7 +2526,8 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
 void restore_states_and_values(DOM::Document& document, Vector<RecordedOverride> const& overrides)
 {
     // 1. Let node be the first formattable node effectively contained in the active range, or null if there is none.
-    auto node = first_formattable_node_effectively_contained(active_range(document));
+    auto range = active_range(document);
+    GC::Ptr<DOM::Node> node = range ? DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable) : nullptr;
 
     // 2. If node is not null,
     if (node) {
@@ -2638,7 +2598,7 @@ void restore_states_and_values(DOM::Document& document, Vector<RecordedOverride>
             }
 
             // 6. Set node to the first formattable node effectively contained in the active range, if there is one.
-            if (auto new_formattable_node = first_formattable_node_effectively_contained(active_range(document)))
+            if (GC::Ptr<DOM::Node> new_formattable_node = active_range(document) ? DOM::RustFFI::rust_editing_next_node_effectively_contained(active_range(document).ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable) : nullptr)
                 node = new_formattable_node;
         }
     }
@@ -2812,12 +2772,9 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
 
     // 2. If there is no formattable node effectively contained in the active range:
     auto has_matching_node = false;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (DOM::RustFFI::rust_editing_is_formattable_node(&*descendant)) {
-            has_matching_node = true;
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node>) {
+        has_matching_node = true;
+        return TraversalDecision::Break;
     });
     if (!has_matching_node) {
         // 1. If command has inline command activated values, set the state override to true if new value is among them
@@ -2868,9 +2825,8 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
 
     // 5. Let element list be all editable Elements effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Element>> element_list;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (descendant->is_editable() && is<DOM::Element>(*descendant))
-            element_list.append(static_cast<DOM::Element&>(*descendant));
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::EditableElement, [&](GC::Ref<DOM::Node> descendant) {
+        element_list.append(static_cast<DOM::Element&>(*descendant));
         return TraversalDecision::Continue;
     });
 
@@ -2880,9 +2836,8 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
 
     // 7. Let node list be all editable nodes effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (descendant->is_editable())
-            node_list.append(descendant);
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Editable, [&](GC::Ref<DOM::Node> descendant) {
+        node_list.append(descendant);
         return TraversalDecision::Continue;
     });
 
@@ -3179,10 +3134,7 @@ bool standard_inline_indeterminate(DOM::Document const& document, Utf16FlyString
     // effectively contained in the active range, there are two that have distinct effective command values.
     Optional<Utf16String> first_node_value;
     bool has_distinct_values = false;
-    for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> node) {
-        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*node))
-            return TraversalDecision::Continue;
-
+    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> node) {
         auto node_value = effective_command_value(node, command);
         if (!node_value.has_value())
             return TraversalDecision::Continue;
@@ -3206,10 +3158,7 @@ Utf16String standard_inline_value(DOM::Document const& document, Utf16FlyString 
     // active range;
     auto range = active_range(document);
     Optional<Utf16String> value;
-    for_each_node_effectively_contained_in_range(range, [&](GC::Ref<DOM::Node> node) {
-        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*node))
-            return TraversalDecision::Continue;
-
+    for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> node) {
         value = effective_command_value(node, command);
         return TraversalDecision::Break;
     });
@@ -3785,19 +3734,6 @@ GC::Ptr<DOM::Node> wrap(
     return new_parent;
 }
 
-GC::Ptr<DOM::Node> first_formattable_node_effectively_contained(GC::Ptr<DOM::Range> range)
-{
-    GC::Ptr<DOM::Node> node;
-    for_each_node_effectively_contained_in_range(range, [&](GC::Ref<DOM::Node> descendant) {
-        if (DOM::RustFFI::rust_editing_is_formattable_node(&*descendant)) {
-            node = descendant;
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    });
-    return node;
-}
-
 // The size of medium at node, which absolute-size keywords and legacy font sizes scale: 13px where node's font-family is
 // just monospace, as it is for every font size there, and the default font size otherwise.
 CSSPixels medium_font_size_at(GC::Ref<DOM::Node> node)
@@ -3843,26 +3779,16 @@ CSSPixels font_size_to_pixel_size(Utf16View const& font_size, CSSPixels medium_f
     return CSSPixels::from_raw(CSS::ComputedValuesFFI::rust_absolute_size_font_mapping(to_underlying(keyword.value()), pixel_size.raw_value()));
 }
 
-void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)
+void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM::RustFFI::EffectivelyContainedFilter filter, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)
 {
     if (!range)
         return;
-
-    // A node can still be "effectively contained" in range even if it's not actually contained within the range; so we
-    // need to traverse the highest effectively contained ancestor of the common ancestor container.
-    // See: https://w3c.github.io/editing/docs/execCommand/#effectively-contained
-    GC::Ref<DOM::Node> traversal_root = range->common_ancestor_container();
-    while (traversal_root->parent() && is_effectively_contained_in_range(*traversal_root->parent(), *range))
-        traversal_root = *traversal_root->parent();
-
-    traversal_root->for_each_in_inclusive_subtree([&](GC::Ref<DOM::Node> descendant) {
-        if (!is_effectively_contained_in_range(descendant, *range)) {
-            // NOTE: We cannot skip children here since if a descendant is not effectively contained within a range, its
-            //       children might still be.
-            return TraversalDecision::Continue;
-        }
-        return callback(descendant);
-    });
+    GC::Ref<DOM::Node> root = *DOM::RustFFI::rust_editing_effectively_contained_traversal_root(range.ptr());
+    for (GC::Ptr<DOM::Node> node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), root.ptr(), nullptr, filter); node;
+        node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), root.ptr(), node.ptr(), filter)) {
+        if (callback(*node) == TraversalDecision::Break)
+            return;
+    }
 }
 
 Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment alignment)

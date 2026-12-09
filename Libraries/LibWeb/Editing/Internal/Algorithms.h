@@ -72,7 +72,6 @@ struct CaretTextPosition {
     bool is_collapsed { false };
 };
 Optional<CaretTextPosition> caret_text_position(DOM::Document&);
-bool is_effectively_contained_in_range(GC::Ref<DOM::Node>, GC::Ref<DOM::Range>);
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
 bool is_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_indentation_element(GC::Ref<DOM::Node>);
@@ -110,10 +109,9 @@ GC::Ptr<DOM::Node> wrap(GC::RootVector<GC::Ref<DOM::Node>>, Function<bool(GC::Re
 
 // Utility methods:
 
-GC::Ptr<DOM::Node> first_formattable_node_effectively_contained(GC::Ptr<DOM::Range>);
 CSSPixels font_size_to_pixel_size(Utf16View const&, CSSPixels medium_font_size);
 CSSPixels medium_font_size_at(GC::Ref<DOM::Node>);
-void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
+void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
 Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment);
 Array<Utf16View, 7> named_font_sizes();
 RefPtr<CSS::StyleValue const> property_in_style_attribute(GC::Ref<DOM::Element>, CSS::PropertyID);

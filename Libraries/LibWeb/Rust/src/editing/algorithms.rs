@@ -20,7 +20,10 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points};
+use crate::dom::range::{
+    RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
+    range_contains_node,
+};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::html::directionality::directionality;
@@ -2098,6 +2101,121 @@ pub(crate) fn remove_extraneous_line_breaks_before_node(main_thread: &mut MainTh
     }
 }
 
+/// https://w3c.github.io/editing/docs/execCommand/#effectively-contained
+pub(crate) fn is_effectively_contained_in_range(
+    main_thread: &MainThread<'_>,
+    node: NodeRef,
+    range: &RangeCell,
+) -> bool {
+    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+    let (start_node, end_node) = (NodeRef::from(start_node), NodeRef::from(end_node));
+
+    // A node node is effectively contained in a range range if range is not collapsed, and at least one of the
+    // following holds:
+    if start_node == end_node && start_offset == end_offset {
+        return false;
+    }
+
+    // * node is contained in range.
+    if range_contains_node(main_thread, range, node.read(main_thread)) {
+        return true;
+    }
+
+    // * node is range's start node, it is a Text node, and its length is different from range's start offset.
+    if node == start_node && is_text(node) && length_of(main_thread, node) != start_offset {
+        return true;
+    }
+
+    // * node is range's end node, it is a Text node, and range's end offset is not 0.
+    if node == end_node && is_text(node) && end_offset != 0 {
+        return true;
+    }
+
+    // * node has at least one child; and all its children are effectively contained in range;
+    let Some(first_child) = node.first_child() else {
+        return false;
+    };
+    if !core::iter::successors(Some(first_child), |child| child.next_sibling())
+        .all(|child| is_effectively_contained_in_range(main_thread, child, range))
+    {
+        return false;
+    }
+
+    // and either range's start node is not a descendant of node or is not a Text node or range's start offset is zero;
+    if is_descendant_of(start_node, node) && is_text(start_node) && start_offset != 0 {
+        return false;
+    }
+
+    // and either range's end node is not a descendant of node or is not a Text node or range's end offset is its end
+    // node's length.
+    if is_descendant_of(end_node, node) && is_text(end_node) && end_offset != length_of(main_thread, end_node) {
+        return false;
+    }
+
+    true
+}
+
+/// The kind of node effectively contained in a range that C++ asks for.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectivelyContainedFilter {
+    Any,
+    Formattable,
+    RemoveFormatCandidate,
+    Editable,
+    EditableElement,
+}
+
+impl EffectivelyContainedFilter {
+    fn matches(self, main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Formattable => is_formattable_node(main_thread, node),
+            Self::RemoveFormatCandidate => is_remove_format_candidate(main_thread, node),
+            Self::Editable => editability::is_editable(main_thread, node),
+            Self::EditableElement => editability::is_editable(main_thread, node) && node.is_element(),
+        }
+    }
+}
+
+/// The node whose inclusive descendants are traversed for the nodes effectively contained in `range`.
+fn effectively_contained_traversal_root(main_thread: &MainThread<'_>, range: &RangeCell) -> NodeRef {
+    // A node can still be "effectively contained" in range even if it's not actually contained within the range; so we
+    // need to traverse the highest effectively contained ancestor of the common ancestor container.
+    // See: https://w3c.github.io/editing/docs/execCommand/#effectively-contained
+    let mut traversal_root = NodeRef::from(range_common_ancestor(main_thread, range));
+    while let Some(parent) = traversal_root.parent()
+        && is_effectively_contained_in_range(main_thread, parent, range)
+    {
+        traversal_root = parent;
+    }
+    traversal_root
+}
+
+/// The first node in tree order after `after`, or from `root` on where `after` is none, of the inclusive descendants of
+/// `root` that is effectively contained in `range` and matches `filter`.
+fn next_node_effectively_contained(
+    main_thread: &mut MainThread<'_>,
+    range: &RangeCell,
+    root: NodeRef,
+    after: Option<NodeRef>,
+    filter: EffectivelyContainedFilter,
+) -> Option<NodeRef> {
+    let mut node = match after {
+        Some(after) => next_in_pre_order(after, Some(root)),
+        None => Some(root),
+    };
+    while let Some(current) = node {
+        // NB: We cannot skip children here since if a descendant is not effectively contained within a range, its
+        //     children might still be.
+        if is_effectively_contained_in_range(main_thread, current, range) && filter.matches(main_thread, current) {
+            return Some(current);
+        }
+        node = next_in_pre_order(current, Some(root));
+    }
+    None
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -2209,17 +2327,6 @@ pub unsafe extern "C" fn rust_editing_is_collapsed_line_break(node: &NodeCell) -
 pub unsafe extern "C" fn rust_editing_is_collapsed_block_prop(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, is_collapsed_block_prop) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#formattable-node
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_formattable_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_formattable_node) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#modifiable-element
@@ -2680,4 +2787,49 @@ pub unsafe extern "C" fn rust_editing_remove_extraneous_line_breaks(node: &NodeC
             ExtraneousLineBreaks::Before => remove_extraneous_line_breaks_before_node(main_thread, node),
         });
     }
+}
+
+/// The node whose inclusive descendants hold the nodes effectively contained in the range, for
+/// rust_editing_next_node_effectively_contained().
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_effectively_contained_traversal_root(range: &RangeCell) -> *mut NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    core::ptr::from_ref(effectively_contained_traversal_root(&main_thread, range).cell()).cast_mut()
+}
+
+/// The first node after `after` in tree order, or from `root` on where `after` is null, of the inclusive descendants of
+/// `root` that is effectively contained in the range and matches `filter`, or null. Where `root` is null, it is the
+/// node rust_editing_effectively_contained_traversal_root() answers.
+/// https://w3c.github.io/editing/docs/execCommand/#effectively-contained
+///
+/// # Safety
+///
+/// The range must be live, `root` must be null or live, `after` must be null or a live inclusive descendant of the
+/// root, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
+    range: &RangeCell,
+    root: *const NodeCell,
+    after: *const NodeCell,
+    filter: EffectivelyContainedFilter,
+) -> *mut NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live where it is not null.
+    let root = match unsafe { root.as_ref() } {
+        // SAFETY: The node is live.
+        Some(root) => unsafe { NodeRef::from_cell(root, &main_thread) },
+        None => effectively_contained_traversal_root(&main_thread, range),
+    };
+    // SAFETY: The node is live where it is not null.
+    let after = unsafe { after.as_ref() }.map(|after| unsafe { NodeRef::from_cell(after, &main_thread) });
+    next_node_effectively_contained(&mut main_thread, range, root, after, filter)
+        .map_or(core::ptr::null_mut(), |node| {
+            core::ptr::from_ref(node.cell()).cast_mut()
+        })
 }
