@@ -1742,8 +1742,12 @@ QString LocationEdit::display_url() const
     VERIFY(m_url.has_value());
     if (m_settings.is_builtin_new_tab_page(*m_url))
         return {};
-    if (m_shows_host_only && m_url->scheme().is_one_of("http"sv, "https"sv))
-        return qstring_from_ak_string(WebView::authority_for_display(*m_url));
+    if (m_shows_host_only && m_url->scheme().is_one_of("http"sv, "https"sv)) {
+        // A host that starts with right-to-left text is shown in the whole address, which keeps its scheme.
+        auto authority = qstring_from_ak_string(WebView::authority_for_display(*m_url));
+        if (!authority.isRightToLeft())
+            return authority;
+    }
     return qstring_from_ak_string(WebView::url_for_display(*m_url));
 }
 

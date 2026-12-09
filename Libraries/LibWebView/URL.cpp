@@ -24,6 +24,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/ExternalURLHandler.h>
+#include <LibWebView/HostDisplay.h>
 #include <LibWebView/URL.h>
 
 namespace WebView {
@@ -342,7 +343,8 @@ static void append_authority(StringBuilder& builder, URL::URL const& url, String
 
 String authority_for_display(URL::URL const& url)
 {
-    auto host_view = url.serialized_host();
+    auto host = host_for_display(*url.host());
+    auto host_view = host.bytes_as_string_view();
     if (host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         host_view = host_view.substring_view(4);
 
@@ -465,7 +467,7 @@ String url_for_editing(URL::URL const& url)
     StringBuilder builder;
     builder.append(url.scheme());
     builder.append("://"sv);
-    append_authority(builder, url, url.serialized_host());
+    append_authority(builder, url, host_for_display(*url.host()));
     append_decoded_for_display(builder, url.serialize_path());
     append_query_and_fragment_for_display(builder, url);
     return MUST(builder.to_string());
