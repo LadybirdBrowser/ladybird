@@ -87,11 +87,6 @@ impl Value<'_> {
     pub(crate) fn is_undefined(self) -> bool {
         self.value.is_undefined()
     }
-
-    /// The value converted to a long, https://webidl.spec.whatwg.org/#js-long, which hands script nothing.
-    pub(crate) fn to_i32(self, vm: &Vm) -> ThrowCompletionOr<i32> {
-        self.value.to_i32(vm)
-    }
 }
 
 /// An object of the wrapper world of the call whose context has the brand `'w`.
@@ -534,6 +529,37 @@ primitive_to_world_value!(
     UsvString,
     ByteString
 );
+
+/// The arguments of an invocation of a callback, a tuple of data that converts to script values of the world of the
+/// callback, in its realm, see ToWorldValue.
+pub(crate) trait CallbackArguments {
+    type Values: AsRef<[raw::Value]>;
+
+    fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values;
+}
+
+macro_rules! callback_arguments {
+    (@count) => { 0 };
+    (@count $head:ident $($tail:ident)*) => { 1 + callback_arguments!(@count $($tail)*) };
+    ($($name:ident),*) => {
+        impl<$($name: ToWorldValue),*> CallbackArguments for ($($name,)*) {
+            type Values = [raw::Value; callback_arguments!(@count $($name)*)];
+
+            #[allow(non_snake_case, unused_variables)]
+            fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values {
+                let ($($name,)*) = self;
+                [$($name.to_world_value(cx).value),*]
+            }
+        }
+    };
+}
+
+callback_arguments!();
+callback_arguments!(A);
+callback_arguments!(A, B);
+callback_arguments!(A, B, C);
+callback_arguments!(A, B, C, D);
+callback_arguments!(A, B, C, D, E);
 
 /// An iterator result object, https://tc39.es/ecma262/#sec-createiterresultobject, created in the realm of the call.
 pub(crate) struct IteratorResult<T> {

@@ -243,7 +243,7 @@ fn run_microtask(vm: &Vm, microtask: Microtask) {
         }
         Microtask::Callback(microtask) => {
             run_in_decoded_svg_document(microtask.decoded_svg_document.as_ref(), || {
-                microtask.callback.invoke_and_report(vm, &[]);
+                microtask.callback.invoke_and_report_raw(vm, &[]);
             });
         }
         Microtask::Steps(microtask) => {

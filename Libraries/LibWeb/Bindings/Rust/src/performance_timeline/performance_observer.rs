@@ -14,7 +14,7 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, PropertyKey, Realm, ThrowComplet
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ToJs, frozen_array_to_js, sequence_to_js};
-use crate::bindings::interface::{Ref, Wrappable, allocate, create_dictionary_object, realm_is_window, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, create_dictionary_object, realm_is_window};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::performance_timeline::entry_types::supported_entry_types;
@@ -344,16 +344,13 @@ impl PerformanceObserver {
                 None,
             )?;
         }
-        let observer = Value::from_object(wrap(cx, this));
-        this.callback.invoke(
-            vm,
-            Some(observer),
-            &[
-                Value::from_object(wrap(cx, observer_entry_list)),
-                observer,
-                Value::from_object(callback_options),
-            ],
-        )?;
+        this.callback
+            .invoke_detached(
+                vm,
+                this,
+                (observer_entry_list, this, Value::from_object(callback_options)),
+            )
+            .map_err(|exception| exception.throw(cx))?;
         Ok(())
     }
 }

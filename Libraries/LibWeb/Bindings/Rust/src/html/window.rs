@@ -1147,7 +1147,7 @@ pub unsafe extern "C" fn web_html_invoke_idle_request_callback(
     // SAFETY: Guaranteed by the caller.
     let deadline = unsafe { cell_from_abi::<IdleDeadline>(deadline.as_ptr()) };
     let deadline = wrap(&CallContext::new(vm, callback_realm), deadline);
-    if let Err(error) = callback.invoke(vm, None, &[Value::from_object(deadline)]) {
+    if let Err(error) = callback.invoke_raw(vm, None, &[Value::from_object(deadline)]) {
         report_an_exception(CppWindow::from_lent(window).realm(), error.value());
     }
 }

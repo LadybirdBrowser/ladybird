@@ -202,8 +202,8 @@ impl TransformStream {
             let controller = this
                 .controller()
                 .expect("a transform stream that is set up has a controller");
-            let result = start.invoke(cx.vm(), Some(transformer), &[Value::from_object(wrap(cx, controller))])?;
-            resolve_promise(cx.vm(), start_promise, result);
+            let result = start.invoke_detached(cx.vm(), transformer, (controller,))?;
+            resolve_promise(cx.vm(), start_promise, result.raw());
         }
         // 13. Otherwise, resolve startPromise with undefined.
         else {

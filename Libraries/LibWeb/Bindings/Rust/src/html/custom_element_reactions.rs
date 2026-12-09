@@ -39,7 +39,7 @@ fn invoke_callback_reaction(
     let cx = CallContext::new(vm, realm);
     let this_value = wrapper_of(&cx, element);
     let (arguments, count) = arguments(&cx);
-    callback.invoke_with_this_and_report(vm, this_value, &arguments[..count]);
+    callback.invoke_with_this_and_report_raw(vm, this_value, &arguments[..count]);
 }
 
 fn string_or_null(vm: &Vm, string: Option<LentUtf16String<'_>>) -> Value {

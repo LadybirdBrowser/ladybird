@@ -202,7 +202,7 @@ fn upgrade_an_element(
             unsafe { wrap_wrappable(&CallContext::new(vm, constructor_realm), NonNull::from(element).cast()) };
 
         // 3. Let constructResult be the result of constructing C, with no arguments.
-        let construct_result = constructor.construct(vm, &[])?;
+        let construct_result = constructor.construct_raw(vm, &[])?;
 
         // 4. If SameValue(constructResult, element) is false, then throw a TypeError.
         if !same_value(construct_result, Value::from_object(element_wrapper)) {
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn web_html_construct_autonomous_custom_element_and_report
     let result = (|| -> ThrowCompletionOr<*mut c_void> {
         // 1. Set result to the result of constructing C, with no arguments.
         // NB: IDL does not currently convert the object for us, so we will have to do it here.
-        let constructed_element = constructor.construct(vm, &[])?;
+        let constructed_element = constructor.construct_raw(vm, &[])?;
         let Some(result) = constructed_element
             .is_object()
             .then(|| DomNode::of_wrapper(&constructed_element.as_object(), NodeClassId::HTMLElement))

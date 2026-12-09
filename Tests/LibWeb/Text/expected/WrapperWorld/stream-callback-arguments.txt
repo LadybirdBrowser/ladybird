@@ -1,6 +1,6 @@
 pull(): controller of this world: true
-cancel(): reason: an object of the world of main
-size(): chunk: an object of the world of main
-write(): chunk: an object of the world of main, controller of this world: true
-abort(): reason: an object of the world of main
-transform(): chunk: an object of the world of main, controller of this world: true
+cancel(): reason: an object of this world
+size(): chunk: an object of this world
+write(): chunk: an object of this world, controller of this world: true
+abort(): reason: an object of this world
+transform(): chunk: an object of this world, controller of this world: true
