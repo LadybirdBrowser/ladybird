@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The promises that the methods and the attributes of the streams of one world return to script of another world
+    // are promises of the world of that script, in both directions.
+    const makeStreams = `() => ({
+        readable: new ReadableStream({
+            pull(controller) {
+                controller.enqueue("chunk");
+            },
+        }, { highWaterMark: 0 }),
+        cancelled: new ReadableStream(),
+        writable: new WritableStream(),
+        aborted: new WritableStream(),
+        source: new ReadableStream({
+            start(controller) {
+                controller.enqueue("chunk");
+                controller.close();
+            },
+        }),
+        destination: new WritableStream(),
+    })`;
+    const exercise = `async (streams, println) => {
+        const check = async (name, promise) => {
+            let outcome;
+            try {
+                const value = await promise;
+                if (value instanceof Object)
+                    outcome = "fulfilled with {" + Object.entries(value).map(([key, value]) => key + ": " + value).join(", ") + "}";
+                else
+                    outcome = "fulfilled with " + value;
+            } catch (reason) {
+                outcome = "rejected with " + reason;
+            }
+            println(name + ": " + (promise instanceof Promise ? "a Promise of this world" : "not a Promise of this world") + ", " + outcome);
+        };
+        const reader = streams.readable.getReader();
+        const closed = reader.closed;
+        await check("reader.read()", reader.read());
+        await check("reader.cancel()", reader.cancel("reason"));
+        await check("reader.closed", closed);
+        await check("stream.cancel()", streams.cancelled.cancel("reason"));
+        const writer = streams.writable.getWriter();
+        await check("writer.ready", writer.ready);
+        await check("writer.write()", writer.write("chunk"));
+        await check("writer.close()", writer.close());
+        await check("writer.closed", writer.closed);
+        const abortedWriter = streams.aborted.getWriter();
+        await check("writer.abort()", abortedWriter.abort("reason"));
+        await check("writer.closed after abort()", abortedWriter.closed);
+        await check("pipeTo()", streams.source.pipeTo(streams.destination));
+    }`;
+    const names = ["readable", "cancelled", "writable", "aborted", "source", "destination"];
+    // NB: Each world hands the other its streams one by one through events at the body, as a platform object reaches
+    //     the other world as its wrapper there.
+    const collectIn = `(streams, names) => {
+        for (const name of names)
+            document.body.addEventListener(name, event => { streams[name] = event.detail; });
+    }`;
+    const dispatchIn = `(streams) => {
+        for (const name in streams)
+            document.body.dispatchEvent(new CustomEvent(name, { detail: streams[name] }));
+    }`;
+
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        println("Script of the main world on streams of another world:");
+        const streamsOfExtension = {};
+        eval(collectIn)(streamsOfExtension, names);
+        inWorld(`(${dispatchIn})((${makeStreams})());`);
+        await eval(exercise)(streamsOfExtension, line => println("  " + line));
+
+        println("Script of another world on streams of the main world:");
+        inWorld(`
+            var streams = {};
+            var lines = [];
+            (${collectIn})(streams, ${JSON.stringify(names)});
+            document.addEventListener("exercise", () => {
+                (${exercise})(streams, line => lines.push(line)).then(() => document.dispatchEvent(new Event("exercised")));
+            });
+        `);
+        eval(dispatchIn)(eval(makeStreams)());
+        const exercised = new Promise(resolve => document.addEventListener("exercised", resolve));
+        document.dispatchEvent(new Event("exercise"));
+        await exercised;
+        for (const line of inWorld(`lines.join("\\n")`).split("\n"))
+            println("  " + line);
+        done();
+    });
+</script>
