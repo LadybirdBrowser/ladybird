@@ -1627,3 +1627,131 @@ fn validated_negative_answers_last_no_longer_than_their_proof() {
     harness.lookup_with("www.example", &[ResourceType::AAAA], VALIDATE);
     assert!(!harness.writes.is_empty());
 }
+
+#[test]
+fn https_messages_go_out_and_come_back_without_framing() {
+    let mut harness = Harness::new(Some(ServerConfig {
+        host: "9.9.9.9".to_owned(),
+        port: 0,
+        transport: ServerTransport::Https,
+    }));
+    let lookup = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.connects[0].kind, ConnectKind::Https);
+    assert_eq!(harness.connects[0].address, "9.9.9.9:443".parse().unwrap());
+    assert_eq!(harness.connects[0].server_name, "9.9.9.9");
+    let connection = harness.connects[0].connection;
+    assert!(harness.writes.is_empty());
+
+    harness.connected(connection);
+    let (_, query) = harness.take_writes().remove(0);
+    assert!(Message::from_wire(&query).is_ok());
+    harness.receive(connection, &respond(&query, |_| {}));
+    assert_eq!(harness.addresses(lookup), [IpAddr::V4(A_ADDRESS)]);
+}
+
+// An HTTPS link counts as connected at once, so a failure before any answer says nothing for its address.
+#[test]
+fn https_server_that_never_answers_at_one_address_is_asked_at_the_next() {
+    let mut harness = Harness::new(Some(ServerConfig {
+        host: "dns.example".to_owned(),
+        port: 443,
+        transport: ServerTransport::Https,
+    }));
+    let lookup = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    for (request, _, family) in std::mem::take(&mut harness.system) {
+        let addresses = match family {
+            AddressFamily::V4 => vec![
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2)),
+            ],
+            AddressFamily::V6 => Vec::new(),
+        };
+        harness.system_resolved(request, Ok(addresses));
+    }
+    assert_eq!(harness.connects.len(), 1);
+    let (first, first_address) = (harness.connects[0].connection, harness.connects[0].address);
+    harness.connected(first);
+    harness
+        .resolver
+        .on_connect_failed(first, "Could not connect".to_owned(), harness.now);
+    harness.drain();
+
+    harness.advance(Duration::from_secs(2));
+    assert_eq!(harness.connects.len(), 2);
+    let (second, second_address) = (harness.connects[1].connection, harness.connects[1].address);
+    assert_ne!(second_address, first_address);
+
+    // An address that has answered is kept when a later request to it fails.
+    harness.connected(second);
+    let (_, query) = harness.take_writes().remove(0);
+    harness.receive(second, &respond(&query, |_| {}));
+    assert_eq!(harness.addresses(lookup), [IpAddr::V4(A_ADDRESS)]);
+    harness.lookup_with("example.org", &[ResourceType::A], LookupOptions::default());
+    harness
+        .resolver
+        .on_connect_failed(second, "HTTP status 500".to_owned(), harness.now);
+    harness.drain();
+    harness.advance(Duration::from_secs(2));
+    assert_eq!(harness.connects.len(), 3);
+    assert_eq!(harness.connects[2].address, second_address);
+}
+
+// A web server may answer a request at any path with a page, which says nothing for the address either.
+#[test]
+fn https_response_that_answers_no_question_counts_against_its_address() {
+    let mut harness = Harness::new(Some(ServerConfig {
+        host: "dns.example".to_owned(),
+        port: 443,
+        transport: ServerTransport::Https,
+    }));
+    let lookup = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    for (request, _, family) in std::mem::take(&mut harness.system) {
+        let addresses = match family {
+            AddressFamily::V4 => vec![
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2)),
+            ],
+            AddressFamily::V6 => Vec::new(),
+        };
+        harness.system_resolved(request, Ok(addresses));
+    }
+    let (first, first_address) = (harness.connects[0].connection, harness.connects[0].address);
+    harness.connected(first);
+    let (_, query) = harness.take_writes().remove(0);
+    assert!(!harness.resolver.has_answered(first));
+    harness.receive(first, b"<!DOCTYPE html>");
+    assert!(harness.closes.contains(&first));
+
+    harness.advance(Duration::from_secs(2));
+    assert_eq!(harness.connects.len(), 2);
+    let (second, second_address) = (harness.connects[1].connection, harness.connects[1].address);
+    assert_ne!(second_address, first_address);
+
+    // Once the server has answered, a response that answers nothing is only that.
+    harness.connected(second);
+    harness.receive(second, &respond(&query, |_| {}));
+    assert_eq!(harness.addresses(lookup), [IpAddr::V4(A_ADDRESS)]);
+    assert!(harness.resolver.has_answered(second));
+    harness.receive(second, b"");
+    assert!(!harness.closes.contains(&second));
+}
+
+// There is nowhere larger to ask again, as there is for UDP.
+#[test]
+fn truncated_response_over_https_fails() {
+    let mut harness = Harness::new(Some(ServerConfig {
+        host: "9.9.9.9".to_owned(),
+        port: 443,
+        transport: ServerTransport::Https,
+    }));
+    let lookup = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    let connection = harness.connects[0].connection;
+    harness.connected(connection);
+    let (_, query) = harness.take_writes().remove(0);
+    let truncated = respond(&query, |response| {
+        response.header.options.set_is_truncated(true);
+    });
+    harness.receive(connection, &truncated);
+    assert_eq!(harness.error(lookup), "DNS response was truncated");
+    assert_eq!(harness.connects.len(), 1);
+}

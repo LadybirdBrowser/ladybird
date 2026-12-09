@@ -90,6 +90,8 @@ pub enum ServerTransport {
     Udp,
     /// RFC 7858 DNS over TLS.
     Tls,
+    /// RFC 8484 DNS over HTTPS. The caller knows which path of the server takes the queries.
+    Https,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +108,10 @@ pub enum ConnectKind {
     Tcp,
     /// A TCP connection that counts as connected once its TLS handshake with `server_name` is done.
     Tls,
+    /// HTTPS requests to `server_name` at the address. Every write is one message to send as a request of its own,
+    /// and what is received is the message of one response. The caller connects whenever it needs to, so this counts
+    /// as connected whenever the caller says so, and as failed once a request fails.
+    Https,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +174,8 @@ struct Link {
     connected: bool,
     // When the connection last received anything.
     last_received: Option<Instant>,
+    // Whether the server answered a question of ours over the connection.
+    answered: bool,
     // Set once the connection is replaced: It sends nothing more, and takes late answers until then.
     draining_until: Option<Instant>,
 }
@@ -387,6 +395,7 @@ impl Resolver {
             server.port = match server.transport {
                 ServerTransport::Tls => 853,
                 ServerTransport::Udp => 53,
+                ServerTransport::Https => 443,
             };
         }
         if self.server == server {
@@ -1254,7 +1263,8 @@ impl Resolver {
             (LinkRole::Primary, ServerTransport::Udp) => ConnectKind::Udp,
             (LinkRole::TcpFallback, ServerTransport::Udp) => ConnectKind::Tcp,
             (LinkRole::Primary, ServerTransport::Tls) => ConnectKind::Tls,
-            (LinkRole::TcpFallback, ServerTransport::Tls) => {
+            (LinkRole::Primary, ServerTransport::Https) => ConnectKind::Https,
+            (LinkRole::TcpFallback, ServerTransport::Tls | ServerTransport::Https) => {
                 return Err(Error::new(
                     "No TCP connection to the configured DNS server is available",
                 ));
@@ -1263,7 +1273,8 @@ impl Resolver {
 
         let id = self.next_connection_id;
         self.next_connection_id += 1;
-        let transport_kind = if kind == ConnectKind::Udp {
+        // HTTPS carries one message per request, without stream length framing.
+        let transport_kind = if matches!(kind, ConnectKind::Udp | ConnectKind::Https) {
             transport::Kind::Udp
         } else {
             transport::Kind::Stream
@@ -1275,6 +1286,7 @@ impl Resolver {
             connection: Connection::new(transport_kind, now, CONNECT_TIMEOUT),
             connected: false,
             last_received: None,
+            answered: false,
             draining_until: None,
         });
 
@@ -1380,6 +1392,26 @@ impl Resolver {
         self.links[index].connection.on_received(bytes);
         self.links[index].last_received = Some(now);
         self.process_link(index, now);
+
+        // RFC 8484, 4.2.1. Handling DNS and HTTP Errors.
+        // A successful HTTP response with a 2xx status code (see Section 6.3 of [RFC7231]) is used for any valid DNS
+        // response, regardless of the DNS response code.
+        // So one that answers nothing, from an address that has answered nothing yet, did not come from a DNS server.
+        let Some(index) = self.find_link(connection) else {
+            return;
+        };
+        let link = &mut self.links[index];
+        if link.kind == ConnectKind::Https && !link.answered {
+            link.connection
+                .on_socket_error("The response answers no question".to_owned());
+            self.process_link(index, now);
+        }
+    }
+
+    /// Whether the server has answered a question over the connection.
+    pub fn has_answered(&self, connection: ConnectionId) -> bool {
+        self.find_link(connection)
+            .is_some_and(|index| self.links[index].answered)
     }
 
     pub fn on_eof(&mut self, connection: ConnectionId, now: Instant) {
@@ -1515,7 +1547,13 @@ impl Resolver {
 
         // The server may be reachable at another of its addresses, such as over IPv4 when IPv6 does not work here.
         // Once all of them have failed, look the server's name up again, as its addresses may have changed.
-        if link.role == LinkRole::Primary && !link.connected && !self.server_addresses.is_empty() {
+        // NB: An HTTPS link counts as connected before anything connects, so only an answer shows that its address works.
+        let reached_server = if link.kind == ConnectKind::Https {
+            link.answered
+        } else {
+            link.connected
+        };
+        if link.role == LinkRole::Primary && !reached_server && !self.server_addresses.is_empty() {
             self.next_server_address += 1;
             if self.next_server_address == self.server_addresses.len() {
                 self.next_server_address = 0;
@@ -1589,6 +1627,7 @@ impl Resolver {
         {
             return;
         }
+        self.links[link_index].answered = true;
 
         // RFC 2181, 9. The TC (truncated) header bit.
         // When a DNS client receives a reply with TC set, it should ignore that response, and query again, using a

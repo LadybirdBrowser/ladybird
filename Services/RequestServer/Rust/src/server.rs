@@ -15,7 +15,7 @@ use std::net::IpAddr;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use libdns_rust::resolver::LookupOptions;
+use libdns_rust::resolver::{LookupOptions, ServerTransport};
 use libhttp_rust::disk_cache::DiskCache;
 use libhttp_rust::header::Header;
 use libhttp_rust::http::{is_forbidden_method, is_header_name, is_header_value, is_method};
@@ -629,7 +629,25 @@ impl Server {
                 let mut settings = self.dns_settings.borrow().clone();
                 settings.server_hostname = Some(String::from_utf8_lossy(&server.host_or_address.0).into_owned());
                 settings.port = server.port;
-                settings.use_dns_over_tls = server.use_tls;
+                settings.transport = if server.use_tls {
+                    ServerTransport::Tls
+                } else {
+                    ServerTransport::Udp
+                };
+                settings.https_path = String::new();
+                settings.validate_dnssec_locally = server.validate_dnssec_locally;
+                if settings == *self.dns_settings.borrow() {
+                    return;
+                }
+                *self.dns_settings.borrow_mut() = settings;
+                self.reset_resolvers();
+            }
+            Message::SetDnsOverHttpsServer(server) => {
+                let mut settings = self.dns_settings.borrow().clone();
+                settings.server_hostname = Some(String::from_utf8_lossy(&server.host_or_address.0).into_owned());
+                settings.port = server.port;
+                settings.transport = ServerTransport::Https;
+                settings.https_path = String::from_utf8_lossy(&server.path.0).into_owned();
                 settings.validate_dnssec_locally = server.validate_dnssec_locally;
                 if settings == *self.dns_settings.borrow() {
                     return;

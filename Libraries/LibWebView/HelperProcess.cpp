@@ -622,6 +622,10 @@ void apply_dns_settings(Requests::RequestControlClient& client)
         [&](DNSOverUDP const& dns_over_udp) {
             dbgln("Setting DNS server to {}:{} ({} local dnssec)", dns_over_udp.server_address, dns_over_udp.port, dns_over_udp.validate_dnssec_locally ? "with" : "without");
             client.async_set_dns_server(dns_over_udp.server_address, dns_over_udp.port, false, dns_over_udp.validate_dnssec_locally);
+        },
+        [&](DNSOverHTTPS const& dns_over_https) {
+            dbgln("Setting DNS server to https://{}:{}{} ({} local dnssec)", dns_over_https.server_address, dns_over_https.port, dns_over_https.path, dns_over_https.validate_dnssec_locally ? "with" : "without");
+            client.async_set_dns_over_https_server(dns_over_https.server_address, dns_over_https.port, dns_over_https.path, dns_over_https.validate_dnssec_locally);
         });
 }
 
