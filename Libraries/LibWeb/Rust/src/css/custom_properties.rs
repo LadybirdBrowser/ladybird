@@ -3511,6 +3511,15 @@ fn replace_attr_function(
         }
     };
     let syntax_was_omitted = matches!(syntax, AttrSyntax::Omitted);
+    // https://drafts.csswg.org/css-values-5/#guarded
+    // NB: An attr() of an attribute whose value is being substituted is a cycle whatever its type, also where its value
+    //     would only become a string, as in other engines.
+    if context
+        .guarded_contexts
+        .mark_cycle_if_guarded(&SubstitutionContextDependency::Attribute(attribute_name.clone()))
+    {
+        return TokenResolution::Cyclic;
+    }
     let attribute_value = context.attributes.and_then(|attributes| {
         attributes.get(&attribute_name).or_else(|| {
             context.attribute_names_are_ascii_case_insensitive.then(|| {
