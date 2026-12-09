@@ -4,6 +4,13 @@ include(rust_toolchain)
 
 # Compiler flags shared by Rust libraries, binaries, and tests.
 set(RUSTC_TARGET_FLAGS -Dwarnings ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS})
+if (LADYBIRD_ENABLE_LTO AND LAGOM_USE_LINKER STREQUAL "lld" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT WIN32)
+    # The static libraries of vcpkg are bitcode in such a build, which rustc needs LLD to link.
+    list(APPEND RUSTC_TARGET_FLAGS -Clink-arg=-fuse-ld=lld)
+    if (RUST_TARGET_TRIPLE STREQUAL "x86_64-unknown-linux-gnu")
+        list(APPEND RUSTC_TARGET_FLAGS -Clinker-features=-lld)
+    endif()
+endif()
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
 # import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_DEFAULT_FEATURES]
