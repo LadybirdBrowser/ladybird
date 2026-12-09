@@ -866,12 +866,13 @@ impl CompositorCore {
             && visibility == ContextVisibility::Hidden
             && let Some(presenting) = self.presenting_of(context_id)
         {
-            presenting
-                .borrow()
-                .schedule_hidden_store_retirement(context_id, &self.host);
+            let presenting = presenting.borrow();
+            presenting.schedule_hidden_store_retirement(context_id, &self.host);
+            presenting.schedule_hidden_tile_drop(context_id, &self.host);
         }
         if became_visible {
             self.host.cancel_timer(context_id, ContextTimer::HiddenStoreRetirement);
+            self.host.cancel_timer(context_id, ContextTimer::HiddenTileDrop);
             self.restore_backing_stores_retired_while_hidden(context_id, now);
             self.resume_presentation_after_becoming_visible(context_id, now);
         }
@@ -905,6 +906,7 @@ impl CompositorCore {
             }
             ContextTimer::SurplusStoreRetirement => self.retire_idle_surplus_backing_stores(context_id),
             ContextTimer::HiddenStoreRetirement => self.retire_backing_stores_of_hidden_context(context_id),
+            ContextTimer::HiddenTileDrop => self.drop_tiles_of_hidden_context(context_id),
             ContextTimer::SpareTileEviction => {
                 if let Some(presenting) = self.presenting_of(context_id) {
                     let environment = self.environment(

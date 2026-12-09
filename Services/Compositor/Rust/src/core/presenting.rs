@@ -968,6 +968,35 @@ impl CompositorCore {
         }
     }
 
+    /// Drops the tiles of a hidden context and of the contexts nested in it, whose frames raster them again once the
+    /// context is shown.
+    pub(super) fn drop_tiles_of_hidden_context(&self, context_id: CompositorContextId) {
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
+            return;
+        };
+        if context.borrow().visibility() == ContextVisibility::Visible {
+            return;
+        }
+        {
+            let presenting = presenting.borrow();
+            // Where the window server shows layers by itself, no store holds the frame to show meanwhile, and the
+            // window server goes on holding the surfaces of the tiles.
+            if !presenting.presents_to_client || presenting.window_server_shows_layers_of_latest_frame() {
+                return;
+            }
+        }
+        for (id, hidden_context) in &self.contexts {
+            if (*id == context_id || self.is_nested_in(context_id, hidden_context))
+                && let Some(presenting) = self.presenting_of(*id)
+            {
+                presenting.borrow_mut().drop_tiles_while_hidden();
+            }
+        }
+        // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.
+        self.raster.purge_unused_gpu_resources_once_idle();
+    }
+
     /// Gives a context that is shown again the stores it retired while it was hidden, before it presents.
     pub(super) fn restore_backing_stores_retired_while_hidden(
         &self,
