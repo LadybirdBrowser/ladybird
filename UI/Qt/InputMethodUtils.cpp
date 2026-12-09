@@ -48,6 +48,10 @@ QVariant input_method_query_for_state(WebView::ViewImplementation::InputMethodSt
         return qstring_from_utf16_string(state.text_before_cursor) + qstring_from_utf16_string(state.text_after_cursor);
     case Qt::ImReadOnly:
         return !state.is_enabled;
+    case Qt::ImHints:
+        if (state.is_sensitive)
+            return static_cast<int>(Qt::ImhHiddenText | Qt::ImhSensitiveData | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
+        return {};
     default:
         return {};
     }

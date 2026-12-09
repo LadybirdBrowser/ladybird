@@ -3354,6 +3354,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     // Blocking there re-enters the run loop and can deadlock input-method server <-> UI <-> WebContent message flow.
     Optional<Web::DevicePixelRect> caret_rect;
     bool is_enabled = false;
+    bool is_sensitive = false;
     i32 cursor_position = 0;
     i32 anchor_position = 0;
     Utf16String text_before_cursor;
@@ -3365,7 +3366,14 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             caret_rect = page->page().enclosing_device_rect(*rect);
 
         if (auto const* text_control = as_if<Web::HTML::FormAssociatedTextControlElement>(document->focused_area().ptr())) {
-            if (text_control->selection_applies()) {
+            auto const& html_element = text_control->text_control_to_html_element();
+            auto const* input_element = as_if<Web::HTML::HTMLInputElement>(html_element);
+            if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {
+                // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
+                //     works without surrounding text.
+                is_enabled = input_element->is_mutable();
+                is_sensitive = true;
+            } else if (text_control->selection_applies()) {
                 auto value = text_control->relevant_value();
                 auto selection_start = text_control->selection_start();
                 auto selection_end = text_control->selection_end();
@@ -3375,8 +3383,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 auto text_before_start = cursor > maximum_input_method_surrounding_text_length ? cursor - maximum_input_method_surrounding_text_length : 0;
                 auto text_after_length = min(value_length - cursor, maximum_input_method_surrounding_text_length);
 
-                auto const& html_element = text_control->text_control_to_html_element();
-                if (auto const* input_element = as_if<Web::HTML::HTMLInputElement>(html_element))
+                if (input_element)
                     is_enabled = input_element->is_mutable();
                 else if (auto const* text_area_element = as_if<Web::HTML::HTMLTextAreaElement>(html_element))
                     is_enabled = text_area_element->is_mutable();
@@ -3414,7 +3421,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
         }
     }
 
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor));
+    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor));
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

@@ -1141,6 +1141,8 @@ public:
     virtual void page_did_request_text_replacement([[maybe_unused]] u64 request_id, [[maybe_unused]] Utf16String const& text) { }
     virtual void page_did_request_primary_paste() { }
     virtual void page_did_complete_paste_action() { }
+    // The focused area changed, or the focused text control changed in a way that the platform input method must know.
+    virtual void page_did_change_input_method_context() { }
     virtual void page_did_update_primary_selection(Utf16String const&) { }
 
     // Every audio context and media element gets its own, which plays its sound for this page.

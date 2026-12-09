@@ -38,6 +38,7 @@ TEST_CASE(cursor_and_surrounding_text_map_to_queries)
 {
     WebView::ViewImplementation::InputMethodState state {
         .is_enabled = true,
+        .is_sensitive = false,
         .cursor_position = 3,
         .anchor_position = 1,
         .text_before_cursor = "ab"_utf16,
@@ -68,4 +69,17 @@ TEST_CASE(caret_rect_scales_by_device_pixel_ratio_and_falls_back_when_absent)
     state.caret_rect = {};
     EXPECT(!Ladybird::input_method_query_for_state(state, Qt::ImCursorRectangle, 2.0).isValid());
     EXPECT(!Ladybird::input_method_query_for_state(state, Qt::ImHints, 1.0).isValid());
+}
+
+TEST_CASE(sensitive_state_maps_to_hidden_text_hints)
+{
+    WebView::ViewImplementation::InputMethodState state;
+    state.is_enabled = true;
+    state.is_sensitive = true;
+
+    auto hints = Qt::InputMethodHints { Ladybird::input_method_query_for_state(state, Qt::ImHints, 1.0).toInt() };
+    EXPECT(hints.testFlag(Qt::ImhHiddenText));
+    EXPECT(hints.testFlag(Qt::ImhSensitiveData));
+    EXPECT(hints.testFlag(Qt::ImhNoPredictiveText));
+    EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImEnabled, 1.0).toBool());
 }
