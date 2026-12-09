@@ -1426,6 +1426,7 @@ impl SnapshotBuilder<'_> {
         ExecutableSnapshot {
             frames_read_private_environment_from_function,
             frames_read_variable_environment_from_function,
+            rest_parameter_is_only_forwarded: executable.rest_parameter_is_only_forwarded(),
             bytecode: self.snapshot.add(bytecode),
             bytecode_address: bytecode.as_ptr() as u64,
             layout: FrameLayout {

@@ -37,6 +37,7 @@ use crate::asm::Fpr;
 use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::Scale;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::RESERVED_REGISTER_COUNT;
@@ -80,6 +81,10 @@ pub(super) enum Field {
 /// the callee, the `this` value and the arguments. Calls with more operands
 /// take them anywhere and store them to the frame (see `Op::CallDirect`).
 pub const DIRECT_CALL_MAX_INPUTS: usize = 6;
+
+/// The most arguments a `CallWithRestArguments` passes on through the call stub, which takes them on the machine
+/// stack, where the call has room for this many.
+const MAX_REST_ARGUMENTS_ON_STACK: u32 = 16;
 
 /// The temps of a `CallDirect` or `CallNative` node with inputs.
 pub const DIRECT_CALL_TEMPS: u8 = 3;
@@ -281,6 +286,101 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             Err(_) => None,
         };
         self.emit_js_call(executable, pc, None, call_function)
+    }
+
+    /// A generic `CallWithRestArguments` of an executable that makes no array for its rest parameter (see
+    /// `ExecutableSnapshot::rest_parameter_is_only_forwarded`): through the call stub, with the arguments of the
+    /// running frame from the rest parameter on, which are what iterating that array gives while the realm's arrays
+    /// are iterated in fast array mode (see `try_build_get_iterator()`). Otherwise, and with more arguments than
+    /// `MAX_REST_ARGUMENTS_ON_STACK`, through the runtime's call helper. Returns false, having emitted nothing, if
+    /// the realm held no valid watchpoint set for that iteration when the snapshot was taken.
+    pub(super) fn emit_rest_arguments_call(&mut self, executable: u32, pc: u32) -> Result<bool, CompileFailure> {
+        let runtime = self.runtime;
+        let (Some(next_watchpoint_set_address), Some(iterator_method_watchpoint_set_address)) = (
+            runtime.array_iterator_next_watchpoint_set_address,
+            runtime.array_iterator_method_watchpoint_set_address,
+        ) else {
+            return Ok(false);
+        };
+        let decoded = self.decoded(executable, pc)?;
+        let next_pc = decoded.next_pc();
+        let Instruction::CallWithRestArguments {
+            dst,
+            callee,
+            this_value,
+            rest_index,
+            ..
+        } = decoded.instruction
+        else {
+            return Err(CompileFailure::InvalidBytecode {
+                pc,
+                reason: "rest arguments call of another instruction",
+            });
+        };
+        let arguments_base = self.snapshot.executables[executable as usize].layout.arguments_base();
+        let first_argument = self.slot_address(arguments_base + rest_index)?;
+        let registers = M::ARGUMENT_GPRS;
+        let scratch = self.pinned.scratch;
+        // NB: The count is where the call stub takes it.
+        let [count, index, address] = [registers[2], registers[3], registers[4]];
+        let (slow, check) = (self.masm.new_label(), self.masm.new_label());
+
+        let program_counter = self.frame_field(runtime.offsets.execution_context_program_counter);
+        self.masm.store_imm32(&program_counter, pc);
+        for watchpoint_set_address in [next_watchpoint_set_address, iterator_method_watchpoint_set_address] {
+            self.masm.move_imm64(address, watchpoint_set_address);
+            self.masm.load64(scratch, &Address::new(address, 0));
+            self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, slow);
+            self.branch_unless_prototype_chain_valid(scratch, slow);
+        }
+
+        // The arguments the frame got from the rest parameter on, if any.
+        let passed_argument_count = self.frame_field(runtime.offsets.execution_context_passed_argument_count);
+        self.masm.load32(count, &passed_argument_count);
+        self.masm.sub64_imm(count, count, i64::from(rest_index));
+        let counted = self.masm.new_label();
+        self.masm.branch64_imm(Condition::GreaterThanOrEqual, count, 0, counted);
+        self.masm.move_imm32(count, 0);
+        self.masm.bind(counted);
+        self.masm.branch64_imm(
+            Condition::GreaterThan,
+            count,
+            i64::from(MAX_REST_ARGUMENTS_ON_STACK),
+            slow,
+        );
+
+        // The call stub takes the arguments on the machine stack.
+        let argument_bytes = 8 * i64::from(MAX_REST_ARGUMENTS_ON_STACK);
+        self.masm.allocate_stack(argument_bytes);
+        let (copy, copied) = (self.masm.new_label(), self.masm.new_label());
+        self.masm.move_imm32(index, 0);
+        self.masm.bind(copy);
+        self.masm.branch64(Condition::Equal, index, count, copied);
+        self.masm.load64(
+            scratch,
+            &Address::indexed(first_argument.base, index, Scale::Eight, first_argument.displacement),
+        );
+        self.masm
+            .store64(&Address::indexed(M::STACK_POINTER, index, Scale::Eight, 0), scratch);
+        self.masm.add64_imm(index, index, 1);
+        self.masm.jump(copy);
+        self.masm.bind(copied);
+
+        self.load_call_operand(scratch, CallOperand::Slot(this_value))?;
+        self.load_call_operand(registers[0], CallOperand::Slot(callee))?;
+        self.masm.move64(registers[1], scratch);
+        self.masm
+            .move_imm64(registers[3], u64::from(pc) | (u64::from(next_pc) << 32));
+        self.masm.move_imm32(registers[4], dst.raw());
+        self.masm.call_absolute(runtime.dynamic_calls.call_stub);
+        self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, argument_bytes);
+        self.masm.jump(check);
+
+        self.masm.bind(slow);
+        self.emit_frame_runtime_call(runtime.jit_call, pc);
+        self.masm.bind(check);
+        self.emit_continuation_check(next_pc, &[]);
+        Ok(true)
     }
 
     /// A generic `CallConstruct`, `SuperCall` or `SuperCallWithForwardedArguments`:

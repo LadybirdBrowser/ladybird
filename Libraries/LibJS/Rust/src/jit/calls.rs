@@ -991,12 +991,19 @@ pub unsafe extern "C" fn libjs_jit_finish_direct_call(
     let frame = NonNull::new(frame).expect("JIT code passes its frame");
     let frame_ref = frame_of(frame);
     let executable = Executable::from_head(frame_ref.executable.get().expect("the frame runs an executable"));
-    let call = instruction_at::<op::Call>(&executable, pc);
+    // NB: The call stub makes the calls of CallWithRestArguments instructions too.
+    let (length, dst) = if executable.bytecode()[pc as usize] == OpCode::CallWithRestArguments as u8 {
+        let call = instruction_at::<op::CallWithRestArguments>(&executable, pc);
+        (op::CallWithRestArguments::LENGTH, call.dst)
+    } else {
+        let call = instruction_at::<op::Call>(&executable, pc);
+        (call.length(), call.dst)
+    };
     let site = JitCallSite {
         frame,
         pc,
-        return_pc: pc + call.length(),
-        dst: call.dst.0.into(),
+        return_pc: pc + length,
+        dst: dst.0.into(),
     };
     finish_direct_call_frames(vm, frame, &site, status).0
 }

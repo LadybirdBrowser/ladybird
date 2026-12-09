@@ -29,6 +29,28 @@ test("more arguments than a call keeps in place", () => {
     expect(forward.apply(null, values)).toBe(4950);
 });
 
+test("every number of arguments after the function ran often", () => {
+    function sumAndCount() {
+        return sum.apply(null, arguments) * 100 + arguments.length;
+    }
+    const forward = (...rest) => sumAndCount(...rest);
+    const forwardAfterTwo = (a, b, ...rest) => sumAndCount(...rest);
+    repeat(i => {
+        expect(forward(i, 1)).toBe((i + 1) * 100 + 2);
+        expect(forwardAfterTwo(0, 0, i, 1)).toBe((i + 1) * 100 + 2);
+    });
+    const values = [];
+    for (let length = 0; length < 40; ++length) {
+        const total = (length * (length + 1)) / 2;
+        expect(forward(...values)).toBe(total * 100 + length);
+        expect(forwardAfterTwo(-1, -2, ...values)).toBe(total * 100 + length);
+        values.push(length + 1);
+    }
+    expect(forwardAfterTwo()).toBe(0);
+    expect(forwardAfterTwo(1)).toBe(0);
+    expect(forwardAfterTwo(1, 2)).toBe(0);
+});
+
 test("parameters before the rest parameter are not passed on", () => {
     const forward = (a, b, ...rest) => sum(...rest) * 1000 + a + b;
     expect(forward()).toBeNaN();
@@ -133,6 +155,20 @@ test("a rest parameter with other uses", () => {
         expect(inLoop(i, 2, 3)).toBe(3 * i + 15);
         expect(changed(i, 2, 3)).toBe(i + 105);
     });
+});
+
+test("a rest parameter in a slot that an operand cannot reach", () => {
+    // NB: Enough locals push the slot of the rest parameter out of reach of a narrow operand.
+    const names = [];
+    for (let i = 0; i < 300; ++i) names.push("l" + i);
+    const forward = new Function(
+        "sum",
+        "...rest",
+        `${names.map((name, i) => `let ${name} = ${i};`).join("\n")}
+        return sum(...rest) + ${names.join(" + ")};`
+    ).bind(null, sum);
+    expect(forward(1, 2, 3)).toBe(6 + 44850);
+    repeat(i => expect(forward(i, 1, 2)).toBe(i + 3 + 44850));
 });
 
 test("a rest parameter in the code of the parameters", () => {

@@ -2942,6 +2942,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.emit_generic_js_call(executable, pc)?;
             return Ok(None);
         }
+        if opcode == crate::bytecode::OpCode::CallWithRestArguments
+            && self.makes_dynamic_calls()
+            && self.snapshot.executables[executable as usize].rest_parameter_is_only_forwarded
+            && self.emit_rest_arguments_call(executable, pc)?
+        {
+            return Ok(None);
+        }
         if matches!(
             opcode,
             crate::bytecode::OpCode::CallConstruct

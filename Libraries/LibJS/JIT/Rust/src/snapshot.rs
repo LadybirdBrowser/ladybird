@@ -76,6 +76,9 @@ pub struct ExecutableSnapshot {
     pub frames_read_private_environment_from_function: bool,
     /// The same, for the variable environment, which is the function's `[[Environment]]`.
     pub frames_read_variable_environment_from_function: bool,
+    /// Whether the code makes no array for its rest parameter, which only its one `CallWithRestArguments` reads, to
+    /// pass the arguments of its frame on (see `ExecutableData::rest_parameter_is_only_forwarded` in the runtime).
+    pub rest_parameter_is_only_forwarded: bool,
     /// A copy of the assembled bytecode, exactly as the interpreter runs it.
     pub bytecode: List<u8>,
     /// The address of the executable's own bytecode on the main thread
