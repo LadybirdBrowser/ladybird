@@ -35,6 +35,10 @@ impl ListBeingPlaced<'_> {
                         .unwrap_or(false),
                 )
             };
+            let why_no_layer = why_no_layer.or_else(|| {
+                self.canvas_is_still(content)
+                    .then_some(WhyMediaHasNoLayer::CanvasIsStill)
+            });
             match why_no_layer {
                 None => {
                     let record_span = list.span_of_run(run_index as usize);
@@ -82,6 +86,10 @@ impl ListBeingPlaced<'_> {
         });
         placed_media.sort_by_key(|media| media.record_span.begin);
         (placed_media, media_without_layers)
+    }
+
+    fn canvas_is_still(&self, content: LiveContent) -> bool {
+        matches!(content, LiveContent::Canvas(canvas) if self.still_canvases.binary_search(&canvas).is_ok())
     }
 
     // Under a transform animation that leaves the plane, a sample can draw the media through a matrix that is not 2D

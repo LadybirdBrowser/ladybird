@@ -1086,6 +1086,57 @@ fn a_disjoint_run_after_a_canvas_returns_to_the_base_layer() {
 }
 
 #[test]
+fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
+    let (tree, _, document) = tree_with_document_scroll();
+    let list = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
+        .with(canvas(IntRect::new(20, 20, 100, 100), 1), document)
+        .with(fill(IntRect::new(40, 40, 100, 100), GREEN), document)
+        .with(canvas(IntRect::new(20, 300, 100, 100), 2), document)
+        .with(fill(IntRect::new(40, 320, 100, 100), GREEN), document);
+    let (storage, tree) = (list.storage(), Arc::new(tree));
+    let inputs = InputsOfLayerPlan::new(storage.clone(), tree.clone(), &[], VIEWPORT);
+    assert_eq!(
+        layer_kinds(&inputs.plan().stack),
+        [
+            "base document",
+            "canvas #0 document",
+            "painted document",
+            "canvas #0 document",
+            "painted document"
+        ]
+    );
+
+    let inputs_with_still_canvas =
+        InputsOfLayerPlan::new(storage.clone(), tree.clone(), &[], VIEWPORT).with_still_canvases([CanvasId(1)].into());
+    assert!(!inputs.plan_alike_as(&inputs_with_still_canvas));
+    let planned = inputs_with_still_canvas.plan();
+    assert_eq!(
+        planned.placement.media_without_layers,
+        [(LiveContent::Canvas(CanvasId(1)), WhyMediaHasNoLayer::CanvasIsStill)]
+    );
+    assert_eq!(media_with_layers(&planned), [LiveContent::Canvas(CanvasId(2))]);
+    assert_eq!(
+        layer_kinds(&planned.stack),
+        ["base document", "canvas #0 document", "painted document"]
+    );
+    assert_eq!(
+        planned.stack.layer(planned.stack.base_layer).record_spans,
+        &[ListSpan {
+            begin: storage.span_of_run(0).begin,
+            end: storage.span_of_run(2).end
+        }]
+    );
+
+    let inputs_with_every_canvas_still =
+        InputsOfLayerPlan::new(storage, tree, &[], VIEWPORT).with_still_canvases([CanvasId(1), CanvasId(2)].into());
+    assert_eq!(
+        layer_kinds(&inputs_with_every_canvas_still.plan().stack),
+        ["base document"]
+    );
+}
+
+#[test]
 fn a_fade_over_an_earlier_canvas_gets_layers_above_the_canvas() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let controls = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
@@ -2250,6 +2301,7 @@ fn the_planner_runs_the_checks_of_the_compositor_on_a_plan_of_more_layers() {
         tree: &tree,
         scroll_offsets: &[],
         viewport_rect: viewport_past_coordinate_limit,
+        still_canvases: &[],
     });
 }
 

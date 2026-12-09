@@ -10,6 +10,7 @@
 //! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
 use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer};
+use crate::display_list::commands::CanvasId;
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::queries::NestingOfLiveEffects;
@@ -42,7 +43,8 @@ pub struct PlannedLayers {
     pub placement: ListPlacement,
 }
 
-/// What a plan of the layers of a list reads, all of which WebContent publishes.
+/// What a plan of the layers of a list reads. WebContent publishes all of it but the still canvases, which only the
+/// compositor knows.
 pub struct LayerStackInputs<'a> {
     pub list: &'a DisplayListStorage,
     /// The tree as WebContent published it, without the samples of the compositor's animations, with its visual
@@ -54,6 +56,9 @@ pub struct LayerStackInputs<'a> {
     pub scroll_offsets: &'a [FloatPoint],
     /// The viewport in device pixels.
     pub viewport_rect: IntRect,
+    /// The canvases that get no layers of their own, as they have shown the same content for a while, in the order of
+    /// their IDs.
+    pub still_canvases: &'a [CanvasId],
 }
 
 // An animation of the opacity or filter of the root isolation effect makes it more than a plain group at some sample.
@@ -215,14 +220,16 @@ fn plan_layer_stack_at_anchors(
     )
 }
 
-/// What a plan of the layers of a list is made from, all of which WebContent publishes: the list, the tree, the viewport
-/// rect, and of the scroll offsets, those the plan reads. A plan made from inputs holds for others that plan alike.
+/// What a plan of the layers of a list is made from: the list, the tree, the viewport rect, and of the scroll offsets,
+/// those the plan reads, all of which WebContent publishes, and the canvases of the list that are still, which the
+/// compositor tells. A plan made from inputs holds for others that plan alike.
 pub struct InputsOfLayerPlan {
     list: Arc<DisplayListStorage>,
     tree: Arc<VisualContextTree>,
     viewport_rect: IntRect,
     anchors_of_tree: Arc<RasterSpaceAnchorsOfTree>,
     scroll_offsets_plan_reads: Vec<FloatPoint>,
+    still_canvases: Arc<[CanvasId]>,
 }
 
 impl InputsOfLayerPlan {
@@ -258,7 +265,21 @@ impl InputsOfLayerPlan {
             tree,
             viewport_rect,
             anchors_of_tree,
+            still_canvases: Arc::default(),
         }
+    }
+
+    pub fn with_still_canvases(mut self, still_canvases: Arc<[CanvasId]>) -> Self {
+        debug_assert!(
+            still_canvases.is_sorted(),
+            "still canvases are in the order of their IDs"
+        );
+        self.still_canvases = still_canvases;
+        self
+    }
+
+    pub fn still_canvases(&self) -> &Arc<[CanvasId]> {
+        &self.still_canvases
     }
 
     pub fn viewport_rect(&self) -> IntRect {
@@ -287,7 +308,8 @@ impl InputsOfLayerPlan {
     }
 
     /// Whether a plan made from these inputs is the plan of `other`: the lists hold the same chunks in the same order,
-    /// the trees have the same content, the viewport rects are the same, and the plan reads the same scroll offsets.
+    /// the trees have the same content, the viewport rects are the same, the plan reads the same scroll offsets, and
+    /// the same canvases are still.
     pub fn plan_alike_as(&self, other: &Self) -> bool {
         // A list of scroll offsets leaves out the zero offsets of the nodes past its end.
         let offset_at =
@@ -297,6 +319,7 @@ impl InputsOfLayerPlan {
             .len()
             .max(other.scroll_offsets_plan_reads.len());
         self.viewport_rect == other.viewport_rect
+            && (Arc::ptr_eq(&self.still_canvases, &other.still_canvases) || self.still_canvases == other.still_canvases)
             && (0..node_count).all(|node_index| {
                 offset_at(&self.scroll_offsets_plan_reads, node_index)
                     == offset_at(&other.scroll_offsets_plan_reads, node_index)
@@ -313,6 +336,7 @@ impl InputsOfLayerPlan {
                 tree: &self.tree,
                 scroll_offsets: &self.scroll_offsets_plan_reads,
                 viewport_rect: self.viewport_rect,
+                still_canvases: &self.still_canvases,
             },
             &self.anchors_of_tree,
         )

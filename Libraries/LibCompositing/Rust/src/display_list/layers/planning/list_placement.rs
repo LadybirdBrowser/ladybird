@@ -63,6 +63,7 @@ pub enum WhyMediaHasNoLayer {
     InsideAnEffectTheCompositorCannotComposite(WhyCompositorCannotCompositeEffect),
     InsideAnEffectThatPushesALayerAtReplay,
     MovesWithinItsSpace,
+    CanvasIsStill,
 }
 
 impl std::fmt::Display for WhyMediaHasNoLayer {
@@ -81,6 +82,7 @@ impl std::fmt::Display for WhyMediaHasNoLayer {
                 "inside an effect that pushes a layer at replay"
             }
             WhyMediaHasNoLayer::MovesWithinItsSpace => "moves within its space",
+            WhyMediaHasNoLayer::CanvasIsStill => "a canvas that has shown the same content for a while",
         })
     }
 }

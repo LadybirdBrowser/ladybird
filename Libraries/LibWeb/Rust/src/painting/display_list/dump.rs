@@ -413,6 +413,7 @@ pub unsafe extern "C" fn painting_dump(
         tree: &tree_of_layer_plans,
         scroll_offsets,
         viewport_rect: device_viewport_rect,
+        still_canvases: &[],
     });
     let presentation_of_media = planned_layers.stack.window_server_presentation_of_media(
         &display_list,

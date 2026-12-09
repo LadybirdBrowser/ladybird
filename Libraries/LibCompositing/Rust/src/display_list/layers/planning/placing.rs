@@ -18,7 +18,7 @@ use crate::display_list::animated_transform_spaces::{
     SweepsOfTransformAnimations, effect_reads_below_it, spatial_nodes_under_transform_animations,
 };
 use crate::display_list::commands::{
-    ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
+    CanvasId, ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
@@ -131,6 +131,7 @@ struct ListBeingPlaced<'a> {
     filter_inputs: Option<(Vec<EffectNodeIndex>, FiltersOfEffects)>,
     effects_in_paint_order_with_outer_before_inner: Vec<EffectNodeIndex>,
     scrollbar_nodes_by_run: HashMap<usize, SpatialNodeIndex>,
+    still_canvases: &'a [CanvasId],
 }
 
 // An animated-transform space rasters at its own scale, so a filter's read reach in tile pixels depends on the
@@ -269,6 +270,7 @@ impl<'a> ListBeingPlaced<'a> {
                         .then_some((entry.record.run_index as usize, scroll_node))
                 })
                 .collect(),
+            still_canvases: inputs.still_canvases,
         }
     }
 
