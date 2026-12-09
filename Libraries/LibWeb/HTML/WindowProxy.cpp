@@ -7,6 +7,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
+#include <LibWeb/HTML/CrossOrigin/CrossOriginPropertyDescriptorMap.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/RemoteWindow.h>
@@ -36,37 +37,86 @@ GC::Ref<WindowProxy> WindowProxy::create(GC::Ref<RemoteWindow> window)
     return window_proxy;
 }
 
+WindowProxy::~WindowProxy() = default;
+
 void WindowProxy::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_object);
     visitor.visit(m_window);
     visitor.visit(m_remote_window);
+    visitor.visit(m_main_world_window_proxy);
+    visitor.visit(m_remote_cross_origin_property_descriptor_map);
+}
+
+template<typename Callback>
+void WindowProxy::for_each_other_world_window_proxy(Callback callback)
+{
+    if (m_other_world_window_proxies)
+        m_other_world_window_proxies->for_each(callback);
 }
 
 void WindowProxy::set_window(GC::Ref<Window> window)
 {
-    m_window = move(window);
+    m_window = window;
     m_remote_window = nullptr;
     did_change_window();
+    for_each_other_world_window_proxy([&](WindowProxy& window_proxy) {
+        window_proxy.set_window(window);
+    });
 }
 
 void WindowProxy::set_window(GC::Ref<RemoteWindow> window)
 {
     m_window = nullptr;
-    set_remote_window_over_provisional_window(window);
+    m_remote_window = window;
+    did_change_window();
+    for_each_other_world_window_proxy([&](WindowProxy& window_proxy) {
+        window_proxy.set_window(window);
+    });
 }
 
 void WindowProxy::set_remote_window_over_provisional_window(GC::Ref<RemoteWindow> window)
 {
     m_remote_window = window;
     did_change_window();
+    for_each_other_world_window_proxy([&](WindowProxy& window_proxy) {
+        window_proxy.set_remote_window_over_provisional_window(window);
+    });
+}
+
+WindowProxy& WindowProxy::window_proxy_for(Bindings::WrapperWorld& wrapper_world)
+{
+    VERIFY(!m_main_world_window_proxy);
+    if (wrapper_world.is_main_world())
+        return *this;
+    if (!m_other_world_window_proxies)
+        m_other_world_window_proxies = make<Bindings::WrapperWorldWeakValueCache<WindowProxy>>();
+    if (auto window_proxy = m_other_world_window_proxies->get(wrapper_world))
+        return *window_proxy;
+
+    auto window_proxy = create();
+    window_proxy->m_main_world_window_proxy = this;
+    window_proxy->m_window = m_window;
+    window_proxy->m_remote_window = m_remote_window;
+    m_other_world_window_proxies->set(wrapper_world, window_proxy);
+    return *window_proxy;
+}
+
+CrossOriginPropertyDescriptorMap& WindowProxy::remote_cross_origin_property_descriptor_map()
+{
+    VERIFY(m_remote_window);
+    if (!m_remote_cross_origin_property_descriptor_map)
+        m_remote_cross_origin_property_descriptor_map = heap().allocate<CrossOriginPropertyDescriptorMap>();
+    return *m_remote_cross_origin_property_descriptor_map;
 }
 
 // NB: The Rust bindings retarget the exotic object at the [[Window]], or at none for a Window of another process. An
 //     exotic object they create later starts out at the [[Window]] it has then.
 void WindowProxy::did_change_window()
 {
+    // NB: The map is that of the [[Window]], which is another now.
+    m_remote_cross_origin_property_descriptor_map = nullptr;
     if (!m_object)
         return;
     web_html_window_proxy_object_did_change_window(m_object.ptr(), m_remote_window ? nullptr : m_window.ptr());

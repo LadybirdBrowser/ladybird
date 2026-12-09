@@ -94,11 +94,8 @@ private:
     GC::Ref<Page> m_page;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#browsing-context
+    // NB: It keeps the WindowProxies of the other wrapper worlds, see WindowProxy::window_proxy_for().
     GC::Ptr<WindowProxy> m_window_proxy;
-    // Non-main WindowProxy identity is weakly cached per WrapperWorld. A live
-    // world realm roots its global-this WindowProxy; otherwise the proxy may be
-    // collected and rematerialized because it carries no observable state.
-    Bindings::WrapperWorldWeakValueCacheMap<Bindings::WrapperWorld, WindowProxy> m_window_proxies;
 
     // https://html.spec.whatwg.org/multipage/browsers.html#active-document
     GC::Ptr<DOM::Document> m_active_document;

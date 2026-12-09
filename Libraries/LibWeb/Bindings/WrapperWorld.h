@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/OwnPtr.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
@@ -84,35 +83,6 @@ public:
 
 private:
     GC::WeakHashMap<WrapperWorld, T> m_values;
-};
-
-template<typename Key, typename Value>
-class WrapperWorldWeakValueCacheMap {
-public:
-    // Returned cache references stay valid across rehashes (the caches live behind
-    // an OwnPtr), but callers must not hold one across later calls into this map:
-    // cache_for() and for_each() prune dead keys and may remove the referenced entry.
-    [[nodiscard]] WrapperWorldWeakValueCache<Value>& cache_for(Key& key)
-    {
-        return *m_entries.ensure(key, [] { return make<WrapperWorldWeakValueCache<Value>>(); });
-    }
-
-    template<typename Callback>
-    void for_each(Callback callback)
-    {
-        // The callback must not reenter this map through cache_for() or
-        // for_each(); pruning or insertion would invalidate this iteration.
-        m_entries.for_each_live_value([&](auto& cache) { callback(*cache); });
-    }
-
-    void clear() { m_entries.clear(); }
-
-private:
-    // The per-key cache is held behind an OwnPtr so this map can be embedded as a
-    // member with only a forward declaration of Value (e.g. WindowProxy in
-    // BrowsingContext). Value only needs to be complete where cache_for() is
-    // instantiated and where this map is destroyed.
-    GC::WeakHashMap<Key, NonnullOwnPtr<WrapperWorldWeakValueCache<Value>>> m_entries;
 };
 
 }

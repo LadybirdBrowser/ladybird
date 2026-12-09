@@ -63,8 +63,11 @@ unsafe extern "C" {
 /// with O's relevant settings object, which is part of the key of each entry.
 ///
 /// For a Location or Window object, the map lives in the host data of the object, where it is created on first use.
-/// For a Window hosted by another process, O is the WindowProxy object, whose RemoteWindow holds the map; the relevant
-/// settings object of that Window lives in the process hosting it, and is the same for every entry, so it is null.
+/// For a Window hosted by another process, O is the WindowProxy object, whose HTML::WindowProxy holds the map. Each
+/// wrapper world has a WindowProxy of its own, so a map never hands one world the functions of another, which the
+/// current settings object in the key would not tell apart: the realm of a world other than the main one has the
+/// settings object of the principal realm. The relevant settings object of that Window lives in the process hosting
+/// it, and is the same for every entry, so it is null.
 fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_void, *mut c_void) {
     if let Some(window_proxy) = window_proxy_from_object(platform_object) {
         // SAFETY: The WindowProxy is live, and its [[Window]] is a RemoteWindow, as only the WindowProxy of a Window

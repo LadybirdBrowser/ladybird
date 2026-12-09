@@ -414,30 +414,13 @@ HTML::WindowProxy const* BrowsingContext::window_proxy() const
 
 HTML::WindowProxy* BrowsingContext::window_proxy_for(Bindings::WrapperWorld& wrapper_world)
 {
-    if (wrapper_world.is_main_world()) {
-        VERIFY(m_window_proxy);
-        return window_proxy();
-    }
-
-    auto& cache = m_window_proxies.cache_for(wrapper_world);
-    if (auto proxy = cache.get(wrapper_world))
-        return proxy.ptr();
-
-    auto proxy = WindowProxy::create();
-    if (auto window = active_window())
-        proxy->set_window(*window);
-    cache.set(wrapper_world, proxy);
-    return proxy.ptr();
+    VERIFY(m_window_proxy);
+    return &m_window_proxy->window_proxy_for(wrapper_world);
 }
 
 void BrowsingContext::set_active_window(GC::Ref<HTML::Window> window)
 {
     m_window_proxy->set_window(window);
-    m_window_proxies.for_each([&](auto& cache) {
-        cache.for_each([&](auto& proxy) {
-            proxy.set_window(window);
-        });
-    });
 }
 
 void BrowsingContext::set_window_proxy(GC::Ptr<WindowProxy> window_proxy)
