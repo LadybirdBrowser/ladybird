@@ -509,3 +509,107 @@ TEST_CASE(previous_searches_never_become_automatic_completions)
     EXPECT(!suggestions[0].can_be_automatically_selected);
     EXPECT(!suggestions[0].can_be_inline_completed);
 }
+
+TEST_CASE(decoded_address_text_matches_a_serialized_url)
+{
+    auto suggestions = rank("bücher.de/str"sv, { entry("https://xn--bcher-kva.de/stra%C3%9Fe"sv, "Katalog"sv, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(suggestions[0].can_be_inline_completed);
+
+    suggestions = rank("Straße"sv, { entry("https://xn--bcher-kva.de/stra%C3%9Fe"sv, "Katalog"sv, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+
+    // The Punycode form of 中国 is a prefix of the Punycode form of 新中国.
+    suggestions = rank("中国"sv, { entry("https://xn--fiqs8srwm.com/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+    EXPECT(!suggestions[0].can_be_automatically_selected);
+
+    suggestions = rank("example.org/é%CE%A9"sv, { entry("https://example.org/%C3%A9%CE%A9"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+
+    suggestions = rank("example.org/strasse"sv, { entry("https://example.org/stra%C3%9Fe"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+    EXPECT(!suggestions[0].can_be_automatically_selected);
+
+    suggestions = rank("BÜCHER.DE"sv, { entry("https://xn--bcher-kva.de/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+
+    suggestions = rank("https://us%C3%A9r@example.org/é"sv, { entry("https://us%C3%A9r@example.org/%C3%A9tail"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+}
+
+TEST_CASE(address_text_matches_the_url_it_serializes_to)
+{
+    for (auto query : { "bücher\u3002de"sv, "bücher\uFF0Ede"sv, "bücher\uFF61de"sv, "bu\u0308cher.de"sv }) {
+        auto suggestions = rank(query, { entry("https://xn--bcher-kva.de/"sv, {}, 4) });
+        EXPECT_EQ(suggestions.size(), 1u);
+        EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+        EXPECT(suggestions[0].can_be_automatically_selected);
+    }
+
+    auto suggestions = rank("bücher\u3002d"sv, { entry("https://xn--bcher-kva.de/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(!suggestions[0].can_be_inline_completed);
+
+    suggestions = rank("bücher\u3002de/kat"sv, { entry("https://xn--bcher-kva.de/katalog"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(suggestions[0].can_be_automatically_selected);
+    EXPECT(!suggestions[0].can_be_inline_completed);
+
+    suggestions = rank("xn--bcher-kva.de/café"sv, { entry("https://xn--bcher-kva.de/caf%C3%A9-guide"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(!suggestions[0].can_be_inline_completed);
+
+    suggestions = rank("example.com/🔒"sv, { entry("https://example.com/%F0%9F%94%92"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+
+    suggestions = rank("中国/"sv, { entry("https://xn--fiqs8srwm.com/"sv, {}, 4) });
+    EXPECT(suggestions.is_empty());
+
+    // IDNA maps a fullwidth solidus to a slash.
+    suggestions = rank("example.com\uFF0Ffoo"sv, { entry("https://example.com/foo"sv, {}, 4) });
+    EXPECT(suggestions.is_empty());
+
+    suggestions = rank("مثال.مصر/مر"sv, { entry("https://xn--mgbh0fb.xn--wgbh1c/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+
+    suggestions = rank("مرحبا"sv, { entry("https://xn--mgbh0fb.xn--wgbh1c/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+}
+
+TEST_CASE(address_matched_only_through_case_folding_is_not_selected_automatically)
+{
+    auto suggestions = rank("strass"sv, { entry("https://xn--strae-oqa.de/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+    EXPECT(!suggestions[0].can_be_automatically_selected);
+
+    suggestions = rank("straß"sv, { entry("https://xn--strae-oqa.de/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(suggestions[0].can_be_automatically_selected);
+    EXPECT(suggestions[0].can_be_inline_completed);
+
+    suggestions = WebView::rank_bookmark_suggestions("strass"sv, { bookmark("https://xn--strae-oqa.de/"sv) }, 8);
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+    EXPECT(!suggestions[0].can_be_automatically_selected);
+
+    suggestions = WebView::rank_bookmark_suggestions("straß"sv, { bookmark("https://xn--strae-oqa.de/"sv) }, 8);
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(suggestions[0].can_be_automatically_selected);
+}

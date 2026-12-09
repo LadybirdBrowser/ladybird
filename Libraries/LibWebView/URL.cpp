@@ -7,6 +7,7 @@
  */
 
 #include <AK/AllOf.h>
+#include <AK/AnyOf.h>
 #include <AK/Array.h>
 #include <AK/CharacterTypes.h>
 #include <AK/Debug.h>
@@ -351,32 +352,37 @@ bool autocomplete_url_can_complete(StringView query, StringView suggestion)
             && form.starts_with(query, CaseSensitivity::CaseInsensitive);
     };
 
-    auto serialized_suggestion = suggestion_url->serialize();
-    if (can_complete_form(serialized_suggestion))
-        return true;
+    auto can_complete_address = [&](StringView address) {
+        if (can_complete_form(address))
+            return true;
 
-    if (!suggestion_url->scheme().is_one_of("http"sv, "https"sv))
+        if (!suggestion_url->scheme().is_one_of("http"sv, "https"sv))
+            return false;
+
+        auto scheme_end = address.find("://"sv);
+        VERIFY(scheme_end.has_value());
+        auto without_scheme = address.substring_view(*scheme_end + 3);
+        if (can_complete_form(without_scheme))
+            return true;
+
+        if (without_scheme.starts_with("www."sv, CaseSensitivity::CaseInsensitive)) {
+            if (can_complete_form(without_scheme.substring_view(4)))
+                return true;
+
+            StringBuilder without_www;
+            without_www.append(address.substring_view(0, *scheme_end + 3));
+            without_www.append(without_scheme.substring_view(4));
+            if (can_complete_form(without_www.string_view()))
+                return true;
+        }
+
         return false;
+    };
 
-    auto serialized_suggestion_view = serialized_suggestion.bytes_as_string_view();
-    auto scheme_end = serialized_suggestion_view.find("://"sv);
-    VERIFY(scheme_end.has_value());
-    auto without_scheme = serialized_suggestion_view.substring_view(*scheme_end + 3);
-    if (can_complete_form(without_scheme))
-        return true;
-
-    if (without_scheme.starts_with("www."sv, CaseSensitivity::CaseInsensitive)) {
-        if (can_complete_form(without_scheme.substring_view(4)))
-            return true;
-
-        StringBuilder without_www;
-        without_www.append(serialized_suggestion_view.substring_view(0, *scheme_end + 3));
-        without_www.append(without_scheme.substring_view(4));
-        if (can_complete_form(without_www.string_view()))
-            return true;
-    }
-
-    return false;
+    auto serialized_suggestion = suggestion_url->serialize();
+    auto decoded_suggestion = url_for_editing(*suggestion_url);
+    return (decoded_suggestion != serialized_suggestion && can_complete_address(decoded_suggestion))
+        || can_complete_address(serialized_suggestion);
 }
 
 Vector<URL::URL> sanitize_urls(ReadonlySpan<ByteString> raw_urls)
@@ -585,6 +591,74 @@ String url_for_editing(URL::URL const& url)
     builder.append(authority.string_view());
     builder.append(path_query_and_fragment_for_display(url, authority.string_view()));
     return MUST(builder.to_string());
+}
+
+String url_for_matching(URL::URL const& url)
+{
+    if (!url.scheme().is_one_of("file"sv, "http"sv, "https"sv))
+        return url.serialize();
+
+    StringBuilder builder;
+    builder.append(url.scheme());
+    builder.append("://"sv);
+    append_authority(builder, url, host_for_display(*url.host()));
+    append_decoded_for_display(builder, url.serialize_path());
+    append_query_and_fragment_for_display(builder, url);
+    return MUST(builder.to_string());
+}
+
+static StringView host_and_port_of_address_text(StringView text)
+{
+    auto authority = address_text_without_scheme(text);
+    authority = authority.substring_view(0, authority.find_any_of("/?#"sv).value_or(authority.length()));
+    return authority.substring_view(authority.find_last('@').map([](auto index) { return index + 1; }).value_or(0));
+}
+
+static size_t offset_in_text(StringView text, StringView part)
+{
+    return static_cast<size_t>(part.characters_without_null_termination() - text.characters_without_null_termination());
+}
+
+String address_text_for_editing(StringView text)
+{
+    auto host_offset = offset_in_text(text, host_and_port_of_address_text(text));
+
+    StringBuilder builder;
+    builder.append(text.substring_view(0, host_offset));
+    append_decoded_for_display(builder, text.substring_view(host_offset));
+    return MUST(builder.to_string());
+}
+
+static Optional<String> address_text_with_host_in_ascii(StringView text)
+{
+    auto host = host_and_port_of_address_text(text);
+    if (auto port_separator = host.find_last(':'); port_separator.has_value() && all_of(host.substring_view(*port_separator + 1), is_ascii_digit))
+        host = host.substring_view(0, *port_separator);
+    if (host.is_ascii() || any_of(host, is_ascii_space))
+        return {};
+
+    auto parsed_host = URL::Parser::parse_host(host);
+    if (!parsed_host.has_value() || !parsed_host->is_domain())
+        return {};
+
+    auto host_offset = offset_in_text(text, host);
+    StringBuilder builder;
+    builder.append(URL::percent_encode(text.substring_view(0, host_offset), URL::PercentEncodeSet::C0Control));
+    builder.append(parsed_host->serialize());
+    builder.append(URL::percent_encode(text.substring_view(host_offset + host.length()), URL::PercentEncodeSet::C0Control));
+    return MUST(builder.to_string());
+}
+
+Vector<String> serialized_forms_of_address_text(StringView text)
+{
+    if (text.is_ascii())
+        return {};
+
+    Vector<String> forms;
+    if (auto form = address_text_with_host_in_ascii(text); form.has_value())
+        forms.append(form.release_value());
+    forms.append(URL::percent_encode(text, URL::PercentEncodeSet::C0Control));
+    return forms;
 }
 
 static URLParts break_internal_url_into_parts(URL::URL const& url, StringView url_string)
