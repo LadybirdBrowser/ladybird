@@ -31,6 +31,7 @@ use crate::bytecode::executable_data::PrecompiledFunction;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
+use crate::compile::SharedFunctionDescription;
 use crate::parser::EnclosingCode;
 use crate::parser::FunctionRow;
 use crate::slice_block::SliceBlock;
@@ -2135,7 +2136,13 @@ impl Generator<'_> {
             let name = name_override.or_else(|| {
                 (own_name != NONE && !is_method).then(|| self.context.names.fly_string_of(tree, Name(own_name)))
             });
-            let mut pending = crate::compile::pending_function_of_row(script, row, name, environment, &enclosing_code);
+            let mut pending = PendingSharedFunctionData::new(SharedFunctionDescription::new(
+                script,
+                FunctionRow(row),
+                name.unwrap_or_default(),
+                environment,
+                &enclosing_code,
+            ));
             pending.class_field_initializer_name = field_name;
             pending.should_eager_compile = is_eager;
             pending

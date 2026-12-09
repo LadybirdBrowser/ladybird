@@ -63,7 +63,7 @@ pub struct PendingSharedFunctionData {
 }
 
 // NB: Code has these bytes for every function it creates, until the code is linked for the last time.
-const _: () = assert!(size_of::<PendingSharedFunctionData>() == 64);
+const _: () = assert!(size_of::<PendingSharedFunctionData>() == 40);
 
 /// Metadata computed from scope analysis for a SharedFunctionInstanceData.
 #[derive(Clone)]

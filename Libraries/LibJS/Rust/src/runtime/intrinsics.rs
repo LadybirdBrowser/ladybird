@@ -867,12 +867,7 @@ pub(crate) fn parse_builtin_file<'vm>(
 
     let shared_data_list = MarkedVec::new(vm);
     for description in crate::compile::describe_builtin_file_functions(parsed) {
-        shared_data_list.push(SharedFunctionInstanceData::create(
-            vm,
-            &description,
-            description.strict,
-            Some(code),
-        ));
+        shared_data_list.push(SharedFunctionInstanceData::create(vm, &description, true, Some(code)));
     }
     shared_data_list
 }
