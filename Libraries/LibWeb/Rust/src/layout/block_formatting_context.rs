@@ -2668,6 +2668,11 @@ impl<'pass> BlockFormattingContext<'pass> {
                 sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
                 available_space,
             );
+        // https://www.w3.org/TR/CSS22/tables.html#model
+        // The margins of a table are used on its table wrapper box and not on the table box. The wrapper takes the
+        // size of the table box, so a table box whose specified inline size its contents outgrow is not
+        // over-constrained, and its margins do not take up the difference.
+        let is_table_box_in_wrapper = facts.is_table_box() && self.facts(containing_block).is_table_wrapper();
         let compute = |input: Option<CssPixels>,
                        margin_left: &mut CssPixels,
                        margin_right: &mut CssPixels,
@@ -2717,9 +2722,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                     debug_assert!(matches!(available_space.inline_size, AvailableSize::Definite(_)));
                     inline_size = Some(underflow.max(CssPixels::default()));
                 } else if !*margin_left_is_auto && !*margin_right_is_auto {
-                    if containing_block_direction == direction::RTL {
+                    if containing_block_direction == direction::RTL && !is_table_box_in_wrapper {
                         *margin_left += underflow;
-                    } else if !is_content_sized_orthogonal_flow && !is_auto_sized_legend {
+                    } else if !is_content_sized_orthogonal_flow && !is_auto_sized_legend && !is_table_box_in_wrapper {
                         *margin_right += underflow;
                     }
                 } else if !*margin_left_is_auto && *margin_right_is_auto {
