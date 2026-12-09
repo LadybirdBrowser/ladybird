@@ -201,6 +201,24 @@ TEST_CASE(http_url)
     compare_url_parts("http://abc.def.com/path"sv, { "http://abc."sv, "def.com"sv, "/path"sv });
     compare_url_parts("http://abc.def.com#anchor"sv, { "http://abc."sv, "def.com"sv, "#anchor"sv });
     compare_url_parts("http://abc.def.com?query"sv, { "http://abc."sv, "def.com"sv, "?query"sv });
+
+    compare_url_parts("http://ABC.DEF.COM"sv, { "http://ABC."sv, "DEF.COM"sv, {} });
+    compare_url_parts("http://abc.bücher.de/pfad"sv, { "http://abc."sv, "bücher.de"sv, "/pfad"sv });
+    compare_url_parts("http://abc.пример.рф/путь"sv, { "http://abc."sv, "пример.рф"sv, "/путь"sv });
+    compare_url_parts("http://рф"sv, { "http://"sv, "рф"sv, {} });
+
+    compare_url_parts("http://abc.def\u3002com/path"sv, { "http://abc."sv, "def\u3002com"sv, "/path"sv });
+    compare_url_parts("http://abc\uFF0Edef.com"sv, { "http://abc\uFF0E"sv, "def.com"sv, {} });
+    compare_url_parts("http://abc\uFF61def\uFF61co\uFF61uk"sv, { "http://abc\uFF61"sv, "def\uFF61co\uFF61uk"sv, {} });
+    compare_url_parts("http://abc.def.com\u3002"sv, { "http://abc."sv, "def.com\u3002"sv, {} });
+
+    compare_url_parts("http://abc.def%2Ecom/path"sv, { "http://abc."sv, "def%2Ecom"sv, "/path"sv });
+    compare_url_parts("http://abc%2edef.co%2Euk"sv, { "http://abc%2e"sv, "def.co%2Euk"sv, {} });
+    compare_url_parts("http://abc.def.com%2E"sv, { "http://abc."sv, "def.com%2E"sv, {} });
+
+    compare_url_parts("http://abc.def...com"sv, { "http://abc."sv, "def...com"sv, {} });
+    compare_url_parts("http://abc.def%2E\u3002\uFF0E\uFF61com/path"sv, { "http://abc."sv, "def%2E\u3002\uFF0E\uFF61com"sv, "/path"sv });
+    compare_url_parts("http://...com"sv, { "http://"sv, "...com"sv, {} });
 }
 
 TEST_CASE(about_url)
