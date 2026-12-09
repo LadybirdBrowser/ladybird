@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const decodePromise = (() => {
+            const image = new Image();
+            // NB: Once the image has fired its load event, nothing but decode() refers to it.
+            image.onload = () => queueMicrotask(() => internals.gc());
+            image.src = "../../../Assets/120.png?unreferenced-detached-image";
+            return image.decode();
+        })();
+
+        try {
+            await decodePromise;
+            println("PASS: decode() fulfilled");
+        } catch (error) {
+            println(`FAIL: decode() rejected with ${error.name}: ${error.message}`);
+        }
+        done();
+    });
+</script>

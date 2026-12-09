@@ -66,6 +66,11 @@ static_assert(sizeof(HTMLImageElement) == 416);
 //     can finish loading in a document that is not fully active, where a task of the document would never run. The steps
 //     run even if the document goes away first, as they end what delays a load event and may belong to another document
 //     by then.
+extern "C" {
+void web_rust_html_image_element_settle_decode(GC::Cell* waiter, bool resumed);
+void web_html_image_element_wait_for_fetch(HTMLImageElement&, GC::Cell* on_finish, GC::Cell* on_fail, void (*steps)(void*));
+}
+
 static void queue_image_task(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps)
 {
     if (document && !document->is_fully_active() && !document->is_decoded_svg())
@@ -623,142 +628,6 @@ Utf16String HTMLImageElement::current_src() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&m_image_core));
 }
 
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-void HTMLImageElement::decode(GC::Ref<WebIDL::Promise> promise) const
-{
-    // 1. Let promise be a new promise.
-
-    // 2. Queue a microtask to perform the following steps:
-    queue_a_microtask(&document(), GC::create_function(GC::Heap::the(), GC::captures(*this, promise), [](auto& self, auto& promise) {
-        // 1. Let global be this's relevant global object.
-        // NB: queue_global_task() takes the relevant settings object of global.
-        auto& global_settings_object = relevant_settings_object(self);
-
-        auto reject_promise = GC::create_function(GC::Heap::the(), GC::captures(self, promise), [](auto& self, auto& promise, Utf16String const& message) {
-            auto exception = WebIDL::EncodingError::create(message);
-            HTML::TemporaryExecutionContext context(self.document().relevant_settings_object());
-            WebIDL::reject_promise(promise, exception);
-        });
-
-        auto queue_reject_task = GC::create_function(GC::Heap::the(), GC::captures(reject_promise, global_settings_object), [](auto& reject_promise, auto& global_settings_object, Utf16String const& message) {
-            queue_global_task(Task::Source::DOMManipulation, global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(reject_promise, message), [](auto& reject_promise, auto& message) {
-                reject_promise->function()(message);
-            }));
-        });
-
-        auto queue_resolve_task = GC::create_function(GC::Heap::the(), GC::captures(self, promise, global_settings_object), [](auto& self, auto& promise, auto& global_settings_object) {
-            queue_global_task(Task::Source::DOMManipulation, global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(self, promise), [](auto& self, auto& promise) {
-                HTML::TemporaryExecutionContext context(self.document().relevant_settings_object());
-                WebIDL::resolve_promise(promise);
-            }));
-        });
-
-        // 2. If any of the following are true:
-        //    - this's node document is not fully active;
-        if (!self.document().is_fully_active()) {
-            // then reject promise with an "EncodingError" DOMException.
-            reject_promise->function()("Node document not fully active"_utf16);
-            return;
-        }
-
-        //    - or this's current request's state is broken,
-        auto const& current_request = self.current_request();
-        if (current_request.state == DOM::RustFFI::IMAGE_REQUEST_STATE_BROKEN) {
-            // then reject promise with an "EncodingError" DOMException.
-            reject_promise->function()("Current request state is broken"_utf16);
-            return;
-        }
-
-        // NB: The serial of a request tells it apart from the requests the img element has after it.
-        u32 expected_request = current_request.serial;
-        auto weak_this = GC::Weak<HTMLImageElement> { self };
-
-        // 3. Otherwise, in parallel wait for one of the following cases to occur, and perform the corresponding actions:
-        if (current_request.state == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE) {
-            queue_resolve_task->function()();
-            return;
-        }
-
-        if (!current_request.shared_resource_request) {
-            queue_reject_task->function()("Current request changed or was mutated"_utf16);
-            return;
-        }
-
-        auto wait_for_fetch = GC::create_function(GC::Heap::the(), GC::captures(weak_this, expected_request, queue_resolve_task, queue_reject_task), [](auto& weak_this, auto& expected_request, auto& queue_resolve_task, auto& queue_reject_task) {
-            // NB: A deferred lazy image runs this when it resumes, or when a newer update of its image data retires the
-            //     deferred continuation, after which the current request may already have changed.
-            if (!weak_this || weak_this->current_request().serial != expected_request) {
-                queue_reject_task->function()("Current request changed or was mutated"_utf16);
-                return;
-            }
-            (void)weak_this->current_shared_resource_request()->add_removable_callbacks(
-                // AD-HOC: Queue a task to preserve ordering relative to update_the_image_data's step 16, which is queued the
-                //         same way. Otherwise decode() can resolve before the current request transitions to
-                //         CompletelyAvailable, leaving the image dimensions at zero when callers inspect them.
-                GC::create_function(GC::Heap::the(), GC::captures(weak_this, expected_request, queue_resolve_task, queue_reject_task), [](auto& weak_this, auto& expected_request, auto& queue_resolve_task, auto& queue_reject_task) {
-                    queue_image_task(weak_this ? &weak_this->document() : nullptr, GC::create_function(GC::Heap::the(), GC::captures(weak_this, expected_request, queue_resolve_task, queue_reject_task), [](auto& weak_this, auto& expected_request, auto& queue_resolve_task, auto& queue_reject_task) {
-                        if (!weak_this) {
-                            queue_reject_task->function()("Image element no longer available"_utf16);
-                            return;
-                        }
-                        auto& image = *weak_this;
-
-                        if (!image.document().is_fully_active()) {
-                            queue_reject_task->function()("Node document not fully active"_utf16);
-                            return;
-                        }
-                        if (image.current_request().serial != expected_request) {
-                            queue_reject_task->function()("Current request changed or was mutated"_utf16);
-                            return;
-                        }
-                        if (image.current_request().state == DOM::RustFFI::IMAGE_REQUEST_STATE_BROKEN) {
-                            queue_reject_task->function()("Current request state is broken"_utf16);
-                            return;
-                        }
-                        queue_resolve_task->function()();
-                    }));
-                }),
-                GC::create_function(GC::Heap::the(), GC::captures(weak_this, expected_request, queue_reject_task), [](auto& weak_this, auto& expected_request, auto& queue_reject_task) {
-                    if (!weak_this) {
-                        queue_reject_task->function()("Image element no longer available"_utf16);
-                        return;
-                    }
-                    auto& image = *weak_this;
-
-                    if (!image.document().is_fully_active()) {
-                        queue_reject_task->function()("Node document not fully active"_utf16);
-                        return;
-                    }
-
-                    if (image.current_request().serial != expected_request) {
-                        queue_reject_task->function()("Current request changed or was mutated"_utf16);
-                        return;
-                    }
-                    queue_reject_task->function()("Current request state is broken"_utf16);
-                }),
-                {}, SharedResourceRequest::DelaysLoadEvent::No);
-        });
-
-        // NB: A deferred lazy image only adds its own callbacks to the shared request once it resumes. Waiting on the
-        //     request before then could resolve the promise when another image completes the same fetch, while this
-        //     image's request is still unavailable.
-        if (self.has_lazy_load_resumption_steps()) {
-            const_cast<HTMLImageElement&>(self).m_decodes_waiting_for_lazy_load.append(GC::create_function(GC::Heap::the(), GC::captures(wait_for_fetch, queue_reject_task), [](auto& wait_for_fetch, auto& queue_reject_task, LazyLoadOutcome outcome) {
-                if (outcome == LazyLoadOutcome::Superseded) {
-                    queue_reject_task->function()("Current request changed or was mutated"_utf16);
-                    return;
-                }
-                wait_for_fetch->function()();
-            }));
-            return;
-        }
-
-        wait_for_fetch->function()();
-    }));
-
-    // 3. Return promise.
-}
-
 // https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
 GC::Ptr<HTMLImageElement> HTMLImageElement::first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate)
 {
@@ -856,7 +725,39 @@ void HTMLImageElement::settle_decodes_waiting_for_lazy_load(LazyLoadOutcome outc
 {
     GC::RootVector decodes { move(m_decodes_waiting_for_lazy_load) };
     for (auto& decode : decodes)
-        decode->function()(outcome);
+        web_rust_html_image_element_settle_decode(decode.ptr(), outcome == LazyLoadOutcome::Resumed);
+}
+
+ImageDecodeFacts web_html_image_element_decode_facts(HTMLImageElement const& image)
+{
+    auto const& current_request = image.current_request();
+    return {
+        .node_document_is_fully_active = image.document().is_fully_active(),
+        .has_lazy_load_resumption_steps = image.has_lazy_load_resumption_steps(),
+        .has_shared_resource_request = current_request.shared_resource_request != nullptr,
+        .state = current_request.state,
+        .serial = current_request.serial,
+    };
+}
+
+void web_html_image_element_wait_for_fetch(HTMLImageElement& image, GC::Cell* on_finish, GC::Cell* on_fail, void (*steps)(void*))
+{
+    // NB: The steps keep the img element alive.
+    (void)image.current_shared_resource_request()->add_removable_callbacks(
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *on_finish }, GC::Ref { image }, steps), [](auto& on_finish, auto& image, auto& steps) {
+            queue_image_task(image->document(), GC::create_function(GC::Heap::the(), GC::captures(on_finish, steps), [](auto& on_finish, auto& steps) {
+                steps(on_finish.ptr());
+            }));
+        }),
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *on_fail }, steps), [](auto& on_fail, auto& steps) {
+            steps(on_fail.ptr());
+        }),
+        {}, SharedResourceRequest::DelaysLoadEvent::No);
+}
+
+void web_html_image_element_wait_for_lazy_load(HTMLImageElement& image, GC::Cell* waiter)
+{
+    image.m_decodes_waiting_for_lazy_load.append(*waiter);
 }
 
 // NB: The function continues at `continuation` with what `state` holds, which it keeps alive until then.
