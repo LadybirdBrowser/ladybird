@@ -61,7 +61,7 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
     }
 
     auto start = tracked_destination.range().start();
-    auto end = boundary_point_from_rust(DOM::RustFFI::rust_editing_end_boundary_of_node(last_moved_node.ptr()));
+    auto end = end_boundary_of_node(*last_moved_node);
     Optional<DOM::BoundaryPoint> destination_text_seam;
     if (options.seam == ParagraphTransferSeam::CoalesceDestinationText) {
         auto* destination_text = as_if<DOM::Text>(*first_moved_node);
@@ -72,7 +72,7 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
             remove_node(*inserted_text);
             destination_text_seam = DOM::BoundaryPoint { *destination_text, inserted_length };
             start = *destination_text_seam;
-            end = boundary_point_from_rust(DOM::RustFFI::rust_editing_end_boundary_of_node(last_moved_node.ptr()));
+            end = end_boundary_of_node(*last_moved_node);
         }
     }
 

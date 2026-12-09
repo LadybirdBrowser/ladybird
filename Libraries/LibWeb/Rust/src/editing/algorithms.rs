@@ -21,7 +21,7 @@ use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
     range_contains_node,
@@ -2674,17 +2674,17 @@ pub unsafe extern "C" fn rust_editing_precedes_a_line_break(node: &NodeCell) -> 
     unsafe { with_node(node, precedes_a_line_break) }
 }
 
-/// A boundary point as C++ receives it.
+/// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
 #[repr(C)]
 pub struct EditingBoundaryPoint {
-    pub node: *mut NodeCell,
+    pub node: NullableNodeRef,
     pub offset: u32,
 }
 
 impl EditingBoundaryPoint {
     fn of((node, offset): BoundaryPoint) -> Self {
         Self {
-            node: core::ptr::from_ref(node.cell()).cast_mut(),
+            node: Some(node).into(),
             offset,
         }
     }
@@ -2710,16 +2710,17 @@ pub unsafe extern "C" fn rust_editing_equivalent_point(
     node: &NodeCell,
     offset: u32,
     which: EquivalentPoint,
-) -> EditingBoundaryPoint {
+    out: &mut EditingBoundaryPoint,
+) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
+    *out = unsafe {
         with_node(node, |main_thread, node| {
             EditingBoundaryPoint::of(match which {
                 EquivalentPoint::First => first_equivalent_point(main_thread, (node, offset)),
                 EquivalentPoint::Last => last_equivalent_point(main_thread, (node, offset)),
             })
         })
-    }
+    };
 }
 
 /// Where an editing selection ends at the end of the node.
@@ -2728,13 +2729,13 @@ pub unsafe extern "C" fn rust_editing_equivalent_point(
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_end_boundary_of_node(node: &NodeCell) -> EditingBoundaryPoint {
+pub unsafe extern "C" fn rust_editing_end_boundary_of_node(node: &NodeCell, out: &mut EditingBoundaryPoint) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
+    *out = unsafe {
         with_node(node, |main_thread, node| {
             EditingBoundaryPoint::of(end_boundary_of_node(main_thread, node))
         })
-    }
+    };
 }
 
 /// A new range of the boundary points `start` and `end`, which C++ allocates.
@@ -2758,7 +2759,7 @@ pub unsafe extern "C" fn rust_editing_block_extend_a_range(range: &RangeCell) ->
     create_range(&mut main_thread, start, end)
 }
 
-/// The start and the end of a paragraph, as C++ receives them.
+/// The start and the end of a paragraph, as C++ receives them, only by pointer.
 #[repr(C)]
 pub struct ParagraphBounds {
     pub start: EditingBoundaryPoint,
@@ -2771,9 +2772,13 @@ pub struct ParagraphBounds {
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_paragraph_bounds_containing(text: &NodeCell, offset: u32) -> ParagraphBounds {
+pub unsafe extern "C" fn rust_editing_paragraph_bounds_containing(
+    text: &NodeCell,
+    offset: u32,
+    out: &mut ParagraphBounds,
+) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
+    *out = unsafe {
         with_node(text, |main_thread, text| {
             let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
             ParagraphBounds {
@@ -2781,7 +2786,7 @@ pub unsafe extern "C" fn rust_editing_paragraph_bounds_containing(text: &NodeCel
                 end: EditingBoundaryPoint::of(end),
             }
         })
-    }
+    };
 }
 
 /// A new range of the paragraph around (text, offset).
@@ -2808,13 +2813,14 @@ pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_canonicalize_whitespace(
-    point: EditingBoundaryPoint,
+    node: &NodeCell,
+    offset: u32,
     mode: CanonicalizeWhitespaceMode,
 ) {
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        with_node(&*point.node, |main_thread, node| {
-            canonicalize_whitespace(main_thread, (node, point.offset), mode);
+        with_node(node, |main_thread, node| {
+            canonicalize_whitespace(main_thread, (node, offset), mode);
         });
     }
 }

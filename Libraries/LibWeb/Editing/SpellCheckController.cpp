@@ -280,7 +280,8 @@ SpellCheckController::Paragraph SpellCheckController::paragraph_containing(DOM::
     }
 
     // Visit only the nodes between the paragraph's boundary points.
-    auto bounds = DOM::RustFFI::rust_editing_paragraph_bounds_containing(&text, offset);
+    DOM::RustFFI::ParagraphBounds bounds {};
+    DOM::RustFFI::rust_editing_paragraph_bounds_containing(&text, offset, &bounds);
     GC::Ref<DOM::Node> start_node = *bounds.start.node;
     GC::Ref<DOM::Node> end_node = *bounds.end.node;
     auto stop = is<DOM::CharacterData>(*end_node) ? next_after_subtree(end_node) : node_at_boundary(end_node, bounds.end.offset);

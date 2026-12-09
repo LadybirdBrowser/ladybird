@@ -269,7 +269,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
     if (!paragraph_integration.merge_start) {
         // INTEROP: Splitting a block before a fragment whose first paragraph cannot merge can leave collapsible
         //          whitespace at the end of the destination prefix. Blink protects that rendered space.
-        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(inserted_content.insertion_boundary()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+        canonicalize_whitespace(inserted_content.insertion_boundary(), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
     }
 
     if (paragraph_integration.merge_start) {
@@ -288,7 +288,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
                 : ParagraphTransferStyle::PreserveVisualAppearance,
         };
         auto transferred_paragraph = transfer_paragraph_contents(first_inserted, destination, transfer_options);
-        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ *destination_block, merge_offset }), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+        canonicalize_whitespace({ *destination_block, merge_offset }, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
         inserted_content.did_replace_node(first_inserted, *destination_block);
         inserted_content.did_move_start_paragraph(transferred_paragraph.start);
         if (plan.insertion_mode == BlockInsertionMode::InsertAfterContainingBlock && destination_trailing_break)
@@ -350,9 +350,9 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
             }
         }
         if (whitespace_boundary.has_value())
-            DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(*whitespace_boundary), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+            canonicalize_whitespace(*whitespace_boundary, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
         else
-            DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ last_inserted, merge_offset }), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+            canonicalize_whitespace({ last_inserted, merge_offset }, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
         caret = finalize_inserted_content(inserted_content, caret);
         caret = canonicalize_inserted_content_end(caret, replacement_fragment, plan);
         MUST(selection.collapse(caret.node, caret.offset));
@@ -372,7 +372,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
             else
                 MUST(replace_data(*leading_text, 0, 1, "\u00a0"_utf16));
         } else {
-            DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ *right_block, 0 }), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+            canonicalize_whitespace({ *right_block, 0 }, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
         }
         caret = finalize_inserted_content(inserted_content, caret);
         caret = canonicalize_inserted_content_end(caret, replacement_fragment, plan);
@@ -414,14 +414,14 @@ static void replace_selection_with_inline_fragment(Layout::BegunRead const& read
 
     auto first_inserted = inserted_content.first_node();
     if (insertion.split_destination_style)
-        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ first_inserted, 0 }), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+        canonicalize_whitespace({ first_inserted, 0 }, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
 
     // INTEROP: Clipboard serialization has already protected whitespace adjacent to atomic inline content. Chromium
     //          only rebalances the outer replacement boundary here; re-canonicalizing each inserted atomic node can
     //          turn the protected space after it back into collapsible whitespace.
     if (!is<DOM::Text>(*first_inserted))
-        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ first_inserted, 0 }), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(inserted_content.end_boundary()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+        canonicalize_whitespace({ first_inserted, 0 }, DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
+    canonicalize_whitespace(inserted_content.end_boundary(), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterNodeInsertion);
 
     auto caret = inserted_content.end_boundary();
     if (auto* last_text = as_if<DOM::Text>(*inserted_content.last_node()); last_text
