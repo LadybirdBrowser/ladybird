@@ -29,8 +29,8 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::function_prototype::STACK_ARGUMENT_CAPACITY;
 use crate::runtime::object::{
-    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess, ObjectMethods,
-    PropertyLookupPhase, StackFrameInfo,
+    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, KnownOwnProperty,
+    MayInterfereWithIndexedPropertyAccess, ObjectMethods, PropertyLookupPhase, StackFrameInfo,
 };
 use crate::runtime::property_descriptor::{PropertyDescriptor, from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -74,6 +74,21 @@ fn limit_proxy_recursion_depth(vm: &Vm) -> ThrowCompletionOr<RecursionDepthUpdat
 /// A field of a descriptor that [[GetOwnProperty]] returned, which is fully populated.
 fn fully_populated<T>(field: Option<T>) -> T {
     field.expect("an own property descriptor is fully populated")
+}
+
+/// Whether a trap may report that `target` has no own property `property_key`: the invariants of [[GetOwnProperty]],
+/// [[HasProperty]] and [[Delete]] allow it for an extensible target that has no such property, or a configurable one.
+#[inline]
+fn may_lack_property(vm: &Vm, target: Gc<Object>, property_key: &PropertyKey) -> bool {
+    target.is_ordinary_extensible()
+        && target.known_own_property(vm, property_key) == KnownOwnProperty::ConfigurableOrAbsent
+}
+
+/// Whether a trap may report any value for the own property `property_key` of `target`: the invariants of [[Get]] and
+/// [[Set]] only bind the value of a property that is not configurable, and either not writable or an accessor.
+#[inline]
+fn may_have_any_value(vm: &Vm, target: Gc<Object>, property_key: &PropertyKey) -> bool {
+    target.known_own_property(vm, property_key) != KnownOwnProperty::Unknown
 }
 
 #[repr(C)]
@@ -468,6 +483,11 @@ impl ProxyObject {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyGetOwnDescriptorReturn, &[]);
         }
 
+        // OPTIMIZATION: Steps 9 and 10 return undefined for a target that may lack the property.
+        if trap_result.is_undefined() && may_lack_property(vm, target, property_key) {
+            return Ok(None);
+        }
+
         // 9. Let targetDesc be ? target.[[GetOwnProperty]](P).
         let target_descriptor = target.internal_get_own_property(vm, property_key)?;
 
@@ -717,7 +737,8 @@ impl ProxyObject {
         .to_boolean();
 
         // 8. If booleanTrapResult is false, then
-        if !trap_result {
+        // OPTIMIZATION: Step 8 has no effect for a target that may lack the property.
+        if !trap_result && !may_lack_property(vm, target, property_key) {
             // a. Let targetDesc be ? target.[[GetOwnProperty]](P).
             let target_descriptor = target.internal_get_own_property(vm, property_key)?;
 
@@ -800,6 +821,11 @@ impl ProxyObject {
             Value::from_object(handler),
             &[Value::from_object(target), property_key.to_value(vm), receiver],
         )?;
+
+        // OPTIMIZATION: Steps 8 and 9 have no effect for a target whose property may have any value.
+        if may_have_any_value(vm, target, property_key) {
+            return Ok(trap_result);
+        }
 
         // 8. Let targetDesc be ? target.[[GetOwnProperty]](P).
         let target_descriptor = target.internal_get_own_property(vm, property_key)?;
@@ -900,6 +926,11 @@ impl ProxyObject {
             return Ok(false);
         }
 
+        // OPTIMIZATION: Steps 9 and 10 have no effect for a target whose property may have any value.
+        if may_have_any_value(vm, target, property_key) {
+            return Ok(true);
+        }
+
         // 9. Let targetDesc be ? target.[[GetOwnProperty]](P).
         let target_descriptor = target.internal_get_own_property(vm, property_key)?;
 
@@ -962,6 +993,11 @@ impl ProxyObject {
         // 8. If booleanTrapResult is false, return false.
         if !trap_result {
             return Ok(false);
+        }
+
+        // OPTIMIZATION: Steps 9 to 14 return true for a target that may lack the property.
+        if may_lack_property(vm, target, property_key) {
+            return Ok(true);
         }
 
         // 9. Let targetDesc be ? target.[[GetOwnProperty]](P).
@@ -1035,6 +1071,14 @@ impl ProxyObject {
         // 9. If trapResult contains any duplicate entries, throw a TypeError exception.
         if unique_keys.borrow().size() != trap_result.len() {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyOwnPropertyKeysDuplicates, &[]);
+        }
+
+        // OPTIMIZATION: The steps below return trapResult for an extensible target whose keys are all configurable.
+        if target.is_ordinary_extensible()
+            && target.own_property_keys_are_those_of_its_shape()
+            && !target.shape().has_non_configurable_properties()
+        {
+            return Ok(trap_result);
         }
 
         // 10. Let extensibleTarget be ? IsExtensible(target).
