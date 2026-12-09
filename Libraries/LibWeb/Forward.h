@@ -425,6 +425,14 @@ struct ParsingParams;
 
 }
 
+namespace Web::DOM::RustFFI {
+
+enum class SelectionAlteration : u8;
+enum class SelectionDirection : u8;
+enum class SelectionGranularity : u8;
+
+}
+
 namespace Web::DOM {
 
 class AbortController;

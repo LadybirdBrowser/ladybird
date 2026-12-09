@@ -43,6 +43,7 @@ pub(crate) mod mathml;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
 pub(crate) mod render_state;
+pub mod selection;
 pub(crate) mod stage;
 pub(crate) mod stage_thread;
 pub(crate) mod style_layout_pool;

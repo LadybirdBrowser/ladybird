@@ -553,8 +553,7 @@ pub(crate) fn paintable_unbroken_border_box_size(host: &DocumentHost, slot: Node
 }
 
 /// Whether the forced break `forced_break` ends an empty line of `block`.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_forced_break_ends_empty_line(
+pub(crate) fn layout_script_forced_break_ends_empty_line(
     host: &DocumentHost,
     block: NodeSlotId,
     forced_break: NodeSlotId,

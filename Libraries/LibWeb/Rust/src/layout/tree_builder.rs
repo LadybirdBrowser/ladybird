@@ -1133,11 +1133,6 @@ pub(crate) fn node_kind_is_node_with_style(kind: NodeKind) -> bool {
     !node_facts::kind_is_text(kind) && !matches!(kind, NodeKind::Unset | NodeKind::Node)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_node_kind_is_replaced_box(kind: NodeKind) -> bool {
-    node_facts::kind_is_replaced_box(kind)
-}
-
 /// Whether a box of `kind`, built for an element whose style was `built_for`, can show the style `style` as it is. A box
 /// whose kind its display decided can't show a display that asks for another kind of box: the layout tree update that
 /// the display change marks replaces it, and until then it keeps the style it was built for.

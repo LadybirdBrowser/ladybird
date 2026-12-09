@@ -1132,29 +1132,33 @@ impl Drop for SubstringSearcher {
     }
 }
 
-/// A Unicode::Segmenter of words, which this owns, with its own copy of the text it segments.
-pub(super) struct WordSegmenter(*mut c_void);
+/// A Unicode::Segmenter, which this owns, with its own copy of the text it segments.
+pub(crate) struct Segmenter(*mut c_void);
 
-impl WordSegmenter {
-    /// A segmenter of `text` into words, as `locale` has them.
-    pub(super) fn new(locale: &[u16], text: &[u16]) -> Self {
+impl Segmenter {
+    /// A segmenter of `text` into words, as `locale` has them, or as the default locale has them for an empty `locale`.
+    pub(crate) fn words(locale: &[u16], text: &[u16]) -> Self {
         const GRANULARITY_WORD: u8 = 3;
+        Self::new(locale, GRANULARITY_WORD, text)
+    }
+
+    fn new(locale: &[u16], granularity: u8, text: &[u16]) -> Self {
         // SAFETY: The library copies the locale during the call.
-        let segmenter = unsafe { unicode_segmenter_create(UnicodeIntlText::of(locale), GRANULARITY_WORD) };
+        let segmenter = unsafe { unicode_segmenter_create(UnicodeIntlText::of(locale), granularity) };
         assert!(!segmenter.is_null());
         // SAFETY: The segmenter is live, and the library copies the text during the call.
         unsafe { unicode_segmenter_set_segmented_text(segmenter, UnicodeIntlText::of(text)) };
         Self(segmenter)
     }
 
-    pub(super) fn previous_boundary(&mut self, index: usize, inclusive: bool) -> Option<usize> {
+    pub(crate) fn previous_boundary(&mut self, index: usize, inclusive: bool) -> Option<usize> {
         let mut boundary = 0;
         // SAFETY: The segmenter is live.
         let found = unsafe { unicode_segmenter_previous_boundary(self.0, index, inclusive, &raw mut boundary) };
         found.then_some(boundary)
     }
 
-    pub(super) fn next_boundary(&mut self, index: usize, inclusive: bool) -> Option<usize> {
+    pub(crate) fn next_boundary(&mut self, index: usize, inclusive: bool) -> Option<usize> {
         let mut boundary = 0;
         // SAFETY: The segmenter is live.
         let found = unsafe { unicode_segmenter_next_boundary(self.0, index, inclusive, &raw mut boundary) };
@@ -1174,7 +1178,7 @@ impl WordSegmenter {
     }
 }
 
-impl Drop for WordSegmenter {
+impl Drop for Segmenter {
     fn drop(&mut self) {
         // SAFETY: This owns the segmenter, which nothing uses after it is dropped.
         unsafe { unicode_segmenter_destroy(self.0) };
@@ -1220,7 +1224,7 @@ pub(super) struct TextMatch {
 pub(super) struct TextDirectiveSearchContext {
     collator: Collator,
     substring_searchers: Vec<(usize, Vec<u16>, SubstringSearcher)>,
-    word_segmenters: Vec<(usize, Vec<u16>, WordSegmenter)>,
+    word_segmenters: Vec<(usize, Vec<u16>, Segmenter)>,
 }
 
 impl TextDirectiveSearchContext {
@@ -1232,7 +1236,7 @@ impl TextDirectiveSearchContext {
         }
     }
 
-    fn word_segmenter(&mut self, block_index: usize, locale: Vec<u16>, text: &[u16]) -> &mut WordSegmenter {
+    fn word_segmenter(&mut self, block_index: usize, locale: Vec<u16>, text: &[u16]) -> &mut Segmenter {
         let index = match self
             .word_segmenters
             .iter()
@@ -1240,7 +1244,7 @@ impl TextDirectiveSearchContext {
         {
             Some(index) => index,
             None => {
-                let segmenter = WordSegmenter::new(&locale, text);
+                let segmenter = Segmenter::words(&locale, text);
                 self.word_segmenters.push((block_index, locale, segmenter));
                 self.word_segmenters.len() - 1
             }
@@ -1250,7 +1254,7 @@ impl TextDirectiveSearchContext {
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#word-boundaries
-fn is_at_a_word_boundary(text: &[u16], position: usize, segmenter: &mut WordSegmenter) -> bool {
+fn is_at_a_word_boundary(text: &[u16], position: usize, segmenter: &mut Segmenter) -> bool {
     // A number position is at a word boundary in a string text, given a locale locale, if, using locale, either a word
     // boundary immediately precedes the positionth code unit, or text's length is more than 0 and position equals
     // either 0 or text's length.

@@ -17,6 +17,7 @@ use ak::Utf16StringUnits;
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::editability;
 use crate::dom::element::Element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
@@ -377,7 +378,7 @@ pub(crate) fn spellcheck(main_thread: &mut MainThread<'_>, this: NodeRef) -> boo
 
         // or if the element's spellcheck content attribute is in the Default state and the element's default behavior
         // is true-by-default,
-        if hooks::is_editable_or_editing_host(main_thread, current)
+        if editability::is_editable_or_editing_host(main_thread, current)
             || current.class_id().is_a(NodeClassId::HTMLInputElement)
             || current.class_id().is_a(NodeClassId::HTMLTextAreaElement)
         {
@@ -704,7 +705,7 @@ pub(crate) fn set_content_editable(
 pub(crate) fn is_content_editable(main_thread: &mut MainThread<'_>, this: NodeRef) -> bool {
     // The isContentEditable IDL attribute, on getting, must return true if the element is either an editing host or
     // editable, and false otherwise.
-    hooks::is_editable_or_editing_host(main_thread, this)
+    editability::is_editable_or_editing_host(main_thread, this)
 }
 
 /// Whether `units` are more than one code point long, as AK's length_in_code_points() counts them.

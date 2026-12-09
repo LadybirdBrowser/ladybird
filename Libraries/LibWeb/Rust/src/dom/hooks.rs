@@ -627,8 +627,10 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_cancel_event`].
     pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
-    /// See [`is_editable_or_editing_host`].
-    pub is_editable_or_editing_host: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`update_layout_for_caret_navigation`].
+    pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`node_for_style_node`].
+    pub node_for_style_node: unsafe extern "C" fn(document: RawNodeRef, style_node: u32) -> RawNullableNodeRef,
     /// See [`fire_an_untrusted_synthetic_click_event`].
     pub fire_an_untrusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`focus_step`].
@@ -728,6 +730,9 @@ pub struct ElementStepHooks {
     ),
     /// See [`directionality_step`].
     pub directionality_step: unsafe extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
+    /// See [`cached_text_segmenter`].
+    pub cached_text_segmenter:
+        unsafe extern "C" fn(text: RawNodeRef, granularity: TextSegmenterGranularity) -> NonNull<c_void>,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1583,14 +1588,28 @@ pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRe
     unsafe { (hooks(main_thread).element_steps.fire_cancel_event)(dialog, cancelable) }
 }
 
-/// Whether `element` is editable or an editing host.
-/// https://html.spec.whatwg.org/multipage/interaction.html#editing-host
+/// Updates the layout of the document of `node`, where `node` is connected, as caret navigation reads it, and catches up
+/// with the animations whose style a throttled update skipped that `node` and its subtree show.
+///
+/// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn update_layout_for_caret_navigation(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.update_layout_for_caret_navigation)(node) }
+}
+
+/// The node of `document` that the style engine identifies as `style_node`, if any: the node a row of the document's
+/// layout stands for.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn is_editable_or_editing_host(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.is_editable_or_editing_host)(element) }
+pub(crate) fn node_for_style_node(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    style_node: u32,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.node_for_style_node)(document, style_node) }.into()
 }
 
 /// Fires a synthetic pointer event named click at `element`, with the not trusted flag set.
@@ -4409,4 +4428,27 @@ pub enum DirectionalityStep {
 pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: DirectionalityStep) -> u8 {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.directionality_step)(node, step) }
+}
+
+/// The units into which a text node's cached segmenter splits its data.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSegmenterGranularity {
+    Grapheme,
+    Word,
+}
+
+/// The Unicode::Segmenter of `granularity` that the CharacterData node `text` keeps of its data, which it makes the
+/// first time it is asked for, see DOM::CharacterData::grapheme_segmenter(). The node segments its new data with it
+/// whenever its data changes, and keeps it until it dies.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn cached_text_segmenter(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    granularity: TextSegmenterGranularity,
+) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live CharacterData node.
+    unsafe { (hooks(main_thread).element_steps.cached_text_segmenter)(text, granularity) }
 }

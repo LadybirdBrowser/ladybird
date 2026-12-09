@@ -8,7 +8,7 @@
 
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Selection/CaretNavigation.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::Selection {
 
@@ -25,7 +25,7 @@ public:
     {
     }
 
-    void modify(SelectionAlteration, SelectionDirection, SelectionGranularity);
+    void modify(DOM::RustFFI::SelectionAlteration, DOM::RustFFI::SelectionDirection, DOM::RustFFI::SelectionGranularity);
     void select_all();
 
 private:

@@ -16,6 +16,7 @@ pub mod child_index;
 pub mod clone;
 pub mod collection;
 pub mod dispatch;
+pub mod editability;
 pub mod element;
 pub mod element_core;
 pub mod element_interface;

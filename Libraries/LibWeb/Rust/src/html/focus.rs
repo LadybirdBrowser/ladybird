@@ -107,7 +107,7 @@ fn is_inert_html_element(node: NodeRef) -> bool {
 /// which takes the inert attributes of its ancestors and a modal dialog that blocks the document into account. Any other
 /// node is inert where its nearest flat tree ancestor that is an HTML element is, or, with none, where it is connected to
 /// a document blocked by a modal dialog, as an unassigned slottable whose flat tree ends short of the document is.
-fn is_inert(node: NodeRef) -> bool {
+pub(crate) fn is_inert(node: NodeRef) -> bool {
     if node.class_id().is_a(NodeClassId::HTMLElement) {
         return is_inert_html_element(node);
     }
