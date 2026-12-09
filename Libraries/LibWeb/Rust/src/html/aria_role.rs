@@ -29,6 +29,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::ARIA_ROLE_NONE;
 use crate::dom::hooks::ARIA_ROLE_NOT_IN_MAP;
 use crate::dom::hooks::AriaStep;
+use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -400,6 +401,58 @@ fn input_default_role(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Ar
 
 /// The default ARIA role of `element`, an HTML element.
 /// https://www.w3.org/TR/html-aria/#docconformance
+/// Whether every code unit is an ASCII space, as AK::is_ascii_space() has it, which includes U+000B VERTICAL TAB.
+fn is_all_ascii_space(units: Utf16StringUnits<'_>) -> bool {
+    let is_space = |unit: u16| matches!(unit, 0x09..=0x0D | 0x20);
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().all(|&unit| is_space(u16::from(unit)))
+        }
+        Utf16StringUnits::Utf16(units) => units.iter().all(|&unit| is_space(unit)),
+    }
+}
+
+fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole {
+    use AriaRole as Role;
+
+    let element = image
+        .read(main_thread)
+        .as_element()
+        .expect("an img element is an element");
+    // https://www.w3.org/TR/html-aria/#el-img
+    // https://www.w3.org/TR/html-aria/#el-img-no-alt
+    // https://w3c.github.io/aria/#image
+    // NOTE: The "image" role value is a synonym for the older "img" role value; however, the el-img test in
+    //       https://wpt.fyi/results/html-aam/roles.html expects the value to be "image" (not "img").
+    // NB: Only an alt attribute that is present and empty makes an img decorative. A missing alt is not a
+    //     declaration that the image says nothing.
+    if attribute_in_no_namespace(element, "alt").is_none_or(|alt| !alt.units().is_empty()) {
+        return Role::image;
+    }
+    // https://www.w3.org/TR/html-aam/#el-img-empty-alt
+    // An img whose alt is empty is decorative, and its implicit role none keeps it out of the accessibility tree. But
+    // an accessible name from another naming mechanism restores the image role — and that's aria-label or
+    // aria-labelledby: a title doesn't override an empty alt, and an empty or whitespace-only aria-label names
+    // nothing (the el-img-empty-alt-* tests in https://wpt.fyi/results/html-aam/roles-contextual.html). The
+    // aria-labelledby check is the one the name computation makes, so the role comes back exactly when a name would.
+    // WebKit does the same (hasARIAAccNameAttribute() in AccessibilityRenderObject::computeIsIgnored()); Blink
+    // (AXNodeObject::ShouldIncludeBasedOnSemantics()) and Gecko (nsAccessibilityService::ShouldCreateImgAccessible())
+    // keep the img for any ARIA attribute, an empty one included, and fail the empty and whitespace-only tests.
+    if attribute_in_no_namespace(element, "aria-label").is_some_and(|label| !is_all_ascii_space(label.units())) {
+        return Role::image;
+    }
+    if let Some(labelled_by) = attribute_in_no_namespace(element, "aria-labelledby") {
+        let document = image.document();
+        if split_on_ascii_whitespace(labelled_by.units()).any(|id| get_an_element_by_id(document, id).is_some()) {
+            return Role::image;
+        }
+    }
+    // https://www.w3.org/TR/html-aria/#el-img-empty-alt
+    // NOTE: The "none" role value is a synonym for the older "presentation" role value; however, the el-img-alt-no-value
+    //       test in https://wpt.fyi/results/html-aam/roles.html expects the value to be "none" (not "presentation").
+    Role::none
+}
+
 fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
     use AriaRole as Role;
 
@@ -423,6 +476,10 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
         // https://www.w3.org/TR/html-aria/#el-a
         // https://www.w3.org/TR/html-aria/#el-area
         return Some(Role::generic);
+    }
+
+    if class_id == NodeClassId::HTMLImageElement {
+        return Some(image_default_role(main_thread, element));
     }
 
     // https://www.w3.org/TR/html-aria/#el-li

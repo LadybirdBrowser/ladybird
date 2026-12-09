@@ -104,8 +104,6 @@ public:
     static GC::Ptr<HTMLImageElement> first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate);
     static void repaint_images_associated_with_area(HTMLElement const& area);
 
-    virtual Optional<ARIA::Role> default_role() const override;
-
     // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
     void update_the_image_data(bool restart_the_animations = false, bool maybe_omit_events = false);
 
