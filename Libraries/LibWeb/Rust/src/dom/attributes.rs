@@ -26,6 +26,7 @@ use super::attr;
 use super::collection::collection_attributes_changed;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
+use super::element_core::ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::SharedElementData;
@@ -82,6 +83,7 @@ use crate::html::reflected_token_lists;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::svg::reflected_objects;
 use ak::Utf16StringUnits;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
@@ -672,6 +674,17 @@ fn handle_attribute_changes_of(
             != 0
     {
         reflected_token_lists::attribute_changed(main_thread, element, parts.local_name().units());
+    }
+    // NB: So do the objects of the reflecting IDL attributes of an SVG element that keeps them in its rarer extras.
+    if !has_namespace
+        && element
+            .element_core()
+            .expect("only an element has attributes")
+            .extra_flags()
+            & ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS
+            != 0
+    {
+        reflected_objects::attribute_changed(element, parts.local_name().units());
     }
 
     // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which
@@ -1543,6 +1556,7 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///       element, which this checks for.
 ///     - The DOMTokenLists of reflected IDL attributes follow the change only for an element that has some, which this
 ///       checks for.
+///     - So do the objects of the reflecting IDL attributes of SVG.
 ///     - The steps of slots and slottables act only on the slot and name attributes, which
 ///       name_needs_no_attribute_changes_on_adoption() rules out.
 ///     - Collections and the DOM tree version hear of the change only for ChangedElement::Any.
@@ -1554,7 +1568,11 @@ fn adoption_needs_no_attribute_changes(element: NodeRef) -> bool {
         == 0
         && core.flags() & (ELEMENT_IS_CUSTOM | ELEMENT_IS_FORM_ASSOCIATED_CUSTOM) == 0
         && element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
-        && core.extra_flags() & (ELEMENT_EXTRA_HAS_CLASS_LIST | ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS) == 0
+        && core.extra_flags()
+            & (ELEMENT_EXTRA_HAS_CLASS_LIST
+                | ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS
+                | ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS)
+            == 0
 }
 
 /// Makes the lists that the elements the fragment parser makes for a document share, for the document to keep while

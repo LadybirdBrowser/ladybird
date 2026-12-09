@@ -33,7 +33,6 @@ void SVGPatternElement::initialize_element()
 void SVGPatternElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
     SVGFitToViewBox::visit_edges(visitor);
     visitor.visit(m_pattern_transform_for_bindings);
 }

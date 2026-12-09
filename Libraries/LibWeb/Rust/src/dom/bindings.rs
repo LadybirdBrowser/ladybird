@@ -226,6 +226,8 @@ use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
 use crate::html::title;
 use crate::stage::MainThread;
+use crate::svg::reflected_objects;
+pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -3216,6 +3218,29 @@ pub unsafe fn reflected_token_list(this: &NodeCell, attribute: TokenListAttribut
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     reflected_token_lists::reflected_token_list(&mut main_thread, element, attribute)
+}
+
+/// The object that the reflecting IDL attribute of `this` returns that reflects `attribute`, the one that `slot`
+/// numbers among those of the attribute, which `create` makes the first time it is asked for, as the start of its
+/// cell. `synchronize` runs on the object after each change to the attribute.
+/// https://svgwg.org/svg2-draft/types.html#TermReflect
+///
+/// # Safety
+///
+/// The node must be a live SVG element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn svg_reflected_object(
+    this: &NodeCell,
+    attribute: &'static str,
+    slot: u8,
+    synchronize: Option<SvgSynchronizeSteps>,
+    create: impl FnOnce() -> NonNull<c_void>,
+) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text

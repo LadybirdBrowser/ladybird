@@ -7,13 +7,11 @@
 #pragma once
 
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 class SVGMPathElement final
-    : public SVGElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    : public SVGElement {
     WEB_WRAPPABLE(SVGMPathElement, SVGElement);
 
 public:

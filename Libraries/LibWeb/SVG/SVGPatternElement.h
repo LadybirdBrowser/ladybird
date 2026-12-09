@@ -16,7 +16,6 @@
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFitToViewBox.h>
 #include <LibWeb/SVG/SVGGradientElement.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
@@ -24,8 +23,7 @@ class SVGAnimatedTransformList;
 
 class SVGPatternElement
     : public SVGElement
-    , public SVGFitToViewBox
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    , public SVGFitToViewBox {
     WEB_WRAPPABLE(SVGPatternElement, SVGElement);
 
 public:

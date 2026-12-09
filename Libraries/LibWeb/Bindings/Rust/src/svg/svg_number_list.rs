@@ -62,10 +62,6 @@ impl SVGListInterface for SVGNumberList {
 }
 
 impl SVGNumberList {
-    pub(crate) fn items(&self) -> core::cell::Ref<'_, Vec<Ref<SVGNumber>>> {
-        self.list.items()
-    }
-
     svg_list_members!(Ref<SVGNumber>);
 
     pub(crate) fn create(

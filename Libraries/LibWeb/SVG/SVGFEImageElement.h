@@ -10,15 +10,11 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/SVG/SVGAnimatedPreserveAspectRatio.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGFilterPrimitiveStandardAttributes.h>
-#include <LibWeb/SVG/SVGURIReference.h>
 
 namespace Web::SVG {
 
 class SVGFEImageElement final
-    : public SVGElement
-    , public SVGFilterPrimitiveStandardAttributes<SVGFEImageElement>
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
+    : public SVGElement {
     WEB_WRAPPABLE(SVGFEImageElement, SVGElement);
 
 public:

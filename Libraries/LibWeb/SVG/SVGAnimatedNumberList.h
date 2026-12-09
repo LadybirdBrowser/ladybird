@@ -24,9 +24,6 @@ public:
 
     // https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
     void synchronize();
-
-    // The values of the numbers of baseVal.
-    Vector<float> base_val_values() const;
 };
 
 }

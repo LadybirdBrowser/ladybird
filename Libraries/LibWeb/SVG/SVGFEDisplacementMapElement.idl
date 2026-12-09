@@ -8,11 +8,11 @@ interface SVGFEDisplacementMapElement : SVGElement {
     const unsigned short SVG_CHANNEL_B = 3;
     const unsigned short SVG_CHANNEL_A = 4;
 
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in2;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber scale;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration xChannelSelector;
-    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration yChannelSelector;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in2;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber scale;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration xChannelSelector;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration yChannelSelector;
 };
 
 SVGFEDisplacementMapElement includes SVGFilterPrimitiveStandardAttributes;

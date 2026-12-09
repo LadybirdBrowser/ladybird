@@ -13,13 +13,14 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::{parse_svg_number, parse_svg_number_optional_number, parse_svg_number_percentage};
 
 use crate::ak_format::ak_formatted;
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 
 /// Which number of an attribute that takes a number followed by an optional second number an SVGAnimatedNumber
 /// reflects.
-#[expect(dead_code, reason = "C++ constructs the variants")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ValueRepresented {
@@ -41,6 +42,36 @@ pub(crate) struct SVGAnimatedNumber {
 }
 
 impl Wrappable for SVGAnimatedNumber {}
+
+impl SVGAnimatedNumber {
+    /// The SVGAnimatedNumber of the reflecting IDL attribute of `this` that reflects `attribute`, whose initial value
+    /// is `initial_value`. An attribute that takes a number followed by an optional second number has one for each,
+    /// which `second_value` names.
+    pub(crate) fn reflect(
+        this: &DomNode,
+        attribute: &'static str,
+        initial_value: f32,
+        second_value: Option<ValueRepresented>,
+    ) -> Ref<Self> {
+        let value_represented = second_value.unwrap_or(ValueRepresented::First);
+        reflected_object(
+            this,
+            attribute,
+            value_represented as u8,
+            None,
+            |vm, element, reflected_attribute| {
+                allocate(vm, |_| Self {
+                    element,
+                    reflected_attribute,
+                    initial_value,
+                    supports_second_value: second_value.is_some(),
+                    value_represented,
+                    accepts_percentage: false,
+                })
+            },
+        )
+    }
+}
 
 impl SVGAnimatedNumber {
     fn attribute_value(&self) -> Utf16String {

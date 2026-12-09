@@ -25,7 +25,6 @@ SVGAElement::~SVGAElement() = default;
 void SVGAElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
     visitor.visit(m_target);
 }
 

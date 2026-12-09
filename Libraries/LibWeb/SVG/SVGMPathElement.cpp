@@ -23,7 +23,6 @@ SVGMPathElement::SVGMPathElement(DOM::RustMadePrefix prefix)
 void SVGMPathElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    SVGURIReferenceMixin::visit_edges(visitor);
 }
 
 void SVGMPathElement::inserted()
