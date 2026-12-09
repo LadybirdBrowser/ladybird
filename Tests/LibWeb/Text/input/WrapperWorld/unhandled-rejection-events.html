@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A promise of one world that is rejected without a handler fires unhandledrejection and rejectionhandled only at
+    // the handlers and listeners of that world, and no handler or listener gets a reason or a promise of another world,
+    // which would give it that world's global through reason.constructor.constructor("return this")().
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const describeIn = `value => {
+            if (typeof value !== "object" && typeof value !== "function")
+                return typeof value;
+            if (value instanceof Error || value instanceof Promise)
+                return "an object of this world";
+            return "an object of the world of " + value.constructor.constructor("return this")().marker;
+        }`;
+        // NB: Each world tells the main world about the sentinel rejections it sees through an event at the document,
+        //     as the sentinels are rejected after the promises that a round checks, and their events come after those.
+        const listenIn = `(lines, describe, world) => {
+            for (const type of ["unhandledrejection", "rejectionhandled"]) {
+                window["on" + type] = event => {
+                    lines.push(world + " on" + type + ": " + event.reason.message + ", reason: " + describe(event.reason) + ", promise: " + describe(event.promise));
+                };
+                window.addEventListener(type, event => {
+                    lines.push(world + " " + type + " listener: " + event.reason.message + ", reason: " + describe(event.reason));
+                    if (event.reason.message.startsWith("sentinel"))
+                        document.dispatchEvent(new CustomEvent("sentinel", { detail: event.reason.message }));
+                });
+            }
+        }`;
+        window.marker = "main";
+        const lines = [];
+        eval(listenIn)(lines, eval(describeIn), "main");
+        inWorld(`
+            globalThis.marker = "extension";
+            var lines = [];
+            (${listenIn})(lines, ${describeIn}, "extension");
+        `);
+        const seenSentinels = new Set();
+        let sentinelSeen = null;
+        document.addEventListener("sentinel", event => {
+            seenSentinels.add(event.detail);
+            if (sentinelSeen)
+                sentinelSeen();
+        });
+        const round = async (title, number) => {
+            inWorld(`Promise.reject(new Error("sentinel of the extension ${number}"));`);
+            Promise.reject(new Error(`sentinel of the main world ${number}`));
+            while (!seenSentinels.has(`sentinel of the extension ${number}`) || !seenSentinels.has(`sentinel of the main world ${number}`))
+                await new Promise(resolve => { sentinelSeen = resolve; });
+            println(`${title}:`);
+            for (const line of lines.splice(0)) {
+                if (!line.includes("sentinel"))
+                    println(`  ${line}`);
+            }
+            println(`  ${inWorld(`lines.splice(0).filter(line => !line.includes("sentinel")).join("\\n  ")`)}`);
+        };
+
+        inWorld(`var rejected = Promise.reject(new Error("rejected by the extension"));`);
+        const mainRejected = Promise.reject(new Error("rejected by the main world"));
+        await round("unhandled rejections", 1);
+
+        inWorld(`rejected.catch(() => {});`);
+        mainRejected.catch(() => {});
+        await round("rejections handled later", 2);
+        done();
+    });
+</script>
