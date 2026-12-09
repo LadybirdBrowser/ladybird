@@ -7,12 +7,12 @@
 //! What the host writes of a document's paint state, as typed changes its render state applies to the arena: what the
 //! user scrolled, what is selected, and the state of the chrome the host draws.
 
-use super::ffi::{FfiImageMapArea, ScrollDirection};
+use super::ffi::ScrollDirection;
 use super::host::{
     FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiLayerImagePaintFactsEntry, FfiNavigableContainerPaintFacts,
     FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
 };
-use super::image_map_areas::{AreaCoverage, AreaShape, PublishedImageMapArea};
+use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
 use super::paint_read::GeometryRead;
 use super::paintable_data::{
@@ -563,31 +563,15 @@ pub unsafe extern "C" fn render_state_set_video_paint_facts(
     queue_element_paint_facts(host, element, ReplacedPaintFacts::Video(facts));
 }
 
-/// Publishes the `<area>` elements of the image map the image `node` is associated with, in tree order. Publishing no
-/// area is how an image with no image map is named. The areas index `coords`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_publish_image_map_areas(
-    host: &DocumentHost,
-    node: NodeSlotId,
-    areas: ak::Span<'_, FfiImageMapArea>,
-    coords: ak::Span<'_, f64>,
-) {
-    let coords = coords.as_slice();
-    let areas = areas
-        .as_slice()
-        .iter()
-        .map(|area| {
-            let start = area.coords_offset as usize;
-            PublishedImageMapArea {
-                style_node: area.style_node,
-                coverage: AreaCoverage::new(
-                    AreaShape::from_raw(area.shape),
-                    &coords[start..start + area.coords_count as usize],
-                ),
-            }
-        })
-        .collect();
-    queue(host, PaintChange::PublishImageMapAreas { node, areas });
+/// Publishes `areas`, the areas of the image map the image `node` is associated with.
+pub(crate) fn publish_image_map_areas(host: &DocumentHost, node: NodeSlotId, areas: Vec<PublishedImageMapArea>) {
+    queue(
+        host,
+        PaintChange::PublishImageMapAreas {
+            node,
+            areas: areas.into_boxed_slice(),
+        },
+    );
 }
 
 /// Notes a style change of `node` for its visual contexts: one that changes their structure, or only their values.

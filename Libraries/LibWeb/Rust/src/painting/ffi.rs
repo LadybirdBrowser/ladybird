@@ -467,18 +467,6 @@ pub enum FfiRecordingLanding {
     NeedsVectorImages,
 }
 
-/// One `<area>` of an image map, as the document hands it over: the style-tree identity to name as
-/// the hit target, the state of its `shape` attribute, and where its parsed `coords` sit in the
-/// flat array published beside it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiImageMapArea {
-    pub style_node: u32,
-    pub shape: u8,
-    pub coords_offset: u32,
-    pub coords_count: u32,
-}
-
 /// Adds a color stop to `sink`, the paint server handed to the callback.
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_arena_paint_push_color_stop(

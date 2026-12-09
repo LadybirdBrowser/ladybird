@@ -3044,6 +3044,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     dom_config.includes = vec![
         "AK/Utf16FlyString.h".to_string(),
         "AK/Utf16String.h".to_string(),
+        "LibCompositing/RustFFI.h".to_string(),
         "LibGC/CAPI.h".to_string(),
         "LibGC/Member.h".to_string(),
         "LibGC/Ptr.h".to_string(),
@@ -3167,6 +3168,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         // NB: The document host and the begun read of a document's layout, which text directives search.
         ("DocumentHost", "Web::Layout::RustFFI::DocumentHost"),
         ("BegunRead", "Web::Layout::RustFFI::BegunRead"),
+        // NB: The row of an image, onto which the areas of its image map are published.
+        ("NodeSlotId", "Compositing::RustFFI::NodeSlotId"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
         ("QualifiedNameField", "Web::DOM::QualifiedName"),
         ("QualifiedNameImpl", "Web::DOM::QualifiedName::Impl"),
