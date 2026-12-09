@@ -1,0 +1,21 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+      [e1 in s1] effects=[backdrop-filter=[region=[20,20 300x200] filter=[blur(8,8)]]] (BlockContainer<DIV>#card)
+        [e2 in s1] effects=[backdrop-filter=[region=[60,60 100x30] filter=[blur(8,8)]]] (BlockContainer<DIV>#chip)
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=viewport inside e1
+  composited e1 space=viewport reads=[-7,-7 354x254]: it filters the page below it, can be composited by the window server
+  e2 is not composited: it reads only its own layer
+
+DisplayList:
+L1 BackdropFilterRegion@s1/e1 rect=[20,20 300x200] owner=BlockContainer<DIV>#card phase=background
+L1 FillRect@s1/e1 rect=[20,20 300x200] color=rgba(255, 255, 255, 0.1) owner=BlockContainer<DIV>#card phase=background
+L1 BackdropFilterRegion@s1/e2 rect=[60,60 100x30] owner=BlockContainer<DIV>#chip phase=background
+L1 FillRect@s1/e2 rect=[60,60 100x30] color=rgba(255, 255, 255, 0.1) owner=BlockContainer<DIV>#chip phase=background
+

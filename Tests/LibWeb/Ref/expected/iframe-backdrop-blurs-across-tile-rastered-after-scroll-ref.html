@@ -7,9 +7,12 @@
     <style>
         html { scrollbar-width: none; }
         body { margin: 0; overflow: hidden; }
-        .stripes { position: absolute; left: 0; top: -400px; width: 300px; height: 1200px; background: repeating-linear-gradient(black 0 30px, white 30px 60px); }
-        .panel { position: absolute; left: 20px; top: 30px; width: 260px; height: 150px; backdrop-filter: blur(10px); }
+        .translucent-group { position: absolute; left: 0; top: -400px; width: 300px; height: 1200px; opacity: 0.99; }
+        .stripes { position: absolute; left: 0; top: 0; width: 300px; height: 1200px; background: repeating-linear-gradient(black 0 30px, white 30px 60px); }
+        .panel { position: absolute; left: 20px; top: 430px; width: 260px; height: 150px; backdrop-filter: blur(10px); }
         .chip { position: absolute; left: 40px; top: 40px; width: 180px; height: 80px; backdrop-filter: blur(10px); }
     </style>
-    <div class='stripes'></div>
-    <div class='panel'><div class='chip'></div></div>"></iframe>
+    <div class='translucent-group'>
+        <div class='stripes'></div>
+        <div class='panel'><div class='chip'></div></div>
+    </div>"></iframe>

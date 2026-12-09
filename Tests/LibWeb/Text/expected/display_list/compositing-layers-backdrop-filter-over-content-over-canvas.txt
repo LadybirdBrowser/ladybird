@@ -10,10 +10,11 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] canvas #0 space=viewport region=[17,17 206x126] can be shown by the window server: clip=[0,0 800x600]
   [L2] painted space=viewport
-  e1 is not composited: it reads only its own layer
+  [L3] painted space=viewport inside e1
+  composited e1 space=viewport reads=[167,527 66x46]: it filters the page below it, can be composited by the window server
 
 DisplayList:
 L1 DrawCanvas@s1/e0 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
 L2 FillRect@s1/e0 rect=[180,100 40x480] color=rgba(255, 255, 255, 0.5) owner=BlockContainer<DIV>#over-canvas phase=background
-L2 BackdropFilterRegion@s1/e1 rect=[170,530 60x40] owner=BlockContainer<DIV>#frosted phase=background
+L3 BackdropFilterRegion@s1/e1 rect=[170,530 60x40] owner=BlockContainer<DIV>#frosted phase=background
 

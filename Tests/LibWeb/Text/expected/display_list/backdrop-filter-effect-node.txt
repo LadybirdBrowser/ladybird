@@ -13,12 +13,14 @@ AccumulatedVisualContext Tree:
       [e3 in s1] effects=[backdrop-filter=[region=[400,20 50x50] filter=[blur(2,2)]]] (BlockContainer<DIV>#empty)
 
 Layers (for a window server that shows tiles and filters what is below layers):
-  [L0] base space=viewport
-  e1 is not composited: it reads only its own layer
-  e3 is not composited: it reads only its own layer
+  [L0] base space=viewport held by the frame: it is under a layer the frame holds
+  [L1] painted space=viewport inside e1 held by the frame: it is inside an effect the compositor composites
+  [L2] painted space=viewport inside e3
+  composited e1 space=viewport reads=[22,22 106x106]: it filters the page below it, composited by the compositor: it is clipped by a path
+  composited e3 space=viewport reads=[391,11 68x68]: it filters the page below it, can be composited by the window server
 
 DisplayList:
-L0 BackdropFilterRegion@s2/c0/e1 rect=[20,20 100x100] owner=BlockContainer<DIV>#transformed phase=background
+L1 BackdropFilterRegion@s2/c0/e1 rect=[20,20 100x100] owner=BlockContainer<DIV>#transformed phase=background
 L0 FillRect@s3/e2 rect=[200,20 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#plain phase=background
-L0 BackdropFilterRegion@s1/e3 rect=[400,20 50x50] owner=BlockContainer<DIV>#empty phase=background
+L2 BackdropFilterRegion@s1/e3 rect=[400,20 50x50] owner=BlockContainer<DIV>#empty phase=background
 
