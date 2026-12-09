@@ -73,7 +73,7 @@ use crate::stage::MainThread;
 
 /// A node held by code that changes the DOM, valid across tree changes, allocation and script for as long as it is
 /// held on the stack. See the module documentation for the rules it keeps.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct NodeRef {
     // NB: NonNull makes the reference neither Send nor Sync.
