@@ -3,21 +3,20 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
   effects:
-    [e0 in s0] effects=[]
-      [e1 in s1] effects=[backdrop-filter=[region=[240,60 100x40] filter=[Grayscale(1)]]] (BlockContainer<DIV>#grayscale-beside-left.frosted)
-      [e2 in s1] effects=[backdrop-filter=[region=[610,60 100x40] filter=[blur(8,8)]]] (BlockContainer<DIV>#blur-reaching-into-right.frosted)
+    [e0 in s1] effects=[backdrop-filter=[region=[240,60 100x40] filter=[Grayscale(1)]]] (BlockContainer<DIV>#grayscale-beside-left.frosted)
+    [e1 in s1] effects=[backdrop-filter=[region=[610,60 100x40] filter=[blur(8,8)]]] (BlockContainer<DIV>#blur-reaching-into-right.frosted)
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] canvas #0 space=viewport region=[17,17 206x126] can be shown by the window server: clip=[0,0 800x600]
   [L2] canvas #0 space=viewport region=[397,17 206x126] can be shown by the window server: clip=[0,0 800x600]
-  [L3] painted space=viewport inside e2
-  composited e2 space=viewport reads=[583,33 154x94]: it reads what its own layer does not hold, can be composited by the window server
-  e1 is not composited: it reads only its own layer
+  [L3] painted space=viewport inside e1
+  composited e1 space=viewport reads=[583,33 154x94]: it reads what its own layer does not hold, can be composited by the window server
+  e0 is not composited: it reads only its own layer
 
 DisplayList:
-L1 DrawCanvas@s1/e0 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#left phase=foreground
-L2 DrawCanvas@s1/e0 dst_rect=[400,20 200x120] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#right phase=foreground
-L0 BackdropFilterRegion@s1/e1 rect=[240,60 100x40] owner=BlockContainer<DIV>#grayscale-beside-left.frosted phase=background
-L3 BackdropFilterRegion@s1/e2 rect=[610,60 100x40] owner=BlockContainer<DIV>#blur-reaching-into-right.frosted phase=background
+L1 DrawCanvas@s1 dst_rect=[20,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#left phase=foreground
+L2 DrawCanvas@s1 dst_rect=[400,20 200x120] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#right phase=foreground
+L0 BackdropFilterRegion@s1/e0 rect=[240,60 100x40] owner=BlockContainer<DIV>#grayscale-beside-left.frosted phase=background
+L3 BackdropFilterRegion@s1/e1 rect=[610,60 100x40] owner=BlockContainer<DIV>#blur-reaching-into-right.frosted phase=background
 

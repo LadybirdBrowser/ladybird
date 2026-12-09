@@ -6,8 +6,6 @@ AccumulatedVisualContext Tree:
         [s3] transform=[3,0,0,3,0,0] origin=(550,80) bounds=[530,60 40x40] (BlockContainer<DIV>#scaled-onto-canvas)
         [s4] transform=[0.70710677,-0.70710677,0.70710677,0.70710677,0,0] origin=(705,560) bounds=[690,545 30x30] (BlockContainer<DIV>#rotated-clear-of-canvas)
         [s5] transform=[3,0,0,3,0,0] origin=(768,558) bounds=[760,550 16x16] (BlockContainer<DIV>#scaled-clear-of-canvas)
-  effects:
-    [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
@@ -15,9 +13,9 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L2] painted space=viewport
 
 DisplayList:
-L1 DrawCanvas@s1/e0 dst_rect=[300,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
-L2 FillRect@s2/e0 rect=[505,145 60x60] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#rotated-with-only-bounding-box-on-canvas phase=background
-L2 FillRect@s3/e0 rect=[530,60 40x40] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#scaled-onto-canvas phase=background
-L0 FillRect@s4/e0 rect=[690,545 30x30] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#rotated-clear-of-canvas phase=background
-L0 FillRect@s5/e0 rect=[760,550 16x16] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#scaled-clear-of-canvas phase=background
+L1 DrawCanvas@s1 dst_rect=[300,20 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
+L2 FillRect@s2 rect=[505,145 60x60] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#rotated-with-only-bounding-box-on-canvas phase=background
+L2 FillRect@s3 rect=[530,60 40x40] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#scaled-onto-canvas phase=background
+L0 FillRect@s4 rect=[690,545 30x30] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#rotated-clear-of-canvas phase=background
+L0 FillRect@s5 rect=[760,550 16x16] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#scaled-clear-of-canvas phase=background
 

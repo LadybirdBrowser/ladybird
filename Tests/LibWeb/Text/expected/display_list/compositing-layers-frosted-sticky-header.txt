@@ -7,8 +7,7 @@ AccumulatedVisualContext Tree:
   clips:
     [c0 in s1] clip=[20,60 200x100] radii=(12,12,12,12) (BlockContainer<DIV>#scroller)
   effects:
-    [e0 in s0] effects=[]
-      [e1 in s3] effects=[backdrop-filter=[region=[0,0 800x40] filter=[blur(8,8) Saturate(1.5)]]] (BlockContainer<DIV>#header)
+    [e0 in s3] effects=[backdrop-filter=[region=[0,0 800x40] filter=[blur(8,8) Saturate(1.5)]]] (BlockContainer<DIV>#header)
 
 ScrollNodes:
 ScrollNode scroll_node_index=s1 parent_scroll_node_index=s0 scrollport_rect=[0,0 800x600] min_scroll_offset=[0,0] max_scroll_offset=[0,2400] is_viewport=true
@@ -18,6 +17,6 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=document
   [L1] painted space=scroller@s2 in document composited within [20,60 200x100] radii=(12,12,12,12) of document
   [L2] vertical scroll bar #0 space=document region=[202,57 21x106]
-  [L3] painted space=sticky@s3 in document inside e1
-  composited e1 space=sticky@s3 in document reads=[-27,-27 854x94]: it reads what its own layer does not hold, can be composited by the window server
+  [L3] painted space=sticky@s3 in document inside e0
+  composited e0 space=sticky@s3 in document reads=[-27,-27 854x94]: it reads what its own layer does not hold, can be composited by the window server
 

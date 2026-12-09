@@ -421,26 +421,16 @@ mod tests {
     }
 
     const VIEWPORT_SCROLL: SpatialNodeIndex = SpatialNodeIndex(1);
-    const ROOT_ISOLATION_EFFECT: EffectNodeIndex = EffectNodeIndex(0);
     const BOX_A_SPATIAL: SpatialNodeIndex = SpatialNodeIndex(2);
     const BOX_B_SPATIAL: SpatialNodeIndex = SpatialNodeIndex(3);
     const BOX_A_CHAIN_CLIP: ClipNodeIndex = ClipNodeIndex(0);
     const BOX_A_PATCHED_CHAIN_CLIP: ClipNodeIndex = ClipNodeIndex(1);
     const BOX_A_DESCENDANT_CLIP: ClipNodeIndex = ClipNodeIndex(2);
     const BOX_B_CLIP: ClipNodeIndex = ClipNodeIndex(3);
-    const BOX_A_EFFECT: EffectNodeIndex = EffectNodeIndex(1);
+    const BOX_A_EFFECT: EffectNodeIndex = EffectNodeIndex(0);
 
     fn tree_with_viewport_nodes() -> VisualContextTree {
         let mut tree = VisualContextTree::create(transform_data());
-        let root_isolation_effect = tree.append_effect(
-            effects(),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            ClipNodeIndex::NONE,
-        );
-        assert_eq!(root_isolation_effect, ROOT_ISOLATION_EFFECT);
-        tree.root_isolation_effect = Some(root_isolation_effect);
-
         assert_eq!(
             tree.append_spatial(transform(), VISUAL_VIEWPORT_NODE_INDEX),
             VIEWPORT_SCROLL
@@ -464,7 +454,7 @@ mod tests {
         assert_eq!(
             tree.append_effect(
                 effects(),
-                ROOT_ISOLATION_EFFECT,
+                EffectNodeIndex::NONE,
                 BOX_A_SPATIAL,
                 BOX_A_PATCHED_CHAIN_CLIP
             ),
@@ -508,7 +498,7 @@ mod tests {
             Self {
                 spatial_parent: VIEWPORT_SCROLL,
                 inherited_context: ContextRef {
-                    effect: ROOT_ISOLATION_EFFECT,
+                    effect: EffectNodeIndex::NONE,
                     ..ContextRef::default()
                 },
                 spatial_count: 1,
@@ -606,7 +596,7 @@ mod tests {
         assert_eq!(delta, VisualContextTreeDelta::default());
         assert_eq!(tree.spatial_nodes.len(), 4);
         assert_eq!(tree.clip_nodes.len(), 4);
-        assert_eq!(tree.effect_nodes.len(), 2);
+        assert_eq!(tree.effect_nodes.len(), 1);
     }
 
     #[test]
@@ -645,7 +635,7 @@ mod tests {
         assert!(delta.requires_display_list_recording);
         assert_eq!(tree.live_spatial_node_count(), 5);
         assert_eq!(tree.live_clip_node_count(), 4);
-        assert_eq!(tree.live_effect_node_count(), 2);
+        assert_eq!(tree.live_effect_node_count(), 1);
         tree.debug_assert_slot_accounting();
     }
 
@@ -686,7 +676,7 @@ mod tests {
         assert!(!delta.requires_display_list_recording);
         assert_eq!(tree.live_spatial_node_count(), 4);
         assert_eq!(tree.live_clip_node_count(), 4);
-        assert_eq!(tree.live_effect_node_count(), 2);
+        assert_eq!(tree.live_effect_node_count(), 1);
     }
 
     #[test]
@@ -698,7 +688,7 @@ mod tests {
         };
         let mut delta = VisualContextTreeDelta::default();
         let mut writer = BoxNodeWriter::new(&mut tree, Some(&existing), &mut delta);
-        let effect = writer.append_effect_node(effects(), ROOT_ISOLATION_EFFECT, BOX_A_SPATIAL, BOX_A_CHAIN_CLIP);
+        let effect = writer.append_effect_node(effects(), EffectNodeIndex::NONE, BOX_A_SPATIAL, BOX_A_CHAIN_CLIP);
         let (_, outcome) = writer.finish();
         assert_eq!(effect, BOX_A_EFFECT);
         assert_eq!(tree.effect_nodes[effect.0 as usize].output_clip, BOX_A_CHAIN_CLIP);
@@ -713,7 +703,7 @@ mod tests {
         for recycled in [false, true] {
             let mut delta = VisualContextTreeDelta::default();
             let mut writer = BoxNodeWriter::new(&mut tree, None, &mut delta);
-            let effect = writer.append_effect_node(effects(), ROOT_ISOLATION_EFFECT, BOX_A_SPATIAL, BOX_A_CHAIN_CLIP);
+            let effect = writer.append_effect_node(effects(), EffectNodeIndex::NONE, BOX_A_SPATIAL, BOX_A_CHAIN_CLIP);
             writer.finish();
             let context = ContextRef {
                 spatial: BOX_A_SPATIAL,
@@ -724,7 +714,7 @@ mod tests {
             assert!(tree.node_references_are_consistent());
             assert_eq!(delta.structural_epoch_changed, recycled);
             assert!(delta.requires_display_list_recording);
-            assert_eq!(effect, EffectNodeIndex(2));
+            assert_eq!(effect, EffectNodeIndex(1));
             assert!(tree.tombstone_effect_slot(effect));
             tree.release_quarantined_slots_after_recording();
         }
@@ -784,7 +774,7 @@ mod tests {
         let mut writer = BoxNodeWriter::new(&mut tree, Some(&existing), &mut delta);
         let context = ContextRef {
             spatial: VIEWPORT_SCROLL,
-            effect: ROOT_ISOLATION_EFFECT,
+            effect: EffectNodeIndex::NONE,
             ..ContextRef::default()
         };
         let context = writer.append_spatial_node_under(context, transform());
@@ -837,7 +827,7 @@ mod tests {
         );
         assert_eq!(handles.descendant_clips, existing.descendant_clips);
         assert_eq!(handles.effects, existing.effects);
-        assert_eq!(tree.effect_nodes[BOX_A_EFFECT.0 as usize].parent, ROOT_ISOLATION_EFFECT);
+        assert_eq!(tree.effect_nodes[BOX_A_EFFECT.0 as usize].parent, EffectNodeIndex::NONE);
         assert_eq!(tree.effect_nodes[BOX_A_EFFECT.0 as usize].output_clip, own_context.clip);
         assert_eq!(tree.effect_nodes[BOX_A_EFFECT.0 as usize].spatial, transformed.spatial);
         tree.debug_assert_slot_accounting();
@@ -850,14 +840,14 @@ mod tests {
         assert_eq!(handles.spatial, vec![SpatialNodeIndex(4)]);
         assert_eq!(handles.chain_clips, vec![ClipNodeIndex(4), ClipNodeIndex(5)]);
         assert_eq!(handles.descendant_clips, vec![ClipNodeIndex(6)]);
-        assert_eq!(handles.effects, vec![EffectNodeIndex(2)]);
+        assert_eq!(handles.effects, vec![EffectNodeIndex(1)]);
         assert!(outcome.shape_changed);
         assert!(!delta.tombstoned_any_node);
         assert!(!delta.structural_epoch_changed);
         assert!(delta.requires_display_list_recording);
         assert_eq!(tree.live_spatial_node_count(), 5);
         assert_eq!(tree.live_clip_node_count(), 7);
-        assert_eq!(tree.live_effect_node_count(), 3);
+        assert_eq!(tree.live_effect_node_count(), 2);
         assert!(tree.spatial_is_live(BOX_A_SPATIAL));
         tree.debug_assert_slot_accounting();
     }

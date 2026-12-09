@@ -78,7 +78,7 @@ pub(super) fn place_list(
         tree,
         filters: &filters_at_some_sample,
     };
-    let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips);
+    let placing = ListBeingPlaced::new(inputs, spaces, geometries, filters_and_clips);
     let scene = match Scene::new(inputs.list, tree, &placing.depth_sorting, nesting_of_live_effects) {
         Ok(scene) => scene,
         Err(why) => return (ListPlacement::default(), Err(why)),
@@ -111,7 +111,6 @@ fn is_animated_space(space: &RasterSpace) -> bool {
 #[derive(Clone, Copy)]
 struct EffectFacts {
     why_compositor_cannot_composite: Option<WhyCompositorCannotCompositeEffect>,
-    /// The root isolation effect has no reason, and no reason passes through it to the effects inside it.
     why_compositor_cannot_composite_it_or_effect_around: Option<WhyCompositorCannotCompositeEffect>,
     backdrop_reader: Option<BackdropReader>,
 }
@@ -123,7 +122,6 @@ struct ListBeingPlaced<'a> {
     depth_sorting: Arc<DepthSorting>,
     tables: PlacementTables,
     geometries: &'a [RasterSpaceGeometryForPlacing<'a>],
-    nesting_of_live_effects: &'a NestingOfLiveEffects<'a>,
     filters_and_clips: FiltersAndClipsOfList<'a>,
     sweeps_of_transform_animations: SweepsOfTransformAnimations,
     some_space_is_animated: bool,
@@ -186,9 +184,6 @@ fn effect_facts_and_effects_in_paint_order(
         })
         .collect();
     tree.visit_effect_nodes_parents_first(|index| {
-        if tree.root_isolation_effect == Some(EffectNodeIndex(index as u32)) {
-            return;
-        }
         let why_of_effect_around = effect_facts
             .get(tree.effect_nodes[index].parent.0 as usize)
             .and_then(|facts| facts.why_compositor_cannot_composite_it_or_effect_around);
@@ -216,7 +211,6 @@ impl<'a> ListBeingPlaced<'a> {
         inputs: &LayerStackInputs<'a>,
         spaces: RasterSpacesForPlacing,
         geometries: &'a [RasterSpaceGeometryForPlacing<'a>],
-        nesting_of_live_effects: &'a NestingOfLiveEffects<'a>,
         filters_and_clips: FiltersAndClipsOfList<'a>,
     ) -> Self {
         let (tree, list) = (inputs.tree, inputs.list);
@@ -249,7 +243,6 @@ impl<'a> ListBeingPlaced<'a> {
             depth_sorting,
             tables,
             geometries,
-            nesting_of_live_effects,
             filters_and_clips,
             sweeps_of_transform_animations: SweepsOfTransformAnimations::of(tree),
             some_space_is_animated,

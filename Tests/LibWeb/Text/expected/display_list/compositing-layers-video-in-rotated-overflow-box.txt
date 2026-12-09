@@ -6,8 +6,6 @@ AccumulatedVisualContext Tree:
           [s3] scroll (BlockContainer<DIV>#box)
   clips:
     [c0 in s2] clip=[100,100 200x150] (BlockContainer<DIV>#box)
-  effects:
-    [e0 in s0] effects=[]
 
 ScrollNodes:
 ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[100,100 200x150] min_scroll_offset=[0,0] max_scroll_offset=[120,33] is_viewport=false
@@ -17,5 +15,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L1] video #0 space=viewport region=[85,80 230x190] replayed: clipped in a rotated or skewed space
 
 DisplayList:
-L1 DrawVideoFrame@s3/c0/e0 dst_rect=[100,100 320x180] video_sink_handle=video1 scaling_mode=BilinearMipmap inline_clips=[clip=[100,100 320x180]] owner=VideoBox<VIDEO>#video phase=foreground
+L1 DrawVideoFrame@s3/c0 dst_rect=[100,100 320x180] video_sink_handle=video1 scaling_mode=BilinearMipmap inline_clips=[clip=[100,100 320x180]] owner=VideoBox<VIDEO>#video phase=foreground
 

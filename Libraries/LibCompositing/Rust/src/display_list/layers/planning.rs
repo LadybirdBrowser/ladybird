@@ -13,8 +13,8 @@ use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer};
 use crate::display_list::commands::{CanvasId, SpatialNodeIndex};
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
+use crate::visual_context::VisualContextTree;
 use crate::visual_context::queries::NestingOfLiveEffects;
-use crate::visual_context::{EffectNodeData, VisualContextTree};
 use libgfx_rust::{FloatPoint, IntRect};
 use std::sync::Arc;
 
@@ -64,23 +64,6 @@ pub struct LayerStackInputs<'a> {
     pub still_canvases: &'a [CanvasId],
 }
 
-// An animation of the opacity or filter of the root isolation effect makes it more than a plain group at some sample.
-fn root_isolation_effect_is_plain_group(tree: &VisualContextTree) -> bool {
-    let Some(root) = tree.root_isolation_effect else {
-        return true;
-    };
-    match &tree.effect_nodes[root.0 as usize].data {
-        EffectNodeData::Effects(effects) => {
-            effects.opacity == 1.0
-                && effects.blend_mode == libgfx_rust::CompositingAndBlendingOperator::Normal
-                && effects.filter.is_none()
-                && effects.backdrop_filter.is_none()
-                && !tree.effect_opacity_or_filter_is_animated(root)
-        }
-        _ => false,
-    }
-}
-
 /// Why a list cannot be layered at all.
 fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIsOneLayer> {
     if inputs.viewport_rect.is_empty() {
@@ -88,9 +71,6 @@ fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIs
     }
     if inputs.list.run_count() == 0 {
         return Some(WhyListIsOneLayer::EmptyDisplayList);
-    }
-    if !root_isolation_effect_is_plain_group(inputs.tree) {
-        return Some(WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup);
     }
     None
 }

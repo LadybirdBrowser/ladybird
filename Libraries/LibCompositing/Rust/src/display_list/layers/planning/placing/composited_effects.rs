@@ -29,9 +29,7 @@ impl ListBeingPlaced<'_> {
         let mut animated_effect = vec![false; self.tree.effect_nodes.len()];
         let mut count = 0;
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-            if !self.tree.effect_opacity_or_filter_is_animated(effect)
-                || Some(effect) == self.tree.root_isolation_effect
-            {
+            if !self.tree.effect_opacity_or_filter_is_animated(effect) {
                 continue;
             }
             if let Some(why) = self.why_animated_effect_cannot_have_layer(effect, scene).or_else(|| {

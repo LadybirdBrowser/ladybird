@@ -89,7 +89,6 @@ impl std::fmt::Display for WhyCompositorCannotCompositeEffect {
 pub enum WhyListIsOneLayer {
     EmptyViewport,
     EmptyDisplayList,
-    RootIsolationEffectIsNotPlainGroup,
     CompositedEffectsNestTooDeep,
     PlanHoldsMoreThanCompositorDecodes,
     /// What an effect that replays into a layer of its own applies to is not one stretch of the list: other content is
@@ -109,7 +108,6 @@ impl std::fmt::Display for WhyListIsOneLayer {
         formatter.write_str(match self {
             WhyListIsOneLayer::EmptyViewport => "empty viewport",
             WhyListIsOneLayer::EmptyDisplayList => "empty display list",
-            WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup => "root isolation effect is not a plain group",
             WhyListIsOneLayer::CompositedEffectsNestTooDeep => {
                 return write!(
                     formatter,

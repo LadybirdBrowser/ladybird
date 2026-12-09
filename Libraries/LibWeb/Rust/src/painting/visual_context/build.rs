@@ -309,8 +309,8 @@ pub(crate) struct FreshTree {
     pub viewport_assignment: PaintableVisualContextAssignment,
 }
 
-pub(crate) const FIND_IN_PAGE_DIM_EFFECT: EffectNodeIndex = EffectNodeIndex(1);
-pub(crate) const FIND_IN_PAGE_HOLES_EFFECT: EffectNodeIndex = EffectNodeIndex(2);
+pub(crate) const FIND_IN_PAGE_DIM_EFFECT: EffectNodeIndex = EffectNodeIndex(0);
+pub(crate) const FIND_IN_PAGE_HOLES_EFFECT: EffectNodeIndex = EffectNodeIndex(1);
 
 pub(crate) fn create_fresh_tree_with_viewport_nodes(
     layout_arena: &impl PaintableRowsRead,
@@ -318,13 +318,6 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
     inputs: &FfiVisualContextTreeInputs,
 ) -> FreshTree {
     let mut tree = VisualContextTree::create(super::node_values::visual_viewport_transform_data(inputs));
-    let root_isolation_effect = tree.append_effect(
-        EffectNodeData::layer_blending_with(CompositingAndBlendingOperator::Normal),
-        EffectNodeIndex::NONE,
-        VISUAL_VIEWPORT_NODE_INDEX,
-        ClipNodeIndex::NONE,
-    );
-    tree.root_isolation_effect = Some(root_isolation_effect);
     let find_in_page_dim_effect = tree.append_effect(
         EffectNodeData::Effects(EffectsData {
             isolation: true,
@@ -333,7 +326,7 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
             filter: None,
             backdrop_filter: None,
         }),
-        root_isolation_effect,
+        EffectNodeIndex::NONE,
         VISUAL_VIEWPORT_NODE_INDEX,
         ClipNodeIndex::NONE,
     );
@@ -348,7 +341,7 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
     let root_context = ContextRef {
         spatial: VISUAL_VIEWPORT_NODE_INDEX,
         clip: ClipNodeIndex::NONE,
-        effect: root_isolation_effect,
+        effect: EffectNodeIndex::NONE,
     };
 
     let viewport_scroll_node = tree.append_spatial(
@@ -361,7 +354,7 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
     let viewport_state_for_descendants = ContextRef {
         spatial: viewport_scroll_node,
         clip: ClipNodeIndex::NONE,
-        effect: root_isolation_effect,
+        effect: EffectNodeIndex::NONE,
     };
 
     let scrolled = PositioningContext {
@@ -371,7 +364,7 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
         plane_root: viewport_scroll_node,
     };
     let viewport_contexts = DescendantVisualContexts {
-        effect: root_isolation_effect,
+        effect: EffectNodeIndex::NONE,
         normal: scrolled,
         absolute_position: scrolled,
         fixed_position: PositioningContext {

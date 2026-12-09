@@ -1009,9 +1009,6 @@ pub(crate) fn debug_assert_every_live_node_is_owned(
     if (viewport_scroll_node.0 as usize) < spatial_is_owned.len() {
         spatial_is_owned[viewport_scroll_node.0 as usize] = true;
     }
-    if let Some(root_isolation_effect) = tree.root_isolation_effect {
-        effect_is_owned[root_isolation_effect.0 as usize] = true;
-    }
     effect_is_owned[super::build::FIND_IN_PAGE_DIM_EFFECT.0 as usize] = true;
     effect_is_owned[super::build::FIND_IN_PAGE_HOLES_EFFECT.0 as usize] = true;
     fn claim(owned: &mut [bool], index: u32, kind: &str) {

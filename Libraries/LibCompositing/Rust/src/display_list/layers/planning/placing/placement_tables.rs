@@ -175,13 +175,10 @@ impl PlacementTables {
             })
             .collect();
         let nearest_backdrop_to_keep_uncut =
-            crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |effect, node| {
-                Some(effect) != tree.root_isolation_effect
-                    && match &node.data {
-                        EffectNodeData::Effects(effects) => effects.backdrop_filter.is_some(),
-                        EffectNodeData::Mask(mask) => mask.masks_backdrop,
-                        _ => false,
-                    }
+            crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |_, node| match &node.data {
+                EffectNodeData::Effects(effects) => effects.backdrop_filter.is_some(),
+                EffectNodeData::Mask(mask) => mask.masks_backdrop,
+                _ => false,
             });
         let deepest_space_and_backdrop_filter_read_rect_by_effect = tree
             .effect_nodes
@@ -396,9 +393,6 @@ impl PlacementTables {
         {
             return true;
         }
-        rastered_effects().any(|effect| {
-            tree.root_isolation_effect != Some(effect)
-                && moves_within_space(tree.effect_nodes[effect.0 as usize].spatial)
-        })
+        rastered_effects().any(|effect| moves_within_space(tree.effect_nodes[effect.0 as usize].spatial))
     }
 }

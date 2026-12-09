@@ -7,18 +7,17 @@ AccumulatedVisualContext Tree:
   clips:
     [c0 in s2] clip_path=[bounds: 20,20 50x100, path: M20 20L70 20L70 120L20 120L20 20Z] (BlockContainer<DIV>#transformed)
   effects:
-    [e0 in s0] effects=[]
-      [e1 in s2 out=c0] effects=[opacity=0.5 backdrop-filter=[region=[20,20 100x100] corner_radii=[10x10,10x10,10x10,10x10] filter=[Invert(1)]]] (BlockContainer<DIV>#transformed)
-      [e2 in s1] effects=[opacity=0.5] (BlockContainer<DIV>#plain)
-      [e3 in s1] effects=[backdrop-filter=[region=[400,20 50x50] filter=[blur(2,2)]]] (BlockContainer<DIV>#empty)
+    [e0 in s2 out=c0] effects=[opacity=0.5 backdrop-filter=[region=[20,20 100x100] corner_radii=[10x10,10x10,10x10,10x10] filter=[Invert(1)]]] (BlockContainer<DIV>#transformed)
+    [e1 in s1] effects=[opacity=0.5] (BlockContainer<DIV>#plain)
+    [e2 in s1] effects=[backdrop-filter=[region=[400,20 50x50] filter=[blur(2,2)]]] (BlockContainer<DIV>#empty)
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
-  e1 is not composited: it reads only its own layer
-  e3 is not composited: it reads only its own layer
+  e0 is not composited: it reads only its own layer
+  e2 is not composited: it reads only its own layer
 
 DisplayList:
-L0 BackdropFilterRegion@s2/c0/e1 rect=[20,20 100x100] owner=BlockContainer<DIV>#transformed phase=background
-L0 FillRect@s3/e2 rect=[200,20 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#plain phase=background
-L0 BackdropFilterRegion@s1/e3 rect=[400,20 50x50] owner=BlockContainer<DIV>#empty phase=background
+L0 BackdropFilterRegion@s2/c0/e0 rect=[20,20 100x100] owner=BlockContainer<DIV>#transformed phase=background
+L0 FillRect@s3/e1 rect=[200,20 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#plain phase=background
+L0 BackdropFilterRegion@s1/e2 rect=[400,20 50x50] owner=BlockContainer<DIV>#empty phase=background
 

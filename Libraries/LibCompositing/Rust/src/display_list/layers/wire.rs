@@ -407,7 +407,7 @@ mod tests {
     use crate::display_list::test_fixtures::{
         GREEN, ListOfOneChunk, VIEWPORT, box_sticking_to_top_of_document, canvas, caret, chunk_of, effects, fill,
         frosted_glass, opacity_animation_of, scroll_bar, scroll_node, scroll_record, spinner_in, spinning, transform,
-        tree_with_document_scroller, tree_with_root_isolation_effect,
+        tree_of_viewport_alone, tree_with_document_scroller,
     };
     use crate::visual_context::{CompositorScrollTable, SpatialData};
     use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect};
@@ -560,7 +560,7 @@ mod tests {
     }
 
     fn page_with_spinner() -> Page {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
@@ -569,27 +569,16 @@ mod tests {
         Page::of(tree, &list)
     }
 
-    // The background is painted below the root group, which a spinner holds all of, so the compositor composites the
-    // root isolation effect over the spinner's transform.
-    fn page_with_spinner_holding_the_root_group() -> Page {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    fn page_with_canvas_background_below_spinner_holding_the_root_group() -> Page {
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        let list = ListOfOneChunk::default()
-            .with(fill(VIEWPORT, GREEN), ContextRef::default())
+        let list = ListOfOneChunk::with_canvas_background(fill(VIEWPORT, GREEN))
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner);
         Page::of(tree, &list)
     }
 
-    fn page_under_translucent_root() -> Page {
-        let (tree, viewport) = tree_with_root_isolation_effect(0.5);
-        let list = ListOfOneChunk::default()
-            .with(fill(IntRect::new(0, 0, 800, 600), GREEN), viewport)
-            .with(canvas(IntRect::new(100, 100, 200, 100), 1), viewport);
-        Page::of(tree, &list)
-    }
-
     fn page_without_records() -> Page {
-        let (tree, _) = tree_with_root_isolation_effect(1.0);
+        let (tree, _) = tree_of_viewport_alone();
         Page {
             tree,
             list: DisplayListStorage::of_chunks(Vec::new()).unwrap(),
@@ -598,7 +587,7 @@ mod tests {
 
     // A record that draws nothing leaves only the viewport clear color.
     fn page_whose_records_draw_nothing() -> Page {
-        let (tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (tree, viewport) = tree_of_viewport_alone();
         let list = ListOfOneChunk::default().with(fill(IntRect::new(10, 10, 0, 0), GREEN), viewport);
         Page::of(tree, &list)
     }
@@ -620,7 +609,7 @@ mod tests {
 
     // One canvas more than get layers, the last after a fill.
     fn page_with_nine_canvases() -> Page {
-        let (tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (tree, viewport) = tree_of_viewport_alone();
         let mut list = ListOfOneChunk::default().with(fill(VIEWPORT, GREEN), viewport);
         for index in 0..9 {
             list = list
@@ -706,7 +695,7 @@ mod tests {
 
     // A spinner in a group scaled up eighty times, whose space a plan rasters at that scale.
     fn page_with_spinner_in_large_scale() -> Page {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let mut scaling = transform(FloatRect::new(0.0, 0.0, 10.0, 10.0));
         scaling.matrix = libgfx_rust::scale_matrix(80.0, 80.0, 1.0);
         let scaled = ContextRef {
@@ -798,16 +787,11 @@ mod tests {
                 ..
             }])
         ));
-        let root_page = page_with_spinner_holding_the_root_group();
-        let root_effect = root_page.tree.root_isolation_effect;
-        let composited_effects_of_root_page: Vec<EffectNodeIndex> = stack_of(root_page)
-            .groups()
-            .map(|composited| composited.effect)
-            .collect();
-        assert_eq!(composited_effects_of_root_page, Vec::from_iter(root_effect));
         assert_eq!(
-            stack_of(page_under_translucent_root()).why_list_is_one_layer,
-            Some(WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup)
+            kinds_of_anchors(&stack_of(
+                page_with_canvas_background_below_spinner_holding_the_root_group()
+            )),
+            ["viewport", "animated"]
         );
         assert_eq!(
             stack_of(page_without_records()).why_list_is_one_layer,
@@ -1001,13 +985,9 @@ mod tests {
         assert_eq!(
             lines_of(page_with_nested_composited_effects()),
             [
-                "composited e1 space=document: the compositor animates it",
-                "composited e2 space=document inside e1: the compositor animates it",
+                "composited e0 space=document: the compositor animates it",
+                "composited e1 space=document inside e0: the compositor animates it",
             ]
-        );
-        assert_eq!(
-            lines_of(page_with_spinner_holding_the_root_group()),
-            ["composited e0 space=viewport: it holds content in another raster space"]
         );
         assert!(lines_of(page_with_nine_canvases()).is_empty());
         assert_eq!(
@@ -1017,18 +997,17 @@ mod tests {
         assert_eq!(
             lines_of(page_with_two_fading_siblings()),
             [
+                "composited e0 space=document: the compositor animates it",
                 "composited e1 space=document: the compositor animates it",
-                "composited e2 space=document: the compositor animates it",
             ]
         );
         assert_eq!(
             lines_of(page_with_frosted_glass()),
             [
-                "composited e2 space=document reads=[85,85 230x130]: it reads what its own layer does not hold",
-                "e1 is not composited: it reads only its own layer",
+                "composited e1 space=document reads=[85,85 230x130]: it reads what its own layer does not hold",
+                "e0 is not composited: it reads only its own layer",
             ]
         );
-        assert!(lines_of(page_under_translucent_root()).is_empty());
         assert!(lines_of(plain_page()).is_empty());
     }
 

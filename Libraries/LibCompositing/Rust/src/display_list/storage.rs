@@ -438,10 +438,10 @@ impl DisplayListStorage {
         Some(span_bytes(payload, read_command::<DeclareMaskContent>(payload).content))
     }
 
-    /// The effects that replay enters, including the root group even for an empty list.
+    /// The effects that replay enters.
     pub fn effects_entered(&self, tree: &VisualContextTree) -> Vec<bool> {
         let mut entered = vec![false; tree.effect_nodes.len()];
-        for &effect in tree.root_isolation_effect.iter().chain(&self.summary().effects_of_runs) {
+        for &effect in &self.summary().effects_of_runs {
             for ancestor in tree.effect_chain_from(effect) {
                 if std::mem::replace(&mut entered[ancestor.0 as usize], true) {
                     break;
@@ -666,11 +666,11 @@ mod tests {
 
     #[test]
     fn an_unused_effect_keeps_its_output_clip_without_being_entered_by_replay() {
-        use super::super::test_fixtures::{chunk_of, effects, tree_with_root_isolation_effect};
+        use super::super::test_fixtures::{chunk_of, effects, tree_of_viewport_alone};
         use crate::visual_context::{ClipNodeData, VisualContextNodeSink};
         use libgfx_rust::{CompositingAndBlendingOperator, FloatRect};
 
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let clipped = tree.append_clip_node_under(root, ClipNodeData::rect_clip(FloatRect::new(0.0, 0.0, 8.0, 8.0)));
         let group = effects(0.5, CompositingAndBlendingOperator::Normal);
         let outer = tree.append_effect_node_under(clipped, group.clone());
@@ -678,7 +678,6 @@ mod tests {
         let unused = tree.append_effect_node_under(clipped, group);
         let list = DisplayListStorage::of_chunks(vec![chunk_of(fill_rect(0), nested)]).unwrap();
         let entered = list.effects_entered(&tree);
-        assert!(entered[root.effect.0 as usize]);
         assert!(entered[outer.effect.0 as usize]);
         assert!(entered[nested.effect.0 as usize]);
         assert!(!entered[unused.effect.0 as usize]);
@@ -793,14 +792,14 @@ mod tests {
         };
         use crate::display_list::test_fixtures::{
             GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, fill, transform, transform_animation_of,
-            tree_with_root_isolation_effect,
+            tree_of_viewport_alone,
         };
         use crate::display_list::tile_keys::{TileKeyingOfList, TileKeyingOfRasterSpace};
         use crate::host::FfiVisualAnimationTransformOperationKind;
         use crate::visual_context::{SpatialData, TransformData};
 
         let element = IntRect::new(50, 50, 100, 100);
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let context_root = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 establishes_sorting_context: true,

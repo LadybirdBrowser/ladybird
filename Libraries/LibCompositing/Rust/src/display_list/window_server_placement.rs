@@ -543,8 +543,8 @@ impl WindowServerBackdropFilters {
 }
 
 // Whether the backdrop holds what is drawn outside every layer, as the canvas color is, which what the window server
-// shows under the box always holds. A replay adds the canvas color under a backdrop read in the root group, and reads
-// the surface itself when there is no root group, but leaves it out of a backdrop read inside any other effect.
+// shows under the box always holds. A replay adds the canvas color under a backdrop read directly in the root group,
+// but leaves it out of a backdrop read inside an effect.
 fn backdrop_holds_what_is_drawn_outside_every_layer(tree: &VisualContextTree, effect: EffectNodeIndex) -> bool {
     let mut enclosing_effect = tree.effect_nodes[effect.0 as usize].parent;
     while !enclosing_effect.is_none()
@@ -555,10 +555,7 @@ fn backdrop_holds_what_is_drawn_outside_every_layer(tree: &VisualContextTree, ef
     {
         enclosing_effect = tree.effect_nodes[enclosing_effect.0 as usize].parent;
     }
-    match tree.root_isolation_effect {
-        Some(root) => enclosing_effect == root,
-        None => enclosing_effect.is_none(),
-    }
+    enclosing_effect.is_none()
 }
 
 fn corner_radii_scaled_to_whole_device_pixels(corner_radii: CornerRadii, scale: f32) -> CornerRadii {

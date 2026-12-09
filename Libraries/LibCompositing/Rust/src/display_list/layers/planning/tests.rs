@@ -19,13 +19,14 @@ use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, effects,
     element_with_filter, fill, frosted_glass, nested_context, opacity_animation_of, scroll_bar, scroll_node,
-    scroll_record, spinner_in, spinning, transform, transform_animation_of, tree_with_document_scroll,
-    tree_with_document_scroller, tree_with_root_isolation_effect,
+    scroll_record, spinner_in, spinning, transform, transform_animation_of, tree_of_viewport_alone,
+    tree_with_document_scroll, tree_with_document_scroller,
 };
 use crate::display_list::tiles::{CellRange, TILE_HEIGHT_IN_DEVICE_PIXELS};
 use crate::node_slot_id::NodeSlotId;
 use crate::visual_context::{
-    CompositorScrollNodeRecord, CompositorScrollTable, SpatialData, SpatialNodeTransforms, TransformData,
+    CompositorScrollNodeRecord, CompositorScrollTable, EffectNodeData, SpatialData, SpatialNodeTransforms,
+    TransformData,
 };
 use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect};
 
@@ -185,7 +186,7 @@ fn space_names(stack: &LayerStack) -> Vec<String> {
 
 #[test]
 fn a_spinner_is_rastered_in_its_own_space_and_reaches_the_circle_it_turns_in() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let stack = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
@@ -227,10 +228,10 @@ fn a_group_holding_content_of_several_spaces_keeps_them_around_a_spinner_inside_
         layer_lines_without_window_server(&planned),
         [
             "[L0] base space=viewport",
-            "[L1] painted space=document inside e1",
-            "[L2] painted space=animated@s2 in document inside e1",
-            "[L3] painted space=viewport inside e1",
-            "composited e1 space=viewport: it holds content in another raster space"
+            "[L1] painted space=document inside e0",
+            "[L2] painted space=animated@s2 in document inside e0",
+            "[L3] painted space=viewport inside e0",
+            "composited e0 space=viewport: it holds content in another raster space"
         ]
     );
 }
@@ -313,11 +314,7 @@ fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
 #[test]
 fn demoting_a_reader_preserves_an_independent_animated_space() {
     let (mut tree, list, _, slide) = page_with_blending_element_in_slide_in_group(true);
-    let root = ContextRef {
-        effect: tree.root_isolation_effect.unwrap(),
-        ..Default::default()
-    };
-    let spinner = transformed_context(&mut tree, root, ELEMENT.to_float());
+    let spinner = transformed_context(&mut tree, ContextRef::default(), ELEMENT.to_float());
     tree.set_visual_animations(vec![
         slide_played_once_after_a_delay(slide.spatial),
         spinning(spinner.spatial),
@@ -340,7 +337,7 @@ fn demoting_a_reader_preserves_an_independent_animated_space() {
 
 #[test]
 fn a_spinner_under_a_scale_far_below_the_smallest_raster_scale_is_rastered_at_the_smallest() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let shrunk = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 100.0, 100.0));
     let SpatialData::Transform(shrinking) = &mut tree.spatial_nodes[shrunk.spatial.0 as usize].data else {
         unreachable!()
@@ -364,7 +361,7 @@ fn a_spinner_under_a_scale_far_below_the_smallest_raster_scale_is_rastered_at_th
 
 #[test]
 fn samples_of_a_spinner_leave_its_space_and_raster_geometry_alike() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let list = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
@@ -390,7 +387,7 @@ fn samples_of_a_spinner_leave_its_space_and_raster_geometry_alike() {
 
 #[test]
 fn an_unclipped_slide_reaches_where_its_keyframes_take_it() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let slider = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 50.0, 50.0));
     tree.set_visual_animations(vec![sliding(slider.spatial)]);
     let stack = ListOfOneChunk::default()
@@ -406,7 +403,7 @@ fn an_unclipped_slide_reaches_where_its_keyframes_take_it() {
 
 #[test]
 fn a_slide_within_a_rounded_clip_is_composited_within_it() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let track = clipped_context(
         &mut tree,
         viewport,
@@ -450,7 +447,7 @@ fn a_slide_within_a_rounded_clip_and_another_clip_is_composited_within_those_tha
             [WITHIN_ROUNDED_OVER_TWO_CORNERS, WITHIN_ROUNDED],
         ),
     ] {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let mut track = viewport;
         for (rect, radius) in clips_from_outermost_in {
             track = clipped_context(&mut tree, track, rect, libgfx_rust::CornerRadii::uniform(radius));
@@ -531,7 +528,7 @@ fn where_samples_of_animations_put_content(
 #[test]
 fn a_skew_or_an_overshooting_slide_gets_a_layer_reaching_wherever_it_takes_its_content() {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let skewed_box = IntRect::new(100, 0, 50, 50);
     let sliding_box = IntRect::new(0, 100, 50, 50);
     let skewed = transformed_context(&mut tree, viewport, skewed_box.to_float());
@@ -578,7 +575,7 @@ fn a_skew_or_an_overshooting_slide_gets_a_layer_reaching_wherever_it_takes_its_c
 #[test]
 fn a_skew_through_a_right_angle_stays_in_the_tiles_around_it() {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let skewed = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 50.0, 50.0));
     tree.set_visual_animations(vec![transform_animation_of(skewed.spatial, Kind::SkewX, 0.0, 2.0)]);
     let planned = ListOfOneChunk::default()
@@ -597,7 +594,7 @@ fn a_skew_through_a_right_angle_stays_in_the_tiles_around_it() {
 #[test]
 fn two_animations_of_one_transform_reach_wherever_either_takes_its_content() {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let moving = transformed_context(&mut tree, viewport, ELEMENT.to_float());
     tree.set_visual_animations(vec![
         transform_animation_of(moving.spatial, Kind::TranslateX, 0.0, 300.0),
@@ -614,7 +611,7 @@ fn two_animations_of_one_transform_reach_wherever_either_takes_its_content() {
 
 #[test]
 fn a_spinner_inside_a_slide_leaves_the_slide_its_layer() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let slide = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 200.0, 200.0));
     let spinner = transformed_context(&mut tree, slide, ELEMENT.to_float());
     tree.set_visual_animations(vec![sliding(slide.spatial), spinning(spinner.spatial)]);
@@ -636,7 +633,7 @@ fn a_spinner_inside_a_slide_leaves_the_slide_its_layer() {
 
 #[test]
 fn a_spinner_whose_corners_pass_the_edge_of_the_slide_it_is_in_widens_the_reach_of_the_slide() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let slide = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 100.0, 100.0, 100.0));
     let box_at_bottom_edge_of_slide = IntRect::new(30, 160, 40, 40);
     let spinner = transformed_context(&mut tree, slide, box_at_bottom_edge_of_slide.to_float());
@@ -655,7 +652,7 @@ fn a_spinner_whose_corners_pass_the_edge_of_the_slide_it_is_in_widens_the_reach_
 
 #[test]
 fn a_spinner_with_its_own_opacity_is_composited_inside_it() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let translucent_spinner = element_with_own_effect(&mut tree, spinner, viewport, 0.5);
     tree.set_visual_animations(vec![spinning(spinner.spatial)]);
@@ -678,7 +675,7 @@ fn a_spinner_with_its_own_opacity_is_composited_inside_it() {
 
 #[test]
 fn an_element_that_fades_and_spins_is_composited_through_both() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let fading_spinner = element_with_own_effect(&mut tree, spinner, viewport, 1.0);
     tree.set_visual_animations(vec![
@@ -705,7 +702,7 @@ fn an_element_that_fades_and_spins_is_composited_through_both() {
 
 #[test]
 fn a_spinner_in_a_translucent_group_with_siblings_gets_a_layer_inside_the_group() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let group = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
     let spinner = spinner_in(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let list = ListOfOneChunk::default()
@@ -717,9 +714,9 @@ fn a_spinner_in_a_translucent_group_with_siblings_gets_a_layer_inside_the_group(
         layer_lines_without_window_server(&planned),
         [
             "[L0] base space=viewport",
-            "[L1] painted space=viewport inside e1",
-            "[L2] painted space=animated@s1 in viewport inside e1",
-            "composited e1 space=viewport: it holds content in another raster space"
+            "[L1] painted space=viewport inside e0",
+            "[L2] painted space=animated@s1 in viewport inside e0",
+            "composited e0 space=viewport: it holds content in another raster space"
         ]
     );
 }
@@ -727,7 +724,7 @@ fn a_spinner_in_a_translucent_group_with_siblings_gets_a_layer_inside_the_group(
 // A translucent wall of columns, each of which the compositor moves.
 #[test]
 fn a_translucent_group_around_several_spinners_is_composited_around_their_layers() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let group = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
     let first_spinner = transformed_context(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let second_spinner = transformed_context(&mut tree, group, FloatRect::new(250.0, 50.0, 40.0, 40.0));
@@ -741,16 +738,16 @@ fn a_translucent_group_around_several_spinners_is_composited_around_their_layers
         layer_lines_without_window_server(&planned),
         [
             "[L0] base space=viewport",
-            "[L1] painted space=animated@s1 in viewport inside e1",
-            "[L2] painted space=animated@s2 in viewport inside e1",
-            "composited e1 space=viewport: it holds content in another raster space"
+            "[L1] painted space=animated@s1 in viewport inside e0",
+            "[L2] painted space=animated@s2 in viewport inside e0",
+            "composited e0 space=viewport: it holds content in another raster space"
         ]
     );
 }
 
 #[test]
 fn a_spinner_holding_a_canvas_gives_the_canvas_a_layer_in_its_space() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let stack = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
@@ -869,24 +866,20 @@ fn carets_are_numbered_by_the_carets_painted_before_them() {
     );
 }
 
-// Unlike a canvas, a caret does not get the effects around it composited.
 #[test]
-fn a_caret_inside_an_opacity_group_stays_in_the_tiles_around_it() {
+fn a_caret_inside_an_opacity_group_gets_the_group_composited_as_a_canvas_does() {
     let (mut tree, _, document) = tree_with_document_scroll();
     let faded = tree.append_effect_node_under(document, effects(0.5, CompositingAndBlendingOperator::Normal));
     let planned = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(caret(IntRect::new(20, 20, 2, 16)), faded)
         .planned(&tree, &[]);
-    assert!(planned.placement.placed_media.is_empty());
+    assert!(planned.placement.media_without_layers.is_empty());
+    assert_eq!(layer_kinds(&planned.stack), ["base document", "caret #0 document"]);
     assert_eq!(
-        planned.placement.media_without_layers,
-        [(
-            LiveContent::Caret,
-            WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay
-        )]
+        planned.placement.composited_effects_by_group_index[1].map(|(why, _)| why),
+        Some(WhyEffectIsComposited::ItHoldsMedia(LiveContent::Caret))
     );
-    assert!(planned.stack.groups().len() == 0);
 }
 
 #[test]
@@ -1143,7 +1136,7 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
 
 #[test]
 fn a_fade_over_an_earlier_canvas_gets_layers_above_the_canvas() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let controls = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
     tree.set_visual_animations(vec![opacity_animation_of(controls.effect, 0.2, 1.0)]);
     let planned = ListOfOneChunk::default()
@@ -1156,15 +1149,15 @@ fn a_fade_over_an_earlier_canvas_gets_layers_above_the_canvas() {
         [
             "[L0] base space=viewport",
             "[L1] canvas #0 space=viewport region=[0,0 203x123]",
-            "[L2] painted space=viewport inside e1",
-            "composited e1 space=viewport: the compositor animates it"
+            "[L2] painted space=viewport inside e0",
+            "composited e0 space=viewport: the compositor animates it"
         ]
     );
 }
 
 #[test]
 fn a_spinner_over_an_earlier_canvas_is_rastered_in_its_own_space_above_the_canvas() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
     let planned = ListOfOneChunk::default()
         .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
@@ -1288,7 +1281,7 @@ fn page_with_animated_element(
     under_animated_node: UnderAnimatedNode,
 ) -> (VisualContextTree, ListOfOneChunk, ContextRef) {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let (element, animation) = match animated {
         Animated::OpacityFromOne => {
             let element = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
@@ -1421,7 +1414,7 @@ fn an_effect_reading_what_is_below_it_in_an_element_whose_opacity_is_animated_re
 #[test]
 fn an_element_whose_opacity_is_animated_and_which_reads_what_is_below_it_has_no_layer() {
     for reads_through_backdrop_filter in [false, true] {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let element = if reads_through_backdrop_filter {
             frosted_glass(&mut tree, viewport, ELEMENT)
         } else {
@@ -1452,7 +1445,7 @@ fn group_with_animated_element_under_blending_element(
     wrapper_opacity: Option<f32>,
     drawn_by_blending_element: impl crate::display_list::commands::DisplayListCommand,
 ) -> (VisualContextTree, ListOfOneChunk, ContextRef, ContextRef) {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let group = tree.append_effect_node_under(viewport, effects(0.99, CompositingAndBlendingOperator::Normal));
     let wrapper = wrapper_opacity
         .map(|opacity| tree.append_effect_node_under(group, effects(opacity, CompositingAndBlendingOperator::Normal)));
@@ -1479,7 +1472,7 @@ fn group_with_animated_element_under_blending_element(
 #[test]
 fn root_and_isolated_readers_are_promoted_only_where_their_backdrop_crosses_layers() {
     for isolated in [false, true] {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, root) = tree_of_viewport_alone();
         let group = if isolated {
             tree.append_effect_node_under(root, effects(0.9, CompositingAndBlendingOperator::Normal))
         } else {
@@ -1507,7 +1500,7 @@ fn root_and_isolated_readers_are_promoted_only_where_their_backdrop_crosses_laye
 
 #[test]
 fn an_animated_backdrop_read_sweeps_its_blur_margin_in_the_parent_space() {
-    let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, root) = tree_of_viewport_alone();
     let group = tree.append_effect_node_under(root, effects(0.9, CompositingAndBlendingOperator::Normal));
     let rect = IntRect::new(110, 20, 20, 20);
     let slide = transformed_context(&mut tree, group, rect.to_float());
@@ -1528,7 +1521,7 @@ fn an_animated_backdrop_read_sweeps_its_blur_margin_in_the_parent_space() {
 
 #[test]
 fn a_list_that_enters_an_effect_twice_is_one_layer() {
-    let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, root) = tree_of_viewport_alone();
     let translucent = tree.append_effect_node_under(root, effects(0.5, CompositingAndBlendingOperator::Normal));
     let rect = IntRect::new(10, 10, 100, 100);
     let planned = ListOfOneChunk::default()
@@ -1633,7 +1626,7 @@ fn a_color_filter_animation_is_composited_and_a_blur_animation_is_not() {
 
 #[test]
 fn an_element_with_its_own_blur_animated_between_color_filters_is_planned_for_its_blur() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let element = element_with_filter(&mut tree, viewport, filter_bytes_of(&[blur(5.0)]));
     tree.set_visual_animations(vec![filter_animation_of(
         element.effect,
@@ -1656,7 +1649,7 @@ fn an_element_with_its_own_blur_animated_between_color_filters_is_planned_for_it
 
 #[test]
 fn a_blur_animation_whose_easing_overshoots_reads_farther_than_is_known() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let element = element_with_filter(&mut tree, viewport, filter_bytes_of(&[blur(0.0)]));
     let mut animation = filter_animation_of(element.effect, vec![blur(0.0)], vec![blur(4.0)]);
     animation.keyframes[0].easing = crate::easing::Easing::CubicBezier {
@@ -1749,7 +1742,7 @@ fn slide_played_once_after_a_delay(slide: SpatialNodeIndex) -> crate::visual_ani
 fn page_with_blending_element_in_slide_in_group(
     group_holds_more_than_slide: bool,
 ) -> (VisualContextTree, ListOfOneChunk, ContextRef, ContextRef) {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let group = tree.append_effect_node_under(viewport, effects(0.9, CompositingAndBlendingOperator::Normal));
     let slide = transformed_context(&mut tree, group, ELEMENT.to_float());
     let blending_element = tree.append_effect_node_under(slide, effects(1.0, CompositingAndBlendingOperator::Multiply));
@@ -1812,7 +1805,7 @@ fn a_transform_animation_has_no_space_where_an_effect_it_moves_reads_a_group_tha
 #[test]
 fn a_transform_animation_has_no_space_where_a_clip_around_it_can_cut_what_a_backdrop_filter_it_moves_reads() {
     for reader_has_backdrop_filter in [false, true] {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let clipped = clipped_context(
             &mut tree,
             viewport,
@@ -1844,7 +1837,7 @@ fn a_transform_animation_has_no_space_where_a_clip_around_it_can_cut_what_a_back
 #[test]
 fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_depth_at_every_sample() {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let plane_of = |tree: &mut VisualContextTree, parent: SpatialNodeIndex, root: Option<SpatialNodeIndex>| {
         tree.append_spatial(
             SpatialData::Transform(TransformData {
@@ -1903,7 +1896,7 @@ fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_dept
 fn tree_with_blending_element_in_plane_sorted_by_depth(
     blends_within_group_of_its_own: bool,
 ) -> (VisualContextTree, ContextRef, ContextRef, ContextRef) {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let context_root = tree.append_spatial(
         SpatialData::Transform(TransformData {
             establishes_sorting_context: true,
@@ -2234,7 +2227,7 @@ fn raster_scale_preserves_run_ownership_and_scales_offsets() {
 
 #[test]
 fn a_slide_farther_than_extents_reach_reaches_the_whole_viewport() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let slider = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 50.0, 50.0));
     tree.set_visual_animations(vec![transform_animation_of(
         slider.spatial,
@@ -2272,7 +2265,7 @@ fn a_slide_from_very_far_away_reaches_where_it_ends() {
         &slide_whose_easing_starts_very_far_away,
     ];
     for slide_of in slides {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let (mut tree, viewport) = tree_of_viewport_alone();
         let track = clipped_context(
             &mut tree,
             viewport,
@@ -2482,7 +2475,7 @@ fn an_opacity_animation_with_a_layer_reaches_where_its_content_shows() {
 
 #[test]
 fn an_opacity_animation_without_a_layer_reaches_where_its_content_shows() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let blend = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Multiply));
     tree.set_visual_animations(vec![opacity_animation_of(blend.effect, 1.0, 0.0)]);
     let list = ListOfOneChunk::default().with(fill(ELEMENT, GREEN), blend);
@@ -2522,7 +2515,7 @@ fn a_translation_holding_an_effect_that_blends_within_it_reaches_wherever_it_tak
 
 #[test]
 fn a_slide_clipped_out_of_the_viewport_that_holds_an_effect_blending_within_it_shows_nowhere() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let clipped_out_of_viewport = clipped_context(
         &mut tree,
         viewport,
@@ -2555,7 +2548,7 @@ fn a_slide_clipped_out_of_the_viewport_that_holds_an_effect_blending_within_it_s
 
 #[test]
 fn a_static_blend_composites_around_the_swept_reach_of_its_rotating_child() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let blending_with_what_is_below =
         tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Overlay));
     let spinner = spinner_in(
@@ -2588,7 +2581,7 @@ fn a_static_blend_composites_around_the_swept_reach_of_its_rotating_child() {
 
 #[test]
 fn animated_content_follows_clip_nodes_in_other_spaces() {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let scroll = scroll_node(&mut tree, VISUAL_VIEWPORT_NODE_INDEX);
     let rotating = transformed_context(&mut tree, viewport, VIEWPORT.to_float());
     let faded = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
@@ -2670,7 +2663,7 @@ fn a_background_color_animation_reaches_the_whole_viewport() {
 
 // An element whose opacity is animated, and a backdrop filter away from it, painted before or after it.
 fn reach_of_fading_element_beside_frosted_glass(glass_is_painted_after_element: bool) -> IntRect {
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let (mut tree, viewport) = tree_of_viewport_alone();
     let element = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
     tree.set_visual_animations(vec![opacity_animation_of(element.effect, 1.0, 0.0)]);
     let glass_region = IntRect::new(300, 300, 100, 100);

@@ -12,6 +12,7 @@ use crate::display_list::commands::{
     DisplayListPaintStyleType, DrawCompositedContext, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath,
     FillRect, FillRectWithRoundedCorners, InlineClipKind, OptionalFloatRect, PaintCaret, PaintScrollBar,
     PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
+    VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::display_list::depth_sorted_plan::{DepthSortedReplayStep, build_depth_sorted_replay_plan};
 use crate::display_list::effect_geometry::{
@@ -966,6 +967,9 @@ const LAYER_CONTENT_MARGIN_IN_DEVICE_PIXELS: f32 = 2.0;
 // Spaces are entered with one absolute set_matrix, so only clips and effects go on the canvas stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CanvasStackEntry {
+    /// The root group of a page, which is isolated from the canvas background painted before it. It is below every
+    /// clip and effect of what it holds.
+    RootGroup,
     Clip(ClipNodeIndex),
     Effect(EffectNodeIndex),
 }
@@ -1011,7 +1015,8 @@ fn return_replay_scratch_storage(mut storage: ReplayScratchStorage) {
 pub struct ReplaySelection<'a> {
     /// The records to replay, in paint order, or none for the whole list.
     pub record_spans: Option<&'a [ListSpan]>,
-    pub skip_root_isolation_layer: bool,
+    /// Whether the target stands for the root group, so that the replay pushes no layer for it.
+    pub target_is_root_group: bool,
     pub allows_lcd_text: bool,
     pub gain_map_headroom: Option<f32>,
     /// Per clip node, whether the compositor applies it as it composites what the replay draws.
@@ -1033,12 +1038,21 @@ pub struct ReplaySelection<'a> {
     pub effect_geometry_shared_among_replays: Option<&'a EffectGeometrySharedAmongReplays>,
 }
 
-/// The effect geometry of a list as the replay that first needed it worked it out. The geometry of an effect is in
-/// the effect's own space, so the matrix of the canvas a replay starts with, which is all that sets the replays that
-/// share it apart, does not change it but for rounding.
+/// The effect geometry of a list as the replay that first needed it worked it out, with what the root group holds.
+/// The geometry of an effect is in the effect's own space, so the matrix of the canvas a replay starts with, which is
+/// all that sets the replays that share it apart, does not change it but for rounding.
 #[derive(Default)]
 pub struct EffectGeometrySharedAmongReplays {
-    effect_geometry_by_effect_index: OnceCell<Vec<EffectGeometry>>,
+    effect_geometry_by_effect_index_and_content_of_root_group: OnceCell<(Vec<EffectGeometry>, Extent)>,
+}
+
+/// What decides the entries of the canvas stack: the clip and effect of a context, and whether it is inside the root
+/// group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ContextOfCanvasStack {
+    clip: ClipNodeIndex,
+    effect: EffectNodeIndex,
+    is_inside_root_group: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1060,8 +1074,9 @@ struct ReplayDriver<'a, Painter: ReplayPainter + ?Sized> {
     replay_base_matrix: FloatMatrix4x4,
     canvas_stack: Vec<CanvasStackEntry>,
     target_canvas_stack: Vec<CanvasStackEntry>,
-    clip_and_effect_of_canvas_stack: Option<(ClipNodeIndex, EffectNodeIndex)>,
+    context_of_canvas_stack: Option<ContextOfCanvasStack>,
     effect_geometry_by_effect_index: Vec<EffectGeometry>,
+    content_of_root_group: Extent,
     effect_geometry_is_computed: bool,
     effects_left_to_composite_around_composited_effect: Vec<bool>,
     clips_left_to_composite_around_composited_effect: Vec<bool>,
@@ -1266,9 +1281,16 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             .unwrap_or(false)
     }
 
-    fn effect_layer_is_pushed(&self, effect: EffectNodeIndex) -> bool {
-        self.tree.effect_pushes_layer_at_replay(effect)
-            && !(self.selection.skip_root_isolation_layer && self.tree.root_isolation_effect == Some(effect))
+    // The canvas background was recorded before the root group. Where it painted opaque pixels, the painter can blend
+    // text directly into them. Inside a composited effect a plain layer stands in for the root group, as one does for
+    // each effect left to composite.
+    fn push_root_group_layer(&mut self) {
+        self.ensure_canvas_matrix_in_draw_space_of(VISUAL_VIEWPORT_NODE_INDEX);
+        let content = self.effect_geometry_by_effect_index_and_content_of_root_group().1;
+        let mut layer = plain_layer_of_bounds(self.layer_bounds_of_content_in(VISUAL_VIEWPORT_NODE_INDEX, content));
+        layer.can_draw_directly_for_lcd_text =
+            self.selection.allows_lcd_text && self.selection.composited_effect.is_none();
+        self.canvas.push_layer(&layer);
     }
 
     fn ensure_canvas_matrix_in_draw_space_of(&mut self, spatial: SpatialNodeIndex) {
@@ -1280,21 +1302,27 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     fn effect_geometry(&mut self, effect: EffectNodeIndex) -> EffectGeometry {
+        self.effect_geometry_by_effect_index_and_content_of_root_group().0[effect.0 as usize]
+    }
+
+    fn effect_geometry_by_effect_index_and_content_of_root_group(&mut self) -> (&[EffectGeometry], Extent) {
         if let Some(shared) = self.selection.effect_geometry_shared_among_replays {
-            let effect_geometry_by_effect_index = shared.effect_geometry_by_effect_index.get_or_init(|| {
-                let mut effect_geometry_by_effect_index = Vec::new();
-                compute_effect_geometry(
-                    self.tree,
-                    self.display_list.runs(),
-                    &self.world,
-                    &mut effect_geometry_by_effect_index,
-                );
-                effect_geometry_by_effect_index
-            });
-            return effect_geometry_by_effect_index[effect.0 as usize];
+            let (effect_geometry_by_effect_index, content_of_root_group) = shared
+                .effect_geometry_by_effect_index_and_content_of_root_group
+                .get_or_init(|| {
+                    let mut effect_geometry_by_effect_index = Vec::new();
+                    let content_of_root_group = compute_effect_geometry(
+                        self.tree,
+                        self.display_list.runs(),
+                        &self.world,
+                        &mut effect_geometry_by_effect_index,
+                    );
+                    (effect_geometry_by_effect_index, content_of_root_group)
+                });
+            return (effect_geometry_by_effect_index, *content_of_root_group);
         }
         if !self.effect_geometry_is_computed {
-            compute_effect_geometry(
+            self.content_of_root_group = compute_effect_geometry(
                 self.tree,
                 self.display_list.runs(),
                 &self.world,
@@ -1302,7 +1330,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             );
             self.effect_geometry_is_computed = true;
         }
-        self.effect_geometry_by_effect_index[effect.0 as usize]
+        (&self.effect_geometry_by_effect_index, self.content_of_root_group)
     }
 
     fn layer_content_bounds_in_effect_space(
@@ -1310,18 +1338,23 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         effect: EffectNodeIndex,
         effect_space: SpatialNodeIndex,
     ) -> Option<FloatRect> {
-        let Extent::Within(content) = self.effect_geometry(effect).content else {
+        let content = self.effect_geometry(effect).content;
+        self.layer_bounds_of_content_in(effect_space, content)
+    }
+
+    fn layer_bounds_of_content_in(&self, space_of_content: SpatialNodeIndex, content: Extent) -> Option<FloatRect> {
+        let Extent::Within(content) = content else {
             return None;
         };
-        let effect_space_to_root = self.world.draw_matrix(effect_space);
-        if !effect_space_to_root.is_2d_affine() {
-            let content_in_root = self.world.bounds_in_root_of_rect_drawn_in(effect_space, content)?;
+        let space_of_content_to_root = self.world.draw_matrix(space_of_content);
+        if !space_of_content_to_root.is_2d_affine() {
+            let content_in_root = self.world.bounds_in_root_of_rect_drawn_in(space_of_content, content)?;
             let margin = 2.0 * LAYER_CONTENT_MARGIN_IN_DEVICE_PIXELS;
             return self
                 .world
-                .bounds_in_space_of_root_rect(effect_space, content_in_root.inflated(margin, margin));
+                .bounds_in_space_of_root_rect(space_of_content, content_in_root.inflated(margin, margin));
         }
-        let root_to_layer = effect_space_to_root.extract_2d_affine().inverse()?;
+        let root_to_layer = space_of_content_to_root.extract_2d_affine().inverse()?;
         let margin_x = LAYER_CONTENT_MARGIN_IN_DEVICE_PIXELS * (root_to_layer.a().abs() + root_to_layer.c().abs());
         let margin_y = LAYER_CONTENT_MARGIN_IN_DEVICE_PIXELS * (root_to_layer.b().abs() + root_to_layer.d().abs());
         let content_bounds_with_margin = FloatRect::new(
@@ -1438,8 +1471,8 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     // https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
     // The root element group is a backdrop root, yet engines read the canvas surface below it into the backdrop, see
     // https://github.com/w3c/fxtf-drafts/issues/557. Skia reads a backdrop from the parent layer only, so a layer
-    // whose nearest enclosing effect is the root isolation effect reads its backdrop over the color the canvas holds
-    // outside every layer. Any other effect is a backdrop root, even one that pushes no layer, such as will-change.
+    // with no effect around it, which is directly in the root group, reads its backdrop over the color the canvas
+    // holds outside every layer. An effect is a backdrop root, even one that pushes no layer, such as will-change.
     fn backdrop_base_color(&self, layer_effect: EffectNodeIndex) -> Color {
         let tree = self.tree;
         let mut enclosing_effect = tree.effect_nodes[layer_effect.0 as usize].parent;
@@ -1451,7 +1484,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         {
             enclosing_effect = tree.effect_nodes[enclosing_effect.0 as usize].parent;
         }
-        if tree.root_isolation_effect == Some(enclosing_effect) {
+        if enclosing_effect.is_none() {
             self.root_group_color
         } else {
             Color::TRANSPARENT
@@ -1459,7 +1492,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     // Each effect goes right inside its output clip.
-    fn build_target_canvas_stack(&mut self, context: ContextRef) {
+    fn build_target_canvas_stack(&mut self, context: ContextOfCanvasStack) {
         let tree = self.tree;
         self.target_canvas_stack.clear();
         let mut clip = context.clip;
@@ -1480,6 +1513,9 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         while !clip.is_none() {
             self.target_canvas_stack.push(CanvasStackEntry::Clip(clip));
             clip = tree.clip_nodes[clip.0 as usize].parent;
+        }
+        if context.is_inside_root_group {
+            self.target_canvas_stack.push(CanvasStackEntry::RootGroup);
         }
         self.target_canvas_stack.reverse();
     }
@@ -1513,13 +1549,18 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
 
     fn restore_canvas_stack_to_length(&mut self, length: usize) {
         let tree = self.tree;
-        self.clip_and_effect_of_canvas_stack = None;
+        self.context_of_canvas_stack = None;
         while self.canvas_stack.len() > length {
             match self.canvas_stack.pop().expect("the canvas stack is not empty") {
+                CanvasStackEntry::RootGroup => {
+                    if !self.selection.target_is_root_group {
+                        self.canvas.pop();
+                    }
+                }
                 CanvasStackEntry::Clip(clip) if self.clip_is_left_to_composite(clip) => {}
                 CanvasStackEntry::Clip(_) => self.canvas.pop(),
                 CanvasStackEntry::Effect(effect) if self.effect_is_left_to_composite(effect) => {
-                    if self.effect_layer_is_pushed(effect) {
+                    if tree.effect_pushes_layer_at_replay(effect) {
                         self.canvas.pop();
                     }
                 }
@@ -1527,7 +1568,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                     let node = &tree.effect_nodes[effect.0 as usize];
                     match &node.data {
                         EffectNodeData::Effects(_) => {
-                            if self.effect_layer_is_pushed(effect) {
+                            if tree.effect_pushes_layer_at_replay(effect) {
                                 if self.effect_isolates_content_from_filtered_backdrop(effect) {
                                     self.canvas.pop();
                                 }
@@ -1556,17 +1597,27 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
 
     // OPTIMIZATION: A layer whose whole output the clips entered so far cull is not pushed, which spares off-screen
     //               elements a saveLayer/restore. Those clips are all outside the layer, so the test is conservative.
-    fn switch_to_context(&mut self, context: ContextRef, may_cull_layers: bool) -> SwitchResult {
-        if self.clip_and_effect_of_canvas_stack == Some((context.clip, context.effect)) {
+    fn switch_to_context(
+        &mut self,
+        context: ContextRef,
+        is_inside_root_group: bool,
+        may_cull_layers: bool,
+    ) -> SwitchResult {
+        let context = ContextOfCanvasStack {
+            clip: context.clip,
+            effect: context.effect,
+            is_inside_root_group,
+        };
+        if self.context_of_canvas_stack == Some(context) {
             return SwitchResult::Switched;
         }
 
         let tree = self.tree;
-        let (common_prefix_length, first_target_entry_to_enter) = if let Some((clip, effect)) =
-            self.clip_and_effect_of_canvas_stack
-            && effect == context.effect
+        let (common_prefix_length, first_target_entry_to_enter) = if let Some(entered) = self.context_of_canvas_stack
+            && entered.effect == context.effect
+            && entered.is_inside_root_group == context.is_inside_root_group
         {
-            (self.build_target_clip_suffix(clip, context.clip), 0)
+            (self.build_target_clip_suffix(entered.clip, context.clip), 0)
         } else {
             self.build_target_canvas_stack(context);
             let common_prefix_length = self
@@ -1583,6 +1634,11 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         for target_entry_index in first_target_entry_to_enter..self.target_canvas_stack.len() {
             let entry = self.target_canvas_stack[target_entry_index];
             match entry {
+                CanvasStackEntry::RootGroup => {
+                    if !self.selection.target_is_root_group {
+                        self.push_root_group_layer();
+                    }
+                }
                 CanvasStackEntry::Clip(clip) if self.clip_is_left_to_composite(clip) => {}
                 CanvasStackEntry::Clip(clip) => {
                     let node = &tree.clip_nodes[clip.0 as usize];
@@ -1596,7 +1652,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                     }
                 }
                 CanvasStackEntry::Effect(effect) if self.effect_is_left_to_composite(effect) => {
-                    if self.effect_layer_is_pushed(effect) {
+                    if tree.effect_pushes_layer_at_replay(effect) {
                         self.push_plain_layer_standing_in_for(effect);
                     }
                 }
@@ -1617,7 +1673,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                     }
                     match &node.data {
                         EffectNodeData::Effects(effects) => {
-                            if self.effect_layer_is_pushed(effect) {
+                            if tree.effect_pushes_layer_at_replay(effect) {
                                 self.ensure_canvas_matrix_in_draw_space_of(node.spatial);
                                 let content_bounds = self.layer_content_bounds_in_effect_space(effect, node.spatial);
                                 let mut layer =
@@ -1633,11 +1689,6 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                                     layer.backdrop_base_color = self.backdrop_base_color(effect);
                                     layer.backdrop_blur_edge = self.backdrop_blur_edge(effect);
                                 }
-                                // The canvas fill was recorded before this group. Where it painted opaque pixels,
-                                // the painter can blend text directly into them.
-                                layer.can_draw_directly_for_lcd_text = self.selection.allows_lcd_text
-                                    && tree.root_isolation_effect == Some(effect)
-                                    && !effects.needs_layer();
                                 self.canvas.push_layer(&layer);
                                 if self.effect_isolates_content_from_filtered_backdrop(effect) {
                                     self.canvas.push_layer(&plain_layer_of_bounds(content_bounds));
@@ -1657,7 +1708,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             self.canvas_stack.push(entry);
         }
 
-        self.clip_and_effect_of_canvas_stack = Some((context.clip, context.effect));
+        self.context_of_canvas_stack = Some(context);
         SwitchResult::Switched
     }
 
@@ -1698,7 +1749,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         if run.ink_bounds.is_empty() {
             return;
         }
-        if self.switch_to_context(run.context, true) == SwitchResult::CulledByEffect {
+        if self.switch_to_context(run.context, run.is_inside_root_group, true) == SwitchResult::CulledByEffect {
             return;
         }
         if self
@@ -1770,8 +1821,9 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         } else if !self.tree_sorts_planes_by_depth {
             self.execute_record_span(self.display_list.whole_span());
         } else {
-            let root_isolation_effect = tree.root_isolation_effect;
-            let canvas_stack_length_below_plane_clips = usize::from(root_isolation_effect.is_some());
+            // The root group is below every clip and effect, so a plane clip of a page sits right above it.
+            let plane_clips_are_inside_root_group = self.display_list.runs().any(|run| run.is_inside_root_group);
+            let canvas_stack_length_below_plane_clips = usize::from(plane_clips_are_inside_root_group);
             let spatial_dependency_order = tree.spatial_dependency_order();
             let sorting_contexts = tree.resolve_sorting_contexts_in_order(&spatial_dependency_order);
             let parent_by_spatial_node: Vec<SpatialNodeIndex> =
@@ -1806,17 +1858,8 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         vertex_offset,
                         vertex_count,
                     } => {
-                        // The root isolation effect is the root of the effect tree under no clip, so the plane clip
-                        // sits right above it.
-                        if let Some(root_isolation_effect) = root_isolation_effect {
-                            self.switch_to_context(
-                                ContextRef {
-                                    spatial: tree.effect_nodes[root_isolation_effect.0 as usize].spatial,
-                                    clip: ClipNodeIndex::NONE,
-                                    effect: root_isolation_effect,
-                                },
-                                false,
-                            );
+                        if plane_clips_are_inside_root_group {
+                            self.switch_to_context(ContextRef::default(), true, false);
                         }
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
                         let vertex_offset = vertex_offset as usize;
@@ -1901,8 +1944,9 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
             replay_base_matrix,
             canvas_stack: scratch.canvas_stack,
             target_canvas_stack: scratch.target_canvas_stack,
-            clip_and_effect_of_canvas_stack: None,
+            context_of_canvas_stack: None,
             effect_geometry_by_effect_index: scratch.effect_geometry_by_effect_index,
+            content_of_root_group: Extent::Nothing,
             effect_geometry_is_computed: false,
             effects_left_to_composite_around_composited_effect: effects_left_to_composite,
             clips_left_to_composite_around_composited_effect: clips_left_to_composite,
@@ -1941,7 +1985,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
             clip: node.output_clip,
             effect,
         };
-        self.driver.switch_to_context(context, false);
+        self.driver.switch_to_context(context, true, false);
         self.canvas_stack_lengths_inside_entered_effects
             .push(self.driver.canvas_stack.len());
     }
@@ -2074,7 +2118,7 @@ pub enum CompositedInto {
 
 /// Composites rasters of the frame into the painter's surface, which is what `composited_into` says, through
 /// `composite`, which draws them at the matrix of `start` and enters effects as a replay of the list under that matrix
-/// would, outside the root isolation layer, which the surface stands for.
+/// would, with no layer for the root group, which the surface stands for.
 #[allow(clippy::too_many_arguments)]
 pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
     tree: &VisualContextTree,
@@ -2100,7 +2144,7 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
         root_group_color,
         frame,
         ReplaySelection {
-            skip_root_isolation_layer: true,
+            target_is_root_group: true,
             composited_effect,
             frame_edge_backdrop_blurs_mirror_at,
             ..ReplaySelection::default()
@@ -2123,7 +2167,6 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
 mod tests {
     use super::*;
     use crate::display_list::commands::ContextRef;
-    use crate::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX;
     use crate::display_list::storage::ListPosition;
     use crate::display_list::test_fixtures::fill;
     use crate::node_slot_id::NodeSlotId;
@@ -2417,6 +2460,18 @@ mod tests {
             context: ContextRef { spatial, ..context },
             ink_bounds,
             has_compositor_metadata: false,
+            is_inside_root_group: false,
+        }
+    }
+
+    fn run_inside_root_group(
+        spatial: SpatialNodeIndex,
+        context: ContextRef,
+        ink_bounds: IntRect,
+    ) -> DisplayListCommandRun {
+        DisplayListCommandRun {
+            is_inside_root_group: true,
+            ..run(spatial, context, ink_bounds)
         }
     }
 
@@ -2666,13 +2721,11 @@ mod tests {
     }
 
     #[test]
-    fn a_replay_that_skips_the_root_isolation_layer_pushes_only_the_layers_inside_it() {
+    fn a_replay_into_a_target_that_is_the_root_group_pushes_only_the_layers_inside_it() {
         let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
-        let layer = effect_under(&mut tree, effects(0.5), root, ClipNodeIndex::NONE);
-        let mut runs = [root, layer].map(|effect| {
-            run(
+        let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
+        let mut runs = [EffectNodeIndex::NONE, layer].map(|effect| {
+            run_inside_root_group(
                 VISUAL_VIEWPORT_NODE_INDEX,
                 context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
@@ -2683,7 +2736,7 @@ mod tests {
             &mut runs,
             8,
             ReplaySelection {
-                skip_root_isolation_layer: true,
+                target_is_root_group: true,
                 ..Default::default()
             },
         );
@@ -2699,13 +2752,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_plain_root_layer_of_an_lcd_presentation_can_draw_directly() {
+    fn only_the_layer_of_the_root_group_of_an_lcd_presentation_can_draw_directly() {
         let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
-        let nested = effect_under(&mut tree, effects(0.5), root, ClipNodeIndex::NONE);
-        let runs = [root, nested].map(|effect| {
-            run(
+        let nested = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
+        let runs = [EffectNodeIndex::NONE, nested].map(|effect| {
+            run_inside_root_group(
                 VISUAL_VIEWPORT_NODE_INDEX,
                 context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
@@ -3267,8 +3318,6 @@ mod tests {
     #[test]
     fn a_mask_draws_only_the_backdrop_of_an_effect_its_list_draws_into() {
         let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
         let mask_drawing_backdrop = effect_under(
             &mut tree,
             EffectNodeData::Mask(MaskData {
@@ -3277,7 +3326,7 @@ mod tests {
                 origin: MaskLayerOrigin::CssMaskLayers,
                 masks_backdrop: true,
             }),
-            root,
+            EffectNodeIndex::NONE,
             ClipNodeIndex::NONE,
         );
         let box_with_blurred_backdrop = effect_under(
@@ -3287,7 +3336,7 @@ mod tests {
             ClipNodeIndex::NONE,
         );
         let run_in = |effect| {
-            run(
+            run_inside_root_group(
                 VISUAL_VIEWPORT_NODE_INDEX,
                 context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
@@ -3352,16 +3401,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_backdrop_whose_backdrop_root_is_the_root_isolation_effect_reads_the_root_group_color() {
+    fn only_a_backdrop_with_no_effect_around_it_reads_the_root_group_color() {
         let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
-        let will_change_without_layer = effect_under(&mut tree, effects(1.0), root, ClipNodeIndex::NONE);
+        let will_change_without_layer =
+            effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let backdrop = || with_backdrop_filter(vec![1]);
-        let in_root = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
+        let in_root = effect_under(&mut tree, backdrop(), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let in_will_change = effect_under(&mut tree, backdrop(), will_change_without_layer, ClipNodeIndex::NONE);
         let runs = [in_root, in_will_change].map(|effect| {
-            run(
+            run_inside_root_group(
                 VISUAL_VIEWPORT_NODE_INDEX,
                 context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
@@ -3415,13 +3463,11 @@ mod tests {
     #[test]
     fn a_replay_inside_a_composited_effect_leaves_out_the_effect_and_those_around_it() {
         let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
         let backdrop = || with_backdrop_filter(vec![1]);
-        let composited_box = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
-        let other_box = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
+        let composited_box = effect_under(&mut tree, backdrop(), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
+        let other_box = effect_under(&mut tree, backdrop(), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let runs = [composited_box, other_box].map(|effect| {
-            run(
+            run_inside_root_group(
                 VISUAL_VIEWPORT_NODE_INDEX,
                 context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
@@ -3441,8 +3487,8 @@ mod tests {
             painter.start(),
             &mut painter,
         );
-        // The composited box and the root isolation layer get plain layers standing in for theirs, and only the other
-        // box reads a backdrop.
+        // The composited box and the root group get plain layers standing in for theirs, and only the other box reads
+        // a backdrop.
         assert_eq!(
             painter
                 .events
@@ -3608,19 +3654,17 @@ mod tests {
     }
 
     #[test]
-    fn plane_clips_unwind_to_the_root_isolation_layer() {
+    fn plane_clips_unwind_to_the_layer_of_the_root_group() {
         let mut tree = identity_tree();
-        let root_layer = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root_layer);
         let clip_node = root_clip(&mut tree, FloatRect::new(-100.0, -100.0, 300.0, 300.0));
-        let clipped_context = context_of(clip_node, root_layer);
+        let clipped_context = context_of(clip_node, EffectNodeIndex::NONE);
         let context_root = tree.append_spatial(transform(FloatMatrix4x4::identity(), None), VISUAL_VIEWPORT_NODE_INDEX);
         let first_plane = tree.append_spatial(transform(rotate_y(45.0), Some(context_root)), context_root);
         let second_plane = tree.append_spatial(transform(rotate_y(-45.0), Some(context_root)), context_root);
         let plane_bounds = IntRect::new(-50, -50, 100, 100);
         let runs = [
-            run(first_plane, clipped_context, plane_bounds),
-            run(second_plane, clipped_context, plane_bounds),
+            run_inside_root_group(first_plane, clipped_context, plane_bounds),
+            run_inside_root_group(second_plane, clipped_context, plane_bounds),
         ];
         let mut painter = RecordingPainter::new();
         let base = painter.base_matrix;
@@ -3636,7 +3680,10 @@ mod tests {
         for event in &painter.events {
             match event {
                 PainterEvent::PushPlaneClip(_) => {
-                    assert_eq!(depth, 1, "a plane clip is pushed right above the root layer");
+                    assert_eq!(
+                        depth, 1,
+                        "a plane clip is pushed right above the layer of the root group"
+                    );
                     plane_clip_pushes += 1;
                     depth += 1;
                 }

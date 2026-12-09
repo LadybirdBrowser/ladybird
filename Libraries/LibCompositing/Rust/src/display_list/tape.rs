@@ -76,6 +76,10 @@ const _: () = assert!(INLINE_TRANSFORM_ENTRY_SIZE == 32);
 // that replay can enter a context, cull, and depth-sort per run. The run owns the visual context of
 // its commands, including records nested inside groups. Runs cover the whole tape, and a run ends
 // where its context does or where the chunk of the tape that holds it does.
+//
+// A page paints its canvas background and then its root group, which holds all else and is isolated from the canvas
+// background: what reads its backdrop with no effect around it reads only the root group. A run inside the root group
+// with no effect is directly in it. A list that is not of a page, such as that of an image, has no root group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct DisplayListCommandRun {
@@ -86,12 +90,14 @@ pub struct DisplayListCommandRun {
     // has one, so this bounds everything the run draws before its visual context applies.
     pub ink_bounds: IntRect,
     pub has_compositor_metadata: bool,
+    pub is_inside_root_group: bool,
 }
 ffi_bytes_fields!(DisplayListCommandRun {
     offset,
     size,
     context,
     ink_bounds,
-    has_compositor_metadata
+    has_compositor_metadata,
+    is_inside_root_group
 });
 const _: () = assert!(std::mem::size_of::<DisplayListCommandRun>() == 40);

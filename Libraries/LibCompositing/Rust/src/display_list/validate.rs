@@ -736,7 +736,9 @@ fn validate_records<'a>(
 }
 
 fn read_run(bytes: &[u8]) -> Result<DisplayListCommandRun, ValidationError> {
-    if bytes[offset_of!(DisplayListCommandRun, has_compositor_metadata)] > 1 {
+    if bytes[offset_of!(DisplayListCommandRun, has_compositor_metadata)] > 1
+        || bytes[offset_of!(DisplayListCommandRun, is_inside_root_group)] > 1
+    {
         return Err("Display list command run has an invalid bool");
     }
     Ok(read_command(bytes))
