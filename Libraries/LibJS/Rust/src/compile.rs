@@ -38,7 +38,7 @@ use crate::parser::TopLevelRows;
 use crate::parser::check_function_parameters;
 use crate::parser::check_syntax;
 use crate::parser::with_parsed_tree;
-use crate::utf16::Utf16View;
+use crate::utf16::{Utf16View, to_utf16_fly_string};
 use crate::work_zone::with_work_zone;
 use ak::Utf16String;
 use libjs_parser::base::OutOfStack;
@@ -800,17 +800,16 @@ fn collect_module_declarations(
     }
 
     // InitializeEnvironment creates the var bindings first, followed by lexical declarations.
-    let fly_string = |name: &Utf16String| Utf16View::of_string(name).to_utf16_fly_string();
     let binding_names = declarations
         .var_names
         .iter()
         .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
-        .map(fly_string)
+        .map(to_utf16_fly_string)
         .collect();
     let import_names = declarations
         .import_entries
         .iter()
-        .map(|entry| fly_string(&entry.local_name))
+        .map(|entry| to_utf16_fly_string(&entry.local_name))
         .collect();
     let module_environment_scope =
         bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);

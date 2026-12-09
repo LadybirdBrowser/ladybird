@@ -10,7 +10,7 @@ use libgc_api::Trace;
 use crate::ast;
 use crate::layout::cell::Gc;
 use crate::runtime::module::Module;
-use crate::utf16::Utf16View;
+use crate::utf16::{Utf16View, to_utf16_fly_string};
 
 // https://tc39.es/ecma262/#importattribute-record
 #[derive(Clone, PartialEq, Eq, Trace)]
@@ -75,7 +75,7 @@ impl ModuleRequest {
     /// The ModuleRequest a module request of the frontend stands for: the attributes of a request that has any are
     /// sorted.
     pub fn from_frontend(request: &ast::ModuleRequest) -> Self {
-        let specifier = Utf16View::of_string(&request.module_specifier).to_utf16_fly_string();
+        let specifier = to_utf16_fly_string(&request.module_specifier);
         let attributes: Vec<ImportAttribute> = request
             .attributes
             .iter()

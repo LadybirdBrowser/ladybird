@@ -71,7 +71,7 @@ use crate::runtime::value::{number_to_utf16_string, same_value};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::script::LexicalBinding;
 use crate::source_code::SourceCode;
-use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string};
+use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string, to_utf16_fly_strings};
 use libgc_api::Trace;
 
 /// The Object a function object starts with.
@@ -1330,14 +1330,6 @@ struct EvalResult<'vm> {
     declaration_data: EvalDeclarationData<'vm>,
 }
 
-fn fly_string_of(name: &Utf16String) -> Utf16FlyString {
-    Utf16View::of_string(name).to_utf16_fly_string()
-}
-
-fn fly_strings_of(names: &[Utf16String]) -> Vec<Utf16FlyString> {
-    names.iter().map(fly_string_of).collect()
-}
-
 /// RustIntegration::compile_eval(): parses and compiles the code of an eval, or returns the message of its first
 /// parse error.
 #[allow(
@@ -1390,20 +1382,20 @@ fn compile_eval(
     }
 
     let declaration_data = EvalDeclarationData {
-        var_names: fly_strings_of(&declarations.var_names),
+        var_names: to_utf16_fly_strings(&declarations.var_names),
         functions_to_initialize,
         declared_function_names,
-        var_scoped_names: fly_strings_of(&declarations.var_scoped_names),
-        annex_b_candidate_names: fly_strings_of(&declarations.annex_b_candidate_names),
+        var_scoped_names: to_utf16_fly_strings(&declarations.var_scoped_names),
+        annex_b_candidate_names: to_utf16_fly_strings(&declarations.annex_b_candidate_names),
         lexical_bindings: declarations
             .lexical_bindings
             .iter()
             .map(|binding| LexicalBinding {
-                name: fly_string_of(&binding.name),
+                name: to_utf16_fly_string(&binding.name),
                 is_constant: binding.is_constant,
             })
             .collect(),
-        referenced_private_names: fly_strings_of(&private_names),
+        referenced_private_names: to_utf16_fly_strings(&private_names),
     };
 
     Ok(EvalResult {

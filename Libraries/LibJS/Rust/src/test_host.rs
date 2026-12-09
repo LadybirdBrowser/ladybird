@@ -121,6 +121,13 @@ fn fly_string_from_utf16(units: &[u16]) -> usize {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize {
+    // SAFETY: The caller keeps the string alive for this call.
+    let string = unsafe { ak::Utf16String::from_raw_borrowed(raw) };
+    crate::utf16::Utf16View::of_string(&string).with_utf16_code_units(fly_string_from_utf16)
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize {
     // SAFETY: The frontend passes `length` readable code units.
     fly_string_from_utf16(unsafe { ak::slice_from_raw_parts(data, length) })

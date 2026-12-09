@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use ak::Utf16FlyString;
 
-use crate::utf16::Utf16View;
+use crate::utf16::to_utf16_fly_string;
 use libgc_api::Trace;
 use libjs_abi::ClassElementKind;
 
@@ -54,7 +54,7 @@ impl ClassBlueprint {
         _defer_gc: &DeferGc<'_>,
     ) -> ClassBlueprint {
         let name = match &blueprint.name {
-            Some(name) if !name.is_empty() => Utf16View::of_string(name).to_utf16_fly_string(),
+            Some(name) if !name.is_empty() => to_utf16_fly_string(name),
             _ => Utf16FlyString::default(),
         };
         let elements = blueprint
@@ -75,10 +75,7 @@ impl ClassBlueprint {
     }
 
     fn create_element(vm: &Vm, element: &PendingClassElement) -> ClassElementDescriptor {
-        let identifier = element
-            .identifier
-            .as_ref()
-            .map(|identifier| Utf16View::of_string(identifier).to_utf16_fly_string());
+        let identifier = element.identifier.as_ref().map(to_utf16_fly_string);
         let literal_value = element.literal_value.as_ref().map(|value| match value {
             PendingLiteralValue::Number(number) => Value::from_f64(*number),
             PendingLiteralValue::Boolean(true) => Value::TRUE,
