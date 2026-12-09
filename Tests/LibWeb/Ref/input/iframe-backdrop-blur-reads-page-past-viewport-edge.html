@@ -3,15 +3,21 @@
 <style>
     iframe { display: block; width: 300px; height: 200px; border: 0; }
 </style>
-<!-- The box crosses the bottom edge of the iframe's viewport, and the page is black from that edge down. The blur
-     reads the page there as it does anywhere else inside the box, so the white above the edge darkens towards it. A
-     blur that mirrored at the edge of the viewport would leave it white. -->
+<!-- The box is inside a translucent group, so tiles hold its blur of what the group paints below it. It crosses the
+     bottom edge of the iframe's viewport, and the group is black from that edge down. The blur reads the group there
+     as it does anywhere else inside the box, so the white above the edge darkens towards it. A blur that mirrored at
+     the edge of the viewport would leave it white. -->
 <iframe srcdoc="<!DOCTYPE html>
     <style>
         html { scrollbar-width: none; }
         body { margin: 0; height: 1000px; background: white; }
-        .below-viewport { position: absolute; left: 0; top: 200px; width: 300px; height: 300px; background: black; }
+        .translucent-group { position: absolute; left: 0; top: 0; width: 300px; height: 500px; opacity: 0.99; }
+        .above-viewport-edge { position: absolute; left: 0; top: 0; width: 300px; height: 200px; background: white; }
+        .below-viewport-edge { position: absolute; left: 0; top: 200px; width: 300px; height: 300px; background: black; }
         .filtered { position: absolute; left: 50px; top: 50px; width: 200px; height: 300px; backdrop-filter: blur(20px); }
     </style>
-    <div class='below-viewport'></div>
-    <div class='filtered'></div>"></iframe>
+    <div class='translucent-group'>
+        <div class='above-viewport-edge'></div>
+        <div class='below-viewport-edge'></div>
+        <div class='filtered'></div>
+    </div>"></iframe>

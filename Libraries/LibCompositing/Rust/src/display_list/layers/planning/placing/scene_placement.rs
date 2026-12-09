@@ -7,6 +7,7 @@
 use super::super::packing::{SiblingBounds, SpaceGraph, merge_target};
 use super::*;
 use crate::display_list::layers::GroupChildren;
+use crate::display_list::window_server_placement::backdrop_holds_what_is_drawn_outside_every_layer;
 use std::ops::Range;
 
 mod output;
@@ -423,6 +424,15 @@ impl ScenePlacement<'_, '_> {
                     result.needs_backdrop_in_tiles = !can_composite;
                     if can_composite && !mirrored {
                         result.group = Some(WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame);
+                    } else if can_composite
+                        && result.group.is_none()
+                        && read != Reach::Nothing
+                        && reader.effect_with_backdrop_filter.is_some()
+                        && backdrop_holds_what_is_drawn_outside_every_layer(p.tree, *effect)
+                    {
+                        // A tile that held a filter of the page would be rastered with the page around it, as far as
+                        // the filter reads, each time it is rastered.
+                        result.group = Some(WhyEffectIsComposited::ItFiltersThePageBelowIt);
                     }
                 }
             }

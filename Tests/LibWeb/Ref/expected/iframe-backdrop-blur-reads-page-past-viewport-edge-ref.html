@@ -6,14 +6,19 @@
     <style>
         html { scrollbar-width: none; }
         body { margin: 0; height: 1000px; background: white; }
-        .below-viewport { position: absolute; left: 0; top: 200px; width: 300px; height: 300px; background: black; }
+        .translucent-group { position: absolute; left: 0; top: 0; width: 300px; height: 500px; opacity: 0.99; }
+        .above-viewport-edge { position: absolute; left: 0; top: 0; width: 300px; height: 200px; background: white; }
+        .below-viewport-edge { position: absolute; left: 0; top: 200px; width: 300px; height: 300px; background: black; }
         .clip { position: absolute; left: 50px; top: 50px; width: 200px; height: 300px; overflow: hidden; }
         .blurred { position: absolute; left: -100px; top: -100px; width: 400px; height: 500px; background: white; filter: blur(20px); }
         .black-half { position: absolute; left: 0; top: 250px; width: 400px; height: 250px; background: black; }
     </style>
-    <div class='below-viewport'></div>
-    <div class='clip'>
-        <div class='blurred'>
-            <div class='black-half'></div>
+    <div class='translucent-group'>
+        <div class='above-viewport-edge'></div>
+        <div class='below-viewport-edge'></div>
+        <div class='clip'>
+            <div class='blurred'>
+                <div class='black-half'></div>
+            </div>
         </div>
     </div>"></iframe>

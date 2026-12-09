@@ -93,6 +93,7 @@ impl std::fmt::Display for WhyMediaHasNoLayer {
 pub enum WhyEffectIsComposited {
     ItReadsWhatItsOwnLayerDoesNotHold,
     ItsBackdropFilterReadsPastTheEdgeOfTheFrame,
+    ItFiltersThePageBelowIt,
     ItHoldsAnEffectTheCompositorComposites,
     ItHoldsMedia(LiveContent),
     TheCompositorAnimatesIt,
@@ -107,6 +108,7 @@ impl std::fmt::Display for WhyEffectIsComposited {
             WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame => {
                 "its backdrop filter reads past the edge of the frame"
             }
+            WhyEffectIsComposited::ItFiltersThePageBelowIt => "it filters the page below it",
             WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites => {
                 "it holds an effect the compositor composites"
             }

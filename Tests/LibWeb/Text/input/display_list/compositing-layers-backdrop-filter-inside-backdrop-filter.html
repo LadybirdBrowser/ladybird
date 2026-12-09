@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #card { position: absolute; left: 20px; top: 20px; width: 300px; height: 200px; background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px); }
+    #chip { position: absolute; left: 40px; top: 40px; width: 100px; height: 30px; background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px); }
+</style>
+<div id="card"><div id="chip"></div></div>
+<script>
+    test(() => {
+        println(internals.dumpDisplayList());
+    });
+</script>

@@ -665,16 +665,19 @@ mod tests {
         Page::of(tree, &list)
     }
 
-    // A backdrop filter over the document alone, which reads only its own layer, and one over an earlier canvas, which
+    // A backdrop filter inside a translucent group, which reads only its own layer there, and one over the page, which
     // the compositor composites.
     fn page_with_frosted_glass() -> Page {
         let (mut tree, _, contexts) = tree_with_document_scroller(&[]);
         let document = contexts[0];
-        let over_document = frosted_glass(&mut tree, document, IntRect::new(400, 100, 200, 100));
+        let translucent_group =
+            tree.append_effect_node_under(document, effects(0.5, CompositingAndBlendingOperator::Normal));
+        let inside_group = frosted_glass(&mut tree, translucent_group, IntRect::new(400, 100, 200, 100));
         let over_canvas = frosted_glass(&mut tree, document, IntRect::new(100, 100, 200, 100));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
-            .with(fill(IntRect::new(400, 100, 200, 100), GREEN), over_document)
+            .with(fill(IntRect::new(380, 80, 240, 140), GREEN), translucent_group)
+            .with(fill(IntRect::new(400, 100, 200, 100), GREEN), inside_group)
             .with(canvas(IntRect::new(100, 100, 200, 100), 1), document)
             .with(fill(IntRect::new(100, 100, 200, 100), GREEN), over_canvas)
             .with(fill(IntRect::new(0, 500, 800, 50), GREEN), document);
@@ -1024,8 +1027,8 @@ mod tests {
         assert_eq!(
             lines_of(page_with_frosted_glass()),
             [
-                "composited e2 space=document reads=[85,85 230x130]: it reads what its own layer does not hold",
-                "e1 is not composited: it reads only its own layer",
+                "composited e3 space=document reads=[85,85 230x130]: it filters the page below it",
+                "e2 is not composited: it reads only its own layer",
             ]
         );
         assert!(lines_of(page_under_translucent_root()).is_empty());
