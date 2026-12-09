@@ -122,6 +122,96 @@ observed as live again. Code that depends on weak wrapper caches relies on that
 ordering: wrapper finalization removes the cache entry, then weak references can
 clear.
 
+## Values of a wrapper world
+
+Script of one world must never get a JS object of another world. Objects that
+keep script values beyond a call, such as `CustomEvent.detail` or
+`Animation.ready`, are the place where that can go wrong: the value comes from
+one world and a getter may return it to another. The Rust bindings make the
+compiler check this with the types of
+`Libraries/LibWeb/Bindings/Rust/src/bindings/world.rs`:
+
+- `BrandedCallContext<'w>` is the context of one call. `'w` is its brand: a
+  lifetime that names no data and that no other call shares.
+  `CallContext::with_brand()` creates one for a closure that must accept any
+  lifetime, so each call gets a fresh brand. It derefs to `CallContext`, so code
+  that does not know the brand yet takes it as it is.
+- `Value<'w>` is a script value of the world of that call, and `Promise<'w>` a
+  Promise object of it. Both are `Copy` and as large as the raw value they wrap.
+  They cannot outlive the call or pass to another call, as no other code can name
+  `'w`.
+- `StoredValue` and `StoredPromise` keep a value or a promise in an object.
+  `StoredValue::store()` takes a `Value<'_>` of any call, and `From` takes a raw
+  value. The only way back is `load(cx)`, which converts the value for the world
+  of the call: the value itself for a primitive or an object of that world, the
+  wrapper of the same platform object in that world, a structured clone, or the
+  promise of the call's realm that mirrors the stored promise. An object that
+  cannot be cloned loads as null in another world, as a function stored as
+  `CustomEvent.detail` does: an object may not stay an object.
+
+The generated bindings declare the members of an interface that take or return
+`any`, `object` or a promise type with these types: the getter of a stored value
+is `fn detail<'w>(&self, cx: &mut BrandedCallContext<'w>) ->
+WebIdlResult<world::Value<'w>>`. Returning the stored value without `load()`
+does not compile, and neither does returning a value that another call gave.
+Dictionaries hold their `any` and `object` members as `StoredValue`. Only the
+generated bindings brand the arguments of a call, through
+`BrandedCallContext::argument_unchecked()`. `raw()` leaves the brand, for code
+that does not take branded values yet.
+
+Two lists track the code that does not use the brand yet. Both only shrink:
+
+- `Meta/Generators/libweb_bindings/raw_script_value_definitions.txt` names the
+  interfaces and dictionaries whose bindings still pass raw values. A definition
+  that is not on it gets branded bindings. The generator fails when a definition
+  on the list no longer takes, returns or holds a script value.
+- `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that may
+  still keep raw values in their structs and enums.
+  `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
+  does, when a file on the list no longer names a raw value type, and when a file
+  outside `world.rs` uses the conversions of `world_value.rs` or brands a raw
+  value.
+
+To convert an interface: remove it and its dictionaries from the first list, and
+its files from the second. Then let the compiler list the members whose
+signatures must take a `BrandedCallContext<'w>` and `Value<'w>` or
+`Promise<'w>`, and the fields that must become `StoredValue` or `StoredPromise`.
+Code outside the converted files keeps passing raw values: `.into()` stores one,
+and `.raw()` reads one back where the implementation settles a promise or
+serializes a value.
+
+Some member shapes need support in the generator first. The generator then
+stops before any Rust error, with a message such as `Permissions.query() takes
+a value of the type object, which the Rust bindings do not brand yet` or `...
+has the type sequence<any>, which holds script values of a wrapper world that
+the Rust bindings do not brand yet`.
+
+`load()` may run script, as a structured clone runs getters. Hold no borrow of
+a cell across it. Keep a stored value of its own in a `Cell`, whose `get()`
+copies it out; where it shares a `GcRefCell` with other state, copy it out and
+end the borrow before the load. The lint rejects a `GcRefCell<StoredValue>`, a
+load after a borrow in the same statement, and a load while a guard that a
+`let` binds is alive. It reads text only, so it misses a borrow that the
+scrutinee of a `match` or an `if let` holds across a load in an arm.
+
+### How to read these errors
+
+The brand shows up in compiler errors as a lifetime, usually `'w`. Three errors
+mean that a value would cross from one call to another:
+
+- `expected Value<'_>, found StoredValue` (E0308): a member returns a stored
+  value without `load(cx)`.
+- `lifetime may not live long enough ... returning this value requires that 'w
+  must outlive 'static`, with a note that `world::Value<'w>` is invariant: a
+  member returns a value that it did not get or load in this call.
+- `borrowed data escapes outside of method ... cx escapes the method body here`
+  (E0521): code keeps a value of the call in a place that outlives it. The error
+  names `cx` because the value carries the brand of `cx`, not because `cx`
+  itself is kept.
+
+In each case, keep the value as a `StoredValue` or a `StoredPromise`, and
+`load()` it with the context of the call that returns it.
+
 ## Window and Location cross-origin descriptors
 
 Cross-origin property descriptor maps live on the per-world wrapper, not on the
