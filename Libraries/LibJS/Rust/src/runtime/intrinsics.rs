@@ -844,7 +844,7 @@ pub(crate) fn parse_builtin_file<'vm>(
     script_text: &'static str,
 ) -> MarkedVec<'vm, Gc<SharedFunctionInstanceData>> {
     // Every realm on this thread declares the same builtin files, so each is parsed once and its parse shared.
-    type BuiltinFile = (Rc<SourceCode>, crate::compile::ParsedBuiltinFile);
+    type BuiltinFile = (Rc<SourceCode>, Vec<crate::compile::SharedFunctionDescription>);
     thread_local! {
         static PARSED_BUILTIN_FILES: RefCell<HashMap<(usize, usize), Rc<BuiltinFile>>> =
             RefCell::new(HashMap::new());
@@ -863,11 +863,11 @@ pub(crate) fn parse_builtin_file<'vm>(
             })
             .clone()
     });
-    let (code, parsed) = &*parsed_file;
+    let (code, descriptions) = &*parsed_file;
 
     let shared_data_list = MarkedVec::new(vm);
-    for description in crate::compile::describe_builtin_file_functions(parsed) {
-        shared_data_list.push(SharedFunctionInstanceData::create(vm, &description, true, Some(code)));
+    for description in descriptions {
+        shared_data_list.push(SharedFunctionInstanceData::create(vm, description, true, Some(code)));
     }
     shared_data_list
 }
