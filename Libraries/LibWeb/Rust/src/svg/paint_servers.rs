@@ -9,6 +9,7 @@
 //! https://svgwg.org/svg2-draft/pservers.html
 
 use core::ffi::c_void;
+use std::collections::HashSet;
 
 use libgfx_rust::{AffineTransform, Color, InterpolationColorSpace, multiply_affine};
 
@@ -126,8 +127,9 @@ fn referenced_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> Opt
 // FIXME: This entire function is an ad-hoc hack!
 fn gradient_chain(main_thread: &mut MainThread<'_>, gradient: NodeRef) -> Vec<NodeRef> {
     let mut chain = vec![gradient];
+    let mut seen = HashSet::from([gradient]);
     while let Some(linked) = referenced_element(main_thread, *chain.last().expect("the chain holds the gradient")) {
-        if !is_gradient(linked.class_id()) || chain.contains(&linked) {
+        if !is_gradient(linked.class_id()) || !seen.insert(linked) {
             break;
         }
         chain.push(linked);
@@ -325,6 +327,7 @@ pub unsafe extern "C" fn rust_svg_gradient_push_paint_server(gradient: &NodeCell
 // FIXME: This can only resolve same-document references. The spec allows cross-document references.
 fn pattern_chain(main_thread: &mut MainThread<'_>, pattern: NodeRef) -> Vec<NodeRef> {
     let mut chain = vec![pattern];
+    let mut seen = HashSet::from([pattern]);
     loop {
         let last = *chain.last().expect("the chain holds the pattern");
         let Some(id) = referenced_id(main_thread, last) else {
@@ -333,7 +336,7 @@ fn pattern_chain(main_thread: &mut MainThread<'_>, pattern: NodeRef) -> Vec<Node
         let Some(linked) = get_an_element_by_id(last.document(), ak::Utf16StringUnits::Utf16(&id)) else {
             break;
         };
-        if linked.class_id() != NodeClassId::SVGPatternElement || chain.contains(&linked) {
+        if linked.class_id() != NodeClassId::SVGPatternElement || !seen.insert(linked) {
             break;
         }
         chain.push(linked);
@@ -377,7 +380,19 @@ pub(crate) fn write_pattern_facts(
     if element.class_id() != NodeClassId::SVGPatternElement {
         return;
     }
-    let chain = pattern_chain(main_thread, element);
+    // OPTIMIZATION: A pattern that gives all four attributes itself inherits none of them, so it needs no chain.
+    let gives_all_itself = element.read(main_thread).as_element().is_some_and(|pattern| {
+        ["patternUnits", "patternContentUnits"].iter().all(|name| {
+            attribute_in_no_namespace(pattern, name).is_some_and(|value| parse_svg_units(value.units()).is_some())
+        }) && ["width", "height"]
+            .iter()
+            .all(|name| number_percentage_attribute(pattern, name).is_some())
+    });
+    let chain = if gives_all_itself {
+        vec![element]
+    } else {
+        pattern_chain(main_thread, element)
+    };
     facts.content_units = pattern_content_units(main_thread, &chain);
     facts.pattern_units = pattern_units(main_thread, &chain);
     // https://svgwg.org/svg2-draft/pservers.html#PatternElementWidthAttribute
