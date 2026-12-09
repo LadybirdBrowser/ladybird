@@ -27,6 +27,16 @@ test("for-of and destructuring step through packed and holey arrays", () => {
     expect(jit.exitCount(collect)).toBe(0);
 });
 
+test("destructuring stays done when a default initializer grows the array", () => {
+    function unpack() {
+        const array = [];
+        const [first = array.push(1, 2), , third] = array;
+        return [first, third];
+    }
+    compileIteration(unpack);
+    expect(unpack()).toEqual([2, undefined]);
+});
+
 test("holes read the prototype chain", () => {
     compileIteration(collect, [1, 2, 3]);
     Array.prototype[1] = "from prototype";

@@ -1866,11 +1866,14 @@ impl Generator<'_> {
         self.set_handler(element_handler);
 
         let mut row = first_row;
-        for item in items.iter() {
+        for (index, item) in items.iter().enumerate() {
             let first_temporary = self.next_temporary();
             let is_rest = tree.node_tag(item) == tag::REST;
-            // NB: Stepping an iterator that earlier elements ran out does nothing, and unpacks undefined.
             if tree.node_tag(item) == tag::HOLE {
+                let after_step = self.new_label();
+                if index != 0 {
+                    self.jump_if(done, after_step);
+                }
                 self.set_handler(outer_handler);
                 self.put(op::IteratorStep {
                     iterator_object: object,
@@ -1878,6 +1881,7 @@ impl Generator<'_> {
                     iterator_done: done,
                 });
                 self.set_handler(element_handler);
+                self.bind_label(after_step);
                 row = item.index() + 1;
                 continue;
             }
@@ -1897,6 +1901,7 @@ impl Generator<'_> {
                 break;
             }
             self.set_handler(outer_handler);
+            // OPTIMIZATION: IteratorNextUnpack checks [[Done]] and produces undefined for an exhausted iterator.
             self.put(op::IteratorNextUnpack {
                 dst_value: element_value,
                 iterator_object: object,
