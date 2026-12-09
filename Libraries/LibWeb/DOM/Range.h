@@ -74,17 +74,15 @@ public:
 
     void update_owner_document(Badge<Document>) { update_owner_document(); }
 
-    GC::Ref<Geometry::DOMRectList> get_client_rects();
-    GC::Ref<Geometry::DOMRect> get_bounding_client_rect();
-
     // The rectangles of getClientRects() and getBoundingClientRect().
-    Vector<Gfx::DoubleRect> client_rects();
-    Gfx::DoubleRect bounding_client_rect();
 
     bool contains_node(GC::Ref<Node>) const;
 
     // NB: Only the hooks of Selection/Selection.cpp call this.
     void set_associated_selection(GC::Ptr<Selection::Selection>);
+
+    // NB: For WebContent, which cannot call into Rust directly.
+    Gfx::DoubleRect bounding_client_rect();
 
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(TrustedTypes::TrustedHTMLOrString const&);
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(StringView fragment, HTML::ParserScriptingMode = HTML::ParserScriptingMode::Fragment);

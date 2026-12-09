@@ -151,74 +151,114 @@ pub unsafe extern "C" fn layout_script_text_range_rects(
 ) {
     let viewport_mapping = viewport_mapping.resolve();
     read_rows(host, |arena| {
-        let paintable_rows = arena;
-        let viewport_mapping = viewport_mapping.mapping();
-
-        // A collapsed range has the rect of the caret it is in text, with no width.
-        if selection_state == crate::painting::paintable_data::SELECTION_STATE_START_AND_END
-            && range_start_offset == range_end_offset
-        {
-            let cursor = InlineCursor::new(arena);
-            if let Some(position) = cursor.line_of(primary, range_start_offset, true)
-                && let Some(index) = position.fragment
-            {
-                let root = position.line.root;
-                let side = arena.committed_side_data(root);
-                let fragment = &side.fragments()[index as usize];
-                let mut rect = cursor
-                    .caret_rect_in_fragment(root, fragment, range_start_offset, true)
-                    .rect;
-                if crate::painting::text_fragment::is_horizontal(fragment) {
-                    rect.width = CssPixels::default();
-                } else {
-                    rect.height = CssPixels::default();
-                }
-                let rect = viewport_mapping.line_content_rect_to_viewport(
-                    arena,
-                    root,
-                    fragment.layout_node,
-                    rect,
-                    ViewportSpace::LayoutViewport,
-                );
-                // SAFETY: The consumer copies the plain-data rect synchronously.
-                unsafe { push_rect(context, rect.into()) };
-            }
-            return;
-        }
-
-        let fragments = arena.text_fragments(primary);
-        let node_slots = fragments.as_slice();
-        crate::painting::text_fragment::for_each_fragment_of_nodes(paintable_rows, node_slots, |block, _, fragment| {
-            let fragment_dom_start = fragment.dom_start_offset_in_node;
-            let fragment_dom_end = fragment.dom_end_offset_in_node;
-            if fragment_dom_end <= filter_dom_start || fragment_dom_start >= filter_dom_end {
-                return true;
-            }
-
-            let rect = crate::painting::text_fragment::range_rect(
-                paintable_rows,
-                fragment,
+        text_range_rects(
+            arena,
+            primary,
+            TextRange {
                 selection_state,
                 range_start_offset,
                 range_end_offset,
-            );
-
-            let rect_in_viewport_space = if arena.slot_is_live(block) {
-                viewport_mapping.line_content_rect_to_viewport(
-                    paintable_rows,
-                    block,
-                    fragment.layout_node,
-                    rect,
-                    ViewportSpace::LayoutViewport,
-                )
-            } else {
-                rect
-            };
-
+                filter_dom_start,
+                filter_dom_end,
+            },
+            &viewport_mapping.mapping(),
             // SAFETY: The consumer copies the plain-data rect synchronously.
-            unsafe { push_rect(context, rect_in_viewport_space.into()) };
-            true
-        });
+            |rect| unsafe { push_rect(context, rect.into()) },
+        );
+    });
+}
+
+/// The part of a text node that a range selects, see [`text_range_rects`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TextRange {
+    /// How the range selects the node, a selection state.
+    pub(crate) selection_state: u8,
+    pub(crate) range_start_offset: usize,
+    pub(crate) range_end_offset: usize,
+    /// The DOM offsets in the node outside which a fragment of it is left out.
+    pub(crate) filter_dom_start: usize,
+    pub(crate) filter_dom_end: usize,
+}
+
+/// Hands `push_rect` the rects of the part of the text node `primary` that `range` selects, in the coordinates of the
+/// viewport that `viewport_mapping` maps to.
+pub(crate) fn text_range_rects(
+    arena: &PaintSource<'_>,
+    primary: NodeSlotId,
+    range: TextRange,
+    viewport_mapping: &crate::painting::viewport_mapping::ViewportMapping<'_>,
+    mut push_rect: impl FnMut(CssPixelRect),
+) {
+    let TextRange {
+        selection_state,
+        range_start_offset,
+        range_end_offset,
+        filter_dom_start,
+        filter_dom_end,
+    } = range;
+    let paintable_rows = arena;
+
+    // A collapsed range has the rect of the caret it is in text, with no width.
+    if selection_state == crate::painting::paintable_data::SELECTION_STATE_START_AND_END
+        && range_start_offset == range_end_offset
+    {
+        let cursor = InlineCursor::new(arena);
+        if let Some(position) = cursor.line_of(primary, range_start_offset, true)
+            && let Some(index) = position.fragment
+        {
+            let root = position.line.root;
+            let side = arena.committed_side_data(root);
+            let fragment = &side.fragments()[index as usize];
+            let mut rect = cursor
+                .caret_rect_in_fragment(root, fragment, range_start_offset, true)
+                .rect;
+            if crate::painting::text_fragment::is_horizontal(fragment) {
+                rect.width = CssPixels::default();
+            } else {
+                rect.height = CssPixels::default();
+            }
+            push_rect(viewport_mapping.line_content_rect_to_viewport(
+                arena,
+                root,
+                fragment.layout_node,
+                rect,
+                ViewportSpace::LayoutViewport,
+            ));
+        }
+        return;
+    }
+
+    let fragments = arena.text_fragments(primary);
+    let node_slots = fragments.as_slice();
+    crate::painting::text_fragment::for_each_fragment_of_nodes(paintable_rows, node_slots, |block, _, fragment| {
+        let fragment_dom_start = fragment.dom_start_offset_in_node;
+        let fragment_dom_end = fragment.dom_end_offset_in_node;
+        if fragment_dom_end <= filter_dom_start || fragment_dom_start >= filter_dom_end {
+            return true;
+        }
+
+        let rect = crate::painting::text_fragment::range_rect(
+            paintable_rows,
+            fragment,
+            selection_state,
+            range_start_offset,
+            range_end_offset,
+        );
+
+        let rect_in_viewport_space = if arena.slot_is_live(block) {
+            viewport_mapping.line_content_rect_to_viewport(
+                paintable_rows,
+                block,
+                fragment.layout_node,
+                rect,
+                ViewportSpace::LayoutViewport,
+            )
+        } else {
+            rect
+        };
+
+        push_rect(rect_in_viewport_space);
+        true
     });
 }
 

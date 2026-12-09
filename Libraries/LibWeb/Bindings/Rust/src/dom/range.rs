@@ -7,16 +7,20 @@
 //! The members of Range that are implemented in Rust, https://dom.spec.whatwg.org/#interface-range
 
 use ak::Utf16String;
+use libjs_rust::api::MarkedVec;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, BoundaryPointBesideNode, HookException, RangeCell, RangeContentsMethod, RangeException,
     SetBoundaryPoints,
 };
+use libweb_rust::dom::cssom_view::ClientRect;
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::dom_node::{DomNode, current_global_object_associated_document, hook_exception};
 use crate::bindings::dom_range::{DomRange, check_range_exception, range_outcome_exception};
-use crate::bindings::interface::ConstructedCppCell;
+use crate::bindings::interface::{ConstructedCppCell, Ref, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::geometry::dom_rect::DOMRect;
+use crate::geometry::dom_rect_list::DOMRectList;
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
 #[inline(always)]
@@ -270,4 +274,31 @@ pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<ConstructedCppCell
     Ok(ConstructedCppCell(
         core::ptr::NonNull::new(range.cast()).expect("LibWeb creates the range"),
     ))
+}
+
+/// A DOMRect with the coordinates of `rect`, created in the realm of the call.
+fn dom_rect(cx: &CallContext, rect: ClientRect) -> Ref<DOMRect> {
+    allocate(cx.vm(), |_| DOMRect::new(rect.x, rect.y, rect.width, rect.height))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
+pub(crate) fn get_client_rects(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRectList>> {
+    // SAFETY: The range is live, and the bindings run on the main thread.
+    let rects = unsafe { libweb_rust::dom::cssom_view::range_get_client_rects(this.cell()) };
+    // NB: Creating a rectangle can collect, so the rectangles created before it are kept in a MarkedVec until the list
+    //     holds them.
+    let created = MarkedVec::with_capacity(cx.vm(), rects.len());
+    for rect in rects {
+        created.push(dom_rect(cx, rect));
+    }
+    Ok(allocate(cx.vm(), |defer_gc| {
+        DOMRectList::new(defer_gc, &created.values())
+    }))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
+pub(crate) fn get_bounding_client_rect(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    // SAFETY: The range is live, and the bindings run on the main thread.
+    let rect = unsafe { libweb_rust::dom::cssom_view::range_get_bounding_client_rect(this.cell()) };
+    Ok(dom_rect(cx, rect))
 }
