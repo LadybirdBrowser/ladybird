@@ -1,0 +1,4 @@
+The reload loaded the URL of the entry it was called on: true
+Its navigation type: reload
+Requests for the first entry's URL: 2
+Requests for the pushed URL: 0

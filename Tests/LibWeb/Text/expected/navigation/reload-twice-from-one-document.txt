@@ -1,0 +1,2 @@
+The reloaded document's navigation type: reload
+Requests for the page: 2

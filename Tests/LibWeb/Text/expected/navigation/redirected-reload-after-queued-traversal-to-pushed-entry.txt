@@ -1,0 +1,3 @@
+The reload loaded the document its fetch was redirected to: true
+Its navigation type: reload
+Requests for the pushed URL: 0
