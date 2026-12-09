@@ -17,7 +17,7 @@ use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::StoredValue;
 
 /// What the implementation of an interface with a maplike declaration, whose keys are strings, implements.
 pub(crate) trait Maplike: Interface {
@@ -32,7 +32,7 @@ pub(crate) trait Maplike: Interface {
     fn map_entries(&self, cx: &CallContext) -> Gc<Map>;
 
     /// The value of the entry of the key, converted to a JS value, if there is one. The bindings hand script of another
-    /// world than that of the value what value_for_world_of_call() gives for it.
+    /// world than that of the value what StoredValue::load() gives for it.
     fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
         let key = key.clone().to_js(cx).expect("a string converts to a JS value");
         self.map_entries(cx).map_get(key)
@@ -157,7 +157,7 @@ pub(crate) fn map_for_each<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 2. Let jsValue be value converted to a JavaScript value.
         // NB: The keys are strings.
         let entry = iterator.current();
-        let value = value_for_world_of_call(&cx, entry.value);
+        let value = cx.with_brand(|cx| StoredValue::from(entry.value).load(cx).raw());
 
         // 3. Perform ? Call(callbackFn, thisArg, « jsValue, jsKey, O »).
         call(vm, callback, this_arg, &[value, entry.key, Value::from_object(wrapper)])?;
@@ -188,9 +188,9 @@ pub(crate) fn map_get<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 
     // 7. If map[key] exists, then return map[key], converted to a JavaScript value.
     // 8. Return undefined.
-    Ok(implementation
-        .map_value(&cx, &key)
-        .map_or(Value::UNDEFINED, |value| value_for_world_of_call(&cx, value)))
+    Ok(implementation.map_value(&cx, &key).map_or(Value::UNDEFINED, |value| {
+        cx.with_brand(|cx| StoredValue::from(value).load(cx).raw())
+    }))
 }
 
 // https://webidl.spec.whatwg.org/#js-map-has

@@ -34,7 +34,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::setlike::context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
-use crate::bindings::world_value::promise_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -195,7 +195,7 @@ pub(crate) struct FontFaceSet {
     font_faces: GcRefCell<Vec<CppFontFaceState>>,
     set_entries: WorldEntries<Set>,
 
-    ready_promise: Cell<Option<WebIdlPromise>>,      // [[ReadyPromise]]
+    ready_promise: Cell<Option<StoredPromise>>,      // [[ReadyPromise]]
     loading_fonts: GcRefCell<Vec<CppFontFaceState>>, // [[LoadingFonts]]
     loaded_fonts: GcRefCell<Vec<CppFontFaceState>>,  // [[LoadedFonts]]
     failed_fonts: GcRefCell<Vec<CppFontFaceState>>,  // [[FailedFonts]]
@@ -242,11 +242,9 @@ impl FontFaceSet {
         });
         object.this.set(Some(object));
         object.event_target.set_owner(object);
-        object
-            .ready_promise
-            .set(Some(with_temporary_execution_context(realm, || {
-                create_promise(vm, realm)
-            })));
+        object.ready_promise.set(Some(
+            with_temporary_execution_context(realm, || create_promise(vm, realm)).into(),
+        ));
         object
     }
 
@@ -258,7 +256,7 @@ impl FontFaceSet {
         cell_into_abi(self.this())
     }
 
-    fn ready_promise(&self) -> WebIdlPromise {
+    fn ready_promise(&self) -> StoredPromise {
         self.ready_promise.get().expect("a FontFaceSet has a [[ReadyPromise]]")
     }
 
@@ -599,12 +597,12 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-load
-    pub(crate) fn load(
+    pub(crate) fn load<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         font: Utf16String,
         text: Utf16String,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
         // NB: The promise and the list of font faces are of the realm of the call, which is that of the world of the
         //     caller.
@@ -621,7 +619,7 @@ impl FontFaceSet {
             Ok(font_face_list) => font_face_list,
             Err(exception) => {
                 reject_promise_with_exception(vm, promise, exception);
-                return Ok(promise);
+                return Ok(StoredPromise::from(promise).load(cx));
             }
         };
 
@@ -658,7 +656,7 @@ impl FontFaceSet {
         }
 
         // 2. Return promise. Complete the rest of these steps asynchronously.
-        Ok(promise)
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-check
@@ -677,7 +675,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#font-face-set-ready
-    pub(crate) fn ready(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn ready<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         // Pending style or layout changes can start a deferred font load. Flush them before returning an already
         // fulfilled promise so switching the FontFaceSet to loading can replace it with a new pending promise.
         if self.ready_promise_is_resolved.get() {
@@ -685,7 +683,7 @@ impl FontFaceSet {
             unsafe { web_css_font_face_set_update_layout(self.as_abi(), false) };
         }
 
-        Ok(promise_for_world_of_call(cx, self.ready_promise()))
+        Ok(self.ready_promise().load(cx))
     }
 
     pub(crate) fn status(&self, _: &mut CallContext) -> WebIdlResult<FontFaceSetLoadStatus> {
@@ -751,9 +749,9 @@ impl FontFaceSet {
         //         we check whether the promise was resolved instead.
         if self.ready_promise_is_resolved.replace(false) {
             let realm = self.realm;
-            self.ready_promise.set(Some(with_temporary_execution_context(realm, || {
-                create_promise(vm, realm)
-            })));
+            self.ready_promise.set(Some(
+                with_temporary_execution_context(realm, || create_promise(vm, realm)).into(),
+            ));
         }
 
         // 4. Queue a task to fire a font load event named loading at font face set.
@@ -790,7 +788,7 @@ impl FontFaceSet {
         with_temporary_execution_context_and_callbacks(realm, || {
             let cx = CallContext::new(vm, realm);
             let value = self.this().to_js(&cx).expect("wrapping a FontFaceSet can't throw");
-            resolve_promise(vm, self.ready_promise(), value);
+            resolve_promise(vm, self.ready_promise().raw(), value);
         });
 
         // AD-HOC: A set that never switched to loading only fulfills its ready promise. Firing loadingdone for it would

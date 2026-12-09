@@ -134,7 +134,7 @@ impl ReadableStreamDefaultReader {
         //        1. Resolve promise with «[ "value" → undefined, "done" → true ]».
         //    error steps, given e
         //        1. Reject promise with e.
-        let read_request = ReadRequest::DefaultReaderRead(promise);
+        let read_request = ReadRequest::DefaultReaderRead(promise.into());
 
         // 4. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
         this.generic.run_read_steps_in_reader_realm(cx.vm(), || {

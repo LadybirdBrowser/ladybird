@@ -31,7 +31,7 @@ use crate::bindings::promise::{
     WebIdlPromise, create_promise, deferred_invoke, promise_from_abi, promise_realm, reject_promise_with_exception,
     resolve_promise,
 };
-use crate::bindings::world_value::promise_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
 use crate::credential_management::credentials_container::CredentialsContainer;
@@ -115,7 +115,7 @@ fn window_of(navigator: &CppInterface) -> CppWindow {
 #[derive(Clone, Trace)]
 struct RequestMediaKeySystemAccessCaptures {
     realm: Gc<Realm>,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     key_system: Utf16String,
     #[gc(untraced)]
     supported_configurations: Vec<MediaKeySystemConfiguration>,
@@ -177,7 +177,7 @@ pub(crate) fn request_media_key_system_access(
     // 7. Run the following steps in parallel:
     let captures = RequestMediaKeySystemAccessCaptures {
         realm: promise_realm(promise),
-        promise,
+        promise: promise.into(),
         key_system,
         supported_configurations,
         origin,
@@ -190,6 +190,7 @@ pub(crate) fn request_media_key_system_access(
             supported_configurations,
             origin,
         } = captures;
+        let promise = promise.raw();
         with_temporary_execution_context_and_callbacks(realm, || {
             // 1. If keySystem is not one of the Key Systems supported by the user agent, reject promise with a NotSupportedError. String comparison is case-sensitive.
             if !is_supported_key_system(&key_system) {
@@ -403,7 +404,10 @@ pub(crate) fn credentials(this: &CppInterface, _: &mut CallContext) -> WebIdlRes
 }
 
 /// https://w3c.github.io/battery/#the-getbattery-method
-pub(crate) fn get_battery(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+pub(crate) fn get_battery<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
     let battery_promise = navigator_object(this, NavigatorObject::BatteryPromise);
 
     // 1. If this.[[BatteryPromise]] is null, then set it to a new promise in this's relevant realm.
@@ -427,13 +431,13 @@ pub(crate) fn get_battery(this: &CppInterface, cx: &mut CallContext) -> WebIdlRe
         );
 
         // 4. Return this.[[BatteryPromise]].
-        return Ok(promise_for_world_of_call(cx, promise));
+        return Ok(StoredPromise::from(promise).load(cx));
     }
 
     // 4. Return this.[[BatteryPromise]].
     // SAFETY: LibWeb returns a live promise.
     let promise = unsafe { promise_from_abi(battery_promise) };
-    Ok(promise_for_world_of_call(cx, promise))
+    Ok(StoredPromise::from(promise).load(cx))
 }
 
 /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension

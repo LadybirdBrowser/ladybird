@@ -466,7 +466,10 @@ impl AsyncIterable for ReadableStream {
         let promise = create_promise(cx.vm(), cx.realm());
 
         // 4. Let readRequest be a new read request with the following items:
-        let read_request = ReadRequest::AsyncIterator { reader, promise };
+        let read_request = ReadRequest::AsyncIterator {
+            reader,
+            promise: promise.into(),
+        };
 
         // 5. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
         readable_stream_default_reader_read(cx.vm(), reader, read_request);
