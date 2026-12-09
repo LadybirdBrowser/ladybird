@@ -19,5 +19,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L1] painted space=scroller@s2 in document composited within [20,60 200x100] radii=(12,12,12,12) of document
   [L2] vertical scroll bar #0 space=document region=[202,57 21x106]
   [L3] painted space=sticky@s3 in document inside e1
-  composited e1 space=sticky@s3 in document reads=[-51,-51 902x142]: it reads what its own layer does not hold, can be composited by the window server
+  composited e1 space=sticky@s3 in document reads=[-27,-27 854x94]: it reads what its own layer does not hold, can be composited by the window server
 
