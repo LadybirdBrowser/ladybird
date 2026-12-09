@@ -76,59 +76,6 @@ GC::Ptr<DOM::Range> active_range(DOM::Document const& document)
     return selection->range();
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#alignment-value
-JustifyAlignment alignment_value_of_node(GC::Ptr<DOM::Node> node)
-{
-    // 1. While node is neither null nor an Element, or it is an Element but its "display" property has resolved value
-    //    "inline" or "none", set node to its parent.
-    auto is_display_inline_or_none = [](GC::Ref<DOM::Node> node) {
-        auto display = resolved_display(node);
-        if (!display.has_value())
-            return false;
-        return (display.value().is_inline_outside() && display.value().is_flow_inside()) || display.value().is_none();
-    };
-    while ((node && !is<DOM::Element>(node.ptr())) || (is<DOM::Element>(node.ptr()) && is_display_inline_or_none(*node)))
-        node = node->parent();
-
-    // 2. If node is not an Element, return "left".
-    if (!is<DOM::Element>(node.ptr()))
-        return JustifyAlignment::Left;
-    GC::Ref<DOM::Element> element = static_cast<DOM::Element&>(*node);
-
-    // 3. If node's "text-align" property has resolved value "start", return "left" if the directionality of node is
-    //    "ltr", "right" if it is "rtl".
-    auto text_align_value = resolved_keyword(*node, CSS::PropertyID::TextAlign);
-    if (!text_align_value.has_value())
-        return JustifyAlignment::Left;
-    if (text_align_value.value() == CSS::Keyword::Start)
-        return element->directionality() == DOM::Element::Directionality::Ltr ? JustifyAlignment::Left : JustifyAlignment::Right;
-
-    // 4. If node's "text-align" property has resolved value "end", return "right" if the directionality of node is
-    //    "ltr", "left" if it is "rtl".
-    if (text_align_value.value() == CSS::Keyword::End)
-        return element->directionality() == DOM::Element::Directionality::Ltr ? JustifyAlignment::Right : JustifyAlignment::Left;
-
-    // 5. If node's "text-align" property has resolved value "center", "justify", "left", or "right", return that value.
-    // INTEROP: The align attribute maps to the internal "text-align" values that also align block-level descendants.
-    //          Browsers give these the alignment value of the matching regular "text-align" value.
-    switch (text_align_value.value()) {
-    case CSS::Keyword::Center:
-    case CSS::Keyword::WebkitCenter:
-        return JustifyAlignment::Center;
-    case CSS::Keyword::Justify:
-        return JustifyAlignment::Justify;
-    case CSS::Keyword::Left:
-    case CSS::Keyword::WebkitLeft:
-        return JustifyAlignment::Left;
-    case CSS::Keyword::Right:
-    case CSS::Keyword::WebkitRight:
-        return JustifyAlignment::Right;
-    default:
-        // 6. Return "left".
-        return JustifyAlignment::Left;
-    }
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#autolink
 void autolink(DOM::BoundaryPoint point)
 {
@@ -1161,7 +1108,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *start_block));
 
     // 40. Remove extraneous line breaks at the end of start block.
-    remove_extraneous_line_breaks_at_the_end_of_node(*start_block);
+    DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*start_block, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
 
     // 41. Restore states and values from overrides.
     restore_states_and_values(document, overrides);
@@ -1890,7 +1837,7 @@ bool is_simple_modifiable_element(GC::Ref<DOM::Node> node)
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
-void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
+void justify_the_selection(DOM::Document& document, DOM::RustFFI::JustifyAlignment alignment)
 {
     // 1. Block-extend the active range, and let new range be the result.
     GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
@@ -1947,7 +1894,7 @@ void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
         if ((node_list.is_empty() || !node_list.last()->is_ancestor_of(node))
             && node->is_editable()
             && DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::div.raw_identity())
-            && alignment_value_of_node(node) != alignment)
+            && DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) != alignment)
             node_list.append(node);
         return IterationDecision::Continue;
     });
@@ -1975,13 +1922,13 @@ void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
         //    "text-align" to alignment and return the result.
         auto alignment_keyword = utf16_fly_string_from_keyword([&alignment] {
             switch (alignment) {
-            case JustifyAlignment::Center:
+            case DOM::RustFFI::JustifyAlignment::Center:
                 return CSS::Keyword::Center;
-            case JustifyAlignment::Justify:
+            case DOM::RustFFI::JustifyAlignment::Justify:
                 return CSS::Keyword::Justify;
-            case JustifyAlignment::Left:
+            case DOM::RustFFI::JustifyAlignment::Left:
                 return CSS::Keyword::Left;
-            case JustifyAlignment::Right:
+            case DOM::RustFFI::JustifyAlignment::Right:
                 return CSS::Keyword::Right;
             }
             VERIFY_NOT_REACHED();
@@ -2560,62 +2507,6 @@ GC::RootVector<RecordedNodeValue> record_the_values_of_nodes(Vector<GC::Ref<DOM:
     return values;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-at-the-end-of
-void remove_extraneous_line_breaks_at_the_end_of_node(GC::Ref<DOM::Node> node)
-{
-    // 1. Let ref be node.
-    GC::Ptr<DOM::Node> ref = node;
-
-    // 2. While ref has children, set ref to its lastChild.
-    while (ref->child_count() > 0)
-        ref = ref->last_child();
-
-    // 3. While ref is invisible but not an extraneous line break, and ref does not equal node, set
-    //    ref to the node before it in tree order.
-    while (DOM::RustFFI::rust_editing_is_invisible_node(&*ref)
-        && !DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)
-        && ref != node) {
-        ref = ref->previous_in_pre_order();
-    }
-
-    // 4. If ref is an editable extraneous line break:
-    if (ref->is_editable() && DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)) {
-        // 1. While ref's parent is editable and invisible, set ref to its parent.
-        while (ref->parent()->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*ref->parent()))
-            ref = ref->parent();
-
-        // 2. Remove ref from its parent.
-        remove_node(*ref);
-    }
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-before
-void remove_extraneous_line_breaks_before_node(GC::Ref<DOM::Node> node)
-{
-    // 1. Let ref be the previousSibling of node.
-    GC::Ptr<DOM::Node> ref = node->previous_sibling();
-
-    // 2. If ref is null, abort these steps.
-    if (!ref)
-        return;
-
-    // 3. While ref has children, set ref to its lastChild.
-    while (ref->child_count() > 0)
-        ref = ref->last_child();
-
-    // 4. While ref is invisible but not an extraneous line break, and ref does not equal node's
-    //    parent, set ref to the node before it in tree order.
-    while (DOM::RustFFI::rust_editing_is_invisible_node(&*ref)
-        && !DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)
-        && ref.ptr() != node->parent()) {
-        ref = ref->previous_in_pre_order();
-    }
-
-    // 5. If ref is an editable extraneous line break, remove it from its parent.
-    if (ref->is_editable() && DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref))
-        remove_node(*ref);
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#preserving-its-descendants
 void remove_node_preserving_its_descendants(GC::Ref<DOM::Node> node)
 {
@@ -3177,7 +3068,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     GC::Ref<DOM::Node> first_child = *original_parent->first_child();
     auto first_child_in_nodes_list = node_list.contains_slow(first_child);
     if (first_child_in_nodes_list)
-        remove_extraneous_line_breaks_before_node(original_parent);
+        DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*original_parent, DOM::RustFFI::ExtraneousLineBreaks::Before);
 
     // 4. If the first child of original parent is in node list, and original parent follows a line break, set follows
     //    line break to true. Otherwise, set follows line break to false.
@@ -3208,7 +3099,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
         }
 
         // 3. Remove extraneous line breaks at the end of original parent.
-        remove_extraneous_line_breaks_at_the_end_of_node(original_parent);
+        DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*original_parent, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
 
         // 4. Abort these steps.
         return;
@@ -3272,13 +3163,13 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
 
     // 12. Otherwise, remove extraneous line breaks before original parent.
     else {
-        remove_extraneous_line_breaks_before_node(original_parent);
+        DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*original_parent, DOM::RustFFI::ExtraneousLineBreaks::Before);
     }
 
     // 13. If node list's last member's nextSibling is null, but its parent is not null, remove extraneous line breaks
     //     at the end of node list's last member's parent.
     if (!last_node->next_sibling() && last_node->parent())
-        remove_extraneous_line_breaks_at_the_end_of_node(*last_node->parent());
+        DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*last_node->parent(), DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
@@ -3887,8 +3778,8 @@ GC::Ptr<DOM::Node> wrap(
     // 16. Remove extraneous line breaks from new parent.
     // INTEROP: Inserting a paragraph keeps the line break before its newly wrapped content.
     if (preserve_preceding_line_break == PreservePrecedingLineBreak::No)
-        remove_extraneous_line_breaks_before_node(*new_parent);
-    remove_extraneous_line_breaks_at_the_end_of_node(*new_parent);
+        DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*new_parent, DOM::RustFFI::ExtraneousLineBreaks::Before);
+    DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*new_parent, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
 
     // 17. Return new parent.
     return new_parent;
@@ -3974,16 +3865,16 @@ void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, Fun
     });
 }
 
-Utf16String justify_alignment_to_string(JustifyAlignment alignment)
+Utf16String justify_alignment_to_string(DOM::RustFFI::JustifyAlignment alignment)
 {
     switch (alignment) {
-    case JustifyAlignment::Center:
+    case DOM::RustFFI::JustifyAlignment::Center:
         return "center"_utf16;
-    case JustifyAlignment::Justify:
+    case DOM::RustFFI::JustifyAlignment::Justify:
         return "justify"_utf16;
-    case JustifyAlignment::Left:
+    case DOM::RustFFI::JustifyAlignment::Left:
         return "left"_utf16;
-    case JustifyAlignment::Right:
+    case DOM::RustFFI::JustifyAlignment::Right:
         return "right"_utf16;
     }
     VERIFY_NOT_REACHED();

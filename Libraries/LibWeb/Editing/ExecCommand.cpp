@@ -443,7 +443,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
             //          that item. Blink removes paragraph placeholders here, but preserves list-item terminators.
             if (GC::Ptr<DOM::Node> block = DOM::RustFFI::rust_editing_block_node_of_node(&*range->start_container()); block && block.ptr() == paste_start_block.ptr()
                 && !is<HTML::HTMLLIElement>(*block))
-                Editing::remove_extraneous_line_breaks_at_the_end_of_node(*block);
+                DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*block, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
         }
     }
 

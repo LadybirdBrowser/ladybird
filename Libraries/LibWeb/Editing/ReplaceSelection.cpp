@@ -237,7 +237,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
         if (destination_block->child_count() == 1 && is<HTML::HTMLBRElement>(*destination_block->first_child()))
             remove_node(*destination_block->first_child());
         else
-            remove_extraneous_line_breaks_at_the_end_of_node(*destination_block);
+            DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*destination_block, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
         inserted_content.insert_before(*destination_block, nullptr);
     } else if (plan.insertion_mode == BlockInsertionMode::InsertAtInternalParagraphBoundary) {
         auto insertion_boundary = split_inline_ancestors_at_boundary(range->start(), *destination_block);
@@ -277,7 +277,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
             remove_node(*destination_trailing_break);
         auto merge_offset = static_cast<WebIDL::UnsignedLong>(destination_block->child_count());
         if (DOM::RustFFI::rust_editing_has_visible_children(&*destination_block))
-            remove_extraneous_line_breaks_at_the_end_of_node(first_inserted);
+            DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*first_inserted, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
         auto destination = plan.insertion_mode == BlockInsertionMode::InsertInsideListItem
                 || plan.insertion_mode == BlockInsertionMode::InsertAtInternalParagraphBoundary
             ? DOM::BoundaryPoint { *destination_block, static_cast<WebIDL::UnsignedLong>(first_inserted->index()) }
@@ -303,7 +303,7 @@ static void replace_selection_with_block_fragment(Layout::BegunRead const& read,
     if (plan.insertion_mode == BlockInsertionMode::InsertInsideListItem && paragraph_integration.merge_end
         && last_inserted->parent() && can_merge_paragraph_contents(*last_inserted) && has_mergeable_visible_children(*last_inserted)) {
         if (DOM::RustFFI::rust_editing_has_visible_children(&*destination_block))
-            remove_extraneous_line_breaks_at_the_end_of_node(last_inserted);
+            DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*last_inserted, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
         auto caret = inserted_content.end_boundary();
         inserted_content.will_integrate_end_paragraph(*last_inserted);
         auto transferred_paragraph = transfer_paragraph_contents(last_inserted,
