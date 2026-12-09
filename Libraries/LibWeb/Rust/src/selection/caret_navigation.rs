@@ -1801,8 +1801,10 @@ unsafe fn navigate<R>(
 
 /// Writes where a caret at `location` in `document` moves to, as `alteration`, `direction` and `granularity` say, to
 /// `out`, and answers whether it moves anywhere. A move by line or page keeps to `preferred_inline_coordinate` (a raw
-/// CSSPixels value), if `has_preferred_inline_coordinate`, and a page is no taller than `viewport_height`. The layout
-/// of the document `host` holds is read in `read`, which the navigation brings up to date as it goes. Runs no script.
+/// CSSPixels value, of which zero is a valid one), which `has_preferred_inline_coordinate` must say is present for
+/// those granularities, as no line or page move is made without it, and a page is no taller than `viewport_height`.
+/// The layout of the document `host` holds is read in `read`, which the navigation brings up to date as it goes. Runs
+/// no script.
 ///
 /// # Safety
 ///
