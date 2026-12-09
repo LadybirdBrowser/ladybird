@@ -4594,7 +4594,6 @@ handler CallConstructWithArgumentArray(
     call_feedback: CallFeedbackIndex,
     dst: out Operand,
     callee: Operand,
-    this_value: Operand,
     arguments: Operand
 ) @cold = call_slow_path(call_construct_with_argument_array);
 

@@ -2586,14 +2586,12 @@ impl Generator<'_> {
         let (callee, first_temporary) = self.pop_operand();
         self.release_temporaries_from(first_temporary);
         let dst = self.temporary();
-        let this_value = self.context.constants.add_undefined();
         let call_feedback = self.next_call_feedback();
         self.put_with_destination(
             op::CallConstructWithArgumentArray {
                 call_feedback,
                 dst,
                 callee,
-                this_value,
                 arguments,
             },
             dst,
