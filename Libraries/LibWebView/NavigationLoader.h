@@ -154,6 +154,7 @@ private:
     void abandon_populated_document();
 
     Web::HTML::NavigationPopulationRequest m_request;
+    URL::URL m_requested_url;
     Optional<NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
     Optional<NavigationParams> m_inline_document_params;
