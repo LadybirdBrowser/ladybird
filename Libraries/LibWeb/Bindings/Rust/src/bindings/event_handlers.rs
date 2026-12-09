@@ -155,8 +155,8 @@ macro_rules! event_handler_attributes {
             &[$($attribute),*];
 
         pub(crate) static EVENT_HANDLER_ATTRIBUTE_ACCESSORS: &[[libjs_rust::api::RawNativeFunctionPointer; 2]] = &[$([
-            libjs_rust::api::raw_native!(crate::bindings::event_handlers::event_handler_getter::<$number>),
-            libjs_rust::api::raw_native!(crate::bindings::event_handlers::event_handler_setter::<$number>),
+            crate::bindings::world_boundary::web_native!(crate::bindings::event_handlers::event_handler_getter::<$number>),
+            crate::bindings::world_boundary::web_native!(crate::bindings::event_handlers::event_handler_setter::<$number>),
         ]),*];
 
         const _: () = {

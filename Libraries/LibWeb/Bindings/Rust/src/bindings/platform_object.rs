@@ -38,6 +38,7 @@ use crate::bindings::dom_node::throw_hook_exception;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
@@ -271,6 +272,14 @@ fn legacy_platform_object_info_of(wrapper: Gc<Object>) -> &'static LegacyPlatfor
     );
     // SAFETY: The user data of the host class of a legacy platform object is a static LegacyPlatformObjectInfo.
     unsafe { &*info }
+}
+
+/// The name of the class of the wrapper, for messages.
+fn interface_name_of_wrapper(wrapper: Gc<Object>) -> String {
+    let host_class = host_class_of(&wrapper).expect("a wrapper is a host object");
+    // SAFETY: The name of a host class is a static string of the length.
+    let name = unsafe { ak::slice_from_raw_parts(host_class.name.cast::<u8>(), host_class.name_length) };
+    String::from_utf8_lossy(name).into_owned()
 }
 
 /// The wrapper's pointer, as the special operations take it.
@@ -589,6 +598,7 @@ fn window_properties_get_own_property_steps(
             .expect("the global object of the realm of Window's named properties object is a Window");
         let window = NonNull::new(window.as_ptr()).expect("a Window is a cell");
         let value = window_named_item_value(realm, window, &property_key_to_utf16_fly_string(property_key));
+        verify_value_is_of_world_of_realm(vm, realm, value, "the named property of", &|| "Window".into());
         // NB: Window is [LegacyUnenumerableNamedProperties].
         return Ok(Some(PropertyDescriptor {
             value: Some(value),
@@ -665,6 +675,9 @@ fn legacy_platform_object_indexed_or_named_property(
 
         // 2. If index is a supported property index, then:
         if let Some(value) = item_value(info, wrapper, index) {
+            verify_value_is_of_world_of_realm(vm, wrapper.shape().realm(), value, "the indexed property of", &|| {
+                interface_name_of_wrapper(wrapper)
+            });
             // 1. Let operation be the operation used to declare the indexed property getter.
             // 2. Let value be an uninitialized variable.
             // 3. If operation was defined without an identifier, then set value to the result of performing the steps
@@ -703,6 +716,9 @@ fn legacy_platform_object_indexed_or_named_property(
             // 4. Otherwise, operation was defined with an identifier. Set value to the result of performing the method
             //    steps of operation with O as this and « P » as the argument values.
             let value = named_item_value(info, wrapper, &property_name);
+            verify_value_is_of_world_of_realm(vm, wrapper.shape().realm(), value, "the named property of", &|| {
+                interface_name_of_wrapper(wrapper)
+            });
 
             // 5. Let desc be a newly created Property Descriptor with no fields.
             // 6. Set desc.[[Value]] to the result of converting value to an ECMAScript value.
@@ -1376,7 +1392,11 @@ unsafe extern "C" fn indexed_legacy_platform_object_get_indexed_value(
     index: u32,
 ) -> JSCompletion {
     // SAFETY: The runtime lends the hook a live wrapper of its class.
-    let (wrapper, _) = unsafe { wrapper_and_vm(wrapper) };
+    let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
     let info = legacy_platform_object_info_of(wrapper);
-    completion_into_abi(Ok(item_value(info, wrapper, index).unwrap_or(Value::EMPTY)))
+    let value = item_value(info, wrapper, index).unwrap_or(Value::EMPTY);
+    verify_value_is_of_world_of_realm(vm, wrapper.shape().realm(), value, "the indexed property of", &|| {
+        interface_name_of_wrapper(wrapper)
+    });
+    completion_into_abi(Ok(value))
 }

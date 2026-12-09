@@ -6,12 +6,11 @@
 
 //! CountQueuingStrategy, https://streams.spec.whatwg.org/#cqs-class
 
-use libjs_rust::api::{
-    FunctionObject, Gc, PropertyKey, RawNativeFunction, ThrowCompletionOr, Trace, Value, Vm, raw_native,
-};
+use libjs_rust::api::{FunctionObject, Gc, PropertyKey, RawNativeFunction, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::interface::Wrappable;
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world_boundary::web_native;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::streams::queuing_strategy_init::QueuingStrategyInit;
 
@@ -70,7 +69,7 @@ fn count_queuing_strategy_size_function(cx: &CallContext) -> Gc<FunctionObject> 
     // 2. Let F be ! CreateBuiltinFunction(steps, 0, "size", « », globalObject's relevant Realm).
     let function = RawNativeFunction::create(
         cx.vm(),
-        raw_native!(steps),
+        web_native!(steps),
         0,
         &PropertyKey::from_utf8("size"),
         Some(cx.realm()),

@@ -27,6 +27,7 @@ use libjs_rust::api::{
 use crate::bindings::conversions::{window_proxy_object, window_proxy_of_realm};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
+use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
@@ -321,7 +322,9 @@ impl WindowProxy {
             // SAFETY: C++ writes null or a live WindowProxy, and the realm of a WindowProxy of another world is LibWeb's.
             unsafe { window_proxy_of_realm(active_window_proxy, realm) }
         };
-        window_proxy.map_or(Value::NULL, |window_proxy| Value::from_object(window_proxy.wrapper()))
+        let value = window_proxy.map_or(Value::NULL, |window_proxy| Value::from_object(window_proxy.wrapper()));
+        verify_value_is_of_world_of_realm(vm, realm, value, "the child navigable of", &|| "WindowProxy".into());
+        value
     }
 
     /// CrossOriginGetOwnPropertyHelper(W, P).

@@ -23,6 +23,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
+use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::world_value::{
     is_of_another_world, operation_promise_value_for_world_of_call, value_for_world_of_call,
 };
@@ -215,10 +216,19 @@ fn value_of_another_world_for_promise(vm: &Vm, realm: Gc<Realm>, value: Value) -
 }
 
 /// Resolves the promise with the value, https://webidl.spec.whatwg.org/#resolve
+#[track_caller]
 pub(crate) fn resolve_promise(vm: &Vm, promise: WebIdlPromise, value: Value) {
     // 1. If x is not given, then let it be the undefined value.
     // 2. Let value be the result of converting x to an ECMAScript value.
     let value = value_for_world_of_promise(vm, promise, value);
+
+    verify_value_is_of_world_of_realm(
+        vm,
+        promise_realm(promise),
+        value,
+        "the value of a promise",
+        &String::new,
+    );
 
     // 3. Perform ! Call(p.[[Resolve]], undefined, « value »).
     // AD-HOC: We perform SafePromiseResolve instead, which never runs script.
@@ -227,8 +237,17 @@ pub(crate) fn resolve_promise(vm: &Vm, promise: WebIdlPromise, value: Value) {
 }
 
 /// Rejects the promise with the reason, https://webidl.spec.whatwg.org/#reject
+#[track_caller]
 pub(crate) fn reject_promise(vm: &Vm, promise: WebIdlPromise, reason: Value) {
     let reason = value_for_world_of_promise(vm, promise, reason);
+
+    verify_value_is_of_world_of_realm(
+        vm,
+        promise_realm(promise),
+        reason,
+        "the reason of a promise",
+        &String::new,
+    );
 
     // 1. Perform ! Call(p.[[Reject]], undefined, « r »).
     call(

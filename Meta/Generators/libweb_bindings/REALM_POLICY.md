@@ -81,3 +81,23 @@ used for:
 For `WindowProxy` receivers, the receiver realm is the proxy's own realm:
 main-world proxies follow their `[[Window]]` realm, while non-main-world
 proxies stay in their own realm.
+
+## Wrapper world boundary
+
+Script of one wrapper world must never receive an object of another world.
+The native functions that the generator emits go through `web_native!()`
+(`Libraries/LibWeb/Bindings/Rust/src/bindings/world_boundary.rs`), which
+checks that what a function returns or throws is of the wrapper world of the
+realm of the function, and stops the process if it is not. The same check runs
+on the results of interface objects and legacy factory functions, on the
+indexed and named properties of legacy platform objects, on the child
+navigables that WindowProxy objects expose, on the this value and the
+arguments of callbacks, and on the values that promises are resolved or
+rejected with.
+
+`[ReturnsValuesOfOtherWorlds]` is the single opt-out, for an operation that
+hands script values of other worlds on purpose: its native function is a
+`raw_native!()` without the check. Current members:
+
+- `Internals.evaluateInWorld()`: the test hook returns the completion value of
+  a script that runs in another world, and throws what that script throws.

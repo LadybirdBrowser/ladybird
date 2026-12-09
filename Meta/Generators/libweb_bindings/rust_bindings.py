@@ -770,7 +770,7 @@ def write_rust_collection_properties(out: TextIO, members: RustMembers, defined_
     def define_writable_operations(module: str, prefix: str, operations: list[str], lengths: dict[str, int]) -> None:
         out.writelines(
             f'        define_operation(vm, realm, prototype, "{name}", '
-            f"raw_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), {lengths[name]});\n"
+            f"web_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), {lengths[name]});\n"
             for name in operations
         )
         defined_property_names.extend(operations)
@@ -781,11 +781,11 @@ def write_rust_collection_properties(out: TextIO, members: RustMembers, defined_
             vm,
             realm,
             prototype,
-            raw_native!(crate::bindings::setlike::set_size::<Implementation>),
-            raw_native!(crate::bindings::setlike::set_iterator_entries::<Implementation>),
-            raw_native!(crate::bindings::setlike::set_for_each::<Implementation>),
-            raw_native!(crate::bindings::setlike::set_has::<Implementation>),
-            raw_native!(crate::bindings::setlike::set_iterator_values::<Implementation>),
+            web_native!(crate::bindings::setlike::set_size::<Implementation>),
+            web_native!(crate::bindings::setlike::set_iterator_entries::<Implementation>),
+            web_native!(crate::bindings::setlike::set_for_each::<Implementation>),
+            web_native!(crate::bindings::setlike::set_has::<Implementation>),
+            web_native!(crate::bindings::setlike::set_iterator_values::<Implementation>),
         );
 """
         )
@@ -799,13 +799,13 @@ def write_rust_collection_properties(out: TextIO, members: RustMembers, defined_
             vm,
             realm,
             prototype,
-            raw_native!(crate::bindings::maplike::map_size::<Implementation>),
-            raw_native!(crate::bindings::maplike::map_iterator_entries::<Implementation>),
-            raw_native!(crate::bindings::maplike::map_iterator_keys::<Implementation>),
-            raw_native!(crate::bindings::maplike::map_iterator_values::<Implementation>),
-            raw_native!(crate::bindings::maplike::map_for_each::<Implementation>),
-            raw_native!(crate::bindings::maplike::map_get::<Implementation>),
-            raw_native!(<Implementation as crate::bindings::maplike::Maplike>::has),
+            web_native!(crate::bindings::maplike::map_size::<Implementation>),
+            web_native!(crate::bindings::maplike::map_iterator_entries::<Implementation>),
+            web_native!(crate::bindings::maplike::map_iterator_keys::<Implementation>),
+            web_native!(crate::bindings::maplike::map_iterator_values::<Implementation>),
+            web_native!(crate::bindings::maplike::map_for_each::<Implementation>),
+            web_native!(crate::bindings::maplike::map_get::<Implementation>),
+            web_native!(<Implementation as crate::bindings::maplike::Maplike>::has),
         );
 """
         )
@@ -834,7 +834,7 @@ def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
 
     /// Defines the properties of the iterator prototype object.
     pub(crate) fn initialize_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        define_operation(vm, realm, prototype, "next", raw_native!(iterator_next::<Implementation>), 0);
+        define_operation(vm, realm, prototype, "next", web_native!(iterator_next::<Implementation>), 0);
         define_to_string_tag(vm, prototype, "{interface.name} Iterator");
     }}
 """
@@ -852,7 +852,7 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     if async_iterator.defines_return:
         define_return = (
             '        define_operation(vm, realm, prototype, "return", '
-            "raw_native!(async_iterator_return::<Implementation>), 1);\n"
+            "web_native!(async_iterator_return::<Implementation>), 1);\n"
         )
     out.write(
         f"""
@@ -871,7 +871,7 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     /// Defines the properties of the asynchronous iterator prototype object.
     pub(crate) fn initialize_async_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         define_to_string_tag(vm, prototype, "{interface.name} AsyncIterator");
-        define_operation(vm, realm, prototype, "next", raw_native!(async_iterator_next::<Implementation>), 0);
+        define_operation(vm, realm, prototype, "next", web_native!(async_iterator_next::<Implementation>), 0);
 {define_return}    }}
 """
     )
@@ -925,6 +925,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
         is_host_instance_of, raw_native,
     };
+    use crate::bindings::world_boundary::web_native;
 
     use crate::bindings::conversions::{
         ArrayBufferView, BufferSource, BufferSourceRules, ByteString, CppInterface, EmptyDictionary, FromJs, ToJs, UsvString,
@@ -1286,7 +1287,7 @@ def write_rust_interface(
             recorded_unimplemented_names.append(attribute)
             continue
         name = attribute.attribute.name
-        getter = f"raw_native!({attribute.getter_function})"
+        getter = f"web_native!({attribute.getter_function})"
         is_secure_context_only = "SecureContext" in attribute.attribute.extended_attributes
         experimental_name = experimental_member_name(interface, name, attribute.attribute.extended_attributes)
         if attribute.is_cached:
@@ -1301,7 +1302,7 @@ def write_rust_interface(
             )
             defined_property_names.append(name)
             continue
-        setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
+        setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
         definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             member_exposure_definition(
@@ -1320,7 +1321,7 @@ def write_rust_interface(
         name = operation_set.name
         function = operation_set.function
         length = operation_set.length
-        definition = f'define_operation(vm, realm, prototype, "{name}", raw_native!({function}), {length});'
+        definition = f'define_operation(vm, realm, prototype, "{name}", {native_function_of_operation_set(operation_set)}, {length});'
         out.write(
             member_exposure_definition(
                 definition,
@@ -1337,7 +1338,7 @@ def write_rust_interface(
         recorded_unimplemented_names.append(name)
     if members.stringifier is not None:
         function = members.stringifier.function
-        definition = f'define_operation(vm, realm, prototype, "toString", raw_native!({function}), 0);'
+        definition = f'define_operation(vm, realm, prototype, "toString", web_native!({function}), 0);'
         out.write(member_exposure_definition(definition, exposure_condition=members.stringifier.exposure_condition))
         defined_property_names.append("toString")
     if members.indexed_property_getter is not None:
@@ -1345,7 +1346,7 @@ def write_rust_interface(
         if getter.operation.name:
             getter_set = RustOperationSet(getter.operation.name, [getter])
             out.write(
-                f'        define_operation(vm, realm, prototype, "{getter_set.name}", raw_native!({getter_set.function}), '
+                f'        define_operation(vm, realm, prototype, "{getter_set.name}", web_native!({getter_set.function}), '
                 f"{getter_set.length});\n"
             )
             defined_property_names.append(getter_set.name)
@@ -1358,10 +1359,10 @@ def write_rust_interface(
             vm,
             realm,
             prototype,
-            raw_native!(entries::<Implementation>),
-            raw_native!(for_each::<Implementation>),
-            raw_native!(keys::<Implementation>),
-            raw_native!(values::<Implementation>),
+            web_native!(entries::<Implementation>),
+            web_native!(for_each::<Implementation>),
+            web_native!(keys::<Implementation>),
+            web_native!(values::<Implementation>),
         );
 """
         )
@@ -1374,7 +1375,7 @@ def write_rust_interface(
             else "define_async_iterator_properties"
         )
         functions = "".join(
-            f"            raw_native!(async_{name}_function),\n" for name in members.async_iterator.function_names
+            f"            web_native!(async_{name}_function),\n" for name in members.async_iterator.function_names
         )
         out.write(
             f"""        {define}(
@@ -1409,7 +1410,7 @@ def write_rust_interface(
     for attribute in members.static_attributes:
         definition = (
             f'define_attribute(vm, realm, constructor, "{attribute.attribute.name}", '
-            f"raw_native!({attribute.getter_function}), None);"
+            f"web_native!({attribute.getter_function}), None);"
         )
         out.write(
             member_exposure_definition(
@@ -1424,7 +1425,7 @@ def write_rust_interface(
     for operation_set in members.static_operation_sets:
         name = operation_set.name
         definition = (
-            f'define_operation(vm, realm, constructor, "{name}", raw_native!({operation_set.function}), '
+            f'define_operation(vm, realm, constructor, "{name}", web_native!({operation_set.function}), '
             f"{operation_set.length});"
         )
         out.write(
@@ -1555,7 +1556,7 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
     for attribute in members.attributes:
         definition = (
             f'define_attribute(vm, realm, object, "{attribute.attribute.name}", '
-            f"raw_native!({attribute.getter_function}), None);"
+            f"web_native!({attribute.getter_function}), None);"
         )
         out.write(
             member_exposure_definition(
@@ -1569,7 +1570,7 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
         )
     for operation_set in members.operation_sets:
         definition = (
-            f'define_operation(vm, realm, object, "{operation_set.name}", raw_native!({operation_set.function}), '
+            f'define_operation(vm, realm, object, "{operation_set.name}", web_native!({operation_set.function}), '
             f"{operation_set.length});"
         )
         out.write(
@@ -3168,7 +3169,7 @@ pub(crate) mod {rust_module_name(interface)} {{
     )
     for attribute in members.attributes:
         name = attribute.attribute.name
-        getter = f"raw_native!({attribute.getter_function})"
+        getter = f"web_native!({attribute.getter_function})"
         if cpp_defines_rust_attribute(attribute.attribute):
             write_rust_attribute_functions(out, interface, attribute)
             continue
@@ -3191,7 +3192,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:
-            setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
+            setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
             definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             f"""
@@ -3207,7 +3208,7 @@ pub(crate) mod {rust_module_name(interface)} {{
             f"""
     /// Defines {interface.name}.{operation_set.name}() on the interface prototype object.
     pub(crate) fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
+        {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", {native_function_of_operation_set(operation_set)}, {operation_set.length});
     }}
 """
         )
@@ -3217,7 +3218,7 @@ pub(crate) mod {rust_module_name(interface)} {{
             f"""
     /// Defines {interface.name}.{operation_set.name}() on the interface object.
     pub(crate) fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) {{
-        define_operation(vm, realm, constructor, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
+        define_operation(vm, realm, constructor, "{operation_set.name}", web_native!({operation_set.function}), {operation_set.length});
     }}
 """
         )
@@ -3234,7 +3235,7 @@ pub(crate) mod {rust_module_name(interface)} {{
             f"""
     /// Defines {interface.name}.toString(), the stringifier, on the interface prototype object.
     pub(crate) fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {"define_unforgeable_operation" if "LegacyUnforgeable" in stringifier_extended_attributes(rust_members_of_interface) else "define_operation"}(vm, realm, prototype, "toString", raw_native!({members.stringifier.function}), 0);
+        {"define_unforgeable_operation" if "LegacyUnforgeable" in stringifier_extended_attributes(rust_members_of_interface) else "define_operation"}(vm, realm, prototype, "toString", web_native!({members.stringifier.function}), 0);
     }}
 """
         )
@@ -3252,10 +3253,21 @@ def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute:
     out.writelines(
         f"""
     /// The {kind} of {interface.name}.{attribute.attribute.name}, with which the interface objects define the attribute.
-    pub(crate) static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = raw_native!({function});
+    pub(crate) static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = web_native!({function});
 """
         for kind, function in functions
     )
+
+
+def native_function_of_operation_set(operation_set) -> str:
+    """The native function of the operations of an overload set on the interface prototype object: one of
+    web_native!(), which checks that what the operations return or throw is of the wrapper world of the realm of the
+    function, unless they are [ReturnsValuesOfOtherWorlds], see REALM_POLICY.md."""
+    if any(
+        "ReturnsValuesOfOtherWorlds" in overload.operation.extended_attributes for overload in operation_set.overloads
+    ):
+        return f"raw_native!({operation_set.function})"
+    return f"web_native!({operation_set.function})"
 
 
 def operation_is_unforgeable(operation_set) -> bool:
@@ -3285,7 +3297,7 @@ def write_rust_cross_origin_functions(out: TextIO, interface: Interface, members
             function = attributes[name].getter_function
         else:
             function = attributes[name].setter_function
-        arms.append(f'            ("{name}", SecurityCheckType::{kind.capitalize()}) => raw_native!({function}),\n')
+        arms.append(f'            ("{name}", SecurityCheckType::{kind.capitalize()}) => web_native!({function}),\n')
     out.write(
         f"""
     /// The native function of a cross-origin property of a {interface.name}, by its identifier and kind.
