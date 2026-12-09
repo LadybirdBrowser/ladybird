@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // FontFaceSet.load() settles its promise as the [[FontStatusPromise]]s of the matching font faces settle. Script of
+    // a world other than the main one gets the reason of a font face of the main world as its own world sees it.
+    asyncTest(async done => {
+        window.marker = "main";
+        const brokenFace = new FontFace("broken", "garbage(");
+        brokenFace.loaded.catch(() => {});
+        document.fonts.add(brokenFace);
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            globalThis.marker = "extension";
+            try {
+                await document.fonts.load("10px broken");
+                return "fulfilled";
+            } catch (error) {
+                return "rejected: " + error.name + ", a DOMException of this world: " + (error instanceof DOMException)
+                    + ", of the world of " + error.constructor.constructor("return this")().marker;
+            }
+        })()`));
+        done();
+    });
+</script>
