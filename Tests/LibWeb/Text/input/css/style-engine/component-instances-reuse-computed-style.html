@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<div id="list"></div>
+<script>
+    // The instances of one component each have a shadow tree of their own that adopts the same sheets. An element of
+    // a later instance matches the rules the same element of an earlier one did, and takes its computed style.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+        :host { display: block; color: rgb(0, 128, 0); }
+        .item { border-bottom: 1px solid rgb(1, 2, 3); height: 60px; }
+        .text { padding: 0 60px; line-height: 60px; }
+        .moving { animation: slide 100s linear paused; }
+        @keyframes slide { from { margin-left: 10px; } to { margin-left: 10px; } }
+    `);
+    let instances = 0;
+    function addInstance() {
+        const number = ++instances;
+        const host = document.createElement("div");
+        const root = host.attachShadow({ mode: "open" });
+        root.adoptedStyleSheets = [sheet];
+        root.innerHTML = `<div class="item" id="item${number}"><span class="text" id="text${number}">text</span><span class="moving" id="moving${number}"></span></div>`;
+        list.append(host);
+        return root;
+    }
+    function describe(root) {
+        const style = id => getComputedStyle(root.getElementById(id + root.host.dataset.number));
+        return `${style("item").borderBottomColor} ${style("item").height} ${style("text").paddingLeft} ${style("text").color} ${style("moving").marginLeft}`;
+    }
+
+    test(() => {
+        const first = addInstance();
+        first.host.dataset.number = 1;
+        println(`first: ${describe(first)}`);
+
+        let others;
+        const work = styleWork(() => {
+            others = [addInstance(), addInstance(), addInstance()];
+            others.forEach((root, index) => (root.host.dataset.number = index + 2));
+        });
+        const outcomes = work.events
+            .filter(event => event.event === "restyle" && event.element.includes("#"))
+            .map(event => `${shortStyleName(event.element)} ${event.outcome}`);
+        println(`others: ${outcomes.join(", ")}`);
+        for (const root of others) println(`other: ${describe(root)}`);
+        println(`self check: [${internals.styleSelfCheck().join("; ")}]`);
+
+        // FIXME: An instance added later should take the styles of the earlier ones too, but the sheets its tree adopts
+        //        are a change of rules to the style engine, which lets go of every style it kept to reuse.
+        let later;
+        const laterWork = styleWork(() => {
+            later = addInstance();
+            later.host.dataset.number = 5;
+        });
+        const laterOutcomes = laterWork.events
+            .filter(event => event.event === "restyle" && event.element.includes("#"))
+            .map(event => `${shortStyleName(event.element)} ${event.outcome}`);
+        println(`later: ${laterOutcomes.join(", ")}`);
+        println(`later: ${describe(later)}`);
+
+        // An instance whose host changes what its tree inherits computes its own.
+        others[0].host.style.color = "rgb(0, 0, 255)";
+        println(`after the host of the second changes color: ${describe(others[0])}, ${describe(others[1])}`);
+        println(`self check: [${internals.styleSelfCheck().join("; ")}]`);
+    });
+</script>

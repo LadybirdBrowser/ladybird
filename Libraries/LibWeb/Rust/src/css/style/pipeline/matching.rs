@@ -37,6 +37,19 @@ pub(super) struct ElementMatch {
 }
 
 impl ElementMatch {
+    /// What of the match decides a cascade, whichever tree the element is in: an entry reaches an element from one
+    /// of its encapsulation contexts, which stand at different depths.
+    pub(super) fn in_any_tree(&self) -> (u32, RuleID, Specificity, u32, u8, u32) {
+        (
+            self.entry,
+            self.rule,
+            self.specificity,
+            self.scope_proximity,
+            self.pseudo_kind,
+            self.context_depth,
+        )
+    }
+
     pub(super) fn styles(&self, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
         self.pseudo_kind == target.kind
             && (target.kind != super::super::publication::pseudo_kind::HIGHLIGHT

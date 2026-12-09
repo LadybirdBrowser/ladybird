@@ -21,9 +21,8 @@ test(() => {
             addShadowTree();
     });
     println(`passes for 20 more shadow trees: ${work.passes().join(", ")}`);
-    // FIXME: The paragraphs and spans of the 20 trees added after the first should take their records
-    //     from the first tree's, but the style engine shares records only within a shadow tree, whose rules come
-    //     from a sheet of its own.
+    // The paragraphs and spans of the trees added after the first one of the pass take their records from it: the
+    // sheets of the trees hold the same rules, which every tree matches the same entries of.
     for (const outcome of ["computed", "shared", "reused"]) {
         const counts = new Map();
         for (const event of work.events.filter(event => event.event === "restyle" && event.outcome === outcome)) {

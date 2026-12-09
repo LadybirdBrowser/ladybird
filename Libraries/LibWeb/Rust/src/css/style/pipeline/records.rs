@@ -357,6 +357,14 @@ impl DeclarationScopes {
     pub(crate) fn position_try_fallbacks(self) -> Option<TreeScopeID> {
         (self.position_try_fallbacks != Self::NO_SCOPE).then_some(TreeScopeID(self.position_try_fallbacks))
     }
+
+    /// Whether either declaration came from a sheet of a shadow tree, which the names it refers to are looked for in.
+    pub(in super::super) fn name_shadow_tree(self) -> bool {
+        self.animation_name != TreeScopeID::DOCUMENT
+            || self
+                .position_try_fallbacks()
+                .is_some_and(|scope| scope != TreeScopeID::DOCUMENT)
+    }
 }
 
 impl RareStyleFacts {
