@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Custom elements are those of the main world. Script of another world does not get the constructors of the main
+    // world, which would give it the main world's global through constructor.constructor("return this")(), and it
+    // cannot define elements, whose constructors the main world would call and get. The elements that it creates and
+    // upgrades run the reactions of the main world, which see the elements in the main world, and script of the other
+    // world sees them in its own.
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        window.marker = "main";
+        const worldOf = value => value.constructor.constructor("return this")().marker;
+        const log = [];
+        customElements.define("x-main", class extends HTMLElement {
+            constructor() {
+                super();
+                log.push(`constructor: this is of the world of ${worldOf(this)}`);
+            }
+            connectedCallback() {
+                log.push(`connectedCallback: this is of the world of ${worldOf(this)}`);
+            }
+        });
+        customElements.whenDefined("x-later").then(value => log.push(`main whenDefined("x-later"): ${value === undefined ? "undefined" : "a value of the world of " + worldOf(value)}`));
+        const detached = document.createElement("x-up");
+
+        println(await inWorld(`(async () => {
+            globalThis.marker = "extension";
+            const lines = [];
+            const describe = value => {
+                if (value === undefined || value === null)
+                    return String(value);
+                if (value instanceof Function)
+                    return "a function of this world";
+                return "a value of the world of " + value.constructor.constructor("return this")().marker;
+            };
+            lines.push("get(): " + describe(customElements.get("x-main")));
+            lines.push("whenDefined(): " + describe(await customElements.whenDefined("x-main")));
+            class Own extends HTMLElement {}
+            try {
+                customElements.define("x-later", Own);
+                lines.push("define(): defined");
+            } catch (error) {
+                lines.push("define(): " + error.name + ", " + (error instanceof DOMException));
+            }
+            lines.push("getName() of an own class: " + customElements.getName(Own));
+            globalThis.pending = customElements.whenDefined("x-pending").then(value => "whenDefined() before the main world defines: " + describe(value));
+            const element = document.createElement("x-main");
+            lines.push("createElement(): an element of this world: " + (element instanceof HTMLElement));
+            document.body.appendChild(element);
+            lines.push("appended: " + (document.body.lastChild === element));
+            return lines.join("\\n");
+        })()`));
+
+        const mainPending = customElements.whenDefined("x-pending");
+        println("main whenDefined(\"x-pending\"): a promise of this world: " + (mainPending instanceof Promise));
+        class Pending extends HTMLElement {}
+        customElements.define("x-pending", Pending);
+        println("main whenDefined(\"x-pending\") resolves with its constructor: " + ((await mainPending) === Pending));
+        println(await inWorld("pending"));
+
+        customElements.define("x-up", class extends HTMLElement {
+            constructor() {
+                super();
+                log.push(`upgrade constructor: this is of the world of ${worldOf(this)}`);
+            }
+        });
+        inWorld(`document.body.addEventListener("detached", event => {
+            customElements.upgrade(event.detail);
+            globalThis.upgraded = event.detail instanceof HTMLElement;
+        }, { once: true });`);
+        document.body.dispatchEvent(new CustomEvent("detached", { detail: detached }));
+        println("upgrade(): the element of the other world is of its world: " + inWorld("upgraded"));
+        println("main get(\"x-later\"): " + (customElements.get("x-later") === undefined ? "undefined" : "a value of the world of " + worldOf(customElements.get("x-later"))));
+        await Promise.resolve();
+        await Promise.resolve();
+        for (const line of log)
+            println(line);
+        done();
+    });
+</script>
