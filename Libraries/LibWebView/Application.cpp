@@ -2525,17 +2525,31 @@ void Application::bring_up_compositor_process()
         return IterationDecision::Continue;
     });
 
+    Vector<NonnullRefPtr<WebContentClient>> unreachable_clients;
     for (auto& client : clients) {
         if (auto result = client->reconnect_to_compositor_process({}); result.is_error()) {
             warnln("Unable to reconnect WebContent process {} to Compositor: {}", client->pid(), result.error());
-            VERIFY_NOT_REACHED();
+            unreachable_clients.append(client);
         }
     }
     for (auto& client : clients) {
+        if (unreachable_clients.contains_slow(client))
+            continue;
         if (auto result = client->recreate_compositor_contexts({}); result.is_error()) {
             warnln("Unable to recreate Compositor contexts for WebContent process {}: {}", client->pid(), result.error());
-            VERIFY_NOT_REACHED();
+            unreachable_clients.append(client);
         }
+    }
+    // A Compositor that died while the pages reconnected has its own recovery queued, which reconnects them again.
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return;
+
+    // A page process that can't reach the Compositor can't show anything, so it's ended, and its tabs show the crashed
+    // page, from which a reload starts a process that connects afresh.
+    for (auto& client : unreachable_clients) {
+        clients.remove_first_matching([&](auto& other) { return other.ptr() == client.ptr(); });
+        (void)process_manager().terminate_child(client->child_id(), Core::Process::TerminationMode::Forceful);
+        client->shutdown();
     }
     for (auto& client : clients)
         client->replay_compositor_view_state_after_reconnect({});
