@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-outer$458ba052 captured-variables.js:5:9
+outer$a5332230 captured-variables.js:5:9
   Registers: 6
   Blocks:    1
   Locals:    inner~0
@@ -24,10 +24,10 @@ block0:
   [   0] Enter
   [   1] CreateVariable `captured`, is_immutable:false, is_global:false, is_strict:false
   [   8] Mov dst:inner~0, src:Undefined
-  [   b] NewFunction dst:inner~0, shared_function_data_index:0
-  [  12] InitializeLexicalBinding `captured`, src:Int32(1)
-  [  19] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
-  [  20] Return value:reg5
+  [   b] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
+  [  10] InitializeLexicalBinding `captured`, src:Int32(1)
+  [  17] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
+  [  1e] Return value:reg5
 
 
 inner$2aaad749 captured-variables.js:7:9

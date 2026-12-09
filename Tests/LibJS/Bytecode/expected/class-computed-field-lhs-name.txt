@@ -26,7 +26,7 @@ block0:
   [   1] End value:Undefined
 
 
-field$e47d510a class-computed-field-lhs-name.js:2:15
+field$0637c7b4 class-computed-field-lhs-name.js:2:15
   Registers: 7
   Blocks:    1
 
@@ -34,5 +34,5 @@ block0:
   [   0] Enter
   [   1] GetClassFieldInitializerName dst:reg5
   [   3] NewFunction dst:reg6, shared_function_data_index:0
-  [   a] SetFunctionName function:reg6, name:reg5
-  [   e] Return value:reg6
+  [   8] SetFunctionName function:reg6, name:reg5
+  [   c] Return value:reg6

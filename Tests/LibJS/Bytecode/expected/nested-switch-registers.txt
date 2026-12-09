@@ -124,7 +124,7 @@ block0:
   [   1] End value:Undefined
 
 
-scoped$fc914ec3 nested-switch-registers.js:44:13
+scoped$2c1f7abd nested-switch-registers.js:44:13
   Registers: 8
   Blocks:    4
   Constants:
@@ -145,9 +145,9 @@ block1:
 block2:
   [  2b] InitializeLexicalBinding `captured`, src:arg0
   [  32] NewFunction dst:reg7, shared_function_data_index:0
-  [  39] SetLexicalEnvironment environment:reg4
-  [  3b] Return value:reg7
+  [  37] SetLexicalEnvironment environment:reg4
+  [  39] Return value:reg7
 
 block3:
-  [  3d] SetLexicalEnvironment environment:reg4
-  [  3f] End value:Undefined
+  [  3b] SetLexicalEnvironment environment:reg4
+  [  3d] End value:Undefined

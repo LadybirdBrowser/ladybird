@@ -22,7 +22,7 @@ block0:
   [  5a] End value:reg5
 
 
-sloppy$0d97b869 parameter-environment-capacity.js:6:17
+sloppy$adf0368b parameter-environment-capacity.js:6:17
   Registers: 6
   Blocks:    3
   Constants:
@@ -40,7 +40,7 @@ block1:
 block2:
   [  1a] InitializeLexicalBinding `a`, src:arg0
   [  21] NewFunction dst:reg5, shared_function_data_index:0
-  [  28] Return value:reg5
+  [  26] Return value:reg5
 
 
 Strict$3395ae05
@@ -54,7 +54,7 @@ block0:
   [   1] End value:Undefined
 
 
-method$5d5353bc parameter-environment-capacity.js:11:12
+method$3b98dd12 parameter-environment-capacity.js:11:12
   Registers: 7
   Blocks:    3
   Constants:
@@ -81,4 +81,4 @@ block2:
   [  43] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
   [  49] InitializeLexicalBinding `active`, src:reg6
   [  50] NewFunction dst:reg6, shared_function_data_index:0
-  [  57] Return value:reg6
+  [  55] Return value:reg6

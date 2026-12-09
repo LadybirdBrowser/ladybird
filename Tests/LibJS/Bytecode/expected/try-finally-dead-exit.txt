@@ -1,4 +1,4 @@
-$1fccdbcd try-finally-dead-exit.js:11:1
+$556e13d1 try-finally-dead-exit.js:11:1
   Registers: 9
   Blocks:    1
   Constants:
@@ -12,14 +12,14 @@ block0:
   [   c] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[Bool(true)]
   [  14] GetGlobal value_feedback:1, dst:reg6, `deadBreakAfterReturn`
   [  1c] NewFunction dst:reg7, shared_function_data_index:0
-  [  23] NewFunction dst:reg8, shared_function_data_index:1
-  [  2a] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, reg8]
-  [  33] GetGlobal value_feedback:2, dst:reg6, `deadBreakOuter`
-  [  3b] Call call_feedback:2, dst:reg5, callee:reg6, this_value:Undefined
-  [  42] GetGlobal value_feedback:3, dst:reg6, `deadBreakInForOf`
-  [  4a] NewPrimitiveArray dst:reg7, elements:[1]
-  [  58] Call call_feedback:3, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
-  [  60] End value:reg5
+  [  21] NewFunction dst:reg8, shared_function_data_index:1
+  [  26] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, reg8]
+  [  2f] GetGlobal value_feedback:2, dst:reg6, `deadBreakOuter`
+  [  37] Call call_feedback:2, dst:reg5, callee:reg6, this_value:Undefined
+  [  3e] GetGlobal value_feedback:3, dst:reg6, `deadBreakInForOf`
+  [  46] NewPrimitiveArray dst:reg7, elements:[1]
+  [  54] Call call_feedback:3, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  5c] End value:reg5
 
 
 deadReturn$2357ff5e try-finally-dead-exit.js:2:13

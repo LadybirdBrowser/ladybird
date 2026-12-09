@@ -30,7 +30,7 @@ block0:
   [   3] Return value:reg5
 
 
-beforeArrow$67dfce48 arguments-from-frame.js:20:11
+beforeArrow$08384c6a arguments-from-frame.js:20:11
   Registers: 6
   Blocks:    1
 
@@ -40,7 +40,7 @@ block0:
   [   8] GetArgumentCount dst:reg5
   [   a] InitializeLexicalBinding `count`, src:reg5
   [  11] NewFunction dst:reg5, shared_function_data_index:0
-  [  18] Return value:reg5
+  [  16] Return value:reg5
 
 
 sloppy$28c325fe arguments-from-frame.js:5:7

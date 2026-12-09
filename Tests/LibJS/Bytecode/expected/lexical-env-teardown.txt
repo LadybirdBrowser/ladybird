@@ -1,4 +1,4 @@
-$e6ea91d7 lexical-env-teardown.js:13:1
+$469213b5 lexical-env-teardown.js:13:1
   Registers: 9
   Blocks:    1
   Constants:
@@ -35,16 +35,16 @@ block0:
   [  bc] Call call_feedback:9, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
   [  c4] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
   [  d0] CreateVariable `myName`, is_immutable:true, is_global:false, is_strict:false
-  [  d7] NewFunction dst:reg6, shared_function_data_index:0
-  [  de] InitializeLexicalBinding `myName`, src:reg6
-  [  e5] SetLexicalEnvironment environment:reg4
-  [  e7] SetGlobal `namedFn`, src:reg6
-  [  ed] GetGlobal value_feedback:10, dst:reg6, `console`
-  [  f5] GetById dst:reg7, base:reg6, `log`
-  [  fc] GetGlobal value_feedback:11, dst:reg8, `namedFn`
-  [ 104] Call call_feedback:10, dst:reg8, callee:reg8, this_value:Undefined
-  [ 10b] Call call_feedback:11, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [ 113] End value:reg5
+  [  d7] NewFunction dst:reg6, shared_function_data_index:0 (myName)
+  [  dc] InitializeLexicalBinding `myName`, src:reg6
+  [  e3] SetLexicalEnvironment environment:reg4
+  [  e5] SetGlobal `namedFn`, src:reg6
+  [  eb] GetGlobal value_feedback:10, dst:reg6, `console`
+  [  f3] GetById dst:reg7, base:reg6, `log`
+  [  fa] GetGlobal value_feedback:11, dst:reg8, `namedFn`
+  [ 102] Call call_feedback:10, dst:reg8, callee:reg8, this_value:Undefined
+  [ 109] Call call_feedback:11, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
+  [ 111] End value:reg5
 
 
 withTeardown$11399619 lexical-env-teardown.js:7:9

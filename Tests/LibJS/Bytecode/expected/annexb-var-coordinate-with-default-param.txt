@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$62596dad annexb-var-coordinate-with-default-param.js:3:12
+f$409ef703 annexb-var-coordinate-with-default-param.js:3:12
   Registers: 7
   Blocks:    3
   Locals:    g~0, g~1
@@ -37,10 +37,10 @@ block2:
   [  25] Mov dst:g~0, src:Undefined
   [  28] CreateVariable `y`, is_immutable:false, is_global:false, is_strict:false
   [  2f] InitializeLexicalBinding `y`, src:Int32(2)
-  [  36] NewFunction dst:g~1, shared_function_data_index:0
-  [  3d] Mov dst:g~0, src:g~1
-  [  40] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
-  [  47] Return value:reg6
+  [  36] NewFunction dst:g~1, shared_function_data_index:0 (g)
+  [  3b] Mov dst:g~0, src:g~1
+  [  3e] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
+  [  45] Return value:reg6
 
 
 g$a2230483 annexb-var-coordinate-with-default-param.js:7:13

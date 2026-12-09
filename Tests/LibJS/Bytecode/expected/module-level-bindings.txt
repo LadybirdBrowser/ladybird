@@ -1,11 +1,11 @@
-outer$6cd06d65 module-level-bindings.mjs:6:5
+outer$0d28eb87 module-level-bindings.mjs:6:5
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] NewFunction dst:reg5, shared_function_data_index:0
-  [   8] Return value:reg5
+  [   1] NewFunction dst:reg5, shared_function_data_index:0 (inner)
+  [   6] Return value:reg5
 
 
 inner$bb13d73d module-level-bindings.mjs:7:18

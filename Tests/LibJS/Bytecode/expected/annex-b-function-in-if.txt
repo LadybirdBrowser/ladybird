@@ -22,7 +22,7 @@ block0:
   [  52] End value:reg5
 
 
-annexBFunctionInIf$1f3caf15 annex-b-function-in-if.js:2:10
+annexBFunctionInIf$de8bb2d1 annex-b-function-in-if.js:2:10
   Registers: 6
   Blocks:    4
   Locals:    inner~0, inner~1, inner~2
@@ -35,17 +35,17 @@ block0:
   [   4] JumpFalse condition:arg0, target:block2
 
 block1:
-  [   a] NewFunction dst:inner~1, shared_function_data_index:0
-  [  11] Mov dst:inner~0, src:inner~1
-  [  14] Jump target:block3
+  [   a] NewFunction dst:inner~1, shared_function_data_index:0 (inner)
+  [   f] Mov dst:inner~0, src:inner~1
+  [  12] Jump target:block3
 
 block2:
-  [  19] NewFunction dst:inner~2, shared_function_data_index:1
-  [  20] Mov dst:inner~0, src:inner~2
+  [  17] NewFunction dst:inner~2, shared_function_data_index:1 (inner)
+  [  1c] Mov dst:inner~0, src:inner~2
 
 block3:
-  [  23] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
-  [  2a] Return value:reg5
+  [  1f] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
+  [  26] Return value:reg5
 
 
 inner$e42ab1c1 annex-b-function-in-if.js:4:13

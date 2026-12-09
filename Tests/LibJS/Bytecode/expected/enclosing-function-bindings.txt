@@ -19,7 +19,7 @@ block0:
   [  34] End value:reg5
 
 
-outer$637f89fa enclosing-function-bindings.js:4:9
+outer$22ce8db6 enclosing-function-bindings.js:4:9
   Registers: 7
   Blocks:    1
   Constants:
@@ -32,22 +32,22 @@ block0:
   [   f] CreateVariable `b`, is_immutable:false, is_global:false, is_strict:false
   [  16] CreateVariable `callee`, is_immutable:false, is_global:false, is_strict:false
   [  1d] InitializeVariableBinding `callee`, src:Undefined
-  [  24] NewFunction dst:reg5, shared_function_data_index:0
-  [  2b] SetVariableBinding `callee`, src:reg5
-  [  32] GetInitializedBinding value_feedback:0, dst:reg5, `a`
-  [  3b] InitializeLexicalBinding `b`, src:reg5
-  [  42] NewFunction dst:reg6, shared_function_data_index:1
-  [  49] Return value:reg6
+  [  24] NewFunction dst:reg5, shared_function_data_index:0 (callee)
+  [  29] SetVariableBinding `callee`, src:reg5
+  [  30] GetInitializedBinding value_feedback:0, dst:reg5, `a`
+  [  39] InitializeLexicalBinding `b`, src:reg5
+  [  40] NewFunction dst:reg6, shared_function_data_index:1
+  [  45] Return value:reg6
 
 
-$3fc9e55b enclosing-function-bindings.js:8:12
+$9f716739 enclosing-function-bindings.js:8:12
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] NewFunction dst:reg5, shared_function_data_index:0
-  [   8] Return value:reg5
+  [   1] NewFunction dst:reg5, shared_function_data_index:0 (inner)
+  [   6] Return value:reg5
 
 
 inner$717ca79f enclosing-function-bindings.js:10:15
@@ -75,7 +75,7 @@ block0:
   [   a] Return value:reg5
 
 
-blockFunctions$65b268f8 enclosing-function-bindings.js:16:9
+blockFunctions$a663653c enclosing-function-bindings.js:16:9
   Registers: 7
   Blocks:    1
   Locals:    first~0
@@ -90,12 +90,12 @@ block0:
   [   a] InitializeLexicalBinding `c`, src:Int32(1)
   [  11] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
   [  1d] CreateVariable `second`, is_immutable:false, is_global:false, is_strict:false
-  [  24] NewFunction dst:first~0, shared_function_data_index:0
-  [  2b] NewFunction dst:reg6, shared_function_data_index:1
-  [  32] InitializeLexicalBinding `second`, src:reg6
-  [  39] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
-  [  40] SetLexicalEnvironment environment:reg4
-  [  42] Return value:reg6
+  [  24] NewFunction dst:first~0, shared_function_data_index:0 (first)
+  [  29] NewFunction dst:reg6, shared_function_data_index:1 (second)
+  [  2e] InitializeLexicalBinding `second`, src:reg6
+  [  35] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
+  [  3c] SetLexicalEnvironment environment:reg4
+  [  3e] Return value:reg6
 
 
 first$38901fd0 enclosing-function-bindings.js:19:13

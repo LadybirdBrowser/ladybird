@@ -3838,12 +3838,7 @@ impl Generator<'_> {
     }
 
     /// A function object for the function at index `shared_function_data_index`.
-    pub(super) fn value_of_function(
-        &mut self,
-        shared_function_data_index: u32,
-        lhs_name: Option<IdentifierTableIndex>,
-        home_object: Option<Operand>,
-    ) {
+    pub(super) fn value_of_function(&mut self, shared_function_data_index: u32, home_object: Option<Operand>) {
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
         if let Ok(index) = u16::try_from(shared_function_data_index) {
@@ -3851,7 +3846,6 @@ impl Generator<'_> {
                 op::NewFunction {
                     dst,
                     shared_function_data_index: index,
-                    lhs_name,
                     home_object,
                 },
                 dst,
@@ -3861,7 +3855,6 @@ impl Generator<'_> {
                 op::NewFunctionWide {
                     dst,
                     shared_function_data_index,
-                    lhs_name,
                     home_object,
                 },
                 dst,
@@ -3876,14 +3869,12 @@ impl Generator<'_> {
             self.put(op::NewFunction {
                 dst,
                 shared_function_data_index: index,
-                lhs_name: None,
                 home_object: None,
             });
         } else {
             self.put(op::NewFunctionWide {
                 dst,
                 shared_function_data_index,
-                lhs_name: None,
                 home_object: None,
             });
         }
