@@ -1062,9 +1062,16 @@ fn describe_shared_function(
 }
 
 impl PendingSharedFunctionData {
-    pub(crate) fn new(description: SharedFunctionDescription) -> Self {
+    /// A function that code creates, at `row` of `script`, that has not been compiled yet.
+    pub(crate) fn new(
+        script: &Arc<ScriptData>,
+        row: FunctionRow,
+        name: ak::Utf16FlyString,
+        enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
+        enclosing_code: &Arc<EnclosingCode>,
+    ) -> Self {
         Self {
-            description,
+            description: SharedFunctionDescription::new(script, row, name, enclosing_environment_scope, enclosing_code),
             class_field_initializer_name: None,
             should_eager_compile: false,
             precompiled_function: None,
@@ -1210,13 +1217,13 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
             && let Some(name) = function.name
             && last_position.get(&name.name).copied() == Some(index)
         {
-            functions_to_initialize.push(PendingSharedFunctionData::new(SharedFunctionDescription::new(
+            functions_to_initialize.push(PendingSharedFunctionData::new(
                 &tree.script,
                 tree.function_row(function.function_id),
                 name.text().to_utf16_fly_string(),
                 None,
                 &enclosing_code,
-            )));
+            ));
         }
     }
 
