@@ -490,6 +490,16 @@ static GC::Ptr<DOM::Element> element_which_determines_the_containing_block_of(DO
     return nullptr;
 }
 
+// NB: Generated text has no DOM node, so its rendered text is looked at instead.
+static Utf16String rendered_text_of_row(Layout::RustFFI::DocumentHost* host, Compositing::RustFFI::NodeSlotId text_row)
+{
+    Utf16String text;
+    Layout::RustFFI::layout_script_rendered_text(host, text_row, &text, [](void* context, Layout::RustFFI::FfiRenderedTextView view) {
+        *static_cast<Utf16String*>(context) = Utf16String::from_utf16({ reinterpret_cast<char16_t const*>(view.text), view.length_in_code_units });
+    });
+    return text;
+}
+
 // https://w3c.github.io/paint-timing/#mark-paint-timing
 void mark_paint_timing(DOM::Document& document)
 {
@@ -588,8 +598,9 @@ void mark_paint_timing(DOM::Document& document)
         // NB: A text node whose layout node is gone has its new layout node noted once it gets one.
         if (!Layout::RustFFI::render_state_node_is_live(host, &checker.read(), slot))
             return true;
+        // NB: Generated text has no DOM node. It belongs to the element whose box contains it, like any other text.
         auto* text = as_if<DOM::Text>(dom_node_of_row(document, host, slot).ptr());
-        if (!text || !text->is_connected() || &text->document() != &document)
+        if (text && (!text->is_connected() || &text->document() != &document))
             return true;
 
         // OPTIMIZATION: Once an element is in the set of elements with rendered text, the text nodes it owns are never
@@ -602,7 +613,10 @@ void mark_paint_timing(DOM::Document& document)
         if (!checker.text_row_is_paintable(host, slot)) {
             // OPTIMIZATION: Text that is all white space and paints nothing, often in a box without fragments, is not
             //               looked at again until its data changes to something else.
-            return !is_non_empty(text->data().utf16_view());
+            if (text)
+                return !is_non_empty(text->data().utf16_view());
+            auto rendered_text = rendered_text_of_row(host, slot);
+            return !is_non_empty(rendered_text.utf16_view());
         }
 
         // https://w3c.github.io/paint-timing/#sec-modifications-dom
@@ -615,7 +629,7 @@ void mark_paint_timing(DOM::Document& document)
         // - Append text to element's set of owned text nodes.
         // NB: The set of owned text nodes is only read for the elements that are appended to paintedTextNodes below,
         //     in this frame, so only their text nodes are kept.
-        painted_text_nodes.ensure(*element).append(*text);
+        painted_text_nodes.ensure(*element).append(slot);
         return true;
     });
 

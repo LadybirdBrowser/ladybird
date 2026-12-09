@@ -69,7 +69,8 @@ struct LargestContentfulPaintCandidate {
 
 // NB: The elements that get a text node in their set of owned text nodes for the first time as a frame is painted,
 //     with those text nodes.
-using PaintedTextNodes = GC::OrderedRootHashMap<GC::Ref<DOM::Element>, GC::RootVector<GC::Ref<DOM::Text>>>;
+// NB: The text nodes an element owns are kept as the rows of their text boxes, which generated text has too.
+using PaintedTextNodes = GC::OrderedRootHashMap<GC::Ref<DOM::Element>, Vector<Compositing::RustFFI::NodeSlotId>>;
 
 struct DocumentPaintTimingState {
     // https://w3c.github.io/paint-timing/#set-of-previously-reported-paints

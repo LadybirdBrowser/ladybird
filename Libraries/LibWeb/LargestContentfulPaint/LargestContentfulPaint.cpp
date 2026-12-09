@@ -238,9 +238,8 @@ static Optional<PaintTiming::LargestContentfulPaintCandidate> compute_a_new_larg
         // 3. Let intersectionRect be the union of the border boxes of all Text nodes in textNode's set of owned text
         //    nodes, intersected with the visual viewport.
         CSSPixelRect text_rect;
-        for (auto const& text : owned_text_nodes) {
-            auto text_row = Layout::RustFFI::layout_row_bound_to_style_node(host, &begun_read, text->style_node_id().value());
-            if (text_row.index == Compositing::RustFFI::NodeSlotId_INVALID.index)
+        for (auto text_row : owned_text_nodes) {
+            if (!Layout::RustFFI::render_state_node_is_live(host, &begun_read, text_row))
                 continue;
             auto rect = PaintTiming::client_rect_of_text_row(host, text_row, viewport_mapping);
             if (rect.is_empty())

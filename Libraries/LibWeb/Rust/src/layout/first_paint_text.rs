@@ -54,7 +54,12 @@ impl FirstPaintTextRows {
 impl LayoutNodeArena {
     /// Notes that the row `id` was given rendered text it did not have, for paint timing to look at.
     pub(super) fn note_text_row_for_first_paint(&mut self, id: NodeSlotId) {
-        if self.first_paint_text_rows.stopped || self.data(id).kind.get() != NodeKind::TextNode {
+        if self.first_paint_text_rows.stopped
+            || !matches!(
+                self.data(id).kind.get(),
+                NodeKind::TextNode | NodeKind::GeneratedTextNode
+            )
+        {
             return;
         }
         let mut noted = std::mem::take(&mut *self.first_paint_text_rows.noted);
@@ -79,9 +84,16 @@ impl LayoutNodeArena {
         let mut rows: Vec<NodeSlotId> = noted
             .rows
             .into_iter()
-            .filter_map(|row| self.node_style_node(row))
-            .map(|text| self.bound_row(text))
-            .filter(|&row| self.slot_is_live(row) && self.data(row).kind.get() == NodeKind::TextNode)
+            .filter(|&row| self.slot_is_live(row))
+            // NB: Generated text has no text node, so its row stands for itself.
+            .map(|row| self.dom_node_style_node(row).map_or(row, |text| self.bound_row(text)))
+            .filter(|&row| {
+                self.slot_is_live(row)
+                    && matches!(
+                        self.data(row).kind.get(),
+                        NodeKind::TextNode | NodeKind::GeneratedTextNode
+                    )
+            })
             .collect();
         rows.sort_unstable_by_key(|row| row.index);
         rows.dedup();

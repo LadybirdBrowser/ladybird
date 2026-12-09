@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	CSS generated text is observable as a LargestContentfulPaint candidate
+Pass	Text generated with CSS using content:attr() is observable as a LargestContentfulPaint candidate
+Pass	CSS generated text on a inline element is observable as a LargestContentfulPaint candidate
