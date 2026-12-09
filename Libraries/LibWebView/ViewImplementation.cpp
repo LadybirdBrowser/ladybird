@@ -4587,10 +4587,12 @@ void ViewImplementation::run_webdriver_commands_waiting_for_a_document(Badge<Can
         dispatch_webdriver_content_command(command_id, command.navigable_id, command.name, move(command.payload), move(command.arguments), command.protocol);
 }
 
-bool ViewImplementation::is_running_webdriver_command_to_select_file(WebContentPage const& page, u64 command_id, StringView path) const
+bool ViewImplementation::take_webdriver_file_to_select(WebContentPage const& page, u64 command_id, StringView path)
 {
-    auto command = m_pending_webdriver_commands.get(command_id);
-    return command.has_value() && command->page.ptr() == &page && command->files_to_select.contains_slow(path);
+    auto command = m_pending_webdriver_commands.find(command_id);
+    if (command == m_pending_webdriver_commands.end() || command->value.page.ptr() != &page)
+        return false;
+    return command->value.files_to_select.remove_first_matching([&](auto const& file) { return file == path; });
 }
 
 // NB: An input command dispatches its input in the page it runs in, until any navigation it started takes that page

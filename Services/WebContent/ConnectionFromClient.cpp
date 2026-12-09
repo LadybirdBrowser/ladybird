@@ -3709,6 +3709,19 @@ void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest fi
     async_did_request_file(page_id, path, id);
 }
 
+void ConnectionFromClient::handle_file_selected_for_webdriver(Web::PageId, i32 error, Optional<Web::HTML::SelectedFile> file, i32 request_id)
+{
+    auto on_file_selected = m_files_requested_for_webdriver.take(request_id);
+    VERIFY(on_file_selected.has_value());
+
+    if (error != 0) {
+        on_file_selected.value()(Error::from_errno(error));
+        return;
+    }
+    take_grant_of(*file);
+    on_file_selected.value()(file.release_value());
+}
+
 void ConnectionFromClient::request_granted_file(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file)
 {
     auto request_id = m_next_granted_file_request_id++;
@@ -3744,13 +3757,10 @@ void ConnectionFromClient::take_grants_of(Vector<Web::Clipboard::SystemClipboard
     }
 }
 
-void ConnectionFromClient::request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest file_request)
+void ConnectionFromClient::request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path, Function<void(ErrorOr<Web::HTML::SelectedFile>)> on_file_selected)
 {
     i32 const id = last_id++;
-
-    auto path = file_request.path();
-    m_requested_files.set(id, move(file_request));
-
+    m_files_requested_for_webdriver.set(id, move(on_file_selected));
     async_did_request_file_for_webdriver(page_id, command_id, path, id);
 }
 

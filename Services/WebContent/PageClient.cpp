@@ -2429,9 +2429,9 @@ void PageClient::page_did_reply_to_extension_event(Web::HTML::CrossProcessId doc
     client().async_did_reply_to_extension_event(m_id, document_id, token, has_listeners, has_response, move(response_json), move(error));
 }
 
-void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest file_request)
+void PageClient::request_file_for_webdriver(u64 command_id, ByteString path, Function<void(ErrorOr<Web::HTML::SelectedFile>)> on_file_selected)
 {
-    client().request_file_for_webdriver(m_id, command_id, move(file_request));
+    client().request_file_for_webdriver(m_id, command_id, move(path), move(on_file_selected));
 }
 
 Web::FileSystem::Response PageClient::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)

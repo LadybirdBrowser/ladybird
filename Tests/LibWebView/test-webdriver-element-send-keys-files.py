@@ -6,7 +6,8 @@
 
 # https://w3c.github.io/webdriver/#dfn-element-send-keys
 # A file input selects the files Element Send Keys names, which the renderer has the UI process open one at a time for
-# the command. Any other element just takes the text, and a file the renderer can't read is an invalid argument.
+# the command, and which the UI process keeps open for it. Any other element just takes the text, and a file the
+# renderer can't read is an invalid argument.
 
 import runpy
 import subprocess
@@ -19,6 +20,11 @@ from pathlib import Path
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
 
 PAGE = "data:text/html,<input id=text><input id=file type=file multiple>"
+
+READ_SELECTED_FILE_SCRIPT = """
+const done = arguments[arguments.length - 1];
+document.getElementById("file").files[0].text().then(text => done(`read ${text}`), error => done(error.name));
+"""
 
 
 def main():
@@ -63,6 +69,18 @@ def main():
             files = script("return Array.from(document.getElementById('file').files, file => [file.name, file.size])")
             assert files == [["file.txt", 7]], files
             print("PASS: a file input selects the file")
+
+            def read_selected_file():
+                return value_of("POST", "execute/async", {"script": READ_SELECTED_FILE_SCRIPT, "args": []})
+
+            assert read_selected_file() == "read content", read_selected_file()
+            print("PASS: the selected file is read")
+
+            # The file stays on disk until the page reads it, so a change made since the selection makes the read fail.
+            with file_path.open("a") as file:
+                file.write(" that changed")
+            assert read_selected_file() == "NotReadableError", read_selected_file()
+            print("PASS: a selected file that changed is not read")
 
             for path, reason in ((Path(directory) / "missing.txt", "a missing file"), (Path(directory), "a directory")):
                 status, payload, raw = command("POST", f"element/{file_input}/value", {"text": str(path)})
