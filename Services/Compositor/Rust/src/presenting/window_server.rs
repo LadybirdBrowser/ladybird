@@ -477,6 +477,7 @@ impl ContextPresenting {
         painted: &PaintedLayers,
         effect_group: GroupIndex,
         group_index: Option<usize>,
+        rect_of_raster_shown: IntRect,
     ) -> Option<usize> {
         let node_index = effect_group;
         let node = &painted.stack.group(node_index);
@@ -504,8 +505,12 @@ impl ContextPresenting {
             },
         ));
         let index_of_group_of_effect = Some(sublayers.len() - 1);
-        // The filtered backdrop is below all the effect holds.
-        if let Some(backdrop) = &placement.backdrop {
+        // The filtered backdrop is below all the effect holds. A window server filters whatever its window shows within
+        // the region, and past the frame that is what the window holds next to the page.
+        if let Some(backdrop) = &placement.backdrop
+            && let region_shown_by_frame = backdrop.region.intersected(rect_of_raster_shown.to_float())
+            && !region_shown_by_frame.is_empty()
+        {
             let mut index_of_group_of_backdrop = index_of_group_of_effect;
             if backdrop.corner_radii.has_any_radius() {
                 sublayers.push(group_clipping_to(
@@ -520,7 +525,7 @@ impl ContextPresenting {
                 identity: identity_of(EffectSublayer::Backdrop),
                 group_index: index_of_group_of_backdrop,
                 content: SublayerContent::Backdrop(Backdrop {
-                    region: backdrop.region,
+                    region: region_shown_by_frame,
                     filters: backdrop.filters,
                 }),
             });
@@ -589,6 +594,7 @@ impl ContextPresenting {
                             painted,
                             effect_group,
                             index_of_group_around,
+                            rect_of_raster_shown,
                         ));
                         return;
                     }
