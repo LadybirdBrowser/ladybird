@@ -17,6 +17,7 @@ IDBFactory.databases(): true
 LockManager.query(): true
 LockManager.request(): true
 MediaCapabilities.decodingInfo(): true
+Navigation.back().committed: false
 Notification.requestPermission(): true
 OfflineAudioContext.startRendering(): true
 OffscreenCanvas.convertToBlob(): true
