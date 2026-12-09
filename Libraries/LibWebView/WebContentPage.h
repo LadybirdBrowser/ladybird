@@ -445,7 +445,7 @@ private:
     virtual void did_request_before_unload(String source) override;
     virtual void did_request_confirm(Utf16String message) override;
     virtual void did_request_prompt(Utf16String message, Utf16String default_) override;
-    virtual void did_change_favicon(Gfx::ShareableBitmap favicon) override;
+    virtual void did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Gfx::ShareableBitmap favicon) override;
     virtual void did_request_delete_all_cookies(u64 request_id, URL::URL url) override;
     Messages::WebContentClient::DidRequestNewWebViewResponse did_request_new_web_view(Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url);
     void did_close_browsing_context();

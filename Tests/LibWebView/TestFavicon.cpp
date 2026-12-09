@@ -30,7 +30,7 @@ TEST_CASE(favicon)
     {
         bool favicon_changed = false;
 
-        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap) {
+        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap, auto const&) {
             if (bitmap.has_value()) {
                 VERIFY(bitmap->width() == 32);
                 VERIFY(bitmap->height() == 32);
@@ -55,7 +55,7 @@ TEST_CASE(favicon)
         bool favicon_changed = false;
         Gfx::Color expected_color = Gfx::Color::Blue;
 
-        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap) {
+        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap, auto const&) {
             if (bitmap.has_value()) {
                 VERIFY(bitmap->width() == 32);
                 VERIFY(bitmap->height() == 32);
@@ -90,7 +90,7 @@ TEST_CASE(favicon)
     {
         bool favicon_changed = false;
 
-        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap) {
+        view->on_favicon_change = [&](Optional<Gfx::Bitmap const&> bitmap, auto const&) {
             if (bitmap.has_value()) {
                 VERIFY(bitmap->width() == 32);
                 VERIFY(bitmap->height() == 32);
