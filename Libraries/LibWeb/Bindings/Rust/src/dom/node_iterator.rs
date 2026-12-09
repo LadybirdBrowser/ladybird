@@ -27,7 +27,7 @@ use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrap_node, wrap_node_in_realm};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world_value::is_of_another_world;
+use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// The node that the wrapper of a Node, which the bindings converted the value to, wraps.

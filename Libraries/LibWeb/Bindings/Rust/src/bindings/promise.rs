@@ -22,11 +22,10 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
+use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
-use crate::bindings::world_value::{
-    is_of_another_world, operation_promise_value_for_world_of_call, value_for_world_of_call,
-};
+use crate::bindings::world_value::{operation_promise_value_for_world_of_call, value_for_world_of_call};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
 

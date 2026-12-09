@@ -12,7 +12,7 @@ use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Value, Vm, create_iterator
 
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{WebIdlPromise, promise_realm, reject_promise, resolve_promise};
-use crate::bindings::world_value::is_of_another_world;
+use crate::bindings::realm_data::is_of_another_world;
 use crate::fetch::fetching::ResponseBodyForwarding;
 use crate::streams::cpp::CppReadRequest;
 use crate::streams::readable_stream::async_iterator_read_request_steps;

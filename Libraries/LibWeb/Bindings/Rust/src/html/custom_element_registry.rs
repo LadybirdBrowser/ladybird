@@ -34,8 +34,7 @@ use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_rejected_promise_from_exception, create_resolved_promise, promise_realm,
     resolve_promise,
 };
-use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::world_value::is_of_another_world;
+use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use libweb_rust::dom::node_class::NodeClassId;
