@@ -219,6 +219,9 @@ struct HostFunctionSteps {
     ty: FuncType,
     index: u32,
     use_stack_arguments: bool,
+    /// Whether calls come with their slots (see `HostFunction::call_with_slots()`): the parameters are as
+    /// `use_stack_arguments` wants them, and the function has no result or one that is a number.
+    use_slots: bool,
 }
 
 impl HostFunction for HostFunctionSteps {
@@ -233,6 +236,62 @@ impl HostFunction for HostFunctionSteps {
 
         match result {
             Ok(results) => Ok(HostOutcome::Return(results)),
+            Err(throw) => Err(trap_of_throw(vm, throw)),
+        }
+    }
+
+    fn takes_slots(&self) -> bool {
+        self.use_slots
+    }
+
+    // https://webassembly.github.io/spec/js-api/#run-a-host-function
+    // OPTIMIZATION: The values of these types are numbers on both sides, so they need no list that keeps them alive.
+    unsafe fn call_with_slots(&self, _: &mut Store, arguments: *const u64, results: *mut u64) -> Result<(), Trap> {
+        let vm = Agent::current().vm();
+
+        // 1. Let func parameters → results be the expansion of functype.
+        let FuncType {
+            params: parameters,
+            results: result_types,
+        } = &self.ty;
+
+        // 2. If any type in parameters or results matches v128 or exnref, throw a TypeError.
+        // NB: None of them does.
+
+        // 3. Let jsArguments be « ».
+        let mut js_arguments = [Value::UNDEFINED; STACK_SLOT_CAPACITY];
+
+        // 4. For each arg of arguments,
+        for (i, &parameter) in parameters.iter().enumerate() {
+            // SAFETY: The caller gives a slot for each parameter, and each of these types has one slot.
+            let slot = unsafe { arguments.add(parameters.len() - i - 1).read() };
+            // 1. Append ToJSValue(arg) to jsArguments.
+            js_arguments[i] = match to_js_value(vm, WasmValue::from_slots(parameter, &[slot]), parameter) {
+                Ok(value) => value,
+                Err(throw) => return Err(trap_of_throw(vm, throw)),
+            };
+        }
+
+        // 5. Let ret be ? Call(func, undefined, jsArguments).
+        let callee = Value::from_object(self.function.upcast::<Object>());
+        let ret = match call(vm, callee, Value::UNDEFINED, &js_arguments[..parameters.len()]) {
+            Ok(ret) => ret,
+            Err(throw) => return Err(trap_of_throw(vm, throw)),
+        };
+
+        // 6. Let resultsSize be results's size.
+        // 7. If resultsSize is 0, return « ».
+        let Some(&result_type) = result_types.first() else {
+            return Ok(());
+        };
+
+        // 8. Otherwise, if resultsSize is 1, return « ? ToWebAssemblyValue(ret, results[0]) ».
+        match to_webassembly_value(vm, ret, result_type) {
+            Ok(value) => {
+                // SAFETY: The caller gives room for the one slot of the result.
+                unsafe { results.write(value.to_slots().0[0]) };
+                Ok(())
+            }
             Err(throw) => Err(trap_of_throw(vm, throw)),
         }
     }
@@ -406,13 +465,12 @@ pub(crate) fn create_host_function(vm: &Vm, function: Gc<FunctionObject>, ty: Fu
     // 1. Assert: IsCallable(func).
     // 2. Let stored settings be the incumbent settings object.
     // 3. Let hostfunc be a host function which performs the following steps when called with arguments arguments:
+    let is_number = |ty: &ValType| matches!(ty, ValType::I32 | ValType::F32 | ValType::F64);
+    let use_stack_arguments = ty.params.len() <= STACK_SLOT_CAPACITY && ty.params.iter().all(is_number);
     let steps = HostFunctionSteps {
         function,
-        use_stack_arguments: ty.params.len() <= STACK_SLOT_CAPACITY
-            && ty
-                .params
-                .iter()
-                .all(|ty| matches!(ty, ValType::I32 | ValType::F32 | ValType::F64)),
+        use_stack_arguments,
+        use_slots: use_stack_arguments && ty.results.len() <= 1 && ty.results.iter().all(is_number),
         ty: ty.clone(),
         index,
     };
