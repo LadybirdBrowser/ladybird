@@ -342,39 +342,31 @@ pub fn construct_class(
                 let element_name = resolve_element_key(vm, descriptor, &mut computed_keys)?;
 
                 let mut initializer = ClassFieldInitializer::Empty;
-                if descriptor.has_initializer {
-                    if let Some(literal_value) = descriptor.literal_value {
-                        initializer = ClassFieldInitializer::Value(literal_value);
-                    } else {
-                        let shared_data = executable.shared_function_data(
-                            descriptor
-                                .shared_function_data_index
-                                .expect("a field initializer has shared function data"),
-                        );
-                        let has_computed_name = matches!(
-                            shared_data.class_field_initializer_name(),
-                            ClassFieldInitializerName::Empty
-                        );
+                if let Some(literal_value) = descriptor.literal_value {
+                    initializer = ClassFieldInitializer::Value(literal_value);
+                } else if let Some(shared_function_data_index) = descriptor.shared_function_data_index {
+                    let shared_data = executable.shared_function_data(shared_function_data_index);
+                    let has_computed_name = matches!(
+                        shared_data.class_field_initializer_name(),
+                        ClassFieldInitializerName::Empty
+                    );
 
-                        let function = EcmascriptFunctionObject::create_method(
-                            vm,
-                            realm,
-                            shared_data,
-                            vm.lexical_environment(),
-                            running_execution_context(vm).private_environment(),
-                            home_object,
-                        );
-                        if has_computed_name {
-                            let ClassElementName::PropertyKey(key) = &element_name else {
-                                unreachable!("a private name is never computed");
-                            };
-                            function.set_class_field_initializer_name(
-                                vm,
-                                ClassFieldInitializerName::PropertyKey(key.clone()),
-                            );
-                        }
-                        initializer = ClassFieldInitializer::Function(function);
+                    let function = EcmascriptFunctionObject::create_method(
+                        vm,
+                        realm,
+                        shared_data,
+                        vm.lexical_environment(),
+                        running_execution_context(vm).private_environment(),
+                        home_object,
+                    );
+                    if has_computed_name {
+                        let ClassElementName::PropertyKey(key) = &element_name else {
+                            unreachable!("a private name is never computed");
+                        };
+                        function
+                            .set_class_field_initializer_name(vm, ClassFieldInitializerName::PropertyKey(key.clone()));
                     }
+                    initializer = ClassFieldInitializer::Function(function);
                 }
 
                 let field = ClassFieldDefinition {

@@ -116,7 +116,6 @@ pub struct PendingClassElement {
     pub is_private: bool,
     pub identifier: Option<Utf16String>,
     pub shared_function_data_index: Option<u32>,
-    pub has_initializer: bool,
     pub literal_value: Option<PendingLiteralValue>,
 }
 

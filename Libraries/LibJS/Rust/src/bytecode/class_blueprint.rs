@@ -29,7 +29,6 @@ pub struct ClassElementDescriptor {
     pub is_private: bool,
     pub identifier: Option<Utf16FlyString>,
     pub shared_function_data_index: Option<u32>,
-    pub has_initializer: bool,
     pub literal_value: Option<Value>,
 }
 
@@ -93,7 +92,6 @@ impl ClassBlueprint {
             is_private: element.is_private,
             identifier,
             shared_function_data_index: element.shared_function_data_index,
-            has_initializer: element.has_initializer,
             literal_value,
         }
     }
