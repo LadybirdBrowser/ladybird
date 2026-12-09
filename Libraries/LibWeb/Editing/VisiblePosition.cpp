@@ -35,8 +35,22 @@ Optional<VisiblePosition> VisiblePosition::move(Web::Selection::SelectionAlterat
     auto destination = navigator.move(m_boundary, alteration, direction, granularity, preferred_inline_coordinate);
     if (!destination.has_value())
         return {};
-    auto deep_equivalent = navigator.canonical_location_for_editing(*destination);
-    deep_equivalent = navigator.upstream_equivalent_location(deep_equivalent);
+    auto deep_equivalent = navigator.upstream_equivalent_location(navigator.canonical_location_for_editing(*destination));
+
+    // INTEROP: A character move from a DOM boundary between elements, such as before an inline element after text,
+    //          can land on another representation of the same rendered caret. Other engines move by a visible
+    //          position, so move once more from there. A move to another block is never one of these, even when the
+    //          equivalent of its destination is upstream across the block boundary.
+    auto is_same_location = [](Web::Selection::CaretLocation const& a, Web::Selection::CaretLocation const& b) {
+        return a.node.ptr() == b.node.ptr() && a.offset == b.offset && a.affinity == b.affinity;
+    };
+    if (granularity == Web::Selection::SelectionGranularity::Character && is_same_location(deep_equivalent, m_deep_equivalent)
+        && block_node_of_node(m_boundary.node) == block_node_of_node(destination->node)) {
+        if (auto next_destination = navigator.move(*destination, alteration, direction, granularity, preferred_inline_coordinate); next_destination.has_value()) {
+            destination = next_destination;
+            deep_equivalent = navigator.upstream_equivalent_location(navigator.canonical_location_for_editing(*destination));
+        }
+    }
     return VisiblePosition { m_document, *destination, deep_equivalent };
 }
 
