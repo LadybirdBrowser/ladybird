@@ -58,6 +58,9 @@ const TIME_HIDDEN_BEFORE_RETIRING_STORES: Duration = Duration::from_milliseconds
 // A store that is still rendered into, shown or read when the hidden context retires its stores is retired this much
 // later.
 const HIDDEN_STORE_RETIREMENT_RETRY_DELAY: Duration = Duration::from_milliseconds(3000);
+// The tiles go when the stores do. The store that is kept shows the latest frame while the tab that is shown again
+// rasters its tiles anew, which takes a few milliseconds.
+const TIME_HIDDEN_BEFORE_DROPPING_TILES: Duration = TIME_HIDDEN_BEFORE_RETIRING_STORES;
 
 pub trait NestedContexts: CompositedContexts {
     fn frame_generation_of(&self, child_context_id: CompositorContextId) -> Option<u64>;
@@ -670,6 +673,30 @@ impl ContextPresenting {
 
     pub fn stores_are_retired_while_hidden(&self) -> bool {
         self.stores_are_retired_while_hidden
+    }
+
+    pub fn schedule_hidden_tile_drop(&self, context_id: CompositorContextId, host: &Host) {
+        host.set_timer(
+            context_id,
+            ContextTimer::HiddenTileDrop,
+            TIME_HIDDEN_BEFORE_DROPPING_TILES,
+        );
+    }
+
+    /// Whether the window server shows layers of the latest frame by itself, which it shows from the surfaces of their
+    /// tiles.
+    pub fn window_server_shows_layers_of_latest_frame(&self) -> bool {
+        !self.sublayers_of_latest_frame.is_empty()
+            || self
+                .painted_frame
+                .as_ref()
+                .is_some_and(|painted_frame| painted_frame.layers.shown_by_window_server())
+    }
+
+    /// Drops the tiles, and the surface the parent draws a nested context from, which the next frame rasters again.
+    pub fn drop_tiles_while_hidden(&mut self) {
+        self.layers.tiles = Default::default();
+        self.surface_drawn_by_parent = None;
     }
 
     pub fn start_retiring_stores_while_hidden(&mut self) {
