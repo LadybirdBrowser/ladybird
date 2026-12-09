@@ -13,6 +13,8 @@ use core::ptr::NonNull;
 #[cfg(unix)]
 mod platform {
     use core::ptr::NonNull;
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    use core::sync::atomic::{AtomicBool, Ordering};
 
     // Tags the heap's memory on macOS, as Core::System does, so that tools like vmmap show it apart from malloc.
     #[cfg(target_os = "macos")]
@@ -114,6 +116,24 @@ mod platform {
         assert_eq!(result, 0, "{what} failed");
     }
 
+    /// Gives pages back with MADV_FREE, or with MADV_DONTNEED once the kernel has refused MADV_FREE, as kernels before
+    /// Linux 4.5 do.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    pub(super) fn free_lazily(madv_free_is_refused: &AtomicBool, mut advise: impl FnMut(i32) -> std::io::Result<()>) {
+        if !madv_free_is_refused.load(Ordering::Relaxed) {
+            match advise(libc::MADV_FREE) {
+                Ok(()) => return,
+                Err(error) if error.raw_os_error() == Some(libc::EINVAL) => {
+                    madv_free_is_refused.store(true, Ordering::Relaxed);
+                }
+                Err(error) => panic!("madvise(MADV_FREE) failed: {error}"),
+            }
+        }
+        if let Err(error) = advise(libc::MADV_DONTNEED) {
+            panic!("madvise(MADV_DONTNEED) failed: {error}");
+        }
+    }
+
     /// # Safety
     ///
     /// The range must be committed memory whose contents nothing needs any more.
@@ -128,7 +148,18 @@ mod platform {
         // NB: MADV_FREE keeps the pages mapped until the kernel needs them, so a block reused before then takes no
         //     page fault.
         #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
-        madvise(address, size, libc::MADV_FREE, "madvise(MADV_FREE)");
+        {
+            static MADV_FREE_IS_REFUSED: AtomicBool = AtomicBool::new(false);
+            free_lazily(&MADV_FREE_IS_REFUSED, |advice| {
+                // SAFETY: The caller guarantees the contents are unused.
+                let result = unsafe { libc::madvise(address.as_ptr().cast(), size, advice) };
+                if result == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error())
+                }
+            });
+        }
         #[cfg(not(any(
             target_os = "macos",
             target_os = "linux",
@@ -319,4 +350,41 @@ pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
 pub unsafe fn reuse(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::reuse(address, size) }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+mod tests {
+    use super::platform::free_lazily;
+    use core::sync::atomic::AtomicBool;
+
+    #[test]
+    fn pages_are_freed_lazily_where_the_kernel_allows_it() {
+        let refused = AtomicBool::new(false);
+        let mut advice_given = Vec::new();
+        free_lazily(&refused, |advice| {
+            advice_given.push(advice);
+            Ok(())
+        });
+        assert_eq!(advice_given, [libc::MADV_FREE]);
+    }
+
+    #[test]
+    fn pages_are_dropped_where_the_kernel_refuses_to_free_them_lazily() {
+        let refused = AtomicBool::new(false);
+        let mut advice_given = Vec::new();
+        for _ in 0..2 {
+            free_lazily(&refused, |advice| {
+                advice_given.push(advice);
+                if advice == libc::MADV_FREE {
+                    return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
+                }
+                Ok(())
+            });
+        }
+        // The kernel is only asked once.
+        assert_eq!(
+            advice_given,
+            [libc::MADV_FREE, libc::MADV_DONTNEED, libc::MADV_DONTNEED]
+        );
+    }
 }
