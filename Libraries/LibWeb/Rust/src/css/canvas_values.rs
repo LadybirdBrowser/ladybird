@@ -487,8 +487,24 @@ fn computed_number(
 /// What the lengths of the font of a canvas element resolve against: the length resolution context of the element, and
 /// the element itself for tree counting functions and container query lengths.
 pub struct CanvasElementFontContext<'a> {
-    pub length: &'a FfiLengthResolutionContext,
-    pub element_facts: &'a FfiElementFacts,
+    length: &'a FfiLengthResolutionContext,
+    element_facts: &'a FfiElementFacts,
+}
+
+impl<'a> CanvasElementFontContext<'a> {
+    /// The context of the length resolution context and the facts of an element that C++ hands over.
+    ///
+    /// # Safety
+    ///
+    /// For `'a`:
+    /// - the resolved viewport-relative length flag of `length` must be null, or point at a bool that nothing else
+    ///   reads or writes while the font resolves;
+    /// - the fill_container_bases and tree_counting callbacks of `element_facts` must be callable with its callback
+    ///   context, where fill_container_bases writes only the length resolution context it is handed;
+    /// - the document host and the read of `element_facts` must be null, or live.
+    pub unsafe fn new(length: &'a FfiLengthResolutionContext, element_facts: &'a FfiElementFacts) -> Self {
+        CanvasElementFontContext { length, element_facts }
+    }
 }
 
 /// A value of the font attribute, parsed as a CSS font.
@@ -569,7 +585,8 @@ pub fn parse_font(text: &ak::Utf16String, is_on_screen: bool) -> Option<CanvasPa
 /// the default font of a context.
 ///
 /// # Safety
-/// The font face snapshot and the font cascade memo of the environment must be live.
+/// The font face snapshot and the font cascade memo of the environment must be live, and the call must be made on the
+/// thread that owns them, as resolve_font_taking_reference() requires.
 pub unsafe fn resolve_font(
     font: &CanvasParsedFont,
     environment: &CanvasFontEnvironment,
@@ -768,7 +785,8 @@ pub unsafe fn resolve_font(
     };
     let handle = |value: &RetainedStyleValueData| FfiHostHandle::from_pointer(value.pointer().cast());
     // https://drafts.csswg.org/css-font-loading/#font-source
-    // SAFETY: The caller keeps the snapshot and the memo live, and the request names the values above.
+    // SAFETY: The caller keeps the snapshot and the memo live and calls on the thread that owns them, and the request
+    //         names the values above.
     let resolved = unsafe {
         resolve_font_taking_reference(
             environment.font_face_snapshot,

@@ -552,7 +552,9 @@ impl PublishedFontFaces {
 ///
 /// # Safety
 /// `snapshot` and `memo` must be a live `Web::CSS::FontFaceSnapshot` and `FontCascadeMemo`, and the request must name
-/// live values.
+/// live values. Where the memo has no resolution for the request, the resolver reads the `@font-face` state of the
+/// snapshot, which the lock of the memo does not guard, so the caller must be on the thread that owns them, or on the
+/// path of a style pass whose threads take turns resolving fonts.
 pub(crate) unsafe fn resolve_font_taking_reference(
     snapshot: *const c_void,
     memo: *const c_void,
