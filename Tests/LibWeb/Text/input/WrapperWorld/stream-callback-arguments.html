@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The algorithms of a stream of a world other than the main one get their arguments in their own world when script
+    // of the main world drives the stream.
+    asyncTest(async done => {
+        window.marker = "main";
+        internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            var lines = [];
+            var describe = value => {
+                if (!(value instanceof Object) && typeof value === "object")
+                    return "an object of the world of " + value.constructor.constructor("return this")().marker;
+                return "an object of this world";
+            };
+            var streams = {
+                readable: new ReadableStream({
+                    pull(controller) {
+                        lines.push("pull(): controller of this world: " + (controller instanceof ReadableStreamDefaultController));
+                        controller.enqueue("chunk");
+                    },
+                    cancel(reason) {
+                        lines.push("cancel(): reason: " + describe(reason));
+                    },
+                }, { highWaterMark: 0 }),
+                writable: new WritableStream({
+                    write(chunk, controller) {
+                        lines.push("write(): chunk: " + describe(chunk) + ", controller of this world: " + (controller instanceof WritableStreamDefaultController));
+                    },
+                    abort(reason) {
+                        lines.push("abort(): reason: " + describe(reason));
+                    },
+                }, {
+                    size(chunk) {
+                        lines.push("size(): chunk: " + describe(chunk));
+                        return 1;
+                    },
+                }),
+                transform: new TransformStream({
+                    transform(chunk, controller) {
+                        lines.push("transform(): chunk: " + describe(chunk) + ", controller of this world: " + (controller instanceof TransformStreamDefaultController));
+                        controller.enqueue("chunk");
+                    },
+                }),
+            };
+        `);
+        const streams = {};
+        for (const name of ["readable", "writable", "transform"])
+            document.body.addEventListener(name, event => { streams[name] = event.detail; });
+        internals.evaluateInWorld("extension", `
+            for (const name in streams)
+                document.body.dispatchEvent(new CustomEvent(name, { detail: streams[name] }));
+        `);
+
+        const reader = streams.readable.getReader();
+        await reader.read();
+        await reader.cancel({ reason: true });
+
+        const writer = streams.writable.getWriter();
+        await writer.write({ chunk: true });
+        await writer.abort({ reason: true });
+
+        const transformReader = streams.transform.readable.getReader();
+        const transformWriter = streams.transform.writable.getWriter();
+        await Promise.all([transformWriter.write({ chunk: true }), transformReader.read()]);
+
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        done();
+    });
+</script>
