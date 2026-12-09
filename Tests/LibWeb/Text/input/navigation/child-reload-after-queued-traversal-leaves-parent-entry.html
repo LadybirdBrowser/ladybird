@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The steps are 0 (P0, C0), 1 (P0, C1) and 2 (P1, C1), where the pushState() entries P1 and C1 share the document
+    // states of P0 and C0. From step 0, the child traverses to step 2 and asks for a reload behind that traversal. No
+    // step selects both C0 and P1, so the reload has to fetch C0's URL without moving the parent off P1.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // Repeated runs of this test share the frames' session storage, so its key is per-run.
+        const runId = crypto.randomUUID();
+
+        const childPushedUrl = await server.createEcho("GET", "/child-pushed", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const childUrl = await server.createEcho("GET", "/child", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    if (!sessionStorage.getItem("${runId}")) {
+                        sessionStorage.setItem("${runId}", "traversing");
+                        onload = () => setTimeout(() => {
+                            history.pushState(null, "", "${childPushedUrl}");
+                            addEventListener("popstate", () => {
+                                history.go(2);
+                                location.reload();
+                            }, { once: true });
+                            parent.postMessage("child-pushed", "*");
+                        });
+                    } else {
+                        sessionStorage.removeItem("${runId}");
+                        top.postMessage({
+                            childUrl: location.href,
+                            navigationType: performance.getEntriesByType("navigation")[0].type,
+                            parentUrl: parent.location.href,
+                        }, "*");
+                    }
+                <\/script>`,
+        });
+        const parentPushedUrl = server.echoURL("/parent-pushed");
+        const parentUrl = await server.createEcho("GET", "/parent", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <iframe src="${childUrl}"></iframe>
+                <script>
+                    addEventListener("message", e => {
+                        if (e.data !== "child-pushed")
+                            return;
+                        history.pushState(null, "", "${parentPushedUrl}");
+                        history.go(-2);
+                    });
+                <\/script>`,
+        });
+
+        const reloaded = await new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            window.addEventListener("message", e => {
+                if (e.data.childUrl) {
+                    iframe.remove();
+                    resolve(e.data);
+                }
+            });
+            document.body.appendChild(iframe);
+            iframe.src = parentUrl;
+        });
+        const requestCount = async url => (await fetch(server.recordedRequestCountURL(url))).json();
+
+        println(`The child's reload loaded the URL of the entry it was called on: ${reloaded.childUrl === childUrl}`);
+        println(`Its navigation type: ${reloaded.navigationType}`);
+        println(`The parent is on its pushed entry: ${reloaded.parentUrl === parentPushedUrl}`);
+        println(`Requests for the child's pushed URL: ${await requestCount(childPushedUrl)}`);
+    });
+</script>

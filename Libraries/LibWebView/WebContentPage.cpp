@@ -2864,14 +2864,16 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
         }
     }
     // A page reloads a navigable whose active document it hosts.
+    Optional<CanonicalTraversable::ReloadRequest> reload_request;
     if (auto* reload = parameters.get_pointer<Web::ReloadHistoryOperationParameters>()) {
-        auto navigable = hosted_navigable(reload->navigable_id);
-        if (!navigable.has_value() || !traversable().prepare_to_reload(*navigable, reload->entry, reload->navigation_api_state)) {
+        if (auto navigable = hosted_navigable(reload->navigable_id); navigable.has_value())
+            reload_request = traversable().prepare_to_reload(*navigable, reload->entry, reload->navigation_api_state);
+        if (!reload_request.has_value()) {
             async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
     }
-    traversable().enqueue_history_operation(operation_id, move(parameters), *this);
+    traversable().enqueue_history_operation(operation_id, move(parameters), *this, {}, move(reload_request));
 }
 
 void WebContentPage::revoke_history_operation(Web::HTML::CrossProcessId operation_id)

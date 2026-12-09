@@ -2706,11 +2706,12 @@ void LocalNavigable::reload(Optional<StorageSerializationRecord> navigation_api_
         {
             .on_complete = GC::create_function(heap(), GC::captures(reloading_entry), [](auto& reloading_entry, HistoryOperationOutcome outcome) {
                 auto const* result = outcome.get_pointer<HistoryStepResult>();
-                if (!result || *result == HistoryStepResult::Applied)
+                if (result && *result == HistoryStepResult::Applied)
                     return;
 
                 // AD-HOC: The spec leaves reload pending set when the reload does not apply, so a later history step would
-                //         reload the document anyway. The UI process clears its own.
+                //         reload the document anyway. The UI process clears its own, and ends a reload with no result
+                //         once the navigable no longer displays the document that asked for it.
                 reloading_entry->document_state()->set_reload_pending(false);
             }),
         });

@@ -60,6 +60,8 @@ struct WEBVIEW_API ChangingNavigable {
     // bypasses the HTTP cache. Populating the document sets both to false.
     bool target_entry_reload_pending { false };
     bool target_entry_reload_bypasses_cache { false };
+    // The URL a reload fetched in place of targetEntry's, which targetEntry takes with the reloaded document.
+    Optional<URL::URL> reload_url;
     // The target entry as the job claimed it, for the processes the job runs in.
     Web::HTML::SessionHistoryEntryDescriptor target_entry_descriptor() const;
 
