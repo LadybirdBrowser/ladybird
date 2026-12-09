@@ -110,10 +110,10 @@ impl PerformanceObserver {
         }
 
         // 3. If options's entryTypes is present and any other member is also present, then throw a "TypeError".
-        if options.entry_types.is_some() && (options.r#type.is_some() || options.buffered.is_some()) {
-            return Err(Exception::type_error(
-                "Cannot specify type or buffered if entryTypes is specified",
-            ));
+        // INTEROP: Other engines only throw when type is present too. A buffered member next to entryTypes is ignored,
+        //          as WPT's tentative buffered-flag-with-entryTypes tests expect.
+        if options.entry_types.is_some() && options.r#type.is_some() {
+            return Err(Exception::type_error("Cannot specify type if entryTypes is specified"));
         }
 
         // 4. Update or check this's observer type by running these steps:
