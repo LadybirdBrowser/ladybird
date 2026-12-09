@@ -1618,7 +1618,7 @@ void LocationEdit::highlight_location()
         });
     };
 
-    if (m_url.has_value() && text() == display_url() && text() != editing_url()) {
+    if (m_url.has_value() && text() == display_url() && !editing_url().startsWith(text())) {
         auto url_with_scheme = MUST(String::formatted("{}://{}", m_url->scheme(), url));
         if (auto url_parts = WebView::break_url_into_parts(url_with_scheme); url_parts.has_value()) {
             auto subdomain = url_parts->scheme_and_subdomain.substring_view(m_url->scheme().length() + "://"sv.length());
@@ -1703,8 +1703,8 @@ int LocationEdit::editing_url_position_for_display_position(int display_position
     auto editing = editing_url();
     display_position = qBound(0, display_position, display.length());
 
-    if (display == editing)
-        return min(display_position, editing.length());
+    if (editing.startsWith(display))
+        return display_position;
 
     auto scheme_length = static_cast<int>(m_url->scheme().length() + "://"sv.length());
 
@@ -1793,8 +1793,16 @@ QString LocationEdit::display_url() const
     VERIFY(m_url.has_value());
     if (m_settings.is_builtin_new_tab_page(*m_url))
         return {};
-    if (m_shows_host_only && m_url->scheme().is_one_of("http"sv, "https"sv))
-        return qstring_from_ak_string(WebView::authority_for_display(*m_url));
+    if (m_shows_host_only && m_url->scheme().is_one_of("http"sv, "https"sv)) {
+        auto authority = qstring_from_ak_string(WebView::authority_for_display(*m_url));
+        if (!authority.isRightToLeft())
+            return authority;
+
+        // A host that starts with right-to-left text is shown with its scheme.
+        auto address = editing_url();
+        auto scheme_length = static_cast<qsizetype>(m_url->scheme().length() + "://"sv.length());
+        return address.left(address.indexOf('/', scheme_length));
+    }
     return qstring_from_ak_string(WebView::url_for_display(*m_url));
 }
 

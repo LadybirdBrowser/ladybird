@@ -11,9 +11,11 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/AutocompleteMuxer.h>
+#include <LibWebView/HostDisplay.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/URL.h>
 
@@ -264,10 +266,23 @@ TEST_CASE(url_for_display)
     expect_url_for_display("example.com/😀"sv, "https://example.com/%F0%9F%98%80"sv);
     expect_url_for_display("example.com/Ω"sv, "https://example.com/%ce%a9"sv);
 
+    expect_url_for_display("bücher.de/straße"sv, "https://www.xn--bcher-kva.de/stra%C3%9Fe"sv);
+    expect_url_for_display("user@例え.jp:8080"sv, "https://user@xn--r8jz45g.jp:8080/"sv);
+    expect_url_for_display("xn--80ak6aa92e.com"sv, "https://xn--80ak6aa92e.com/"sv);
+
     // An address that would start with right-to-left text keeps its scheme.
     expect_url_for_display("example.com/مرحبا"sv, "https://www.example.com/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
     expect_url_for_display("http://127.0.0.1/مرحبا"sv, "http://127.0.0.1/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
     expect_url_for_display("https://[::1]:8080/שלום"sv, "https://[::1]:8080/%D7%A9%D7%9C%D7%95%D7%9D"sv);
+    expect_url_for_display("https://مثال.example.com/مرحبا"sv, "https://xn--mgbh0fb.example.com/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+
+    // Right-to-left text after a host that ends in right-to-left text stays encoded.
+    expect_url_for_display("https://مثال.مصر/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv, "https://xn--mgbh0fb.xn--wgbh1c/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+    expect_url_for_display("https://דוגמה.קום/%D7%A9%D7%9C%D7%95%D7%9D.%D7%A7%D7%95%D7%9D"sv, "https://xn--6dbbec0c.xn--9dbq2a/%D7%A9%D7%9C%D7%95%D7%9D.%D7%A7%D7%95%D7%9D"sv);
+    expect_url_for_display("https://مثال.مصر:8080/2024/%D9%85?q=%E6%B1%89#%C3%A9"sv, "https://xn--mgbh0fb.xn--wgbh1c:8080/2024/%D9%85?q=%E6%B1%89#%C3%A9"sv);
+    expect_url_for_display("https://مثال.مصر/?%D9%85"sv, "https://xn--mgbh0fb.xn--wgbh1c/?%D9%85"sv);
+    expect_url_for_display("https://مثال.مصر/path/مرحبا"sv, "https://xn--mgbh0fb.xn--wgbh1c/path/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+    expect_url_for_display("https://مثال.مصر/汉"sv, "https://xn--mgbh0fb.xn--wgbh1c/%E6%B1%89"sv);
 
     expect_url_for_display("example.com/%41%2F%20?q=汉#%25"sv, "https://example.com/%41%2F%20?q=%E6%B1%89#%25"sv);
 
@@ -303,6 +318,9 @@ TEST_CASE(url_for_editing)
     expect_url_for_editing("https://zh.wikipedia.org/wiki/汉语?q=汉#语"sv, "https://zh.wikipedia.org/wiki/%E6%B1%89%E8%AF%AD?q=%E6%B1%89#%E8%AF%AD"sv);
     expect_url_for_editing("https://example.com/%41%20%E2%80%AE"sv, "https://example.com/%41%20%E2%80%AE"sv);
     expect_url_for_editing("https://us%C3%A9r@example.com/"sv, "https://us%C3%A9r@example.com/"sv);
+    expect_url_for_editing("https://www.bücher.de/straße"sv, "https://www.xn--bcher-kva.de/stra%C3%9Fe"sv);
+    expect_url_for_editing("https://مثال.مصر/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv, "https://xn--mgbh0fb.xn--wgbh1c/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+    expect_url_for_editing("https://مثال.example.com/مرحبا"sv, "https://xn--mgbh0fb.example.com/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
 
     expect_url_for_editing("file:///tmp/文档.html"sv, "file:///tmp/%E6%96%87%E6%A1%A3.html"sv);
     expect_url_for_editing("about:version"sv, "about:version"sv);
@@ -646,4 +664,133 @@ TEST_CASE(search_query_display_truncation)
 
     // The 32nd byte falls in the middle of the first "é".
     EXPECT_EQ(s_test_engine.format_search_query_for_display("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaéé"sv), "Search Test for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé…”"sv);
+}
+
+TEST_CASE(host_for_display)
+{
+    auto expect_host_for_display = [](StringView host, StringView expected) {
+        auto url = URL::Parser::basic_parse(MUST(String::formatted("https://{}/", host)));
+        VERIFY(url.has_value());
+        EXPECT_EQ(WebView::host_for_display(*url->host()), expected);
+    };
+    auto expect_unicode = [&](StringView domain) {
+        expect_host_for_display(domain, domain);
+    };
+    auto expect_punycode = [&](StringView domain) {
+        auto url = URL::Parser::basic_parse(MUST(String::formatted("https://{}/", domain)));
+        VERIFY(url.has_value());
+        EXPECT_NE(url->serialized_host(), domain);
+        expect_host_for_display(domain, url->serialized_host());
+    };
+
+    expect_host_for_display("www.example.com"sv, "www.example.com"sv);
+    expect_host_for_display("127.0.0.1"sv, "127.0.0.1"sv);
+    expect_host_for_display("[::1]"sv, "[::1]"sv);
+    expect_host_for_display("xn--80ak6aa92e.xn--bcher-kva.de."sv, "xn--80ak6aa92e.bücher.de."sv);
+
+    expect_unicode("bücher.de"sv);
+    expect_unicode("пример.рф"sv);
+    expect_unicode("例え.jp"sv);
+    expect_unicode("مثال.مصر"sv);
+    expect_unicode("ตัวอย่าง.com"sv);
+
+    // Latin is only mixed with Chinese, Japanese and Korean.
+    expect_unicode("hello中国.com"sv);
+    expect_unicode("eコマース.jp"sv);
+    expect_punycode("аpple.com"sv);
+    expect_punycode("gοogle.com"sv);
+    expect_punycode("helloமி.com"sv);
+
+    // A label written only in letters that look like Latin letters, where its script is not expected.
+    expect_punycode("аррӏе.com"sv);
+    expect_punycode("акамаі.com"sv);
+    expect_punycode("теѕт.com"sv);
+    expect_unicode("аррӏе.ru"sv);
+    expect_unicode("аррӏе.рф"sv);
+    expect_unicode("аррӏебанк.com"sv);
+    expect_host_for_display("xn--80ak6aa92e"sv, "xn--80ak6aa92e"sv);
+    expect_host_for_display("xn--80ak6aa92e."sv, "xn--80ak6aa92e."sv);
+    expect_punycode("บพเแ.com"sv);
+    expect_unicode("บพเแ.th"sv);
+    expect_punycode("ρορ.com"sv);
+    expect_unicode("ρορ.gr"sv);
+    expect_unicode("ρορ.ελ"sv);
+    expect_unicode("δοκιμή.com"sv);
+    expect_punycode("հսլս.com"sv);
+    expect_unicode("հսլս.am"sv);
+    expect_unicode("օրինակ.com"sv);
+    expect_punycode("וח.com"sv);
+    expect_unicode("וח.il"sv);
+    expect_punycode("იოყ.com"sv);
+    expect_unicode("იოყ.ge"sv);
+    expect_punycode("ሀሠ.com"sv);
+    expect_unicode("ሀሠ.et"sv);
+    expect_punycode("ဂဝ.com"sv);
+    expect_unicode("ဂဝ.mm"sv);
+    expect_punycode("०००.com"sv);
+    expect_punycode("০৭.com"sv);
+    expect_punycode("ಽ೦.com"sv);
+    expect_punycode("ടഠ.com"sv);
+    expect_unicode("उदाहरण.com"sv);
+
+    // A label written only in digits and characters that look like digits.
+    expect_punycode("зз.com"sv);
+    expect_punycode("1з5.com"sv);
+    expect_punycode("೩೭.com"sv);
+    expect_unicode("з5а.com"sv);
+
+    // Digits of more than one numbering system.
+    expect_punycode("१2.com"sv);
+
+    // Characters that are not allowed in identifiers, or that look like punctuation.
+    expect_punycode("aĸb.com"sv);
+    expect_punycode("a‐b.com"sv);
+    expect_punycode("aʼb.com"sv);
+    expect_punycode("ա֊բ.com"sv);
+
+    // Letters that look like other letters outside the languages that use them.
+    expect_punycode("þing.com"sv);
+    expect_unicode("þing.is"sv);
+    expect_punycode("əli.com"sv);
+    expect_unicode("əli.az"sv);
+    expect_punycode("l·l.com"sv);
+    expect_unicode("l·l.cat"sv);
+    expect_punycode("a·l.cat"sv);
+
+    // Characters that look like a slash or like Latin letters, away from Chinese and Japanese text.
+    expect_punycode("aノb.jp"sv);
+    expect_punycode("aノ.jp"sv);
+    expect_punycode("1ノ.jp"sv);
+    expect_punycode("2024ノ12.jp"sv);
+    expect_unicode("カノジョ.jp"sv);
+    expect_unicode("ノ.jp"sv);
+    expect_punycode("a工b.com"sv);
+    expect_punycode("paypal1工.com"sv);
+    expect_punycode("google二example.com"sv);
+    expect_punycode("a丶中.com"sv);
+    expect_unicode("一二三.jp"sv);
+    expect_unicode("工業.com"sv);
+    expect_unicode("1工.com"sv);
+    expect_unicode("東京-一番.jp"sv);
+    expect_unicode("カ-ン.jp"sv);
+
+    // Kana marks and letters that look like other text away from the Kana they belong with.
+    expect_punycode("aーb.jp"sv);
+    expect_unicode("コーヒー.jp"sv);
+    expect_punycode("aヽ.jp"sv);
+    expect_unicode("カヽ.jp"sv);
+    expect_punycode("カへカ.jp"sv);
+    expect_unicode("カへカ漢.jp"sv);
+    expect_unicode("カフェへ行く.jp"sv);
+    expect_punycode("a・b.jp"sv);
+    expect_punycode("bü・ü.jp"sv);
+    expect_unicode("カ・カ.jp"sv);
+
+    // Combining marks that hide a dot, or that follow a letter that is not Latin, Greek or Cyrillic.
+    expect_punycode("i\u0307.com"sv);
+    expect_punycode("\u0131\u0301.com"sv);
+    expect_punycode("カ\u0301.jp"sv);
+    expect_punycode("a1\u0301.com"sv);
+    expect_punycode("\u0131\u0323.com"sv);
+    expect_unicode("q\u0301.com"sv);
 }
