@@ -326,6 +326,9 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
     };
     Vector<RenderedLine> rendered_lines;
     for (auto const& line : lines) {
+        // FIXME: Find why layout gives a line that ends before it starts. Its characters can't be placed, so skip it.
+        if (line.end_offset < line.start_offset)
+            continue;
         if (auto rect = line_rect_at_offset(line.start_offset); rect.has_value())
             rendered_lines.append({ line, *rect });
     }
