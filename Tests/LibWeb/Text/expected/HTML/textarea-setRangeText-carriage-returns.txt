@@ -1,0 +1,7 @@
+CR into a value without one: "oneA\nB\ntwo", length 10
+CR LF into a value: "C\nDneA\nB\ntwo", length 12
+No CR after a CR: "EC\nDneA\nB\ntwo", length 13
+Value with CR: "one\ntwo\nthree", length 13
+No CR into a value that had one: "one\nFtwo\nthree", length 14
+Lone CR: "\none\nFtwo\nthree", length 15
+Edit after a CR: "\none\nFtwo\nthreeG", length 16

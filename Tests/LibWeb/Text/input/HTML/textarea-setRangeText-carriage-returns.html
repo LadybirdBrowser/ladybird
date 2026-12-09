@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<textarea id="textarea"></textarea>
+<script>
+    test(() => {
+        const textarea = document.getElementById("textarea");
+        const show = label => {
+            println(`${label}: ${JSON.stringify(textarea.value)}, length ${textarea.textLength}`);
+        };
+
+        textarea.value = "one\ntwo";
+        textarea.setRangeText("A\rB", 3, 3);
+        show("CR into a value without one");
+        textarea.setRangeText("C\r\nD", 0, 1);
+        show("CR LF into a value");
+        textarea.setRangeText("E", 0, 0);
+        show("No CR after a CR");
+
+        textarea.value = "one\r\ntwo\rthree";
+        show("Value with CR");
+        textarea.setRangeText("F", 4, 4);
+        show("No CR into a value that had one");
+        textarea.setRangeText("\r", 0, 0);
+        show("Lone CR");
+
+        textarea.focus();
+        textarea.setSelectionRange(textarea.textLength, textarea.textLength);
+        document.execCommand("insertText", false, "G");
+        show("Edit after a CR");
+    });
+</script>

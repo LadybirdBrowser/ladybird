@@ -270,16 +270,26 @@ fn relevant_value_length(main_thread: &mut MainThread<'_>, text_control: NodeRef
     input_state::value(main_thread, text_control).length_in_code_units()
 }
 
-/// Sets the relevant value of `text_control` to `value`, as the steps that edit it do.
+/// Replaces `count` code units of the relevant value of `text_control` from `offset` on with `replacement`, as the
+/// steps that edit it do.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-fn set_relevant_value(main_thread: &mut MainThread<'_>, text_control: NodeRef, value: ak::Utf16String) {
+fn replace_range_of_relevant_value(
+    main_thread: &mut MainThread<'_>,
+    text_control: NodeRef,
+    offset: usize,
+    count: usize,
+    replacement: &ak::Utf16StringUnits<'_>,
+) {
     if text_control.class_id() == NodeClassId::HTMLTextAreaElement {
         // NB: Whoever sets the relevant value (setRangeText(), an edit) sets the selection afterward, so this doesn't
         //     move the cursor to the end, as the value setter does.
-        text_area::replace_value(main_thread, text_control, value);
+        text_area::replace_range_of_api_value(main_thread, text_control, offset, count, replacement);
         return;
     }
-    input_state::set_relevant_value(main_thread, text_control, value);
+    let the_relevant_value = relevant_value(main_thread, text_control);
+    let new_value = character_data::replaced_data(&the_relevant_value.as_units(), offset, count, replacement);
+    drop(the_relevant_value);
+    input_state::set_relevant_value(main_thread, text_control, new_value);
 }
 
 /// Sets the data of `text_node`, a Text node, to `data`, as its data setter does.
@@ -771,12 +781,7 @@ pub(crate) fn set_range_text(
     //    with the code unit at the startth position and ending with the code unit at the (end-1)th position.
     // 10. Insert the value of the first argument into the text of the relevant value of the text control, immediately
     //     before the startth code unit.
-    let new_value = character_data::replaced_data(
-        &relevant_value_units,
-        start_index,
-        end_index - start_index,
-        &replacement_units,
-    );
+    // NB: Done below, once a pending cursor reveal is done.
     let new_length = replacement.length_in_code_units();
     drop(the_relevant_value);
 
@@ -790,7 +795,13 @@ pub(crate) fn set_range_text(
     let selection_start_before = core.selection_start.get();
     let selection_end_before = core.selection_end.get();
     let selection_direction_before = core.selection_direction.get();
-    set_relevant_value(main_thread, text_control, new_value);
+    replace_range_of_relevant_value(
+        main_thread,
+        text_control,
+        start_index,
+        end_index - start_index,
+        &replacement_units,
+    );
     let core = text_control_core(&text_control);
     core.selection_start.set(selection_start_before);
     core.selection_end.set(selection_end_before);

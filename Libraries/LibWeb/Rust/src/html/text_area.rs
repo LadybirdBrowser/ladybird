@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
+use crate::dom::character_data;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
@@ -115,16 +116,45 @@ pub(crate) fn api_value_length(text_area: NodeRef) -> usize {
     core.value.units().len()
 }
 
+/// What the caller that sets a raw value knows of the carriage returns in it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CarriageReturns {
+    /// The value may hold a CR.
+    Possible,
+    /// The value holds no CR, so it is its own API value.
+    Absent,
+}
+
+/// Whether `units` hold a CR.
+fn hold_carriage_return(units: &ak::Utf16StringUnits<'_>) -> bool {
+    match units {
+        ak::Utf16StringUnits::Utf16(units) => units.contains(&CR),
+        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => units.contains(&b'\r'),
+    }
+}
+
 /// Sets the raw value of `text_area` to `value`.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
-pub(crate) fn set_raw_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
+fn set_raw_value(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    value: ak::Utf16String,
+    carriage_returns: CarriageReturns,
+) {
     let core = text_control_core(&text_area);
-    let api_value = match value.as_units() {
-        ak::Utf16StringUnits::Utf16(units) if units.contains(&CR) => Some(normalize_newlines(units)),
-        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) if units.contains(&b'\r') => {
-            Some(normalize_newlines(&value.to_utf16()))
-        }
-        _ => None,
+    // OPTIMIZATION: An edit sets the raw value to the data of the text node, which is the string that the raw value
+    //               already is where the element showed its value there, so there is nothing to work out again.
+    if value.raw_identity() == core.value.raw() {
+        return;
+    }
+    debug_assert!(carriage_returns == CarriageReturns::Possible || !hold_carriage_return(&value.as_units()));
+    let api_value = if carriage_returns == CarriageReturns::Possible && hold_carriage_return(&value.as_units()) {
+        Some(match value.as_units() {
+            ak::Utf16StringUnits::Utf16(units) => normalize_newlines(units),
+            ak::Utf16StringUnits::Ascii(_) | ak::Utf16StringUnits::Latin1(_) => normalize_newlines(&value.to_utf16()),
+        })
+    } else {
+        None
     };
     let old_value = core.replace_value(value);
     core.set(TEXT_AREA_API_VALUE_DIFFERS, api_value.is_some());
@@ -137,12 +167,17 @@ pub(crate) fn set_raw_value(main_thread: &mut MainThread<'_>, text_area: NodeRef
 /// The steps of the value setter but the last: sets the raw value and the dirty value flag, and shows the value.
 /// Answers whether the API value changed.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
-pub(crate) fn replace_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) -> bool {
+fn replace_value(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    value: ak::Utf16String,
+    carriage_returns: CarriageReturns,
+) -> bool {
     // 1. Let oldAPIValue be this element's API value.
     let old_api_value = api_value(text_area);
 
     // 2. Set this element's raw value to the new value.
-    set_raw_value(main_thread, text_area, value);
+    set_raw_value(main_thread, text_area, value, carriage_returns);
 
     // 3. Set this element's dirty value flag to true.
     text_control_core(&text_area).set(TEXT_CONTROL_DIRTY_VALUE, true);
@@ -153,13 +188,36 @@ pub(crate) fn replace_value(main_thread: &mut MainThread<'_>, text_area: NodeRef
     true
 }
 
+/// Replaces `count` code units of the API value of `text_area` from `offset` on with `replacement`, and sets the value
+/// to the outcome, as [`replace_value`] does. Answers whether the API value changed.
+pub(crate) fn replace_range_of_api_value(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    offset: usize,
+    count: usize,
+    replacement: &ak::Utf16StringUnits<'_>,
+) -> bool {
+    let old_api_value = api_value(text_area);
+    let value = character_data::replaced_data(&old_api_value.as_units(), offset, count, replacement);
+    drop(old_api_value);
+
+    // OPTIMIZATION: The API value holds no CR, so the new value only holds one where the replacement does. This spares
+    //               a search of the whole new value.
+    let carriage_returns = if hold_carriage_return(replacement) {
+        CarriageReturns::Possible
+    } else {
+        CarriageReturns::Absent
+    };
+    replace_value(main_thread, text_area, value, carriage_returns)
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
     // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
     hooks::text_area_step(main_thread, text_area, TextAreaStep::ForgetUndoHistory);
 
     set_value_was_last_changed_by_user_edit(main_thread, text_area, false);
-    if !replace_value(main_thread, text_area, value) {
+    if !replace_value(main_thread, text_area, value, CarriageReturns::Possible) {
         return;
     }
 
@@ -219,7 +277,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
 
     // and the raw value to its child text content.
     let value = child_text_content(main_thread, text_area);
-    set_raw_value(main_thread, text_area, value);
+    set_raw_value(main_thread, text_area, value, CarriageReturns::Possible);
 
     // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
     hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowResetValue);
@@ -348,5 +406,5 @@ pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell,
     let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    set_raw_value(&mut main_thread, text_area, value);
+    set_raw_value(&mut main_thread, text_area, value, CarriageReturns::Possible);
 }
