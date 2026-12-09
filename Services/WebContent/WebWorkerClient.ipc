@@ -20,6 +20,8 @@ endpoint WebWorkerClient {
     did_remove_blob_url_entries(Web::HTML::EnvironmentId environment_id, Vector<Utf16String> urls) => ()
     did_request_file_system_operation(Web::HTML::EnvironmentId environment_id, Web::FileSystem::Request request) => (Web::FileSystem::Response response)
     did_request_blob_url_entry(Utf16String url, Optional<URL::BlobURLEntry::Token> token) => (Optional<Web::FileAPI::SerializedBlobURLEntry> entry)
+    did_request_granted_file(u64 granted_file_id) => (Optional<IPC::File> file)
+    did_request_granted_file_asynchronously(u64 granted_file_id, u64 request_id) =|
 
     did_close_worker() =|
     did_close_shared_worker() => ()

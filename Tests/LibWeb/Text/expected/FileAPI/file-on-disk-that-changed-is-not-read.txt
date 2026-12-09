@@ -1,0 +1,22 @@
+changed.changed: size 26
+text(): rejected with NotReadableError
+slice(0, 8).text(): rejected with NotReadableError
+stream(): rejected with NotReadableError
+FileReader: error event, error: NotReadableError
+FileReader, reading a Blob in memory next: read "fine", error: null
+new Blob([file, "!"]): size 27, text(): rejected with NotReadableError
+new Blob([blob, blob]) 64 times, then new Blob([blob, blob, slice]): size 9223372036854776000
+structuredClone(file): rejected with NotReadableError
+URL.createObjectURL(file): threw NotReadableError
+new Response(file): threw NotReadableError
+xhr.send(file): threw NotReadableError, readyState 1
+new Response(formData): threw NotReadableError
+xhr.send(formData): threw NotReadableError, readyState 1
+WebSocket that is closing, send(file): did not throw, bufferedAmount 26
+FileReaderSync in a Worker: threw NotReadableError
+createImageBitmap(file): rejected with InvalidStateError
+clipboard.write(): rejected with NotReadableError
+FileSystemWritableFileStream write(file): rejected with NotReadableError
+postMessage() to a frame in another process: did not throw
+frame: ArrayBuffer of 8 bytes, changed.changed text(): rejected with NotReadableError
+touched.touched: size 27, text(): rejected with NotReadableError

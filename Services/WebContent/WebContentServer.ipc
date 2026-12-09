@@ -323,6 +323,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json) =|
     deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json) =|
     retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token) =|
+    handle_granted_file(u64 request_id, Optional<IPC::File> file) =|
     blob_url_entry_removed(Utf16String url) =|
     did_delete_all_cookies(Web::PageId page_id, u64 request_id) =|
 

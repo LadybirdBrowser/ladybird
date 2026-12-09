@@ -11,6 +11,7 @@
 #include <AK/WeakPtr.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibDevTools/StorageHelpers.h>
@@ -19,7 +20,9 @@
 #include <LibIPC/TransportHandle.h>
 #include <LibRequests/Request.h>
 #include <LibURL/Site.h>
+#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebView/Application.h>
@@ -261,6 +264,84 @@ Messages::WebContentClient::DidRequestBlobUrlEntryResponse WebContentClient::did
     return m_session->blob_url_store->resolve(url, token);
 }
 
+void WebContentClient::grant_selected_file(Web::HTML::SelectedFile& selected_file)
+{
+    // A grant names a file of the process it was made for, so one that came from a process goes on as an empty file.
+    if (selected_file.file_or_contents().has<Web::HTML::GrantedFile>()) {
+        selected_file.file_or_contents() = ByteBuffer {};
+        return;
+    }
+
+    auto* file = selected_file.file_or_contents().get_pointer<IPC::File>();
+    if (!file)
+        return;
+
+    // A file whose state the Hub cannot tell goes to the process as it is, which reads it whole. So does one that
+    // reports no size, as a pseudo-file such as /proc/version does whatever it holds.
+    auto handle = file->take_handle();
+    auto snapshot = Core::File::size_and_modification_time(handle);
+    if (snapshot.is_error() || snapshot.value().size == 0) {
+        selected_file.file_or_contents() = IPC::File::adopt_handle(move(handle));
+        return;
+    }
+
+    // The page sees the modification time that its reads are checked against.
+    selected_file.set_last_modified(snapshot.value().modification_time.milliseconds_since_epoch());
+
+    auto id = m_next_granted_file_id++;
+    selected_file.file_or_contents() = Web::HTML::GrantedFile { .id = id, .snapshot = snapshot.value(), .grant = nullptr };
+    m_granted_files.set(id, { move(handle), snapshot.release_value() });
+}
+
+void WebContentClient::grant_selected_files(Vector<Web::HTML::SelectedFile>& selected_files)
+{
+    for (auto& selected_file : selected_files)
+        grant_selected_file(selected_file);
+}
+
+void WebContentClient::grant_selected_files(Vector<Web::Clipboard::SystemClipboardItem>& items)
+{
+    for (auto& item : items) {
+        for (auto& representation : item.system_clipboard_representations) {
+            if (auto* selected_file = representation.data.get_pointer<Web::HTML::SelectedFile>())
+                grant_selected_file(*selected_file);
+        }
+    }
+}
+
+Optional<IPC::File> WebContentClient::open_granted_file(u64 granted_file_id) const
+{
+    auto granted_file = m_granted_files.get(granted_file_id);
+    if (!granted_file.has_value())
+        return {};
+
+    // A File is a snapshot of its file as the user chose it, so a file that changed since is not read.
+    // https://w3c.github.io/FileAPI/#snapshot-state
+    auto snapshot = Core::File::size_and_modification_time(granted_file->handle);
+    if (snapshot.is_error() || snapshot.value() != granted_file->snapshot)
+        return {};
+
+    auto duplicate = granted_file->handle.duplicate();
+    if (duplicate.is_error())
+        return {};
+    return IPC::File::adopt_handle(duplicate.release_value());
+}
+
+Messages::WebContentClient::DidRequestGrantedFileResponse WebContentClient::did_request_granted_file(u64 granted_file_id)
+{
+    return open_granted_file(granted_file_id);
+}
+
+void WebContentClient::did_request_granted_file_asynchronously(u64 granted_file_id, u64 request_id)
+{
+    async_handle_granted_file(request_id, open_granted_file(granted_file_id));
+}
+
+void WebContentClient::did_release_granted_file(u64 granted_file_id)
+{
+    m_granted_files.remove(granted_file_id);
+}
+
 void WebContentClient::connect_test_endpoint(NonnullOwnPtr<IPC::Transport> transport)
 {
     m_test_connection = make_ref_counted<WebContentTestClient>(move(transport), *this);
@@ -377,6 +458,7 @@ void WebContentClient::gamepad_stop_effects(Web::Gamepad::GamepadHandle handle)
 
 void WebContentClient::die()
 {
+    m_granted_files.clear();
     did_lose_process();
 }
 

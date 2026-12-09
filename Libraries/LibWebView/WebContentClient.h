@@ -21,7 +21,9 @@
 #include <LibAudio/PlaybackGroupId.h>
 #include <LibCamera/DeviceInfo.h>
 #include <LibCompositing/Types.h>
+#include <LibCore/File.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Handle.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/SharedImage.h>
 #include <LibHTTP/Header.h>
@@ -106,6 +108,9 @@ public:
     virtual void did_navigate_service_worker_client(Web::PageId page_id, u64 navigation_id, Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client, Optional<Utf16String> started_navigation_id) override;
     virtual void did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token token) override;
     virtual Messages::WebContentClient::DidRequestBlobUrlEntryResponse did_request_blob_url_entry(Utf16String url, Optional<URL::BlobURLEntry::Token> token) override;
+    virtual Messages::WebContentClient::DidRequestGrantedFileResponse did_request_granted_file(u64 granted_file_id) override;
+    virtual void did_request_granted_file_asynchronously(u64 granted_file_id, u64 request_id) override;
+    virtual void did_release_granted_file(u64 granted_file_id) override;
 
     WebContentClient(NonnullOwnPtr<IPC::Transport>, BrowsingSession&, Web::PageId initial_page_id, Web::HTML::CrossProcessId root_navigable_id);
     ~WebContentClient();
@@ -159,6 +164,13 @@ public:
 
     // Connects a client to the ImageDecoder of this process, for its main thread or for a worker on a thread of it.
     Optional<IPC::TransportHandle> connect_new_image_decoder_client(Optional<u64>& client_generation);
+
+    // The open files among those that the user chose for this process's pages stay in the Hub, and the process gets
+    // grants of them instead, through which it reads them.
+    void grant_selected_file(Web::HTML::SelectedFile&);
+    void grant_selected_files(Vector<Web::HTML::SelectedFile>&);
+    void grant_selected_files(Vector<Web::Clipboard::SystemClipboardItem>&);
+    Optional<IPC::File> open_granted_file(u64 granted_file_id) const;
 
     // A process that has hosted local file content may read local files. Site isolation gives such content processes
     // of its own, which host nothing else.
@@ -341,6 +353,14 @@ private:
     // NB: Such a process takes in more tabs only while the tabs of a site share processes.
     bool m_has_hosted_tabs_of_more_than_one_origin_of_a_site { false };
     Vector<u64> m_crashed_view_ids;
+
+    // A file as it was when the user chose it, which the process may read until the file changes.
+    struct HeldFile {
+        Core::Handle handle;
+        Core::File::SizeAndModificationTime snapshot;
+    };
+    HashMap<u64, HeldFile> m_granted_files;
+    u64 m_next_granted_file_id { 1 };
 
     bool has_hosted_only_tabs_of_the_site_of(CanonicalDocument const&) const;
     WebContentPage& open_page(Web::PageId, CanonicalTraversable&);

@@ -205,6 +205,19 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> PageHost::page_did_request_blob_u
     return response->take_entry();
 }
 
+Optional<IPC::File> PageHost::page_did_request_granted_file(u64 granted_file_id)
+{
+    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestGrantedFile>(granted_file_id);
+    if (!response)
+        return {};
+    return response->take_file();
+}
+
+void PageHost::page_did_request_granted_file_asynchronously(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file)
+{
+    m_client.request_granted_file(granted_file_id, move(on_file));
+}
+
 RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageHost::start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&& request)
 {
     auto started_thread = start_dedicated_worker_thread(request.owner_token);

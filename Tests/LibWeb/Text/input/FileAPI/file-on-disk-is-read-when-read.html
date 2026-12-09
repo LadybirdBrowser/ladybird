@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<input id="input" type="file" accept=".ondisk" />
+<input id="image" type="file" accept=".png" />
+<script src="../include.js"></script>
+<script>
+    async function pickFile(id = "input") {
+        const input = document.getElementById(id);
+        await new Promise(resolve => {
+            input.addEventListener("change", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+        return input.files[0];
+    }
+
+    function readAsText(blob) {
+        return new Promise(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve("error");
+            reader.readAsText(blob);
+        });
+    }
+
+    const workerSource = `
+        onmessage = async ({ data }) => {
+            try {
+                const synchronously = new FileReaderSync().readAsText(data.slice(12));
+                postMessage(\`\${await data.text()} | \${synchronously}\`);
+            } catch (error) {
+                postMessage(\`threw \${error.name}\`);
+            }
+        };
+    `;
+
+    promiseTest(async () => {
+        const file = await pickFile();
+        println(`${file.name}: size ${file.size}`);
+        println(`text(): ${await file.text()}`);
+        println(`slice(9, 15).text(): ${await file.slice(9, 15).text()}`);
+        println(`slice(9, 15).slice(-2).text(): ${await file.slice(9, 15).slice(-2).text()}`);
+        println(`slice(5, 5).text(): "${await file.slice(5, 5).text()}"`);
+        println(`bytes(): ${(await file.bytes()).length} bytes`);
+        println(`stream(): ${(await new Response(file.stream()).text())}`);
+        println(`FileReader: ${await readAsText(file)}`);
+        println(`new Blob([file]): ${await new Blob(["<", file, ">"]).text()}`);
+        println(`new Response(file): ${await new Response(file).text()}`);
+        println(`structuredClone(file): ${await structuredClone(file).text()}`);
+
+        const url = URL.createObjectURL(file);
+        println(`Blob URL: ${await (await fetch(url)).text()}`);
+        URL.revokeObjectURL(url);
+
+        const formData = new FormData();
+        formData.append("file", file, "renamed.ondisk");
+        const renamed = formData.get("file");
+        println(`FormData renames it: ${renamed.name}, ${await renamed.text()}`);
+        println(`FormData body holds it: ${(await new Response(formData).text()).includes("Contents of a file on disk")}`);
+
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        const reply = new Promise(resolve => (worker.onmessage = ({ data }) => resolve(data)));
+        worker.postMessage(file);
+        println(`Worker: ${await reply}`);
+
+        const bitmap = await createImageBitmap(await pickFile("image"));
+        println(`createImageBitmap(): ${bitmap.width} by ${bitmap.height}`);
+
+        // The clipboard takes only a Blob of a type it supports.
+        internals.dispatchUserActivatedEvent(document.body, new Event("mousedown"));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": file.slice(0, file.size, "text/plain") })]);
+        println(`clipboard.write(): ${await readClipboardFromPaste(document.body, clipboard => clipboard.readText())}`);
+
+        // Copies of this test can run at the same time and share the origin's file system, so each uses a file of its own.
+        const root = await navigator.storage.getDirectory();
+        const name = `copy-${crypto.randomUUID()}`;
+        const handle = await root.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(file);
+        await writable.write({ type: "write", position: 0, data: file.slice(9, 15) });
+        await writable.close();
+        println(`FileSystemWritableFileStream: ${await (await handle.getFile()).text()}`);
+        await root.removeEntry(name);
+    });
+</script>

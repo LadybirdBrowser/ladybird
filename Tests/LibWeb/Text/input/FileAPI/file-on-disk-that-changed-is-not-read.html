@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<input id="input" type="file" accept=".changed" />
+<input id="rewritten" type="file" accept=".touched" />
+<script src="../include.js"></script>
+<script>
+    async function pickFile(id = "input") {
+        const input = document.getElementById(id);
+        await new Promise(resolve => {
+            input.addEventListener("change", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+        return input.files[0];
+    }
+
+    async function outcome(promise) {
+        try {
+            return `read ${JSON.stringify(await promise)}`;
+        } catch (error) {
+            return `rejected with ${error.name}`;
+        }
+    }
+
+    function outcomeOf(steps) {
+        try {
+            steps();
+            return "did not throw";
+        } catch (error) {
+            return `threw ${error.name}`;
+        }
+    }
+
+    function readAsText(blob, reader = new FileReader()) {
+        return new Promise(resolve => {
+            reader.onload = () => resolve(`read ${JSON.stringify(reader.result)}, error: ${reader.error}`);
+            reader.onerror = () => resolve(`error event, error: ${reader.error?.name}`);
+            reader.readAsText(blob);
+        });
+    }
+
+    const workerSource = `
+        onmessage = ({ data }) => {
+            try {
+                postMessage(\`read \${new FileReaderSync().readAsText(data)}\`);
+            } catch (error) {
+                postMessage(\`threw \${error.name}\`);
+            }
+        };
+    `;
+
+    const frameSource = `<!DOCTYPE html><script>
+        addEventListener("message", async ({ data: { file, buffer } }) => {
+            const text = await file.text().then(text => \`read "\${text}"\`, error => \`rejected with \${error.name}\`);
+            parent.postMessage(\`ArrayBuffer of \${buffer.byteLength} bytes, \${file.name} text(): \${text}\`, "*");
+        });
+        parent.postMessage("ready", "*");
+    <\/script>`;
+
+    const nextWindowMessage = () =>
+        new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+    async function frameInAnotherProcess() {
+        const frameUrl = new URL(
+            await httpTestServer().createEcho("GET", `/file-on-disk-that-changed-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: frameSource,
+            })
+        );
+        frameUrl.hostname = uniqueLocalhostHostname("file-on-disk-that-changed");
+        const ready = nextWindowMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = frameUrl;
+        document.body.appendChild(iframe);
+        await ready;
+        return iframe.contentWindow;
+    }
+
+    promiseTest(async () => {
+        const file = await pickFile();
+        println(`${file.name}: size ${file.size}`);
+        println(`text(): ${await outcome(file.text())}`);
+        println(`slice(0, 8).text(): ${await outcome(file.slice(0, 8).text())}`);
+        println(`stream(): ${await outcome(new Response(file.stream()).text())}`);
+        const reader = new FileReader();
+        println(`FileReader: ${await readAsText(file, reader)}`);
+        println(`FileReader, reading a Blob in memory next: ${await readAsText(new Blob(["fine"]), reader)}`);
+        const blob = new Blob([file, "!"]);
+        println(`new Blob([file, "!"]): size ${blob.size}, text(): ${await outcome(blob.text())}`);
+        let doubled = file;
+        for (let i = 0; i < 64; ++i)
+            doubled = new Blob([doubled, doubled]);
+        const tripled = new Blob([doubled, doubled, doubled.slice(0, 2 ** 52)]);
+        println(`new Blob([blob, blob]) 64 times, then new Blob([blob, blob, slice]): size ${tripled.size}`);
+        println(`structuredClone(file): ${await outcome(structuredClone(file).text())}`);
+        println(`URL.createObjectURL(file): ${outcomeOf(() => URL.createObjectURL(file))}`);
+
+        println(`new Response(file): ${outcomeOf(() => new Response(file))}`);
+        const fileXhr = new XMLHttpRequest();
+        fileXhr.open("POST", "data:,");
+        println(`xhr.send(file): ${outcomeOf(() => fileXhr.send(file))}, readyState ${fileXhr.readyState}`);
+
+        const formData = new FormData();
+        formData.append("file", file);
+        println(`new Response(formData): ${outcomeOf(() => new Response(formData))}`);
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "data:,");
+        println(`xhr.send(formData): ${outcomeOf(() => xhr.send(formData))}, readyState ${xhr.readyState}`);
+
+        const socket = new WebSocket("ws://127.0.0.1:1");
+        socket.close();
+        println(`WebSocket that is closing, send(file): ${outcomeOf(() => socket.send(file))}, bufferedAmount ${socket.bufferedAmount}`);
+
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        const reply = new Promise(resolve => (worker.onmessage = ({ data }) => resolve(data)));
+        worker.postMessage(file);
+        println(`FileReaderSync in a Worker: ${await reply}`);
+
+        println(`createImageBitmap(file): ${await outcome(createImageBitmap(file).then(() => "a bitmap"))}`);
+
+        // The clipboard takes only a Blob of a type it supports.
+        internals.dispatchUserActivatedEvent(document.body, new Event("mousedown"));
+        const item = new ClipboardItem({ "text/plain": file.slice(0, file.size, "text/plain") });
+        println(`clipboard.write(): ${await outcome(navigator.clipboard.write([item]))}`);
+
+        // Copies of this test can run at the same time and share the origin's file system, so each uses a file of its own.
+        const root = await navigator.storage.getDirectory();
+        const name = `changed-${crypto.randomUUID()}`;
+        const handle = await root.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        println(`FileSystemWritableFileStream write(file): ${await outcome(writable.write(file))}`);
+        await root.removeEntry(name);
+
+        // A message to another process carries the file as bytes that cannot be read, along with what it transfers.
+        const frame = await frameInAnotherProcess();
+        const frameReply = nextWindowMessage();
+        const buffer = new ArrayBuffer(8);
+        const posted = outcomeOf(() => frame.postMessage({ file, buffer }, "*", [buffer]));
+        println(`postMessage() to a frame in another process: ${posted}`);
+        if (posted === "did not throw")
+            println(`frame: ${await frameReply}`);
+
+        // A file rewritten at the same length, whose modification time alone tells that it changed.
+        const rewritten = await pickFile("rewritten");
+        println(`${rewritten.name}: size ${rewritten.size}, text(): ${await outcome(rewritten.text())}`);
+    });
+</script>

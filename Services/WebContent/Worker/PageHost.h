@@ -73,6 +73,8 @@ public:
     virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;
     virtual Optional<Web::FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token) override;
+    virtual Optional<IPC::File> page_did_request_granted_file(u64 granted_file_id) override;
+    virtual void page_did_request_granted_file_asynchronously(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file) override;
     virtual RefPtr<Web::HTML::DedicatedWorkerThreadLink> start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&&) override;
     virtual bool supports_compositor() const override { return true; }
     virtual void ensure_compositor_host() override;

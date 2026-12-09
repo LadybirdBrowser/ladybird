@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<input id="input" type="file" accept=".chunked" />
+<input id="rewrite" type="file" accept=".rewrite" />
+<script src="../include.js"></script>
+<script>
+    async function pickFile() {
+        const input = document.getElementById("input");
+        await new Promise(resolve => {
+            input.addEventListener("change", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+        return input.files[0];
+    }
+
+    // test-web picks nothing for an input that accepts ".rewrite", and rewrites the file picked last instead.
+    async function rewritePickedFile() {
+        const input = document.getElementById("rewrite");
+        await new Promise(resolve => {
+            input.addEventListener("cancel", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+    }
+
+    // Each byte of the file is its offset modulo 251.
+    function holdsTheBytesFrom(bytes, offset) {
+        for (let i = 0; i < bytes.length; ++i) {
+            if (bytes[i] !== (offset + i) % 251)
+                return false;
+        }
+        return true;
+    }
+
+    promiseTest(async () => {
+        const file = await pickFile();
+        println(`${file.name}: size ${file.size}`);
+
+        const reader = file.stream().getReader();
+        let chunks = 0;
+        let length = 0;
+        let matches = true;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done)
+                break;
+            matches &&= holdsTheBytesFrom(value, length);
+            length += value.length;
+            ++chunks;
+        }
+        println(`stream(): ${length} bytes, which match: ${matches}, in more than one chunk: ${chunks > 1}`);
+
+        const bytes = await file.bytes();
+        println(`bytes(): ${bytes.length} bytes, which match: ${holdsTheBytesFrom(bytes, 0)}`);
+
+        const start = 1024 * 1024 - 3;
+        const slice = await file.slice(start, start + 6).bytes();
+        println(`slice across a megabyte: ${slice.length} bytes, which match: ${holdsTheBytesFrom(slice, start)}`);
+
+        // Chunks are counted from the start of the range, so these end 3 bytes past each megabyte of the file.
+        const tail = new Uint8Array(await new Response(file.slice(3).stream()).arrayBuffer());
+        println(`slice(3).stream(): ${tail.length} bytes, which match: ${holdsTheBytesFrom(tail, 3)}`);
+
+        // A File made of the file refers to the file as it does, so it is not read once the file is rewritten either.
+        const renamed = new File([file], "renamed.chunked");
+        const renamedBytes = await renamed.bytes();
+        println(`${renamed.name}: ${renamedBytes.length} bytes, which match: ${holdsTheBytesFrom(renamedBytes, 0)}`);
+
+        // The file is rewritten at the same size between one chunk and the next, so the stream reads no more of it.
+        const rewrittenReader = file.stream().getReader();
+        const first = await rewrittenReader.read();
+        println(`before a rewrite: ${first.value.length} bytes, which match: ${holdsTheBytesFrom(first.value, 0)}`);
+        await rewritePickedFile();
+        const next = await rewrittenReader.read().then(
+            ({ value }) => `read ${value.length} bytes`,
+            error => `rejected with ${error.name}`
+        );
+        println(`after the rewrite: ${next}`);
+
+        const renamedAfterTheRewrite = await renamed.bytes().then(
+            bytes => `read ${bytes.length} bytes`,
+            error => `rejected with ${error.name}`
+        );
+        println(`${renamed.name} after the rewrite: ${renamedAfterTheRewrite}`);
+    });
+</script>
