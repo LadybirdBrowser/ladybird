@@ -12,7 +12,7 @@ use super::super::*;
 use super::matching::ElementMatch;
 use super::rules::RuleIndex;
 use crate::css::computed_longhand_table::LONGHAND_COUNT;
-use crate::css::property_metadata::property_id::ANIMATION_NAME;
+use crate::css::property_metadata::property_id::{ANIMATION_NAME, POSITION_TRY_FALLBACKS};
 use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
 use crate::css::selector::Specificity;
 use smallvec::SmallVec;
@@ -122,6 +122,9 @@ pub(super) struct Cascade {
     /// The scope the winning `animation-name` was declared in, where the `@keyframes` it names
     /// are looked for first.
     pub(super) animation_name_scope: DeclarationScope,
+    /// The tree scope of the style sheet the winning `position-try-fallbacks` was declared in, where the
+    /// `@position-try` rules it names are looked for first, or none where no style sheet declared it.
+    pub(super) position_try_fallbacks_scope: Option<TreeScopeID>,
     pub(super) statistics: CascadeCounters,
     /// The declarations a cascade of an element's own declarations alone takes in place of its
     /// node's.
@@ -129,6 +132,11 @@ pub(super) struct Cascade {
 }
 
 impl Cascade {
+    /// The scopes the winning `animation-name` and `position-try-fallbacks` were declared in.
+    pub(super) fn declaration_scopes(&self) -> super::records::DeclarationScopes {
+        super::records::DeclarationScopes::new(self.animation_name_scope, self.position_try_fallbacks_scope)
+    }
+
     /// The best declaration of the longhand in `slot` offered so far, which `decided` says there is.
     fn best(&self, slot: usize) -> &Candidate {
         assert!(
@@ -154,6 +162,7 @@ impl Cascade {
             backed_kind: u8::MAX,
             pseudo_kind: u8::MAX,
             animation_name_scope: DeclarationScope::Unscoped,
+            position_try_fallbacks_scope: None,
             statistics: CascadeCounters::default(),
             declared_only: None,
         }
@@ -264,6 +273,7 @@ impl Cascade {
         self.reverting_names.clear();
         self.blocks.clear();
         self.animation_name_scope = DeclarationScope::Unscoped;
+        self.position_try_fallbacks_scope = None;
 
         // Matches are in index order, so a rule's entries for one target are adjacent among the
         // target's; its greatest specificity decides for the rule.
@@ -429,6 +439,9 @@ impl Cascade {
                 if declaration.property() == ANIMATION_NAME {
                     self.animation_name_scope = declaration_scope(entries, entry, scope);
                 }
+                if declaration.property() == POSITION_TRY_FALLBACKS {
+                    self.position_try_fallbacks_scope = style_sheet_scope(entries, entry, scope);
+                }
                 self.winners.push(Winner {
                     property: declaration.property(),
                     important: declaration.important(),
@@ -568,6 +581,11 @@ impl Cascade {
         if self.decided[animation_name_slot / 64] & (1_u64 << (animation_name_slot % 64)) != 0 {
             let best = self.best(animation_name_slot);
             self.animation_name_scope = declaration_scope(&index.entries, best.entry, best.scope);
+        }
+        let position_try_fallbacks_slot = usize::from(POSITION_TRY_FALLBACKS - FIRST_LONGHAND_PROPERTY_ID);
+        if self.decided[position_try_fallbacks_slot / 64] & (1_u64 << (position_try_fallbacks_slot % 64)) != 0 {
+            let best = self.best(position_try_fallbacks_slot);
+            self.position_try_fallbacks_scope = style_sheet_scope(&index.entries, best.entry, best.scope);
         }
         let mut winners: SmallVec<[Candidate; 16]> =
             self.offered.iter().map(|&slot| *self.best(usize::from(slot))).collect();
@@ -730,6 +748,18 @@ pub(super) fn declaration_scope(
         (CascadeOrigin::Author, scope) if scope != TreeScopeID::DOCUMENT => DeclarationScope::Shadow(scope),
         _ => DeclarationScope::Unscoped,
     }
+}
+
+/// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name
+/// The tree scope of the author style sheet the declaration of `entry` comes from, whose tree-scoped names it refers
+/// to, or none for a declaration of another origin or of the element itself.
+pub(super) fn style_sheet_scope(
+    entries: &super::rules::IndexEntries,
+    entry: u32,
+    scope: TreeScopeID,
+) -> Option<TreeScopeID> {
+    let view = entries.try_view(entry as usize)?;
+    (entries.placement_of(view).origin == CascadeOrigin::Author).then_some(scope)
 }
 
 /// The last cascade of one element, which a winner of `revert` or `revert-layer`, declared or

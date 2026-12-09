@@ -123,7 +123,7 @@ impl RetainedState {
     ) -> Option<DeclarationScope> {
         self.computed_group_sets
             .holds_an_installed_record(computed::ComputedStyleTarget::new(node, pseudo_kind))
-            .then(|| record.rare().animation_name_scope)
+            .then(|| record.rare().declaration_scopes.animation_name())
     }
 
     /// Whether the host owes an element the engine settled the animation plan its record decides,

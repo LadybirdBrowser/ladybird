@@ -1600,7 +1600,7 @@ impl<'a> Scratch<'a> {
                     computed.value_facts,
                     computed.custom_property_reads,
                     computed.reads,
-                    self.cascade.animation_name_scope,
+                    self.cascade.declaration_scopes(),
                 ),
                 computed.groups.adopt_sharing(&[
                     context
@@ -1817,6 +1817,7 @@ impl<'a> Scratch<'a> {
                 winners: &self.cascade.winners,
                 custom_winners: &self.cascade.custom_winners,
                 animation_name_scope: self.cascade.animation_name_scope,
+                position_try_fallbacks_scope: self.cascade.position_try_fallbacks_scope,
             };
             if let Some((record, conditions)) =
                 context
@@ -2039,7 +2040,7 @@ impl<'a> Scratch<'a> {
                     computed.value_facts,
                     computed.custom_property_reads,
                     computed.reads,
-                    self.cascade.animation_name_scope,
+                    self.cascade.declaration_scopes(),
                 ),
                 computed.groups.adopt_sharing(&[
                     parent
@@ -2086,6 +2087,7 @@ impl<'a> Scratch<'a> {
                     winners: &self.cascade.winners,
                     custom_winners: &self.cascade.custom_winners,
                     animation_name_scope: self.cascade.animation_name_scope,
+                    position_try_fallbacks_scope: self.cascade.position_try_fallbacks_scope,
                 };
                 cache.insert(state, node, declared, picked_key, conditions, record.clone(), lookups);
             }

@@ -337,8 +337,8 @@ pub(super) fn record_differences(live: &Record, cold: &Record) -> Vec<String> {
     if live.rare().counter_style_environment_identity != cold.rare().counter_style_environment_identity {
         differences.push("counter style environment".to_owned());
     }
-    if live.rare().animation_name_scope != cold.rare().animation_name_scope {
-        differences.push("animation name scope".to_owned());
+    if live.rare().declaration_scopes != cold.rare().declaration_scopes {
+        differences.push("declaration scopes".to_owned());
     }
     differences
 }
