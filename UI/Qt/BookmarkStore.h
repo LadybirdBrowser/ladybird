@@ -12,6 +12,7 @@
 #include <AK/HashTable.h>
 #include <AK/JsonValue.h>
 #include <AK/Optional.h>
+#include <AK/Span.h>
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Variant.h>
@@ -88,7 +89,7 @@ public:
     void move_item(StringView id, Optional<String const&> target_folder_id, size_t index);
     void remove_item(StringView id);
 
-    void update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url);
+    void update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources);
     Optional<ByteBuffer> favicon_png(String const& favicon_hash) const;
 
     using FaviconReader = Function<Optional<ByteBuffer>(String const& favicon_hash)>;

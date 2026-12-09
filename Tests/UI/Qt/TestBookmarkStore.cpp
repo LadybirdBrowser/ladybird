@@ -21,7 +21,7 @@ static Optional<String> bookmark_favicon(Ladybird::BookmarkStore const& bookmark
     return bookmarks.find_bookmark_by_url(url).value().bookmark().favicon_hash;
 }
 
-TEST_CASE(bookmark_favicons_match_all_page_urls)
+TEST_CASE(bookmark_favicons_match_all_page_and_redirect_urls)
 {
     auto favicons = WebView::FaviconStore::create();
     auto hash = favicons->add_favicon(MUST(ByteBuffer::copy("page icon"sv.bytes()))).release_value();
@@ -29,19 +29,21 @@ TEST_CASE(bookmark_favicons_match_all_page_urls)
 
     auto page = parse_url("https://www.example.com/page?q=1"sv);
     auto fragment = parse_url("https://www.example.com/page?q=1#section"sv);
+    auto redirect = parse_url("http://example.com/start"sv);
     auto bookmark_with_credentials = parse_url("https://user:password@www.example.com/page?q=1"sv);
     auto other_query = parse_url("https://www.example.com/page?q=2"sv);
     auto other_path = parse_url("https://www.example.com/other"sv);
 
-    for (auto const& url : { page, fragment, bookmark_with_credentials, other_query, other_path })
+    for (auto const& url : { page, fragment, redirect, bookmark_with_credentials, other_query, other_path })
         bookmarks.add_bookmark(url, {}, {});
     auto folder = bookmarks.add_folder("Folder"_string);
     bookmarks.add_bookmark(page, {}, {}, folder);
 
     auto icon_url = parse_url("https://www.example.com/page-icon.png"sv);
-    bookmarks.update_favicon(page, hash, icon_url);
+    Array redirect_sources { redirect };
+    bookmarks.update_favicon(page, hash, icon_url, redirect_sources);
 
-    for (auto const& url : { page, fragment, bookmark_with_credentials })
+    for (auto const& url : { page, fragment, redirect, bookmark_with_credentials })
         EXPECT_EQ(bookmark_favicon(bookmarks, url), hash);
     EXPECT_EQ(bookmarks.find_item_by_id(folder).value().folder().children[0].bookmark().favicon_hash, hash);
     EXPECT(!bookmark_favicon(bookmarks, other_query).has_value());
@@ -71,15 +73,15 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
         bookmarks.add_bookmark(page_with_own_icon, {}, page_hash);
 
         auto parameterized_root_url = parse_url("https://www.example.com/favicon.ico?v=1"sv);
-        bookmarks.update_favicon(page, root_hash, parameterized_root_url);
+        bookmarks.update_favicon(page, root_hash, parameterized_root_url, {});
         EXPECT(!bookmark_favicon(bookmarks, fallback_page).has_value());
 
-        bookmarks.update_favicon(page, root_hash, root_icon_url);
+        bookmarks.update_favicon(page, root_hash, root_icon_url, {});
         EXPECT_EQ(bookmark_favicon(bookmarks, fallback_page), root_hash);
     }
 
     auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
-    bookmarks.update_favicon(page, new_root_hash, root_icon_url);
+    bookmarks.update_favicon(page, new_root_hash, root_icon_url, {});
     EXPECT_EQ(bookmark_favicon(bookmarks, fallback_page), new_root_hash);
     EXPECT_EQ(bookmark_favicon(bookmarks, page_with_own_icon), page_hash);
     EXPECT(!bookmark_favicon(bookmarks, different_port).has_value());

@@ -182,6 +182,7 @@ Web::HTML::NavigationResponseBodyHandle* NavigationLoader::response_body_handle(
 
 NavigationLoader::NavigationLoader(Web::HTML::NavigationPopulationRequest request)
     : m_request(move(request))
+    , m_requested_url(m_request.history_entry.url)
 {
 }
 
@@ -482,6 +483,43 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
         });
 }
 
+static bool is_same_host_or_subdomain(StringView host, StringView parent)
+{
+    if (host == parent)
+        return true;
+    return host.length() > parent.length() && host.ends_with(parent) && host[host.length() - parent.length() - 1] == '.';
+}
+
+static Vector<URL::URL> favicon_redirect_sources(URL::URL const& requested_url, Vector<URL::URL> const& response_urls)
+{
+    Vector<URL::URL> sources;
+    if (response_urls.is_empty())
+        return sources;
+
+    // Follow the response's redirects backward, stopping at the first unrelated host as Firefox Places does.
+    for (size_t i = response_urls.size() - 1; i > 0; --i) {
+        auto const& source = response_urls[i - 1];
+        auto const& destination = response_urls[i];
+        auto source_host = source.serialized_host();
+        auto destination_host = destination.serialized_host();
+        if (!Web::Fetch::Infrastructure::is_http_or_https_scheme(source.scheme())
+            || !Web::Fetch::Infrastructure::is_http_or_https_scheme(destination.scheme())
+            || source_host.is_empty() || destination_host.is_empty()
+            || !(is_same_host_or_subdomain(source_host, destination_host) || is_same_host_or_subdomain(destination_host, source_host)))
+            return sources;
+        sources.append(source);
+    }
+
+    // Fetch can upgrade the first URL to HTTPS in place.
+    if (requested_url.scheme() == "http"sv && response_urls.first().scheme() == "https"sv) {
+        auto upgraded_url = requested_url;
+        upgraded_url.set_scheme("https"sv);
+        if (upgraded_url.equals(response_urls.first(), URL::ExcludeFragment::Yes))
+            sources.append(requested_url);
+    }
+    return sources;
+}
+
 void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent content, IsNavigationFailure is_navigation_failure)
 {
     auto& navigable = *m_navigable;
@@ -506,6 +544,10 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
         return;
     }
     auto placed = placed_or_error.release_value();
+    if (placed.document->is_top_level() && !m_inline_document_params.has_value() && m_result->history_entry_updates.url.has_value()) {
+        auto const& response = m_result->navigation_params.get<NavigationParams>().response;
+        placed.document->set_favicon_redirect_sources(favicon_redirect_sources(m_requested_url, response->url_list()));
+    }
     did_place_document(placed.document, move(placed.initialization));
     choose_page_to_populate(placed.host);
     hand_response_body_to_document_host();

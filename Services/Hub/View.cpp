@@ -199,7 +199,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_favicon_change = [this](Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            ui->async_view_favicon_change(view_id(), favicon.map([](auto const& bitmap) { return bitmap.to_shareable_bitmap(); }), icon_url.copy());
+            Vector<URL::URL> redirect_sources;
+            if (favicon.has_value())
+                redirect_sources = traversable().active_document().favicon_redirect_sources();
+            ui->async_view_favicon_change(view_id(), favicon.map([](auto const& bitmap) { return bitmap.to_shareable_bitmap(); }), icon_url.copy(), move(redirect_sources));
         }
     };
 
