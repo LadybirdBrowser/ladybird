@@ -11,7 +11,7 @@ set(system_ffmpeg_releases
     "60|6.1.6|d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a"
     "61|7.1.5|de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f"
     "62|8.1.3|7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3"
-    "63|9.0.2|8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
+    "63|9.1|1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
 )
 
 # pkg-config's answer for the version is cached from the first configuration, so the headers themselves say which
