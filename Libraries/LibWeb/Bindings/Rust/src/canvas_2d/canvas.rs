@@ -85,6 +85,7 @@ unsafe extern "C" {
     fn web_canvas_2d_image_source_facts(
         source: *mut c_void,
         source_kind: CanvasImageSourceKind,
+        facts_wanted: ImageSourceFactsWanted,
         out_facts: *mut ImageSourceFacts,
     );
     fn web_canvas_2d_image_source_canvas_id(
@@ -650,13 +651,26 @@ pub(crate) unsafe fn image_frame_from_pixels(
     (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
 }
 
+/// Which facts of an image source LibWeb finds.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImageSourceFactsWanted {
+    All,
+    /// Only those that tell whether the image is origin-clean.
+    OriginCleanliness,
+}
+
 // SAFETY (of every call below): The wrapper is live and of the interface that the kind names.
 impl CanvasImageSourceKind {
     /// What the checks and the sizing of the image read of it.
     fn facts(self, source: CppInterface) -> ImageSourceFacts {
+        self.facts_wanted(source, ImageSourceFactsWanted::All)
+    }
+
+    fn facts_wanted(self, source: CppInterface, wanted: ImageSourceFactsWanted) -> ImageSourceFacts {
         let mut facts = ImageSourceFacts::default();
         unsafe {
-            web_canvas_2d_image_source_facts(source.cell_ptr().as_ptr(), self, &raw mut facts);
+            web_canvas_2d_image_source_facts(source.cell_ptr().as_ptr(), self, wanted, &raw mut facts);
         }
         facts
     }
@@ -758,7 +772,8 @@ impl CanvasImageSourceKind {
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
     pub(crate) fn is_not_origin_clean(self, source: CppInterface) -> bool {
-        let facts = self.facts(source);
+        // NB: The natural size of an image can take a style update of its SVG document to find, which this needs not.
+        let facts = self.facts_wanted(source, ImageSourceFactsWanted::OriginCleanliness);
         // An object image is not origin-clean if, switching on image's type:
         match self {
             // HTMLOrSVGImageElement: image's current request's image data is CORS-cross-origin.
