@@ -556,43 +556,6 @@ static void restore_white_space_of_nodes(Vector<RecordedWhiteSpace> const& recor
     }
 }
 
-// Whether nothing visible precedes point on its line, i.e. whether point is at the start of a block, or follows a br or a
-// preserved newline.
-static bool is_at_start_of_line(DOM::BoundaryPoint point)
-{
-    auto ends_with_preserved_newline = [](DOM::Node const& node) {
-        auto* text = as_if<DOM::Text>(node);
-        return text && text->length() > 0 && text->data().code_unit_at(text->length() - 1) == u'\n'
-            && resolved_white_space(const_cast<DOM::Text&>(*text)).preserves_line_breaks();
-    };
-
-    GC::Ptr<DOM::Node> node = point.node;
-    auto offset = point.offset;
-    if (auto* text = as_if<DOM::Text>(*node)) {
-        if (offset > 0)
-            return text->data().code_unit_at(offset - 1) == u'\n' && resolved_white_space(*text).preserves_line_breaks();
-        offset = text->index();
-        node = text->parent();
-    }
-
-    while (node && !DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Start)) {
-        auto* child = node->child_at_index(offset - 1);
-        // NB: A visible inline element such as a span can end with a br or a preserved newline, so look into it.
-        if (child && DOM::RustFFI::rust_editing_is_visible_node(&*child) && !child->has_children())
-            return ends_with_preserved_newline(*child);
-        if (offset == 0 || !child) {
-            if (DOM::RustFFI::rust_editing_is_block_node(&*node) || node->is_editing_host())
-                return true;
-            offset = node->index();
-            node = node->parent();
-        } else {
-            node = child;
-            offset = child->length();
-        }
-    }
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
 void delete_the_selection(Selection& selection, bool block_merging, bool strip_wrappers, Selection::Direction direction)
 {
@@ -697,7 +660,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     MUST(selection.extend(end.node, end.offset));
 
     // NB: See the INTEROP note at step 30.
-    auto starts_at_start_of_line = is_at_start_of_line(start);
+    auto starts_at_start_of_line = DOM::RustFFI::rust_editing_is_at_start_of_line(start.node.ptr(), start.offset);
 
     // 12. Let start block be the active range's start node.
     GC::Ptr<DOM::Node> start_block = active_range(document)->start_container();
