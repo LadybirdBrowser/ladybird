@@ -41,6 +41,7 @@ use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::strings::BorrowedString;
 use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::image::ImageCore;
 use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
@@ -692,8 +693,12 @@ pub struct ElementStepHooks {
         document: RawNullableNodeRef,
     ) -> usize,
     /// See [`queue_image_continuation`].
-    pub queue_image_continuation:
-        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
+    pub queue_image_continuation: unsafe extern "C" fn(
+        img: RawNodeRef,
+        core: &ImageCore,
+        continuation: ImageContinuation,
+        state: &ImageContinuationState,
+    ) -> u64,
     /// See [`rendered_text_box`].
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
@@ -2496,8 +2501,9 @@ pub(crate) fn image_request_step(
     unsafe { (hooks(main_thread).element_steps.image_request_step)(img, step, cell, string, number, document.into()) }
 }
 
-/// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. C++ keeps its
-/// ImageContinuationState until it continues, and then runs rust_html_image_continue() with it.
+/// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. The Rust
+/// bindings keep what its ImageContinuationState holds until it continues, and then run html::image::continue_image()
+/// with it.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageContinuation {
@@ -2526,6 +2532,8 @@ pub enum ImageContinuation {
     FetchFinished,
     FetchSucceeded,
     FetchFailed,
+    /// The fetch of the image was stopped, after which it no longer delays the load event for the img element.
+    FetchStopped,
     /// Fetches the image for "react to changes in the environment": creates the request for the selected source, adds
     /// callbacks for the fetch, which continue with EnvironmentFetchFinished, and fetches it.
     FetchTheImageForEnvironment,
@@ -2551,17 +2559,18 @@ pub const IMAGE_CONTINUATION_DELAYS_LOAD_EVENT: u8 = 1 << 2;
 pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
 
 /// What an ImageContinuation continues with: the strings are raw words of live strings or 0 for the empty string, and
-/// C++ copies them as it queues the continuation.
+/// the Rust bindings copy them as they queue the continuation.
 #[repr(C)]
 pub struct ImageContinuationState {
     /// The serial of the image request that a fetch is for, or 0.
     pub image_request: u32,
     /// The C++ HTML::SharedResourceRequest that fetches the image of that request, or null.
-    // NB: An opaque pointer, as C++ keeps the shared resource request alive through the continuation that holds the
-    //     state.
+    // NB: An opaque pointer, as the Rust bindings keep the shared resource request alive through the continuation that
+    //     holds the state.
     pub shared_resource_request: *mut c_void,
     /// The document that a fetch belongs to, as the start of its cell, or null.
-    // NB: An opaque pointer, as C++ keeps the document alive through the continuation that holds the state.
+    // NB: An opaque pointer, as the Rust bindings keep the document alive through the continuation that holds the
+    //     state.
     pub document: *mut c_void,
     /// The URL string, the result of encoding-parsing-and-serializing the selected source.
     pub url: usize,
@@ -2577,7 +2586,7 @@ impl ImageContinuationState {
     /// The document that a fetch belongs to, or none.
     #[inline(always)]
     pub(crate) fn document(&self) -> Option<NodeRef> {
-        // SAFETY: C++ keeps the document of the state alive for as long as the state is.
+        // SAFETY: The Rust bindings keep the document of the state alive for as long as the state is.
         NonNull::new(self.document.cast::<NodeCell>()).map(|cell| unsafe { NodeRef::from_cell_unchecked(cell) })
     }
 
@@ -2595,7 +2604,7 @@ impl ImageContinuationState {
     }
 }
 
-/// Queues `continuation` for `img`, an img element, with `state`. Answers, for a continuation that adds removable
+/// Queues `continuation` for `img`, an img element whose core is `core`, with `state`. Answers, for a continuation that adds removable
 /// callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
 ///
 /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and so
@@ -2604,11 +2613,12 @@ impl ImageContinuationState {
 pub(crate) fn queue_image_continuation(
     main_thread: &mut MainThread<'_>,
     img: NodeRef,
+    core: &ImageCore,
     continuation: ImageContinuation,
     state: &ImageContinuationState,
 ) -> u64 {
-    // SAFETY: The callback is called on the main thread with a live img element and live strings.
-    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, continuation, state) }
+    // SAFETY: The callback is called on the main thread with a live img element, its core and live strings.
+    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, core, continuation, state) }
 }
 
 /// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].
