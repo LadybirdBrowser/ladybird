@@ -50,16 +50,18 @@ enum class JustifyAlignment : u8 {
 
 using Selection::Selection;
 
+inline DOM::BoundaryPoint boundary_point_from_rust(DOM::RustFFI::EditingBoundaryPoint point)
+{
+    return { *point.node, point.offset };
+}
+
 // Below algorithms are specified here:
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
 GC::Ptr<DOM::Range> active_range(DOM::Document const&);
 JustifyAlignment alignment_value_of_node(GC::Ptr<DOM::Node>);
 void autolink(DOM::BoundaryPoint);
-GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range>);
 bool element_changes_formatting(DOM::Element&);
-DOM::BoundaryPoint end_boundary_of_node(GC::Ref<DOM::Node>);
-Utf16String canonical_space_sequence(size_t length, bool non_breaking_start, bool non_breaking_end);
 void canonicalize_collapsed_selection_for_editing(Selection&);
 void canonicalize_whitespace(DOM::BoundaryPoint, bool fix_collapsed_space = true);
 void canonicalize_whitespace_after_selection_replacement(DOM::BoundaryPoint);
@@ -72,40 +74,26 @@ bool white_space_is_from_default_style(GC::Ref<DOM::Node>);
 GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const&, GC::Ref<DOM::Element>);
 void delete_the_selection(Selection&, bool block_merging = true, bool strip_wrappers = true, Selection::Direction = Selection::Direction::Forwards);
 Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node>, Utf16FlyString const& command);
-DOM::BoundaryPoint first_equivalent_point(DOM::BoundaryPoint);
 void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node>);
-bool follows_a_line_break(GC::Ref<DOM::Node>);
 void force_the_value(GC::Ref<DOM::Node>, Utf16FlyString const&, Optional<Utf16View>);
 void indent(GC::RootVector<GC::Ref<DOM::Node>>);
-struct ParagraphBounds {
-    GC::Ref<DOM::Node> start_node;
-    WebIDL::UnsignedLong start_offset { 0 };
-    GC::Ref<DOM::Node> end_node;
-    WebIDL::UnsignedLong end_offset { 0 };
-};
-ParagraphBounds paragraph_bounds_containing(DOM::Text&, WebIDL::UnsignedLong offset);
 struct CaretTextPosition {
     GC::Ref<DOM::Text> text;
     size_t offset { 0 };
     bool is_collapsed { false };
 };
 Optional<CaretTextPosition> caret_text_position(DOM::Document&);
-GC::Ref<DOM::Range> paragraph_range_containing(DOM::Text&, WebIDL::UnsignedLong offset);
 bool is_effectively_contained_in_range(GC::Ref<DOM::Node>, GC::Ref<DOM::Range>);
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
 bool is_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_indentation_element(GC::Ref<DOM::Node>);
 bool is_simple_modifiable_element(GC::Ref<DOM::Node>);
 void justify_the_selection(DOM::Document&, JustifyAlignment);
-DOM::BoundaryPoint last_equivalent_point(DOM::BoundaryPoint);
 Utf16String legacy_font_size(int, CSSPixels medium_font_size);
 void move_node_preserving_ranges(GC::Ref<DOM::Node>, GC::Ref<DOM::Node> new_parent, u32 new_index);
 void unwrap_node_preserving_ranges(GC::Ref<DOM::Node>);
-Optional<DOM::BoundaryPoint> next_equivalent_point(DOM::BoundaryPoint);
 void normalize_sublists_in_node(GC::Ref<DOM::Node>);
 void outdent(GC::Ref<DOM::Node>);
-bool precedes_a_line_break(GC::Ref<DOM::Node>);
-Optional<DOM::BoundaryPoint> previous_equivalent_point(DOM::BoundaryPoint);
 void push_down_values(Utf16FlyString const&, GC::Ref<DOM::Node>, Optional<Utf16View>);
 Vector<RecordedOverride> record_current_overrides(DOM::Document const&);
 void restore_overrides_that_add_formatting(DOM::Document&, Vector<RecordedOverride> const&);

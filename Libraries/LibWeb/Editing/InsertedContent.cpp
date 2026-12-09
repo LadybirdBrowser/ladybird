@@ -89,7 +89,7 @@ DOM::BoundaryPoint InsertedContent::end_boundary() const
     auto boundary = m_endpoints->end();
     if (!is<DOM::Text>(*boundary.node) && boundary.offset > 0) {
         if (auto* preceding_child = boundary.node->child_at_index(boundary.offset - 1))
-            return end_boundary_of_node(*preceding_child);
+            return boundary_point_from_rust(DOM::RustFFI::rust_editing_end_boundary_of_node(preceding_child));
     }
     return boundary;
 }
@@ -99,7 +99,7 @@ Optional<DOM::BoundaryPoint> InsertedContent::end_boundary_after_atomic_content(
     auto last_atomic_node = m_nodes.last_atomic_node();
     if (!last_atomic_node || !last_atomic_node->parent())
         return {};
-    return end_boundary_of_node(*last_atomic_node);
+    return boundary_point_from_rust(DOM::RustFFI::rust_editing_end_boundary_of_node(last_atomic_node.ptr()));
 }
 
 static DOM::BoundaryPoint start_boundary_of(DOM::Node& node)
@@ -174,7 +174,7 @@ void InsertedContent::begin_tracking_content_boundaries()
     //          tracks these positions through DOM mutations instead of reconstructing the final caret from nodes.
     VERIFY(!m_endpoints);
     auto start = start_boundary_of(*m_nodes.first_node());
-    auto end = end_boundary_of_node(*m_nodes.last_node());
+    auto end = boundary_point_from_rust(DOM::RustFFI::rust_editing_end_boundary_of_node(m_nodes.last_node().ptr()));
     m_endpoints = make<ReplacementEndpoints>(start, end);
 }
 
