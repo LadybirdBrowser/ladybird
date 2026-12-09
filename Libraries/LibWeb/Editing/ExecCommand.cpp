@@ -7,7 +7,6 @@
 #include <AK/AnyOf.h>
 #include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -776,8 +775,7 @@ WebIDL::ExceptionOr<Utf16String> Document::query_command_value(Utf16FlyString co
     if (command_definition.command == Editing::CommandNames::fontSize && value_override.has_value()) {
         // NB: The sizes are taken where the active range starts, as the effective command value is read there.
         auto range = Editing::active_range(*this);
-        auto medium_font_size = range ? Editing::medium_font_size_at(*range->start_container()) : CSS::StyleComputer::default_user_font_size();
-        return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(Utf16String::from_utf16(value_override.release_value()).into_raw(), medium_font_size.raw_value()));
+        return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(Utf16String::from_utf16(value_override.release_value()).into_raw(), range ? range->start_container().ptr() : nullptr));
     }
 
     // 3. If the value override for command is set, return it.

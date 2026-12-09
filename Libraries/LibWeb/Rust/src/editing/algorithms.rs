@@ -13,9 +13,13 @@ use core::ptr::NonNull;
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
-use crate::css::css_pixels::CssPixels;
-use crate::css::property_metadata::property_id;
-use crate::css::style_compute::absolute_size_font_mapping;
+use crate::css::css_pixels::{CssPixels, FIXED_POINT_DENOMINATOR};
+use crate::css::declaration_block::DeclarationBlockHeader;
+use crate::css::property_metadata::{longhands_for_shorthand, property_id, property_is_shorthand};
+use crate::css::serialize::shorthand_value_of_longhands;
+use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monospace};
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
@@ -28,6 +32,11 @@ use crate::dom::range::{
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
+use crate::editing::command_values::{
+    Command, effective_command_value, is_indentation_element, is_simple_indentation_element,
+    is_simple_modifiable_element, specified_command_value, standard_inline_indeterminate, standard_inline_value,
+    subscript_or_superscript_indeterminate,
+};
 use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
 use crate::stage::MainThread;
@@ -139,6 +148,77 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, node: NodeRef) 
 pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, node: NodeRef, property: u16) -> Option<u16> {
     let element = nearest_inclusive_ancestor_element(node)?;
     hooks::resolved_keyword(main_thread, element, property)
+}
+
+/// The resolved value of the property numbered `property` of the nearest inclusive ancestor of `node` that is an
+/// Element. This allows for passing in a Text node.
+pub(crate) fn resolved_value(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    property: u16,
+) -> Option<RetainedStyleValueData> {
+    let element = nearest_inclusive_ancestor_element(node)?;
+    hooks::resolved_value(main_thread, element, property)
+}
+
+/// The value that the declarations `block` set the property numbered `property` to, and whether they do so with
+/// !important, as getPropertyValue() finds it: a shorthand has a value where the block sets all of its longhands with
+/// the same importance.
+/// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
+pub(crate) fn declared_value(block: &DeclarationBlockHeader, property: u16) -> Option<(StyleValueArc, bool)> {
+    if !property_is_shorthand(property) {
+        return block
+            .properties()
+            .iter()
+            .find(|declaration| declaration.property_id == property)
+            .map(|declaration| (declaration.value.clone(), declaration.important));
+    }
+    let mut important = None;
+    let mut longhand_values = Vec::new();
+    for &longhand in longhands_for_shorthand(property) {
+        let (value, longhand_important) = declared_value(block, longhand)?;
+        if important.is_some_and(|important| important != longhand_important) {
+            return None;
+        }
+        important = Some(longhand_important);
+        longhand_values.push(RetainedStyleValueData::from_arc(value));
+    }
+    Some((shorthand_value_of_longhands(property, longhand_values)?, important?))
+}
+
+/// The value that the style attribute of `element` sets the property numbered `property` to, if it sets it.
+pub(crate) fn property_in_style_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    property: u16,
+) -> Option<StyleValueArc> {
+    let block = hooks::inline_style_declarations(main_thread, element)?;
+    declared_value(&block, property).map(|(value, _)| value)
+}
+
+/// Whether `value` is `keyword`, or a list of values that contains `keyword`.
+pub(crate) fn value_contains_keyword(value: &StyleValueData, keyword: u16) -> bool {
+    match value {
+        StyleValueData::ValueList { values, .. } => values.as_slice().iter().any(
+            |value| matches!(value.data(), StyleValueData::Keyword { keyword: candidate } if *candidate == keyword),
+        ),
+        StyleValueData::Keyword { keyword: candidate } => *candidate == keyword,
+        _ => false,
+    }
+}
+
+/// NB: This is CSS::StyleComputer::default_user_font_size(), 16px.
+const DEFAULT_USER_FONT_SIZE: CssPixels = CssPixels::from_raw(16 * FIXED_POINT_DENOMINATOR);
+
+/// The size of medium at node, which absolute-size keywords and legacy font sizes scale: 13px where node's font-family
+/// is just monospace, as it is for every font size there, and the default font size otherwise.
+pub(crate) fn medium_font_size_at(main_thread: &mut MainThread<'_>, node: NodeRef) -> CssPixels {
+    if resolved_value(main_thread, node, property_id::FONT_FAMILY)
+        .is_some_and(|font_family| font_family_is_monospace(font_family.data()))
+    {
+        return CssPixels::from_integer(13);
+    }
+    DEFAULT_USER_FONT_SIZE
 }
 
 /// Whether a resolved display qualifies an Element as a block node; see is_block_node() below.
@@ -2218,6 +2298,24 @@ fn next_node_effectively_contained(
     None
 }
 
+/// Runs `callback` on each formattable node that is effectively contained in `range`, in tree order, until it returns
+/// false.
+pub(crate) fn for_each_formattable_node_effectively_contained(
+    main_thread: &mut MainThread<'_>,
+    range: &RangeCell,
+    mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
+) {
+    let root = effectively_contained_traversal_root(main_thread, range);
+    let filter = EffectivelyContainedFilter::Formattable;
+    let mut node = next_node_effectively_contained(main_thread, range, root, None, filter);
+    while let Some(current) = node {
+        if !callback(main_thread, current) {
+            return;
+        }
+        node = next_node_effectively_contained(main_thread, range, root, Some(current), filter);
+    }
+}
+
 /// The number that `units` spell between leading and trailing ASCII whitespace, as AK's to_number<float>() reads it:
 /// digits with an optional sign, fraction and exponent, and no infinity or NaN.
 fn parse_number_f32(units: &[u16]) -> Option<f32> {
@@ -2963,39 +3061,229 @@ pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
         })
 }
 
-/// The legacy font size for the pixel size of `font_size`, a raw AK::Utf16String that C++ hands over, for a medium font
-/// size of `medium_font_size` (a raw CSSPixels value), as the raw word of a new string, which C++ adopts.
+/// The legacy font size for the pixel size of `font_size`, a raw AK::Utf16String that C++ hands over, for the medium
+/// font size at `node`, or the default one where it is null, as the raw word of a new string, which C++ adopts.
 /// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
 ///
 /// # Safety
 ///
-/// `font_size` must be the raw word of a string whose reference passes to this call.
+/// `font_size` must be the raw word of a string whose reference passes to this call, the node must be null or live,
+/// and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_legacy_font_size(font_size: usize, medium_font_size: i32) -> usize {
+pub unsafe extern "C" fn rust_editing_legacy_font_size(font_size: usize, node: *const NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
     let font_size = unsafe { ak::Utf16String::from_raw_owned(font_size) };
-    let medium_font_size = CssPixels::from_raw(medium_font_size);
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let medium_font_size = unsafe { medium_font_size_at_node_or_default(&mut main_thread, node) };
     let pixel_size = font_size_to_pixel_size(&font_size.to_utf16(), medium_font_size);
     let size = legacy_font_size(pixel_size.to_int(), medium_font_size);
     ak::Utf16String::from_ascii(&[b'0' + size]).into_raw()
 }
 
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, a raw
-/// AK::Utf16String that C++ hands over, for a medium font size of `medium_font_size` (a raw CSSPixels value), or -1
-/// where there is none.
+/// AK::Utf16String that C++ hands over, for the medium font size at `node`, or -1 where there is none.
 ///
 /// # Safety
 ///
-/// `quantity` must be the raw word of a string whose reference passes to this call.
+/// `quantity` must be the raw word of a string whose reference passes to this call, the node must be live, and the
+/// call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_legacy_font_size_index_of(quantity: usize, medium_font_size: i32) -> i8 {
+pub unsafe extern "C" fn rust_editing_legacy_font_size_index_of(quantity: usize, node: &NodeCell) -> i8 {
     // SAFETY: Guaranteed by the caller.
     let quantity = unsafe { ak::Utf16String::from_raw_owned(quantity) };
-    let medium_font_size = CssPixels::from_raw(medium_font_size);
+    // SAFETY: Guaranteed by the caller.
+    let medium_font_size = unsafe { with_node(node, medium_font_size_at) };
     let pixel_size = font_size_to_pixel_size(&quantity.to_utf16(), medium_font_size).to_float();
     (1..=7u8)
         .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
         .map_or(-1, |index| index as i8)
+}
+
+/// The medium font size at `node`, or the default one where it is null.
+///
+/// # Safety
+///
+/// The node must be null or live.
+unsafe fn medium_font_size_at_node_or_default(main_thread: &mut MainThread<'_>, node: *const NodeCell) -> CssPixels {
+    // SAFETY: The node is live where it is not null.
+    match unsafe { node.as_ref() } {
+        // SAFETY: The node is live.
+        Some(node) => medium_font_size_at(main_thread, unsafe { NodeRef::from_cell(node, main_thread) }),
+        None => DEFAULT_USER_FONT_SIZE,
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#indentation-element
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_is_indentation_element(node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(node, is_indentation_element) }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#simple-indentation-element
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_is_simple_indentation_element(node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(node, is_simple_indentation_element) }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#simple-modifiable-element
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_is_simple_modifiable_element(node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(node, is_simple_modifiable_element) }
+}
+
+/// Whether the style attribute of the element sets the property numbered `property`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_style_attribute_sets(element: &NodeCell, property: u16) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(element, |main_thread, element| {
+            property_in_style_attribute(main_thread, element, property).is_some()
+        })
+    }
+}
+
+/// The command that C++ names by the raw word `raw_command` of a string.
+///
+/// # Safety
+///
+/// `raw_command` must be the raw word of a live string.
+unsafe fn command_of_raw(raw_command: usize) -> Option<Command> {
+    // SAFETY: Guaranteed by the caller.
+    Command::from_name(unsafe { name_of_raw(raw_command) }.as_units())
+}
+
+/// The specified command value of the element for the command that C++ names by the raw word `raw_command` of a
+/// string, as the raw word of a new string, which C++ adopts, or 0 where it is null.
+/// https://w3c.github.io/editing/docs/execCommand/#specified-command-value
+///
+/// # Safety
+///
+/// The element must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_specified_command_value(element: &NodeCell, raw_command: usize) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
+        return 0;
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(element, |main_thread, element| {
+            specified_command_value(main_thread, element, command)
+        })
+    }
+    .map_or(0, ak::Utf16String::into_raw)
+}
+
+/// The effective command value of the node for the command that C++ names by the raw word `raw_command` of a string,
+/// as the raw word of a new string, which C++ adopts, or 0 where it is null.
+/// https://w3c.github.io/editing/docs/execCommand/#effective-command-value
+///
+/// # Safety
+///
+/// The node must be live, `raw_command` must be the raw word of a live string, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_effective_command_value(node: &NodeCell, raw_command: usize) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let command = unsafe { command_of_raw(raw_command) }.expect("the command has an effective command value");
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            effective_command_value(main_thread, node, command)
+        })
+    }
+    .map_or(0, ak::Utf16String::into_raw)
+}
+
+/// Runs `steps` with the main thread token, the active range `range`, which may be null, and the command that C++
+/// names by the raw word `raw_command` of a string, which must be one of those that `Command` names.
+///
+/// # Safety
+///
+/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
+/// the main thread from an FFI entry point.
+unsafe fn with_active_range_and_command<R>(
+    range: *const RangeCell,
+    raw_command: usize,
+    steps: impl FnOnce(&mut MainThread<'_>, Option<&RangeCell>, Command) -> R,
+) -> R {
+    // SAFETY: Guaranteed by the caller.
+    let command = unsafe { command_of_raw(raw_command) }.expect("the command is an inline formatting command");
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The range is live where it is not null.
+    steps(&mut main_thread, unsafe { range.as_ref() }, command)
+}
+
+/// Whether the standard inline value command that C++ names by the raw word `raw_command` of a string is
+/// indeterminate for the active range `range`, which may be null.
+/// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
+///
+/// # Safety
+///
+/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_standard_inline_indeterminate(
+    range: *const RangeCell,
+    raw_command: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_active_range_and_command(range, raw_command, standard_inline_indeterminate) }
+}
+
+/// The value of the standard inline value command that C++ names by the raw word `raw_command` of a string, for the
+/// active range `range`, which may be null, as the raw word of a new string, which C++ adopts.
+/// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
+///
+/// # Safety
+///
+/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_standard_inline_value(range: *const RangeCell, raw_command: usize) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_active_range_and_command(range, raw_command, standard_inline_value) }.into_raw()
+}
+
+/// Whether the subscript or the superscript command, which C++ names by the raw word `raw_command` of a string, is
+/// indeterminate for the active range `range`, which may be null.
+/// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
+/// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
+///
+/// # Safety
+///
+/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_subscript_or_superscript_indeterminate(
+    range: *const RangeCell,
+    raw_command: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_active_range_and_command(range, raw_command, subscript_or_superscript_indeterminate) }
 }
 
 /// The value of the justify commands for `alignment`, as the raw word of a new string, which C++ adopts.

@@ -40,6 +40,11 @@ use super::rooted_nodes::RootedNodes;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::strings::BorrowedString;
+use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
+use crate::css::display::FfiDisplay;
+use crate::css::property_metadata::property_id;
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+use crate::css::style_value_arc::StyleValueArc;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
 use crate::html::media_data::MediaBufferedAhead;
@@ -652,10 +657,10 @@ pub struct ElementStepHooks {
     pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`node_for_style_node`].
     pub node_for_style_node: unsafe extern "C" fn(document: RawNodeRef, style_node: u32) -> RawNullableNodeRef,
-    /// See [`resolved_display`].
-    pub resolved_display: unsafe extern "C" fn(element: RawNodeRef) -> ResolvedDisplay,
-    /// See [`resolved_keyword`].
-    pub resolved_keyword: unsafe extern "C" fn(element: RawNodeRef, property: u16) -> u16,
+    /// See [`resolved_value`].
+    pub resolved_value: unsafe extern "C" fn(element: RawNodeRef, property: u16) -> *const c_void,
+    /// See [`inline_style_declarations`].
+    pub inline_style_declarations: unsafe extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_an_untrusted_synthetic_click_event`].
     pub fire_an_untrusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`focus_step`].
@@ -1637,9 +1642,37 @@ pub(crate) fn node_for_style_node(
     unsafe { (hooks(main_thread).element_steps.node_for_style_node)(document, style_node) }.into()
 }
 
-/// What the editing algorithms ask of the resolved value of the 'display' of an element, which C++ resolves as
-/// getComputedStyle() would, or none where it has none.
-#[repr(C)]
+/// The resolved value of the property numbered `property` of `element`, which C++ resolves as getComputedStyle() would,
+/// or none where it has none.
+///
+/// Allocates, and can update the style and layout of the document. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn resolved_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    property: u16,
+) -> Option<RetainedStyleValueData> {
+    // SAFETY: The callback is called on the main thread with a live element.
+    let value = unsafe { (hooks(main_thread).element_steps.resolved_value)(element, property) };
+    // SAFETY: A value that is not null is a style value whose reference passes to this call.
+    (!value.is_null()).then(|| RetainedStyleValueData::from_arc(unsafe { StyleValueArc::from_raw(value.cast()) }))
+}
+
+/// The declarations of the style attribute of `element`, or none where it has none.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn inline_style_declarations(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> Option<SharedDeclarationBlock> {
+    // SAFETY: The callback is called on the main thread with a live element.
+    let block = unsafe { (hooks(main_thread).element_steps.inline_style_declarations)(element) };
+    // SAFETY: A block that is not null is the live block of the element, which nothing changes during this call.
+    (!block.is_null()).then(|| unsafe { &*block.cast::<DeclarationBlock>() }.data())
+}
+
+/// What the editing algorithms ask of the resolved value of the 'display' of an element, or none where it has none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResolvedDisplay {
     pub has_value: bool,
@@ -1653,21 +1686,33 @@ pub struct ResolvedDisplay {
 /// The resolved value of the 'display' of `element`, as the editing algorithms read it.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
 pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRef) -> ResolvedDisplay {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.resolved_display)(element) }
+    let Some(value) = resolved_value(main_thread, element, property_id::DISPLAY) else {
+        return ResolvedDisplay::default();
+    };
+    let StyleValueData::Display { raw } = *value.data() else {
+        return ResolvedDisplay::default();
+    };
+    let display = FfiDisplay::from_raw(raw);
+    ResolvedDisplay {
+        has_value: true,
+        is_none: display.is_none(),
+        is_inline_outside: display.is_inline_outside(),
+        is_flow_inside: display.is_flow_inside(),
+        is_flow_root_inside: display.is_flow_root_inside(),
+        is_table_inside: display.is_table_inside(),
+    }
 }
 
 /// The keyword that is the resolved value of the property numbered `property` of `element`, as the editing algorithms
 /// read it, or none where that value is no keyword.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
 pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, property: u16) -> Option<u16> {
-    // SAFETY: The callback is called on the main thread with a live element.
-    let keyword = unsafe { (hooks(main_thread).element_steps.resolved_keyword)(element, property) };
-    (keyword != u16::MAX).then_some(keyword)
+    match *resolved_value(main_thread, element, property)?.data() {
+        StyleValueData::Keyword { keyword } => Some(keyword),
+        _ => None,
+    }
 }
 
 /// Fires a synthetic pointer event named click at `element`, with the not trusted flag set.

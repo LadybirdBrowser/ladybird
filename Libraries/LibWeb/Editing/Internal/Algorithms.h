@@ -70,8 +70,8 @@ bool element_changes_formatting(DOM::Element&);
 void canonicalize_collapsed_selection_for_editing(Selection&);
 bool white_space_is_from_default_style(GC::Ref<DOM::Node>);
 GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const&, GC::Ref<DOM::Element>);
-void delete_the_selection(Selection&, bool block_merging = true, bool strip_wrappers = true, Selection::Direction = Selection::Direction::Forwards);
 Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node>, Utf16FlyString const& command);
+void delete_the_selection(Selection&, bool block_merging = true, bool strip_wrappers = true, Selection::Direction = Selection::Direction::Forwards);
 void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node>);
 void force_the_value(GC::Ref<DOM::Node>, Utf16FlyString const&, Optional<Utf16View>);
 void indent(GC::RootVector<GC::Ref<DOM::Node>>);
@@ -82,9 +82,6 @@ struct CaretTextPosition {
 };
 Optional<CaretTextPosition> caret_text_position(DOM::Document&);
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
-bool is_indentation_element(GC::Ref<DOM::Node>);
-bool is_simple_indentation_element(GC::Ref<DOM::Node>);
-bool is_simple_modifiable_element(GC::Ref<DOM::Node>);
 void justify_the_selection(DOM::Document&, DOM::RustFFI::JustifyAlignment);
 void move_node_preserving_ranges(GC::Ref<DOM::Node>, GC::Ref<DOM::Node> new_parent, u32 new_index);
 void unwrap_node_preserving_ranges(GC::Ref<DOM::Node>);
@@ -104,8 +101,6 @@ void set_the_selections_value(DOM::Document&, Utf16FlyString const&, Optional<Ut
 GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element>, Utf16FlyString const&);
 Optional<Utf16String> specified_command_value(GC::Ref<DOM::Element>, Utf16FlyString const& command);
 void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
-bool standard_inline_indeterminate(DOM::Document const&, Utf16FlyString const& command);
-Utf16String standard_inline_value(DOM::Document const&, Utf16FlyString const& command);
 void toggle_lists(DOM::Document&, Utf16FlyString const&);
 bool values_are_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>);
 bool values_are_loosely_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>, GC::Ref<DOM::Node> context);
@@ -117,14 +112,11 @@ GC::Ptr<DOM::Node> wrap(GC::RootVector<GC::Ref<DOM::Node>>, Function<bool(GC::Re
 
 // Utility methods:
 
-CSSPixels medium_font_size_at(GC::Ref<DOM::Node>);
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
 Array<Utf16View, 7> named_font_sizes();
-RefPtr<CSS::StyleValue const> property_in_style_attribute(GC::Ref<DOM::Element>, CSS::PropertyID);
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
 Optional<CSS::Keyword> resolved_keyword(GC::Ref<DOM::Node>, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node>, CSS::PropertyID);
 void take_the_action_for_command(DOM::Document&, Utf16FlyString const&, Utf16View);
-bool value_contains_keyword(CSS::StyleValue const&, CSS::Keyword);
 
 }
