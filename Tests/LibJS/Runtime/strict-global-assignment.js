@@ -11,17 +11,43 @@ test("assignments to declared globals", () => {
     delete globalThis.strictGlobalCounter;
 });
 
-test("assignments to unresolvable references throw after the right-hand side", () => {
+test("assignments to unresolvable references that the right-hand side creates", () => {
     delete globalThis.strictGlobalLater;
-    expect(() => runStrictScript("strictGlobalLater = (globalThis.strictGlobalLater = 1);")).toThrowWithMessage(
+    runStrictScript("strictGlobalLater = (globalThis.strictGlobalLater = 1, 2);");
+    expect(globalThis.strictGlobalLater).toBe(2);
+
+    delete globalThis.strictGlobalLater;
+    (() => {
+        "use strict";
+        strictGlobalLater = ((globalThis.strictGlobalLater = 3), 4);
+    })();
+    expect(globalThis.strictGlobalLater).toBe(4);
+
+    delete globalThis.strictGlobalLater;
+    expect(() => runStrictScript("strictGlobalLater = 5;")).toThrowWithMessage(
         ReferenceError,
         "'strictGlobalLater' is not defined"
     );
-    expect(globalThis.strictGlobalLater).toBe(1);
-    runStrictScript("strictGlobalLater = 2;");
-    expect(globalThis.strictGlobalLater).toBe(2);
-    delete globalThis.strictGlobalLater;
-    expect(() => runStrictScript("strictGlobalLater = 3;")).toThrow(ReferenceError);
+    expect(() => {
+        "use strict";
+        strictGlobalLater = 6;
+    }).toThrowWithMessage(ReferenceError, "'strictGlobalLater' is not defined");
+    expect(globalThis.strictGlobalLater).toBeUndefined();
+});
+
+test("assignments to unresolvable references that appear on a with object", () => {
+    let appeared = false;
+    const scope = new Proxy({}, { has: (target, key) => key === "strictWithLater" && appeared });
+    const runInWith = new Function(
+        "scope",
+        "appear",
+        'with (scope) { (function () { "use strict"; strictWithLater = (appear(), 1); })(); }'
+    );
+    expect(() => runInWith(scope, () => (appeared = true))).toThrowWithMessage(
+        ReferenceError,
+        "'strictWithLater' is not defined"
+    );
+    expect(globalThis.strictWithLater).toBeUndefined();
 });
 
 test("bindings deleted by the right-hand side", () => {
@@ -108,11 +134,13 @@ test("compound assignments to bindings deleted by the right-hand side", () => {
 test("var declarations of globals that are missing before the initializer", () => {
     // NB: Declaring the var leaves a configurable property of the global object as it is, so it can be deleted.
     globalThis.strictGlobalDeclared = 0;
+    evaluateSource(
+        '"use strict"; delete globalThis.strictGlobalDeclared; var strictGlobalDeclared = (globalThis.strictGlobalDeclared = 1, 2);'
+    );
+    expect(globalThis.strictGlobalDeclared).toBe(2);
+
     expect(() =>
-        evaluateSource(
-            '"use strict"; delete globalThis.strictGlobalDeclared; var strictGlobalDeclared = (globalThis.strictGlobalDeclared = 1, 2);'
-        )
+        evaluateSource('"use strict"; delete globalThis.strictGlobalDeclared; var strictGlobalDeclared = 3;')
     ).toThrowWithMessage(ReferenceError, "'strictGlobalDeclared' is not defined");
-    expect(globalThis.strictGlobalDeclared).toBe(1);
-    delete globalThis.strictGlobalDeclared;
+    expect(globalThis.strictGlobalDeclared).toBeUndefined();
 });
