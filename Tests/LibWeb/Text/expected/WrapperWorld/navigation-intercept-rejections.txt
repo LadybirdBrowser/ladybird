@@ -1,3 +1,3 @@
 NavigationResult.committed: fulfilled
-NavigationResult.finished: an object of the world of extension
-NavigationTransition.finished: an object of the world of extension
+NavigationResult.finished: TypeError: rejected by the handler, an Error of this world
+NavigationTransition.finished: TypeError: rejected by the handler, an Error of this world
