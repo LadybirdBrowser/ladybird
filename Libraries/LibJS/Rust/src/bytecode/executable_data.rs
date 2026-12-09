@@ -148,7 +148,7 @@ impl PendingClassBlueprint {
 }
 
 /// How many inline cache and feedback slots of each kind the bytecode indexes into.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct ExecutableCacheCounts {
     pub property_lookup: u32,
     pub global_variable: u32,
