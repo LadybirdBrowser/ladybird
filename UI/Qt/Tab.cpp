@@ -21,6 +21,7 @@
 #include <LibWebView/WebContentClient.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkPopover.h>
+#include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
@@ -1647,7 +1648,12 @@ void Tab::show_bookmark_popover()
         if (auto page_title = view().title().to_utf8(); !page_title.is_empty())
             title = AK::move(page_title);
         m_location_edit->animate_trailing_action_change(LocationEdit::TrailingActionMotion::Pop, [&] {
-            store.add_bookmark(view().url(), AK::move(title), view().favicon_hash());
+            Application::bookmarks().add_bookmark({
+                .url = view().url(),
+                .title = AK::move(title),
+                .favicon_hash = view().favicon_hash(),
+                .favicon_is_site_fallback = view().favicon_is_root(),
+            });
         });
         bookmark = store.find_bookmark_by_url(view().url());
         just_added = BookmarkPopover::JustAdded::Yes;

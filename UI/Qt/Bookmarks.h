@@ -33,6 +33,7 @@ public:
     explicit Bookmarks(BookmarkStore&);
     virtual ~Bookmarks() override;
 
+    void add_bookmark(BookmarkItem::Bookmark, Optional<String const&> target_folder_id = {});
     Vector<WebView::AutocompleteSuggestion> suggestions_for(StringView query, size_t max_suggestions) const;
 
     QMenu& create_menu(QWidget& parent);

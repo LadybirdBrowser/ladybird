@@ -86,6 +86,7 @@ public:
     URL::URL const& displayed_url() const { return m_state.displayed_url; }
     Utf16String const& title() const { return m_state.title; }
     Optional<String> const& favicon_hash() const { return m_favicon_hash; }
+    bool favicon_is_root() const { return m_favicon_is_root; }
     void did_change_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, ReadonlySpan<URL::URL> redirect_sources = {});
     void did_visit_page(URL::URL const&, Optional<String> const& title, WebView::HistoryVisitTransition);
     void did_change_visited_page_title(URL::URL const&, String const& title);
@@ -368,6 +369,7 @@ private:
     Optional<u64> m_display_id;
     Optional<SessionTabId> m_session_tab_id;
     Optional<String> m_favicon_hash;
+    bool m_favicon_is_root { false };
 
     // The external URLs that the user asked for, one at a time, so that their prompts do not overlap.
     struct PendingExternalURL {

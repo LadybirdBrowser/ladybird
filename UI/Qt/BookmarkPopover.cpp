@@ -177,7 +177,7 @@ void BookmarkPopover::save()
     if (auto name = ak_string_from_qstring(m_name_field->text()); !name.is_empty())
         title = AK::move(name);
     if (title != item->bookmark().title)
-        store.edit_bookmark(m_bookmark_id, url, AK::move(title));
+        store.edit_bookmark(m_bookmark_id, url, AK::move(title), {});
 
     auto place = find_bookmark_place(store.root_items(), m_bookmark_id);
     auto target_folder_text = m_folder_picker ? m_folder_picker->currentData().toString() : QString {};

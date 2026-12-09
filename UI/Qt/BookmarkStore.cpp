@@ -13,8 +13,8 @@
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibURL/Parser.h>
-#include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebView/FaviconStore.h>
+#include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <UI/Qt/BookmarkStore.h>
 
@@ -276,7 +276,7 @@ static Vector<BookmarkItem>& find_target_folder(Vector<BookmarkItem>& items, Opt
     return items;
 }
 
-void BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id)
+void BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback)
 {
     if (favicon_hash.has_value())
         cache_favicon(*favicon_hash);
@@ -289,6 +289,7 @@ void BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<
             .url = move(url),
             .title = move(title),
             .favicon_hash = move(favicon_hash),
+            .favicon_is_site_fallback = favicon_is_site_fallback,
         },
     };
 
@@ -341,13 +342,20 @@ void BookmarkStore::import_items(JsonArray const& items_array)
     notify_observers();
 }
 
-void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title)
+void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback)
 {
     auto item = find_mutable_item_by_id(id);
     if (!item.has_value() || !item->is_bookmark())
         return;
 
     auto& bookmark = item->bookmark();
+    if (!bookmark.url.equals(url, URL::ExcludeFragment::Yes)) {
+        if (favicon_hash.has_value())
+            cache_favicon(*favicon_hash);
+        bookmark.favicon_hash = move(favicon_hash);
+        bookmark.favicon_is_site_fallback = favicon_is_site_fallback;
+    }
+
     bookmark.url = move(url);
     bookmark.title = move(title);
     item->last_modified = UnixDateTime::now();
@@ -460,35 +468,12 @@ static void for_each_bookmark(Vector<BookmarkItem>& items, auto const& callback)
     }
 }
 
-static URL::URL favicon_page_url(URL::URL url)
-{
-    if (url.includes_credentials()) {
-        url.set_username(""sv);
-        url.set_password(""sv);
-    }
-    return url;
-}
-
-static StringView favicon_site_host(URL::URL const& url)
-{
-    auto host = url.serialized_host();
-    if (host.starts_with("www."sv))
-        return host.substring_view(4);
-    return host;
-}
-
-static bool same_favicon_site(URL::URL const& a, URL::URL const& b)
-{
-    auto host = favicon_site_host(a);
-    return !host.is_empty() && host == favicon_site_host(b) && a.port() == b.port()
-        && Web::Fetch::Infrastructure::is_http_or_https_scheme(a.scheme()) && Web::Fetch::Infrastructure::is_http_or_https_scheme(b.scheme());
-}
-
 void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources)
 {
-    auto normalized_page_url = favicon_page_url(page_url);
-    auto is_site_favicon = icon_url.has_value() && icon_url->serialize_path() == "/favicon.ico"sv
-        && !icon_url->query().has_value() && !icon_url->fragment().has_value() && same_favicon_site(*icon_url, page_url);
+    auto normalized_page_url = WebView::favicon_page_url(page_url);
+    Optional<String> root_site;
+    if (icon_url.has_value() && WebView::is_root_favicon(page_url, *icon_url))
+        root_site = WebView::favicon_site_key(page_url);
 
     bool favicon_is_referenced = false;
     bool bookmarks_changed = false;
@@ -496,12 +481,12 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         auto& bookmark = item.bookmark();
         favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
 
-        auto normalized_bookmark_url = favicon_page_url(bookmark.url);
+        auto normalized_bookmark_url = WebView::favicon_page_url(bookmark.url);
         auto matches_page = normalized_bookmark_url.equals(normalized_page_url, URL::ExcludeFragment::Yes)
             || any_of(redirect_sources, [&](auto const& source) {
-                   return normalized_bookmark_url.equals(favicon_page_url(source), URL::ExcludeFragment::Yes);
+                   return normalized_bookmark_url.equals(WebView::favicon_page_url(source), URL::ExcludeFragment::Yes);
                });
-        auto matches_site = is_site_favicon && same_favicon_site(*icon_url, bookmark.url);
+        auto matches_site = root_site.has_value() && root_site == WebView::favicon_site_key(bookmark.url);
         if (!matches_page) {
             if (!matches_site)
                 return;

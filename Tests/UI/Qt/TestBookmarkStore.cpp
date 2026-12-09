@@ -21,6 +21,36 @@ static Optional<String> bookmark_favicon(Ladybird::BookmarkStore const& bookmark
     return bookmarks.find_bookmark_by_url(url).value().bookmark().favicon_hash;
 }
 
+TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
+{
+    auto favicons = WebView::FaviconStore::create();
+    auto old_hash = favicons->add_favicon(MUST(ByteBuffer::copy("old site icon"sv.bytes()))).release_value();
+    auto new_hash = favicons->add_favicon(MUST(ByteBuffer::copy("new page icon"sv.bytes()))).release_value();
+    auto bookmarks = Ladybird::BookmarkStore::create({}, *favicons);
+
+    auto old_page = parse_url("https://example.com/page"sv);
+    auto old_page_fragment = parse_url("https://example.com/page#section"sv);
+    auto old_icon_url = parse_url("https://example.com/favicon.ico"sv);
+    auto new_page = parse_url("https://example.com/other"sv);
+    auto uncached_page = parse_url("https://example.org/uncached"sv);
+
+    bookmarks.add_bookmark(old_page, {}, {});
+    bookmarks.update_favicon(old_page, old_hash, old_icon_url, {});
+    auto id = bookmarks.find_bookmark_by_url(old_page).value().id;
+
+    bookmarks.edit_bookmark(id, old_page_fragment, "Updated title"_string, {});
+    EXPECT_EQ(bookmark_favicon(bookmarks, old_page_fragment), old_hash);
+    EXPECT(bookmarks.find_item_by_id(id).value().bookmark().favicon_is_site_fallback);
+
+    bookmarks.edit_bookmark(id, new_page, {}, new_hash);
+    EXPECT_EQ(bookmark_favicon(bookmarks, new_page), new_hash);
+    EXPECT(bookmarks.favicon_png(new_hash).has_value());
+    EXPECT(!bookmarks.find_item_by_id(id).value().bookmark().favicon_is_site_fallback);
+
+    bookmarks.edit_bookmark(id, uncached_page, {}, {});
+    EXPECT(!bookmark_favicon(bookmarks, uncached_page).has_value());
+}
+
 TEST_CASE(bookmark_favicons_match_all_page_and_redirect_urls)
 {
     auto favicons = WebView::FaviconStore::create();
@@ -63,6 +93,9 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
     auto page = parse_url("https://www.example.com/page"sv);
     auto fallback_page = parse_url("http://example.com/fallback"sv);
     auto page_with_own_icon = parse_url("https://example.com/specific"sv);
+    auto page_added_with_cached_root_icon = parse_url("https://example.com/added"sv);
+    auto page_edited_with_cached_root_icon = parse_url("https://example.com/edited"sv);
+    auto original_page_to_edit = parse_url("https://example.org/"sv);
     auto different_port = parse_url("https://example.com:8443/fallback"sv);
     auto different_host = parse_url("https://sub.example.com/fallback"sv);
     auto root_icon_url = parse_url("https://www.example.com/favicon.ico"sv);
@@ -78,11 +111,18 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
 
         bookmarks.update_favicon(page, root_hash, root_icon_url, {});
         EXPECT_EQ(bookmark_favicon(bookmarks, fallback_page), root_hash);
+
+        bookmarks.add_bookmark(page_added_with_cached_root_icon, {}, root_hash, {}, true);
+        bookmarks.add_bookmark(original_page_to_edit, {}, {});
+        auto id = bookmarks.find_bookmark_by_url(original_page_to_edit)->id;
+        bookmarks.edit_bookmark(id, page_edited_with_cached_root_icon, {}, root_hash, true);
     }
 
     auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
     bookmarks.update_favicon(page, new_root_hash, root_icon_url, {});
     EXPECT_EQ(bookmark_favicon(bookmarks, fallback_page), new_root_hash);
+    EXPECT_EQ(bookmark_favicon(bookmarks, page_added_with_cached_root_icon), new_root_hash);
+    EXPECT_EQ(bookmark_favicon(bookmarks, page_edited_with_cached_root_icon), new_root_hash);
     EXPECT_EQ(bookmark_favicon(bookmarks, page_with_own_icon), page_hash);
     EXPECT(!bookmark_favicon(bookmarks, different_port).has_value());
     EXPECT(!bookmark_favicon(bookmarks, different_host).has_value());
