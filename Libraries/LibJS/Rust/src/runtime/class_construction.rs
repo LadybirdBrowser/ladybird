@@ -203,7 +203,6 @@ pub fn construct_class(
 
     let static_private_methods: MarkedVec<PrivateElement> = MarkedVec::new(vm);
     let instance_private_methods: MarkedVec<PrivateElement> = MarkedVec::new(vm);
-    let instance_fields: MarkedVec<ClassFieldDefinition> = MarkedVec::new(vm);
     let static_elements: MarkedVec<StaticElement> = MarkedVec::new(vm);
 
     let mut computed_keys = element_keys.iter();
@@ -377,7 +376,7 @@ pub fn construct_class(
                 if descriptor.is_static {
                     static_elements.push(StaticElement::Field(field));
                 } else {
-                    instance_fields.push(field);
+                    class_constructor.add_field(vm, field);
                 }
             }
 
@@ -413,10 +412,6 @@ pub fn construct_class(
                 InitializeBindingHint::Normal,
             )
             .must();
-    }
-
-    for index in 0..instance_fields.len() {
-        class_constructor.add_field(vm, instance_fields.get(index).expect("the index is in bounds"));
     }
 
     for index in 0..instance_private_methods.len() {
