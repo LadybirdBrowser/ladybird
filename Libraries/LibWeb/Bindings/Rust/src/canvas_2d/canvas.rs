@@ -161,10 +161,15 @@ unsafe extern "C" fn resolve_font_with_environment(
 ) {
     // SAFETY: The context is the FontResolution that resolve_font() lends to these steps.
     let resolution = unsafe { &mut *steps_context.cast::<FontResolution>() };
+    // SAFETY: LibWeb hands over the length resolution context and the facts of the canvas element for the steps. The
+    //         flag of the context, if any, is that of the computation context which LibWeb keeps on its stack for the
+    //         steps and leaves alone while they run, and the callbacks of the facts read that context and the element,
+    //         and fill the bases of its containers into the context they are handed.
     let element = length
         .zip(element_facts)
-        .map(|(length, element_facts)| CanvasElementFontContext { length, element_facts });
-    // SAFETY: LibWeb keeps the font face snapshot and the font cascade memo of the environment live while the steps run.
+        .map(|(length, element_facts)| unsafe { CanvasElementFontContext::new(length, element_facts) });
+    // SAFETY: LibWeb runs the steps on the main thread, which owns the font face snapshot and the font cascade memo of
+    //         the environment, and keeps them live while the steps run.
     let font = unsafe { canvas_values::resolve_font(resolution.font, environment, element, resolution.font_selection) };
     resolution.resolved = font.map(|font| ResolvedFont {
         cascade: font.cascade,
