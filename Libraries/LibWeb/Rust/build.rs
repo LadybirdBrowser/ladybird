@@ -3311,6 +3311,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/text_area.rs"),
             manifest_dir.join("src/html/text_control.rs"),
             manifest_dir.join("src/html/title.rs"),
+            manifest_dir.join("src/mathml/mod.rs"),
             manifest_dir.join("src/selection/caret_navigation.rs"),
             manifest_dir.join("src/editing/algorithms.rs"),
         ],

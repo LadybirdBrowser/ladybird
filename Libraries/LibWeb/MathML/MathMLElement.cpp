@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/AttributeNames.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
+#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/MathML/AttributeNames.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/MathML/TagNames.h>
@@ -48,7 +49,8 @@ void MathMLElement::attribute_changed(Utf16FlyString const& local_name, Optional
             AttributeNames::voffset, AttributeNames::linethickness, AttributeNames::minsize, AttributeNames::maxsize, AttributeNames::form,
             AttributeNames::stretchy, AttributeNames::symmetric, AttributeNames::largeop, AttributeNames::movablelimits, AttributeNames::accent,
             AttributeNames::accentunder)) {
-        Layout::publish_math_attribute_facts(*this);
+        if (style_node_id() != 0)
+            DOM::RustFFI::rust_mathml_publish_attribute_facts(document().layout_node_arena().host(), this);
         set_needs_layout_update(DOM::SetNeedsLayoutReason::MathMLAttributeChange);
     }
 

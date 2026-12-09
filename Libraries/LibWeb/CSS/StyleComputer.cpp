@@ -232,7 +232,7 @@ void StyleComputer::register_style_node(StyleNodeID style_node_id, DOM::Node& no
     if (auto* svg_element = as_if<SVG::SVGElement>(node))
         Layout::publish_svg_attribute_facts(*svg_element);
     else if (auto* mathml_element = as_if<MathML::MathMLElement>(node))
-        Layout::publish_math_attribute_facts(*mathml_element);
+        DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
 }
 
 static void ensure_slot(auto& nodes, u32 index)

@@ -125,8 +125,8 @@ pub(super) fn table_baseline(style: &StyleValues<'_>, cells: used_values::RootIn
         - cells.border_box_top(collapsed)
 }
 
-/// The unit of a MathML attribute value that is a `<length-percentage>`. Mirrors the C++ `MathLengthUnit`, where 0
-/// stands for an attribute that is absent or invalid.
+/// The unit of a MathML attribute value that is a `<length-percentage>`, where 0 stands for an attribute that is absent
+/// or invalid.
 pub(crate) mod math_length_unit {
     pub(crate) const PX: u8 = 1;
     pub(crate) const EM: u8 = 2;
@@ -134,16 +134,15 @@ pub(crate) mod math_length_unit {
     pub(crate) const PERCENTAGE: u8 = 4;
 }
 
-/// A MathML attribute value that is a `<length-percentage>`, as the host parsed it. Font-relative lengths are kept
-/// in their unit, as they resolve against the font of the box that reads them.
+/// A MathML attribute value that is a `<length-percentage>`, as the element's attribute parses. Font-relative lengths
+/// are kept in their unit, as they resolve against the font of the box that reads them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct FfiMathLength {
+pub struct MathLength {
     pub unit: u8,
     pub value: f32,
 }
 
-impl FfiMathLength {
+impl MathLength {
     fn is_percentage(self) -> bool {
         self.unit == math_length_unit::PERCENTAGE
     }
@@ -161,8 +160,8 @@ impl FfiMathLength {
     }
 }
 
-/// The value of a MathML attribute that is a boolean. Mirrors the C++ `MathBoolean`, where 0 stands for an attribute
-/// that is absent or invalid and 2 for false.
+/// The value of a MathML attribute that is a boolean, where 0 stands for an attribute that is absent or invalid and 2
+/// for false.
 pub(crate) mod math_boolean {
     pub(crate) const TRUE: u8 = 1;
     pub(crate) const FALSE: u8 = 2;
@@ -177,20 +176,19 @@ fn math_boolean_or(value: u8, default: bool) -> bool {
     }
 }
 
-/// The MathML attributes of an element that its layout reads, as the host parsed them. Every element publishes all
+/// The MathML attributes of an element that its layout reads, as its attributes parse. Every element publishes all
 /// of them; the layout of its box reads those its tag name gives a meaning to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct FfiMathAttributeFacts {
-    pub width: FfiMathLength,
-    pub height: FfiMathLength,
-    pub depth: FfiMathLength,
-    pub lspace: FfiMathLength,
-    pub rspace: FfiMathLength,
-    pub voffset: FfiMathLength,
-    pub linethickness: FfiMathLength,
-    pub minsize: FfiMathLength,
-    pub maxsize: FfiMathLength,
+pub struct MathAttributeFacts {
+    pub width: MathLength,
+    pub height: MathLength,
+    pub depth: MathLength,
+    pub lspace: MathLength,
+    pub rspace: MathLength,
+    pub voffset: MathLength,
+    pub linethickness: MathLength,
+    pub minsize: MathLength,
+    pub maxsize: MathLength,
     /// The form attribute: 1 for infix, 2 for prefix and 3 for postfix, or 0 if it is absent or invalid.
     pub form: u8,
     pub stretchy: u8,
@@ -2522,7 +2520,7 @@ impl<'pass> MathFormattingContext<'pass> {
     // https://w3c.github.io/mathml-core/#adjust-space-around-content-mpadded
     fn layout_padded(&self, inner: MathContent, style: &StyleValues<'_>) -> MathContent {
         let attributes = self.run.pass.arena().math_attribute_facts(self.run.box_);
-        let resolve = |length: FfiMathLength| {
+        let resolve = |length: MathLength| {
             (!length.is_percentage())
                 .then(|| length.resolve(style, CssPixels::default()))
                 .flatten()

@@ -1074,7 +1074,7 @@ struct StyleNodeTables {
     /// which republishes the resources its style names. No reader holds a borrow across a host call.
     svg_attribute_facts: CowMap<StyleNodeID, super::svg_formatting_context::FfiSvgAttributeFacts>,
     /// The parsed MathML attributes each MathML element published, keyed by its style node.
-    math_attribute_facts: CowMap<StyleNodeID, super::math_formatting_context::FfiMathAttributeFacts>,
+    math_attribute_facts: CowMap<StyleNodeID, super::math_formatting_context::MathAttributeFacts>,
     /// The `points` list each <polyline> and <polygon> published beside its facts.
     svg_points: CowMap<StyleNodeID, std::sync::Arc<[super::svg_formatting_context::FfiFloatPoint]>>,
     /// One entry per addressable character covered by a text positioning element's attribute lists.
@@ -3787,7 +3787,7 @@ impl LayoutNodeArena {
 
     /// The parsed MathML attributes of the element a row is built for. A row built for no MathML element answers
     /// with the default facts, in which every attribute is absent.
-    pub(crate) fn math_attribute_facts(&self, id: NodeSlotId) -> super::math_formatting_context::FfiMathAttributeFacts {
+    pub(crate) fn math_attribute_facts(&self, id: NodeSlotId) -> super::math_formatting_context::MathAttributeFacts {
         self.dom_node_style_node(id)
             .and_then(|style_node| self.style_node_tables.math_attribute_facts.get(&style_node).copied())
             .unwrap_or_default()
@@ -3796,7 +3796,7 @@ impl LayoutNodeArena {
     pub(crate) fn set_style_node_math_attribute_facts(
         &mut self,
         style_node: StyleNodeID,
-        facts: super::math_formatting_context::FfiMathAttributeFacts,
+        facts: super::math_formatting_context::MathAttributeFacts,
     ) {
         self.style_node_tables.math_attribute_facts.insert(style_node, facts);
     }
