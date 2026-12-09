@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<!-- text-transform: full-width makes the spaces ideographic, which overflow-wrap: anywhere breaks between. -->
+<div id="container" style="width: 31px; text-transform: full-width; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere"></div>
+<script>
+    container.append("  \n a", "ם");
+    container.offsetWidth;
+</script>

@@ -903,15 +903,35 @@ impl Item {
         prefix.entered_right_to_left_end_margin = self.entered_right_to_left_end_margin;
         prefix.can_break_before = self.can_break_before;
         prefix.owned_glyph_run = Some(Box::new(prefix_glyphs));
-        self.drop_prefix(split_offset_in_node, remainder_glyphs);
+        prefix.trailing_whitespace = self.drop_prefix(split_offset_in_node, remainder_glyphs);
         prefix
     }
 
-    fn drop_prefix(&mut self, split_offset_in_node: usize, remainder_glyphs: OwnedGlyphRun) {
+    /// Returns the part of the item's trailing whitespace that was in the prefix.
+    fn drop_prefix(
+        &mut self,
+        split_offset_in_node: usize,
+        remainder_glyphs: OwnedGlyphRun,
+    ) -> line_box_fragment::TrailingWhitespace {
         self.length_in_node -= split_offset_in_node - self.offset_in_node;
         self.offset_in_node = split_offset_in_node;
         self.inline_size = CssPixels::nearest_value_for_f32(remainder_glyphs.width);
         self.owned_glyph_run = Some(Box::new(remainder_glyphs));
+        // The trailing whitespace ends the remainder, and reaches back into the prefix only past all of the remainder.
+        let whitespace = self.trailing_whitespace;
+        let mut prefix_whitespace = line_box_fragment::TrailingWhitespace::default();
+        if whitespace.length_in_code_units > self.length_in_node {
+            self.trailing_whitespace = line_box_fragment::TrailingWhitespace {
+                length_in_code_units: self.length_in_node,
+                inline_size: self.inline_size,
+                ascii_inline_size: whitespace.ascii_inline_size.min(self.inline_size),
+            };
+            prefix_whitespace = line_box_fragment::TrailingWhitespace {
+                length_in_code_units: whitespace.length_in_code_units - self.length_in_node,
+                inline_size: (whitespace.inline_size - self.inline_size).max(CssPixels::default()),
+                ascii_inline_size: (whitespace.ascii_inline_size - self.inline_size).max(CssPixels::default()),
+            };
+        }
         self.margin_start = CssPixels::default();
         self.border_start = CssPixels::default();
         self.padding_start = CssPixels::default();
@@ -921,6 +941,7 @@ impl Item {
         }
         self.entered_right_to_left_end_margin = CssPixels::default();
         self.can_break_before = false;
+        prefix_whitespace
     }
 
     fn split_at_shaped_glyph(
