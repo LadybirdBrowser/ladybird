@@ -361,6 +361,29 @@ fn set_javascript_module_script_record(
 
             // 2. Return script.
         }
+        // AD-HOC: A module request with an attribute key other than "type" makes the script's parse error a
+        //         SyntaxError. HostLoadImportedModule checks this for all of the requests, but the
+        //         AllImportAttributesSupported step of InnerModuleLoading rejects an unsupported first request before
+        //         HostLoadImportedModule can see it, and without an error to rethrow, so the error would never be
+        //         reported. Other engines report it when the module script is created as well.
+        Ok(record)
+            if let Some(key) = record
+                .upcast::<Module>()
+                .as_cyclic_module()
+                .expect("a Source Text Module Record is a Cyclic Module Record")
+                .requested_modules()
+                .iter()
+                .flat_map(|request| request.attributes.iter())
+                .find(|attribute| attribute.key != "type")
+                .map(|attribute| attribute.key.clone()) =>
+        {
+            let mut message: Vec<u16> = "Unsupported import attribute key '".encode_utf16().collect();
+            message.extend_from_slice(&key.to_utf16());
+            message.extend("'".encode_utf16());
+            let error =
+                ErrorKind::SyntaxError.create(vm, new_script.settings.realm(), Utf16String::from_utf16(&message));
+            state().set_parse_error(Value::from_object(error.upcast::<Object>()), None);
+        }
         // 9. Set script's record to result.
         Ok(record) => {
             state().record.set(ScriptOrModule::Module(record.upcast::<Module>()));
