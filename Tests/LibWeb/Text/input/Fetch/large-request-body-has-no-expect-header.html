@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const url = await server.createEcho("POST", "/large-request-body-has-no-expect-header", {
+            status: 200,
+            headers: {
+                "Access-Control-Allow-Origin": "*",
+                "Content-Type": "application/json",
+            },
+            reflect_headers_in_body: true,
+        });
+
+        const response = await fetch(url, { method: "POST", body: "x".repeat(2 * 1024 * 1024) });
+        const headers = await response.json();
+        const find = name => Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1] ?? null;
+
+        println(`Content-Length: ${find("content-length")}`);
+        println(`Expect: ${find("expect")}`);
+        done();
+    });
+</script>
