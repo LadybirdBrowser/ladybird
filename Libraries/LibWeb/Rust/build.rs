@@ -4166,6 +4166,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .include
         .extend(["FfiCompositorAnimationRequest", "FfiCompositorAnimationHost"].map(String::from));
+    // Resnap selection reads the focused node and the targeted element, which C++ hands over as the cells it
+    // allocates.
+    layout_config.export.exclude.push("NodeCell".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
     // The line content of a text geometry source is opaque to C++, which holds it by pointer.
     layout_config
         .after_includes

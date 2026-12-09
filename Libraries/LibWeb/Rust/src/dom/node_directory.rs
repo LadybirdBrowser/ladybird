@@ -147,14 +147,25 @@ pub unsafe extern "C" fn rust_dom_node_unique_id(node: &NodeCell) -> i64 {
 pub unsafe extern "C" fn rust_dom_node_from_unique_id(unique_id: i64) -> Option<NonNull<NodeCell>> {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
+    live_node_slot(&mut main_thread, unique_id)
+}
+
+fn live_node_slot(main_thread: &mut MainThread<'_>, unique_id: i64) -> Option<NonNull<NodeCell>> {
     let index = (unique_id & 0xffff_ffff) as usize;
     let generation = (unique_id >> 32) as u32;
-    let directory = directory(&mut main_thread);
+    let directory = directory(main_thread);
     let slot = directory.slots.get(index)?;
     if slot.generation != generation {
         return None;
     }
     slot.node
+}
+
+/// The node whose unique ID is `unique_id`, or none where no live node has it.
+pub(crate) fn node_from_unique_id(main_thread: &mut MainThread<'_>, unique_id: i64) -> Option<NodeRef> {
+    let cell = live_node_slot(main_thread, unique_id)?;
+    // SAFETY: The directory names only live nodes: a node leaves it as LibGC finalizes the node.
+    Some(unsafe { NodeRef::from_cell(cell.as_ref(), main_thread) })
 }
 
 /// Frees the slot of `node` in the directory, if it has one, as LibGC finalizes the node, for DOM::Node.
