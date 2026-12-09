@@ -8,6 +8,7 @@
 #include <AK/StringView.h>
 #include <AK/kmalloc.h>
 #include <LibURL/InternalURLs.h>
+#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Autocomplete.h>
@@ -494,11 +495,16 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         update_location_icon();
     };
 
-    m_omnibox.on_commit = [this](String const& input) {
+    m_omnibox.on_commit = [this](String const& committed_text) {
         auto destination_kind = m_omnibox.destination_kind_for_last_commit();
-        auto input_text = qstring_from_ak_string(input);
+        auto input_text = qstring_from_ak_string(committed_text);
         if (text() != input_text)
             setText(input_text);
+
+        // An unchanged address is not reparsed from its decoded form.
+        auto input = committed_text;
+        if (m_url.has_value() && destination_kind == WebView::OmniboxDestinationKind::URL && !input_text.isEmpty() && input_text == editing_url())
+            input = m_url->serialize();
 
         clearFocus();
 
@@ -826,6 +832,15 @@ void LocationEdit::contextMenuEvent(QContextMenuEvent* event)
     auto* menu = createStandardContextMenu();
     m_context_menu = menu;
 
+    if (auto* cut_action = menu->findChild<QAction*>(QStringLiteral("edit-cut"), Qt::FindDirectChildrenOnly)) {
+        disconnect(cut_action, &QAction::triggered, this, nullptr);
+        connect(cut_action, &QAction::triggered, this, &LocationEdit::cut_selected_text);
+    }
+    if (auto* copy_action = menu->findChild<QAction*>(QStringLiteral("edit-copy"), Qt::FindDirectChildrenOnly)) {
+        disconnect(copy_action, &QAction::triggered, this, nullptr);
+        connect(copy_action, &QAction::triggered, this, &LocationEdit::copy_selected_text);
+    }
+
     auto* paste_action = menu->findChild<QAction*>(QStringLiteral("edit-paste"), Qt::FindDirectChildrenOnly);
 
     auto qt_clipboard_text = QGuiApplication::clipboard()->text();
@@ -925,7 +940,7 @@ void LocationEdit::focusInEvent(QFocusEvent* event)
     m_should_show_full_url_on_mouse_release = should_defer_full_url;
 
     if (!should_defer_full_url && m_url.has_value() && text() == display_url())
-        setText(serialized_url());
+        setText(editing_url());
 
     m_omnibox.begin_editing(ak_string_from_qstring(text()));
 
@@ -963,7 +978,7 @@ void LocationEdit::focusOutEvent(QFocusEvent* event)
         set_url_is_hidden(false);
         if (text().isEmpty() && m_url.has_value())
             setText(display_url());
-    } else if (m_url.has_value() && text() == serialized_url()) {
+    } else if (m_url.has_value() && (text() == editing_url() || text() == serialized_url())) {
         setText(display_url());
     }
 
@@ -1068,11 +1083,21 @@ void LocationEdit::keyPressEvent(QKeyEvent* event)
 {
     if (handle_native_text_editing_key(*event))
         return;
+    if (event->matches(QKeySequence::Copy)) {
+        copy_selected_text();
+        event->accept();
+        return;
+    }
+    if (event->matches(QKeySequence::Cut)) {
+        cut_selected_text();
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         if (m_omnibox.escape_pressed() == WebView::Omnibox::EscapeAction::ClosedPopup)
             return;
         if (m_url.has_value())
-            setText(serialized_url());
+            setText(editing_url());
         clearFocus();
         emit focus_return_requested();
         return;
@@ -1520,7 +1545,7 @@ void LocationEdit::highlight_location()
         });
     };
 
-    if (m_url.has_value() && text() == display_url() && m_url->scheme().is_one_of("http"sv, "https"sv)) {
+    if (m_url.has_value() && text() == display_url() && text() != editing_url()) {
         auto url_with_scheme = MUST(String::formatted("{}://{}", m_url->scheme(), url));
         if (auto url_parts = WebView::break_url_into_parts(url_with_scheme); url_parts.has_value()) {
             auto subdomain = url_parts->scheme_and_subdomain.substring_view(m_url->scheme().length() + "://"sv.length());
@@ -1564,7 +1589,7 @@ void LocationEdit::set_url(Optional<URL::URL> url)
     } else if (m_url.has_value()) {
         // NB: A parked editing session still owns the omnibox, so it gets the text a focused omnibox would.
         auto is_editing = hasFocus() || m_parked_editing_session.has_value();
-        set_text_and_restart_editing(is_editing ? serialized_url() : display_url());
+        set_text_and_restart_editing(is_editing ? editing_url() : display_url());
         setCursorPosition(0);
     }
 
@@ -1584,12 +1609,12 @@ void LocationEdit::show_full_url_preserving_display_selection()
     auto selection_start = selectionStart();
     auto selection_length = selectedText().length();
 
-    set_text_and_restart_editing(serialized_url());
+    set_text_and_restart_editing(editing_url());
 
     if (selection_start != -1) {
-        auto serialized_selection_start = serialized_url_position_for_display_position(selection_start);
-        auto serialized_selection_end = serialized_url_position_for_display_position(selection_start + selection_length);
-        setSelection(serialized_selection_start, serialized_selection_end - serialized_selection_start);
+        auto editing_selection_start = editing_url_position_for_display_position(selection_start);
+        auto editing_selection_end = editing_url_position_for_display_position(selection_start + selection_length);
+        setSelection(editing_selection_start, editing_selection_end - editing_selection_start);
     } else {
         selectAll();
     }
@@ -1597,80 +1622,31 @@ void LocationEdit::show_full_url_preserving_display_selection()
     highlight_location();
 }
 
-int LocationEdit::serialized_url_position_for_display_position(int display_position) const
+int LocationEdit::editing_url_position_for_display_position(int display_position) const
 {
     VERIFY(m_url.has_value());
 
     auto display = display_url();
-    auto serialized = serialized_url();
+    auto editing = editing_url();
     display_position = qBound(0, display_position, display.length());
 
-    if (display == serialized || !m_url->scheme().is_one_of("http"sv, "https"sv))
-        return min(display_position, serialized.length());
+    if (display == editing)
+        return min(display_position, editing.length());
 
-    int display_index = 0;
-    int last_serialized_position = 0;
-    auto map_visible_range = [&](int serialized_start, int length) -> Optional<int> {
-        if (length <= 0)
-            return {};
+    auto scheme_length = static_cast<int>(m_url->scheme().length() + "://"sv.length());
 
-        if (display_position < display_index + length)
-            return serialized_start + display_position - display_index;
-
-        display_index += length;
-        last_serialized_position = serialized_start + length;
-        return {};
-    };
-
-    auto serialized_index = qstring_from_ak_string(m_url->scheme()).length() + "://"sv.length();
-
+    int userinfo_length = 0;
     if (!m_url->username().is_empty() || !m_url->password().is_empty()) {
-        auto username = qstring_from_ak_string(m_url->username());
-        auto password = qstring_from_ak_string(m_url->password());
-        auto userinfo_length = username.length() + 1;
-        if (!password.isEmpty())
-            userinfo_length += 1 + password.length();
-
-        if (auto position = map_visible_range(serialized_index, userinfo_length); position.has_value())
-            return *position;
-        serialized_index += userinfo_length;
+        userinfo_length = static_cast<int>(m_url->username().length()) + 1;
+        if (!m_url->password().is_empty())
+            userinfo_length += 1 + static_cast<int>(m_url->password().length());
     }
 
-    auto host = qstring_from_ak_string(m_url->serialized_host());
-    auto host_offset = host.startsWith("www.", Qt::CaseInsensitive) ? 4 : 0;
-    if (auto position = map_visible_range(serialized_index + host_offset, host.length() - host_offset); position.has_value())
-        return *position;
-    serialized_index += host.length();
+    if (display_position < userinfo_length)
+        return scheme_length + display_position;
 
-    if (auto port = m_url->port(); port.has_value()) {
-        auto port_text = QString::number(*port);
-        auto port_length = 1 + port_text.length();
-        if (auto position = map_visible_range(serialized_index, port_length); position.has_value())
-            return *position;
-        serialized_index += port_length;
-    }
-
-    auto path = qstring_from_ak_string(m_url->serialize_path());
-    if (path != "/" || m_url->query().has_value() || m_url->fragment().has_value()) {
-        if (auto position = map_visible_range(serialized_index, path.length()); position.has_value())
-            return *position;
-    }
-    serialized_index += path.length();
-
-    if (m_url->query().has_value()) {
-        auto query_length = 1 + qstring_from_ak_string(*m_url->query()).length();
-        if (auto position = map_visible_range(serialized_index, query_length); position.has_value())
-            return *position;
-        serialized_index += query_length;
-    }
-
-    if (m_url->fragment().has_value()) {
-        auto fragment_length = 1 + qstring_from_ak_string(*m_url->fragment()).length();
-        if (auto position = map_visible_range(serialized_index, fragment_length); position.has_value())
-            return *position;
-    }
-
-    return last_serialized_position;
+    auto www_length = m_url->serialized_host().starts_with("www."sv, CaseSensitivity::CaseInsensitive) ? 4 : 0;
+    return min(scheme_length + www_length + display_position, editing.length());
 }
 
 // NB: The field never shows the address of the new tab page, so that it is empty there, ready to be typed in. A website
@@ -1694,6 +1670,58 @@ QString LocationEdit::serialized_url() const
     if (is_new_tab_page(*m_url, m_settings))
         return {};
     return qstring_from_ak_string(m_url->serialize());
+}
+
+Optional<QString> LocationEdit::selected_url_to_copy() const
+{
+    if (!m_url.has_value() || selectionStart() != 0 || text() != editing_url())
+        return {};
+
+    auto selected_text = selectedText();
+    if (selected_text == text())
+        return serialized_url();
+
+    auto selected_url_text = ak_string_from_qstring(selected_text);
+    if (selected_url_text.is_ascii())
+        return {};
+
+    auto selected_url = URL::Parser::basic_parse(selected_url_text);
+    if (!selected_url.has_value() || selected_url->serialized_host() != m_url->serialized_host())
+        return {};
+
+    // A prefix that the parser reads as another address, such as one that ends in "..", is copied as it is shown.
+    auto reads_back_as_selected = [&](StringView suffix) {
+        return WebView::url_for_editing(*selected_url) == MUST(String::formatted("{}{}", selected_url_text, suffix));
+    };
+    if (!reads_back_as_selected(""sv) && !reads_back_as_selected("/"sv))
+        return {};
+    return qstring_from_ak_string(selected_url->serialize());
+}
+
+void LocationEdit::copy_selected_text()
+{
+    if (auto url = selected_url_to_copy(); url.has_value()) {
+        QGuiApplication::clipboard()->setText(*url);
+    } else {
+        copy();
+    }
+}
+
+void LocationEdit::cut_selected_text()
+{
+    if (isReadOnly() || !hasSelectedText())
+        return;
+    copy_selected_text();
+    m_omnibox.will_delete_text();
+    del();
+}
+
+QString LocationEdit::editing_url() const
+{
+    VERIFY(m_url.has_value());
+    if (is_new_tab_page(*m_url, m_settings))
+        return {};
+    return qstring_from_ak_string(WebView::url_for_editing(*m_url));
 }
 
 QString LocationEdit::display_url() const

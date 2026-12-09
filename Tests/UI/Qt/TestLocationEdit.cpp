@@ -6,10 +6,14 @@
 
 #include <AK/JsonObject.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <UI/Qt/LocationEdit.h>
 
 #include <QAction>
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QMouseEvent>
 #include <QToolButton>
 #include <QWidget>
 
@@ -63,4 +67,88 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
     field.set_url_is_hidden(false);
     EXPECT(zoom_button->isVisible());
     EXPECT(zoom_button->text() == QStringLiteral("130%"));
+}
+
+TEST_CASE(address_is_edited_decoded_and_copied_from_its_start_encoded)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+
+    field.set_url(URL::Parser::basic_parse("https://www.example.com/stra%C3%9Fe?q=%E6%B1%89"sv));
+    EXPECT(field.text() == QStringLiteral("example.com/straße?q=汉"));
+
+    field.setFocus();
+    QCoreApplication::processEvents();
+    EXPECT(field.text() == QStringLiteral("https://www.example.com/straße?q=汉"));
+
+    auto* clipboard = QGuiApplication::clipboard();
+    field.selectAll();
+    field.copy_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("https://www.example.com/stra%C3%9Fe?q=%E6%B1%89"));
+
+    field.setSelection(0, QStringLiteral("https://www.example.com/straße").length());
+    field.copy_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("https://www.example.com/stra%C3%9Fe"));
+
+    field.setSelection(QStringLiteral("https://www.example.com/").length(), QStringLiteral("straße").length());
+    field.copy_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("straße"));
+
+    field.selectAll();
+    field.cut_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("https://www.example.com/stra%C3%9Fe?q=%E6%B1%89"));
+    EXPECT(field.text().isEmpty());
+
+    field.paste();
+    EXPECT(field.text() == QStringLiteral("https://www.example.com/stra%C3%9Fe?q=%E6%B1%89"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("example.com/straße?q=汉"));
+
+    field.set_url(URL::Parser::basic_parse("https://example.com/%C3%A9/..notes"sv));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    field.setSelection(0, QStringLiteral("https://example.com/é").length());
+    field.copy_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("https://example.com/%C3%A9"));
+    field.setSelection(0, QStringLiteral("https://example.com/é/..").length());
+    field.copy_selected_text();
+    EXPECT(clipboard->text() == QStringLiteral("https://example.com/é/.."));
+}
+
+TEST_CASE(selection_made_while_clicking_into_the_field_is_kept_in_the_edited_address)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+
+    auto select_while_clicking_into_the_field = [&](QString const& text) {
+        field.clearFocus();
+        field.setFocus(Qt::MouseFocusReason);
+        field.setSelection(field.text().indexOf(text), text.length());
+
+        QMouseEvent release { QEvent::MouseButtonRelease, QPointF { 1, 1 }, QPointF { 1, 1 }, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+        QCoreApplication::sendEvent(&field, &release);
+    };
+
+    field.set_url(URL::Parser::basic_parse("https://user@www.example.com/stra%C3%9Fe/%E6%B1%89"sv));
+    EXPECT(field.text() == QStringLiteral("user@example.com/straße/汉"));
+
+    select_while_clicking_into_the_field(QStringLiteral("straße/汉"));
+    EXPECT(field.text() == QStringLiteral("https://user@www.example.com/straße/汉"));
+    EXPECT(field.selectedText() == QStringLiteral("straße/汉"));
+
+    select_while_clicking_into_the_field(QStringLiteral("user@example"));
+    EXPECT(field.selectedText() == QStringLiteral("user@www.example"));
+
+    select_while_clicking_into_the_field(QStringLiteral("example.com"));
+    EXPECT(field.selectedText() == QStringLiteral("example.com"));
 }

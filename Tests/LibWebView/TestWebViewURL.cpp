@@ -246,9 +246,54 @@ TEST_CASE(url_for_display)
     expect_url_for_display("example.com/?query#fragment"sv, "http://www.example.com/?query#fragment"sv);
     expect_url_for_display("user:password@example.com/path"sv, "https://user:password@www.example.com/path"sv);
 
+    expect_url_for_display("zh.wikipedia.org/wiki/汉语"sv, "https://zh.wikipedia.org/wiki/%E6%B1%89%E8%AF%AD"sv);
+    expect_url_for_display("example.com/search?q=café#café"sv, "https://example.com/search?q=caf%C3%A9#caf%C3%A9"sv);
+    expect_url_for_display("example.com/😀"sv, "https://example.com/%F0%9F%98%80"sv);
+    expect_url_for_display("example.com/Ω"sv, "https://example.com/%ce%a9"sv);
+
+    // An address that would start with right-to-left text keeps its scheme.
+    expect_url_for_display("example.com/مرحبا"sv, "https://www.example.com/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+    expect_url_for_display("http://127.0.0.1/مرحبا"sv, "http://127.0.0.1/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7"sv);
+    expect_url_for_display("https://[::1]:8080/שלום"sv, "https://[::1]:8080/%D7%A9%D7%9C%D7%95%D7%9D"sv);
+
+    expect_url_for_display("example.com/%41%2F%20?q=汉#%25"sv, "https://example.com/%41%2F%20?q=%E6%B1%89#%25"sv);
+
+    // Text that is not UTF-8 stays encoded.
+    expect_url_for_display("example.com/a%E6%B1b"sv, "https://example.com/a%E6%B1b"sv);
+    expect_url_for_display("example.com/%E6%B1"sv, "https://example.com/%E6%B1"sv);
+    expect_url_for_display("example.com/%C0%AF"sv, "https://example.com/%C0%AF"sv);
+    expect_url_for_display("example.com/%ED%A0%80"sv, "https://example.com/%ED%A0%80"sv);
+    expect_url_for_display("example.com/%B5%E7é"sv, "https://example.com/%B5%E7%C3%A9"sv);
+
+    // Text that would be invisible, or that could mislead, stays encoded.
+    expect_url_for_display("example.com/a%C2%A0b"sv, "https://example.com/a%C2%A0b"sv);
+    expect_url_for_display("example.com/a%E2%80%AEb"sv, "https://example.com/a%E2%80%AEb"sv);
+    expect_url_for_display("example.com/a%EF%B8%8Fb"sv, "https://example.com/a%EF%B8%8Fb"sv);
+    expect_url_for_display("example.com/a%E2%A0%80b"sv, "https://example.com/a%E2%A0%80b"sv);
+    expect_url_for_display("example.com/%F0%9F%94%92"sv, "https://example.com/%F0%9F%94%92"sv);
+
     expect_url_for_display("about:version"sv, "about:version"sv);
     expect_url_for_display("data:text/html,Hello"sv, "data:text/html,Hello"sv);
     expect_url_for_display("file:///tmp/index.html"sv, "file:///tmp/index.html"sv);
+}
+
+TEST_CASE(url_for_editing)
+{
+    auto expect_url_for_editing = [](StringView expected, StringView url) {
+        auto parsed_url = URL::create_with_url_or_path(url);
+        VERIFY(parsed_url.has_value());
+        EXPECT_EQ(WebView::url_for_editing(*parsed_url), expected);
+    };
+
+    expect_url_for_editing("https://www.example.com/"sv, "https://www.example.com/"sv);
+    expect_url_for_editing("http://user:password@www.example.com:8080/path?query#fragment"sv, "http://user:password@www.example.com:8080/path?query#fragment"sv);
+    expect_url_for_editing("https://zh.wikipedia.org/wiki/汉语?q=汉#语"sv, "https://zh.wikipedia.org/wiki/%E6%B1%89%E8%AF%AD?q=%E6%B1%89#%E8%AF%AD"sv);
+    expect_url_for_editing("https://example.com/%41%20%E2%80%AE"sv, "https://example.com/%41%20%E2%80%AE"sv);
+    expect_url_for_editing("https://us%C3%A9r@example.com/"sv, "https://us%C3%A9r@example.com/"sv);
+
+    expect_url_for_editing("file:///tmp/文档.html"sv, "file:///tmp/%E6%96%87%E6%A1%A3.html"sv);
+    expect_url_for_editing("about:version"sv, "about:version"sv);
+    expect_url_for_editing("data:text/plain,%C3%A9"sv, "data:text/plain,%C3%A9"sv);
 }
 
 TEST_CASE(location_to_search_or_url)
