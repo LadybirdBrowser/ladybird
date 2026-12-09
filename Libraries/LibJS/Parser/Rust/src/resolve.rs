@@ -168,8 +168,6 @@ struct ScopedName {
     /// The position among the statements of a function of the last function declaration of this name, or NONE.
     last_function_position: u32,
     local: Option<LocalBinding>,
-    /// Whether a declaration of the scope binds the name.
-    is_bound: bool,
     /// Whether the name has its place in the scope's order of variables.
     is_in_variable_order: bool,
     is_in_annexb_function_names: bool,
@@ -204,23 +202,6 @@ impl ScopedNames<'_> {
             id = entry.outer;
         }
         None
-    }
-
-    /// The flags of the declarations of `name` in the innermost scope that binds it.
-    fn innermost_binding(&self, name: Name) -> u32 {
-        let mut id = self
-            .innermost
-            .get(name.0 as usize)
-            .copied()
-            .unwrap_or(ScopedNameId::NONE);
-        while id != ScopedNameId::NONE {
-            let entry = self.get(id);
-            if entry.is_bound {
-                return entry.binding_flags;
-            }
-            id = entry.outer;
-        }
-        0
     }
 
     /// The flags of the declarations of `name` in the scope at `depth`.
@@ -258,7 +239,6 @@ impl ScopedNames<'_> {
             parameter_position: NONE,
             last_function_position: NONE,
             local: None,
-            is_bound: false,
             is_in_variable_order: false,
             is_in_annexb_function_names: false,
             is_bound_by_parameter_list: false,
@@ -631,9 +611,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         frame.row_flags |= ast.scope_flags[row as usize] & (SCOPE_ROW_EVAL_IN_FUNCTION | SCOPE_ROW_POISONED);
         for binding in first..end {
             let id = names.find_or_add(Name(ast.binding_name[binding]), frame);
-            let entry = names.get_mut(id);
-            entry.binding_flags |= ast.binding_flags[binding];
-            entry.is_bound = true;
+            names.get_mut(id).binding_flags |= ast.binding_flags[binding];
         }
     }
 
@@ -1178,9 +1156,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                     if name == NONE {
                         let default_name = self.script.default_export_name;
                         let id = self.names.find_or_add(default_name, &mut self.frames[0]);
-                        let entry = self.names.get_mut(id);
-                        entry.binding_flags = decl::LEXICAL;
-                        entry.is_bound = true;
+                        self.names.get_mut(id).binding_flags = decl::LEXICAL;
                     }
                     self.function_declaration(a, name);
                 } else if inner_tag == tag::CLASS_DECL {
@@ -1337,13 +1313,8 @@ impl<'t, 'z> Resolver<'t, 'z> {
         } else {
             Name(name)
         };
-        let binding = self.names.innermost_binding(name);
         self.register(function, name, None);
-        let resolution = self.resolution(function);
-        resolution.set_is_declared_function();
-        if binding & decl::HOISTED != 0 {
-            resolution.set_is_hoisted();
-        }
+        self.resolution(function).set_is_declared_function();
         let is_module_top_level = self.is_module && self.top().kind == FrameKind::Program;
         if !self.top().is_top_level() {
             self.note_creates_environment();

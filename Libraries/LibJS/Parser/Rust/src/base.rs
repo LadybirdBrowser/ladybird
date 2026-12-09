@@ -88,8 +88,6 @@ pub(crate) struct DeclRow {
     /// The innermost scope a `var` of this name was written in, on the row in the function. Scopes are numbered in
     /// opening order, so that an open scope contains such a `var` exactly when this is at or above its id.
     last_var_scope: u32,
-    /// The row in the tree that this binding got.
-    out_binding: u32,
     /// Where this binding is in the summary of its function, or NONE, or what is known of one that comes up early.
     summary_slot: u32,
 }
@@ -112,8 +110,6 @@ pub mod decl {
     pub const CAPTURED: u32 = 1 << 7;
     /// The inner binding of a class's own name.
     pub const CLASS_NAME: u32 = 1 << 8;
-    /// A function in a block whose name Annex B.3.3 also makes a `var`.
-    pub const HOISTED: u32 = 1 << 9;
     /// A name bound by a catch parameter pattern, which no `var` may redeclare.
     pub const CATCH_PATTERN: u32 = 1 << 10;
     /// A `var` of a function body that a parameter expression refers to the name of.
@@ -176,8 +172,6 @@ pub(crate) struct Scope {
 #[derive(Clone, Copy)]
 pub(crate) struct Hoist {
     pub name: u32,
-    /// Its declaration, whose binding row in the tree says what to mark.
-    pub declaration: u32,
     pub own_scope: u32,
 }
 
@@ -1406,18 +1400,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     self.make_binding_early(row, top);
                 }
             }
-            let row = self.find_declaration(hoist.name, scope.id);
-            if is_parameter {
-                continue;
-            }
-            self.decls[row as usize].flags |= decl::ANNEX_B_NAME;
-            let binding = if hoist.declaration == NONE {
-                NONE
-            } else {
-                self.decls[hoist.declaration as usize].out_binding
-            };
-            if binding != NONE {
-                self.ast.binding_flags[binding as usize] |= decl::HOISTED;
+            if !is_parameter {
+                let row = self.find_declaration(hoist.name, scope.id);
+                self.decls[row as usize].flags |= decl::ANNEX_B_NAME;
             }
         }
         self.hoists.truncate(kept);
@@ -1537,10 +1522,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             }
             self.names[name as usize].decl_head = declaration.next_same_name;
             if keep {
-                // A function directly in a switch stays out of this: it gets its binding through the case it is in.
-                if scope.flags & scope_flag::SWITCH == 0 {
-                    self.decls[d as usize].out_binding = self.ast.binding_name.len() as u32;
-                }
                 self.ast.binding_name.push(name);
                 self.ast.binding_flags.push(flags);
             }
@@ -1735,7 +1716,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             next_same_name: next,
             next_in_scope: self.scopes[scope_index].decl_head,
             last_var_scope: 0,
-            out_binding: NONE,
             summary_slot: NONE,
         });
         self.scopes[scope_index].decl_head = d;
@@ -1906,12 +1886,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     pub(crate) fn queue_annex_b_hoist(&mut self, name: u32) {
         let scope = self.scopes.last().unwrap();
         if scope.flags & scope_flag::VAR_SCOPE == 0 {
-            let own_scope = scope.id;
-            let declaration = self.find_declaration(name, own_scope);
             self.hoists.push(Hoist {
                 name,
-                declaration,
-                own_scope,
+                own_scope: scope.id,
             });
         }
     }

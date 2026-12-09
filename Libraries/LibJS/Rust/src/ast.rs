@@ -579,7 +579,6 @@ impl SyntaxTree<'_> {
             function_id: FunctionId::function(function),
             name: Some(self.identifier(name, self.pos(function), function)),
             kind: self.function_kind(function),
-            is_hoisted: self.resolution(function).is_hoisted(),
         }
     }
 
@@ -1763,7 +1762,6 @@ pub struct FunctionDeclarationData<'a> {
     pub function_id: FunctionId,
     pub name: Option<Identifier<'a>>,
     pub kind: FunctionKind,
-    pub is_hoisted: bool,
 }
 
 /// The body of the function that evaluates the initializer of a class field.
