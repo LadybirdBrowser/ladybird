@@ -11,7 +11,6 @@ namespace Web::SVG {
 
 extern "C" {
 // Defined in Bindings/Rust/src/svg/svg_string_list.rs.
-void web_rust_svg_string_list_synchronize(SVGStringList*);
 void web_rust_svg_string_list_parse(size_t value, SVGStringList::Separator, void* context, void (*callback)(void*, size_t));
 }
 
@@ -22,11 +21,6 @@ Vector<Utf16String> SVGStringList::parse(Utf16String const& value, Separator sep
         static_cast<Vector<Utf16String>*>(context)->append(Utf16String::adopt_raw(string));
     });
     return strings;
-}
-
-void SVGStringList::synchronize()
-{
-    web_rust_svg_string_list_synchronize(this);
 }
 
 }

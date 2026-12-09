@@ -37,36 +37,15 @@ SVGGraphicsElement::SVGGraphicsElement(DOM::RustMadePrefix prefix)
 {
 }
 
-void SVGGraphicsElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_required_extensions);
-    visitor.visit(m_system_language);
-    visitor.visit(m_transform);
-}
-
 void SVGGraphicsElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
 
-    // https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
-    // Whenever a reflected content attribute's base value changes, then the reflecting object must be synchronized,
-    // immediately after the value changed.
-    if (namespace_.has_value())
-        return;
-    if (name == AttributeNames::requiredExtensions || name == AttributeNames::systemLanguage) {
-        if (name == AttributeNames::requiredExtensions && m_required_extensions)
-            m_required_extensions->synchronize();
-        else if (name == AttributeNames::systemLanguage && m_system_language)
-            m_system_language->synchronize();
-
-        // NB: Whether the conditional processing attributes evaluate to true decides whether the element has a box.
+    // NB: Whether the conditional processing attributes evaluate to true decides whether the element has a box.
+    if (!namespace_.has_value() && (name == AttributeNames::requiredExtensions || name == AttributeNames::systemLanguage)) {
         CSS::record_element_box_kind(*this);
         set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
-        return;
     }
-    if (name == AttributeNames::transform && m_transform)
-        m_transform->synchronize();
 }
 
 // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessingRequiredExtensionsAttribute
@@ -127,25 +106,6 @@ bool SVGGraphicsElement::conditional_processing_attributes_evaluate_to_true() co
     if (auto system_language = attribute(AttributeNames::systemLanguage); system_language.has_value() && !system_language_evaluates_to_true(*system_language))
         return false;
     return true;
-}
-
-extern "C" {
-// Called by Bindings/Rust/src/svg/svg_graphics_element.rs.
-WEB_API SVGStringList* web_svg_graphics_element_tests_list(SVGGraphicsElement*, SVGGraphicsElement::TestsList, SVGStringList* list_to_keep);
-}
-
-// Returns the list of SVGTests that the element keeps, after it keeps the given list if it has none.
-SVGStringList* web_svg_graphics_element_tests_list(SVGGraphicsElement* element, SVGGraphicsElement::TestsList which, SVGStringList* list_to_keep)
-{
-    return element->tests_list(which, list_to_keep).ptr();
-}
-
-GC::Ptr<SVGStringList> SVGGraphicsElement::tests_list(TestsList which, GC::Ptr<SVGStringList> list_to_keep)
-{
-    auto& list = which == TestsList::RequiredExtensions ? m_required_extensions : m_system_language;
-    if (!list)
-        list = list_to_keep;
-    return list;
 }
 
 GC::Ptr<DOM::Element> SVGGraphicsElement::resolve_url_to_element(CSS::URL const& url) const
@@ -256,17 +216,6 @@ WebIDL::ExceptionOr<GC::Ref<Geometry::DOMRect>> SVGGraphicsElement::get_b_box(Bi
     if (kind != Layout::RustFFI::NodeKind::SVGGeometryBox && kind != Layout::RustFFI::NodeKind::SVGGraphicsBox && bounding_box.is_empty())
         return Geometry::DOMRect::create();
     return Geometry::DOMRect::create(bounding_box);
-}
-
-// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__transform
-GC::Ref<SVGAnimatedTransformList> SVGGraphicsElement::transform()
-{
-    // The transform IDL attribute reflects the computed value of the transform property and its corresponding
-    // ‘transform’ presentation attribute.
-    // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.
-    if (!m_transform)
-        m_transform = SVGAnimatedTransformList::create(*this, AttributeNames::transform);
-    return *m_transform;
 }
 
 // https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getScreenCTM

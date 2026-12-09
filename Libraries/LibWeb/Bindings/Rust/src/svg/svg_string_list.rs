@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::element::CppElement;
 use crate::svg::svg_list::{SVGList, SVGListInterface, svg_list_members};
@@ -131,7 +131,7 @@ impl SVGStringList {
     }
 
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
-    fn synchronize(&self, vm: &Vm) {
+    pub(crate) fn synchronize(&self, vm: &Vm) {
         // NB: The list does not need to be synchronized with a value that it has just reserialized itself.
         if self.list.is_reserializing() {
             return;
@@ -147,13 +147,6 @@ impl SVGStringList {
         let items = value.map_or_else(Vec::new, |value| parse(&value, self.separator));
         self.list.replace_items(vm, items);
     }
-}
-
-/// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_string_list_synchronize(list: &InterfaceCell) {
-    let vm = list.vm();
-    list.implementation::<SVGStringList>().synchronize(vm);
 }
 
 /// Calls `callback` with each string of the value, an attribute value whose strings are separated as `separator` says,

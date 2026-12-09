@@ -15,8 +15,6 @@
 
 namespace Web::SVG {
 
-class SVGAnimatedTransformList;
-
 class SVGGradientElement
     : public SVGElement {
     WEB_WRAPPABLE(SVGGradientElement, SVGElement);
@@ -36,13 +34,10 @@ public:
 
     Optional<Gfx::AffineTransform> gradient_transform() const;
 
-    GC::Ref<SVGAnimatedTransformList> gradient_transform_for_bindings();
-
 protected:
     explicit SVGGradientElement(DOM::RustMadePrefix);
 
     Layout::RustFFI::FfiSvgGradientDescription base_paint_server_description(Layout::RustFFI::FfiSvgGradientKind) const;
-    virtual void visit_edges(Cell::Visitor&) override;
 
     GC::Ptr<SVGGradientElement const> linked_gradient(GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const;
 
@@ -80,7 +75,6 @@ private:
 
     Optional<SpreadMethod> m_spread_method = {};
     Optional<Gfx::AffineTransform> m_gradient_transform = {};
-    GC::Ptr<SVGAnimatedTransformList> m_gradient_transform_for_bindings;
 };
 
 }

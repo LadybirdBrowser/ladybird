@@ -12,6 +12,7 @@ use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
+use crate::svg::svg_animated_transform_list::SVGAnimatedTransformList;
 use crate::svg::svg_length::{Directionality, LengthValue};
 use crate::svg::svg_unit_types::{
     SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX, SVG_UNIT_TYPE_USERSPACEONUSE,
@@ -77,4 +78,12 @@ pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SV
         Directionality::Vertical,
         LengthValue::number(0.0),
     ))
+}
+
+/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternTransform
+pub(crate) fn pattern_transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+    // The patternTransform IDL attribute reflects the computed value of the transform property and the
+    // ‘patternTransform’ presentation attribute.
+    // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.
+    Ok(SVGAnimatedTransformList::reflect(this, "patternTransform"))
 }

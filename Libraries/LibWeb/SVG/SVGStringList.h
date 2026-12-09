@@ -27,9 +27,6 @@ public:
     };
 
     static Vector<Utf16String> parse(Utf16String const&, Separator);
-
-    // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
-    void synchronize();
 };
 
 }
