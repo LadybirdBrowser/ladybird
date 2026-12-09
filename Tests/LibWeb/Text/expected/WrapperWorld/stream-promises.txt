@@ -1,0 +1,24 @@
+Script of the main world on streams of another world:
+  reader.read(): a Promise of this world, fulfilled with {value: chunk, done: false}
+  reader.cancel(): a Promise of this world, fulfilled with undefined
+  reader.closed: a Promise of this world, fulfilled with undefined
+  stream.cancel(): a Promise of this world, fulfilled with undefined
+  writer.ready: a Promise of this world, fulfilled with undefined
+  writer.write(): a Promise of this world, fulfilled with undefined
+  writer.close(): a Promise of this world, fulfilled with undefined
+  writer.closed: a Promise of this world, fulfilled with undefined
+  writer.abort(): a Promise of this world, fulfilled with undefined
+  writer.closed after abort(): a Promise of this world, rejected with reason
+  pipeTo(): a Promise of this world, fulfilled with undefined
+Script of another world on streams of the main world:
+  reader.read(): a Promise of this world, fulfilled with {value: chunk, done: false}
+  reader.cancel(): a Promise of this world, fulfilled with undefined
+  reader.closed: a Promise of this world, fulfilled with undefined
+  stream.cancel(): a Promise of this world, fulfilled with undefined
+  writer.ready: a Promise of this world, fulfilled with undefined
+  writer.write(): a Promise of this world, fulfilled with undefined
+  writer.close(): a Promise of this world, fulfilled with undefined
+  writer.closed: a Promise of this world, fulfilled with undefined
+  writer.abort(): a Promise of this world, fulfilled with undefined
+  writer.closed after abort(): a Promise of this world, rejected with reason
+  pipeTo(): a Promise of this world, fulfilled with undefined
