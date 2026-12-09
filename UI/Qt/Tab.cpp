@@ -225,7 +225,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view->set_page_dim(dim); };
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     // The dialog dims the page by painting over it, which only shows over a page that Qt paints.
-    m_view->add_floating_surface(*m_javascript_dialog);
+    m_view->add_floating_surface(*m_javascript_dialog, WebContentView::FloatingSurfaceStay::UntilDismissed);
 #endif
 
     // The window's toolbar holds the address field while it shows this tab.
@@ -1809,7 +1809,7 @@ FindInPageWidget& Tab::ensure_find_in_page()
 {
     if (!m_find_in_page) {
         m_find_in_page = new FindInPageWidget(this, m_view);
-        m_view->add_floating_surface(*m_find_in_page);
+        m_view->add_floating_surface(*m_find_in_page, WebContentView::FloatingSurfaceStay::UntilDismissed);
         m_find_in_page->setVisible(false);
     }
     return *m_find_in_page;

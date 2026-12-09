@@ -160,7 +160,11 @@ public:
     void set_page_dim(qreal);
     // A card that floats over the page, such as the find bar. Qt paints it above the page, so whatever presents the
     // page above Qt's painting steps aside while it shows.
-    void add_floating_surface(QWidget&);
+    enum class FloatingSurfaceStay : u8 {
+        Briefly,
+        UntilDismissed,
+    };
+    void add_floating_surface(QWidget&, FloatingSurfaceStay = FloatingSurfaceStay::Briefly);
     void remove_floating_surface(QWidget&);
     // The address field's suggestions float over the page as such a card does, but outlive the view, as they belong to
     // the window.
@@ -275,6 +279,7 @@ private:
     Array<QWidget*, 4> overlays() const;
     bool is_page_covered_by_overlay() const;
     bool has_floating_surface_over_page() const;
+    bool presents_from_cpu_memory_while_covered() const;
 
 #if !defined(Q_OS_WIN)
     virtual void accessibilityActiveChanged(bool active) override;
@@ -344,6 +349,7 @@ private:
     struct FloatingSurface {
         QPointer<QWidget> surface;
         QPointer<QObject> watcher;
+        FloatingSurfaceStay stay { FloatingSurfaceStay::Briefly };
     };
     Vector<FloatingSurface> m_floating_surfaces;
     bool m_suggestions_over_page { false };
