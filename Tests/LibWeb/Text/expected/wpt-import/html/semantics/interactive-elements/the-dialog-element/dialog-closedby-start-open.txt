@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Dialogs that start open and have closedby should still function
+Pass	Opening and closing a dialog during the dialog focus fixup should still leave closedby functional

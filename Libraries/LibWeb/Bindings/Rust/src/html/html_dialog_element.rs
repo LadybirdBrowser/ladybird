@@ -36,6 +36,19 @@ pub(crate) fn set_return_value(this: &DomNode, _: &mut CallContext, value: Utf16
     Ok(())
 }
 
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-closedby
+pub(crate) fn closed_by(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live dialog element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::dialog_element_closed_by(this.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-closedby
+pub(crate) fn set_closed_by(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The node is a live dialog element, and the bindings run on the main thread.
+    unsafe { dom_bindings::set_dialog_element_closed_by(this.cell(), value) };
+    Ok(())
+}
+
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-show
 pub(crate) fn show(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is a live dialog element, and the bindings run on the main thread.

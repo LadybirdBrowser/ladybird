@@ -1,0 +1,35 @@
+Harness status: OK
+
+Found 30 tests
+
+30 Pass
+Pass	Pressing escape, when focusin removes and reinserts, modeless
+Pass	Clicking outside, when focusin removes and reinserts, modeless
+Pass	Pressing escape, when focusin closes dialog, modeless
+Pass	Clicking outside, when focusin closes dialog, modeless
+Pass	Pressing escape, when focusin calls showModal, modeless
+Pass	Clicking outside, when focusin calls showModal, modeless
+Pass	Pressing escape, when beforetoggle closes dialog, modeless
+Pass	Clicking outside, when beforetoggle closes dialog, modeless
+Pass	Pressing escape, when beforetoggle calls showModal, modeless
+Pass	Clicking outside, when beforetoggle calls showModal, modeless
+Pass	Pressing escape, when focusin removes and reinserts, modal
+Pass	Clicking outside, when focusin removes and reinserts, modal
+Pass	Pressing escape, when focusin closes dialog, modal
+Pass	Clicking outside, when focusin closes dialog, modal
+Pass	Pressing escape, when focusin calls showModal, modal
+Pass	Clicking outside, when focusin calls showModal, modal
+Pass	Pressing escape, when beforetoggle closes dialog, modal
+Pass	Clicking outside, when beforetoggle closes dialog, modal
+Pass	Pressing escape, when beforetoggle calls showModal, modal
+Pass	Clicking outside, when beforetoggle calls showModal, modal
+Pass	Pressing escape, when focusin removes and reinserts, open
+Pass	Clicking outside, when focusin removes and reinserts, open
+Pass	Pressing escape, when focusin closes dialog, open
+Pass	Clicking outside, when focusin closes dialog, open
+Pass	Pressing escape, when focusin calls showModal, open
+Pass	Clicking outside, when focusin calls showModal, open
+Pass	Pressing escape, when beforetoggle closes dialog, open
+Pass	Clicking outside, when beforetoggle closes dialog, open
+Pass	Pressing escape, when beforetoggle calls showModal, open
+Pass	Clicking outside, when beforetoggle calls showModal, open
