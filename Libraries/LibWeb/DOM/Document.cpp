@@ -131,7 +131,6 @@
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
-#include <LibWeb/HTML/BitmapDecodedImageData.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -10667,11 +10666,7 @@ void Document::decode_images_at_sizes_drawn()
 {
     if (!m_layout_node_arena)
         return;
-    Vector<HTML::BitmapDecodedImageData::ImageDrawScale> scales;
-    Layout::RustFFI::render_state_visit_image_draw_scales_of_landed_recording(m_layout_node_arena->host(), &scales, [](void* sink, u64 image_id, float device_pixels_per_image_pixel) {
-        static_cast<Vector<HTML::BitmapDecodedImageData::ImageDrawScale>*>(sink)->append({ .image_id = image_id, .device_pixels_per_image_pixel = device_pixels_per_image_pixel });
-    });
-    HTML::BitmapDecodedImageData::decode_images_at_sizes_drawn(scales, scale_the_device_pixels_of_document_are_shown_at(*this));
+    Layout::RustFFI::render_state_decode_images_at_sizes_drawn(m_layout_node_arena->host(), scale_the_device_pixels_of_document_are_shown_at(*this));
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const

@@ -64,10 +64,11 @@ public:
     bool has_clients() const { return !m_clients.is_empty(); }
     bool has_clients_that_may_render() const;
 
+    void notify_clients_did_update();
+
 protected:
     DecodedImageData();
 
-    void notify_clients_did_update();
     virtual void on_client_registered() { }
 
 private:

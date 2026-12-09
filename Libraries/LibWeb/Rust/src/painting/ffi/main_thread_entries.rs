@@ -1124,22 +1124,22 @@ fn take_in_presented_recording(
     host.take_in_recording(output, publishes_recording);
 }
 
-/// Hands `visit` how large the recording `host`'s document took in last draws the images that the host decodes at the
-/// size their draws need, one image at a time.
+/// Decodes the images that the recording `host`'s document took in last draws at another size than their frames hold
+/// pixels for again, at the size their draws need, where the device pixels the draws are in are shown at
+/// `device_pixel_scale` times their size.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread; `sink` must stay valid for this synchronous call.
+/// `host` must be a live document host, on its document's thread, which is the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_visit_image_draw_scales_of_landed_recording(
+pub unsafe extern "C" fn render_state_decode_images_at_sizes_drawn(
     host: &crate::render_state::DocumentHost,
-    sink: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, u64, f32),
+    device_pixel_scale: f64,
 ) {
-    for scale in host.image_draw_scales_of_landed_recording().iter() {
-        // SAFETY: The C++ sink consumes the scale synchronously.
-        unsafe { visit(sink, scale.image_id.get(), scale.device_pixels_per_image_pixel) };
-    }
+    crate::html::bitmap_image::decode_images_at_sizes_drawn(
+        &host.image_draw_scales_of_landed_recording(),
+        device_pixel_scale,
+    );
 }
 
 /// Answers how a recording landed, and writes what the presentation it gave back presented to
