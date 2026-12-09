@@ -485,17 +485,6 @@ pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
     );
 }
 
-/// The matrix that takes the local space of `spatial` into the viewport, both in device pixels.
-#[unsafe(no_mangle)]
-pub extern "C" fn viewport_mapping_matrix_to_viewport(
-    mapping: FfiViewportMapping<'_>,
-    spatial: SpatialNodeIndex,
-    space: ViewportSpace,
-    out: &mut FloatMatrix4x4,
-) {
-    *out = mapping.resolve().mapping().matrix_to_viewport(spatial, space);
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn viewport_mapping_rect_in_space_to_viewport(
     mapping: FfiViewportMapping<'_>,

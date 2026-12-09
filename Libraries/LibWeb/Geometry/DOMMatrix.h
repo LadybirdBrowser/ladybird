@@ -7,27 +7,15 @@
 
 #pragma once
 
-#include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Bindings/DOMMatrix.h>
 #include <LibWeb/Geometry/DOMMatrixReadOnly.h>
 
 namespace Web::Geometry {
 
 // https://drafts.fxtf.org/geometry/#dommatrix
-// The C++ side of a DOMMatrix, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/geometry): what SVG
-// creates.
+// The C++ side of a DOMMatrix, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/geometry).
 class WEB_API DOMMatrix final : public DOMMatrixReadOnly {
     WEB_RUST_INTERFACE(DOMMatrix, dom_matrix)
-
-public:
-    // A new identity matrix, which is 2D.
-    static GC::Ref<DOMMatrix> create();
-
-    // A new matrix with the elements of the matrix, whose is 2D is the value.
-    static GC::Ref<DOMMatrix> create(Gfx::DoubleMatrix4x4 const&, bool is_2d);
-
-    // A new matrix with the elements of the matrix, which is 2D if the matrix is a 2D affine transform.
-    static GC::Ref<DOMMatrix> create(Gfx::FloatMatrix4x4 const&);
 };
 
 }

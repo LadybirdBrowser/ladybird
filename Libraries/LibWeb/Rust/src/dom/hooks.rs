@@ -4405,6 +4405,12 @@ pub enum GeometryRead {
     /// Brings the whole layout up to date, as getClientRects() of a range reads it, where the document of the node, a
     /// boundary point's node, has a navigable.
     RangeClientRects,
+    /// Brings the layout of the element up to date, as getBBox() of an SVG graphics element reads it.
+    SVGGraphicsElementGetBBox,
+    /// Brings the layout of the element up to date, as getScreenCTM() of an SVG graphics element reads it.
+    SVGGraphicsElementGetScreenCTM,
+    /// Brings the layout of the element up to date, as getCTM() of an SVG graphics element reads it.
+    SVGGraphicsElementGetCTM,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

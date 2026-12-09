@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Geometry/DOMMatrix.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -167,10 +166,8 @@ WebIDL::ExceptionOr<bool> SVGGeometryElement::is_point_in_stroke(Bindings::DOMPo
     // FIXME: A single scale factor is only right for a uniform scale. Stroke a non-scaling stroke in the host
     //        coordinate space instead, so that a non-uniform scale or a skew is accounted for.
     float host_scale = 1;
-    if (auto ctm = get_ctm()) {
-        auto elements = ctm->elements();
-        host_scale = AK::sqrt(AK::fabs(static_cast<float>((elements[0] * elements[5]) - (elements[1] * elements[4]))));
-    }
+    if (Layout::RustFFI::FfiAffineTransform ctm; Layout::RustFFI::rust_svg_graphics_element_get_ctm(this, &ctm))
+        host_scale = AK::sqrt(AK::fabs(static_cast<float>((static_cast<double>(ctm.a) * ctm.d) - (static_cast<double>(ctm.b) * ctm.c))));
 
     // If current element is a non-rendered element, and the UA is not able to compute the geometry of the element,
     // then throw an InvalidStateError.

@@ -4227,6 +4227,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/painting/rasterize.rs"),
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),
+            manifest_dir.join("src/dom/svg_graphics_element.rs"),
             manifest_dir.join("src/svg/paint_servers.rs"),
             manifest_dir.join("src/svg/resources.rs"),
             manifest_dir.join("src/svg/view_box.rs"),
