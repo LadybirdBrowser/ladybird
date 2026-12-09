@@ -738,6 +738,7 @@ impl<'a> ColorResolutionInput<'a> {
 /// The computed style a color resolves against, as the host names it: the element's or layout node's
 /// InheritedUIValues and InheritedTextValues group payloads, either of which may be null.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct FfiColorResolutionStyle {
     pub inherited_ui_values: *const core::ffi::c_void,
     pub inherited_text_values: *const core::ffi::c_void,

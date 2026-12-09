@@ -14,12 +14,16 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
-use libcompositing_rust::filter_bytes::{FfiFilterFunction, filter_functions_graph};
+use libcompositing_rust::filter_bytes::filter_functions_graph;
+use libgfx_rust::IntSize;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{Color, IntSize};
 use libjs_rust::api::{Gc, Realm};
+use libweb_rust::canvas_values::{
+    self, CanvasEnvironment, CanvasFilterEntry, CanvasFontMetrics, CanvasStyleValue, FfiColorResolutionStyle,
+    no_color_style,
+};
 
 use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
@@ -48,6 +52,8 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
     fn web_canvas_2d_canvas_directionality_is_rtl(canvas: *mut c_void) -> bool;
     fn web_canvas_2d_parse_font(font: usize, canvas_is_offscreen: bool) -> *const c_void;
+    fn web_canvas_2d_style_value_ref(style_value: *const c_void);
+    fn web_canvas_2d_style_value_unref(style_value: *const c_void);
     fn web_canvas_2d_canvas_resolve_font(
         canvas: *mut c_void,
         offscreen_settings_object: *mut c_void,
@@ -55,38 +61,21 @@ unsafe extern "C" {
         font_selection: FontSelection,
         out_font: *mut ResolvedFontAbi,
     );
-    fn web_canvas_2d_canvas_resolve_color(
+    fn web_canvas_2d_canvas_environment(
         canvas_host: *mut c_void,
-        color: *const c_void,
-        font: FontMetricsSource,
-        color_space: ColorSpace,
-        out_color: *mut Color,
-        out_color_in_color_space: *mut Color,
+        with_color_style: bool,
+        out_viewport_width: *mut f64,
+        out_viewport_height: *mut f64,
+        out_color_style: *mut FfiColorResolutionStyle,
     );
-    fn web_canvas_2d_canvas_resolve_length(
-        canvas_host: *mut c_void,
-        length: *const c_void,
-        font: FontMetricsSource,
-    ) -> f32;
-    fn web_canvas_2d_canvas_parse_filter(
-        canvas_host: *mut c_void,
-        filter: usize,
-        font: FontMetricsSource,
-        functions: *mut c_void,
-        append_function: unsafe extern "C" fn(*mut c_void, *const FfiFilterFunction),
-        append_reference: unsafe extern "C" fn(*mut c_void, *const c_void),
-    ) -> bool;
+    fn web_canvas_2d_default_font_metrics(out_metrics: *mut [f32; 3]);
     fn web_canvas_2d_canvas_resolve_filter_reference(
         canvas_host: *mut c_void,
-        reference: *const c_void,
+        url: usize,
         sink: *mut c_void,
         origin_clean: *mut bool,
         primitives_used: *mut usize,
     ) -> bool;
-    fn web_canvas_2d_parse_color(color: usize) -> *const c_void;
-    fn web_canvas_2d_parse_length(length: usize, out_serialized: *mut usize) -> *const c_void;
-    fn web_canvas_2d_style_value_ref(style_value: *const c_void);
-    fn web_canvas_2d_style_value_unref(style_value: *const c_void);
     fn web_canvas_2d_image_frame_from_pixels(
         first_row: *const u8,
         pitch: usize,
@@ -132,28 +121,34 @@ unsafe extern "C" {
     fn web_canvas_2d_video_transport(source: *mut c_void, out_transport: *mut TransportAbi) -> bool;
 }
 
-/// What a CSS value of a context is resolved with besides its canvas: the font of the context, if it has one yet.
-/// `FontMetricsSource` of Canvas2DContextBase.cpp mirrors it.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub(crate) struct FontMetricsSource {
-    /// The Gfx::FontCascadeList of the font, or null for the font that a context starts with.
-    cascade: *const c_void,
-    /// The computed size of the font in pixels, unrounded, which lengths relative to it scale.
-    font_size: f64,
-}
-
-impl FontMetricsSource {
-    pub(crate) fn of(font: Option<&ResolvedFont>) -> Self {
-        match font {
-            Some(font) => Self {
-                cascade: Arc::as_ptr(&font.cascade).cast(),
+/// The metrics of the font of a context, which font-relative lengths resolve against, or those of the font that a
+/// context starts with if it has none yet.
+pub(crate) fn font_metrics_of(font: Option<&ResolvedFont>) -> CanvasFontMetrics {
+    match font {
+        Some(font) => {
+            let facts = font.cascade.live_first_available_font().facts();
+            CanvasFontMetrics {
                 font_size: font.font_size,
-            },
-            None => Self {
-                cascade: core::ptr::null(),
-                font_size: 0.0,
-            },
+                x_height: facts.x_height,
+                cap_height: facts.cap_height,
+                zero_advance: facts.zero_advance,
+            }
+        }
+        None => {
+            // https://html.spec.whatwg.org/multipage/canvas.html#text-styles
+            // When the object implementing the CanvasTextDrawingStyles interface is created, the font of the context
+            // must be set to 10px sans-serif.
+            // NB: We lazily initialize the font, so if it hasn't been set yet we use the metrics of the default font.
+            let mut metrics = [0.0; 3];
+            // SAFETY: LibWeb writes the metrics.
+            unsafe { web_canvas_2d_default_font_metrics(&raw mut metrics) };
+            let [x_height, cap_height, zero_advance] = metrics;
+            CanvasFontMetrics {
+                font_size: 10.0,
+                x_height,
+                cap_height,
+                zero_advance,
+            }
         }
     }
 }
@@ -205,16 +200,55 @@ pub(crate) struct ResolvedFont {
     pub(crate) is_context_independent: bool,
 }
 
-/// A filter-list entry, with CSS function lengths resolved at assignment time.
-pub(crate) enum CanvasFilterOperation {
-    Function(FfiFilterFunction),
-    Reference(StyleValue),
-}
-
 pub(crate) struct ResolvedCanvasFilter {
     pub(crate) bytes: Option<Vec<u8>>,
     pub(crate) image_frames: Vec<ImageFrameHandle>,
     pub(crate) origin_clean: bool,
+}
+
+/// What the CSS values of a context resolve against on its canvas: the viewport of a canvas element, and the computed
+/// style that its colors resolve against, which an OffscreenCanvas has neither of.
+struct CanvasResolution {
+    host: *mut c_void,
+    viewport_width: f64,
+    viewport_height: f64,
+    color_style: Option<FfiColorResolutionStyle>,
+}
+
+impl CanvasResolution {
+    /// The computed style that colors resolve against, which is asked for again if it was not asked for up front.
+    fn color_style(&self) -> FfiColorResolutionStyle {
+        if let Some(style) = self.color_style {
+            return style;
+        }
+        if self.host.is_null() {
+            return no_color_style();
+        }
+        let (mut viewport_width, mut viewport_height) = (0.0, 0.0);
+        let mut style = no_color_style();
+        // SAFETY: The host is a live canvas element, and LibWeb writes the viewport and the style.
+        unsafe {
+            web_canvas_2d_canvas_environment(
+                self.host,
+                true,
+                &raw mut viewport_width,
+                &raw mut viewport_height,
+                &raw mut style,
+            );
+        }
+        style
+    }
+
+    /// Runs the steps with the environment of the values of the context.
+    fn with_environment<R>(&self, font: CanvasFontMetrics, steps: impl FnOnce(&CanvasEnvironment) -> R) -> R {
+        let color_style = || self.color_style();
+        steps(&CanvasEnvironment {
+            viewport_width: self.viewport_width,
+            viewport_height: self.viewport_height,
+            font,
+            color_style: &color_style,
+        })
+    }
 }
 
 /// A CSS::StyleValue of LibWeb, one reference to which the value owns.
@@ -471,72 +505,65 @@ impl Canvas {
         }
     }
 
+    /// What the CSS values of a context resolve against on the canvas, with the computed style that its colors
+    /// resolve against if they are about to be.
+    fn resolution(self, with_color_style: bool) -> CanvasResolution {
+        let Self::Element { host, .. } = self else {
+            return CanvasResolution {
+                host: core::ptr::null_mut(),
+                viewport_width: 0.0,
+                viewport_height: 0.0,
+                color_style: Some(no_color_style()),
+            };
+        };
+        let (mut viewport_width, mut viewport_height) = (0.0, 0.0);
+        let mut color_style = no_color_style();
+        // SAFETY: The host is a live canvas element, and LibWeb writes the viewport, and the style if asked to.
+        unsafe {
+            web_canvas_2d_canvas_environment(
+                host.as_ptr(),
+                with_color_style,
+                &raw mut viewport_width,
+                &raw mut viewport_height,
+                &raw mut color_style,
+            );
+        }
+        CanvasResolution {
+            host: host.as_ptr(),
+            viewport_width,
+            viewport_height,
+            color_style: with_color_style.then_some(color_style),
+        }
+    }
+
     /// The used color of a parsed CSS color, resolved against the canvas, in sRGB and in the color space.
     pub(crate) fn resolve_color(
         self,
-        color: &StyleValue,
-        font: FontMetricsSource,
+        color: &CanvasStyleValue,
+        font: CanvasFontMetrics,
         color_space: PredefinedColorSpace,
     ) -> CanvasColor {
-        let mut srgb = Color::default();
-        let mut in_color_space = Color::default();
-        unsafe {
-            web_canvas_2d_canvas_resolve_color(
-                self.host_or_null(),
-                color.0.as_ptr(),
-                font,
-                color_space.into(),
-                &raw mut srgb,
-                &raw mut in_color_space,
-            );
-        };
+        let (srgb, in_color_space) = self.resolution(true).with_environment(font, |environment| {
+            canvas_values::resolve_color(color, environment, color_space as u8)
+        });
         CanvasColor { srgb, in_color_space }
     }
 
     /// A parsed CSS length in CSS pixels, resolved against the canvas.
-    pub(crate) fn resolve_length(self, length: &StyleValue, font: FontMetricsSource) -> f32 {
-        unsafe { web_canvas_2d_canvas_resolve_length(self.host_or_null(), length.0.as_ptr(), font) }
+    pub(crate) fn resolve_length(self, length: &CanvasStyleValue, font: CanvasFontMetrics) -> f32 {
+        self.resolution(false)
+            .with_environment(font, |environment| canvas_values::resolve_length(length, environment))
     }
 
     /// The entries of a <filter-value-list>, with CSS function lengths and colors resolved against the canvas.
-    pub(crate) fn parse_filter(
-        self,
-        filter: &Utf16String,
-        font: FontMetricsSource,
-    ) -> Option<Vec<CanvasFilterOperation>> {
-        unsafe extern "C" fn append_function(functions: *mut c_void, function: *const FfiFilterFunction) {
-            // SAFETY: The functions are the vector below, and LibWeb lends the function for the call.
-            unsafe {
-                (*functions.cast::<Vec<CanvasFilterOperation>>()).push(CanvasFilterOperation::Function(*function));
-            };
-        }
-        unsafe extern "C" fn append_reference(functions: *mut c_void, reference: *const c_void) {
-            // SAFETY: LibWeb lends a non-null style value; retain it for the drawing state.
-            let reference = unsafe {
-                web_canvas_2d_style_value_ref(reference);
-                StyleValue::adopt(reference).expect("a filter reference is non-null")
-            };
-            unsafe {
-                (*functions.cast::<Vec<CanvasFilterOperation>>()).push(CanvasFilterOperation::Reference(reference));
-            };
-        }
-        let mut functions = Vec::new();
-        let is_filter = unsafe {
-            web_canvas_2d_canvas_parse_filter(
-                self.host_or_null(),
-                filter.raw_identity(),
-                font,
-                (&raw mut functions).cast(),
-                append_function,
-                append_reference,
-            )
-        };
-        is_filter.then_some(functions)
+    pub(crate) fn parse_filter(self, filter: &Utf16String, font: CanvasFontMetrics) -> Option<Vec<CanvasFilterEntry>> {
+        self.resolution(false)
+            .with_environment(font, |environment| canvas_values::parse_filter(filter, environment))
     }
 
     pub(crate) fn resolve_filter(
         self,
-        operations: &[CanvasFilterOperation],
+        operations: &[CanvasFilterEntry],
         size: IntSize,
     ) -> Option<ResolvedCanvasFilter> {
         let mut filters = Vec::with_capacity(operations.len());
@@ -545,18 +572,19 @@ impl Canvas {
         let mut primitives_used = 0usize;
         for operation in operations {
             match operation {
-                CanvasFilterOperation::Function(function) => filters.push(Filter::from(*function)),
-                CanvasFilterOperation::Reference(reference) => {
+                CanvasFilterEntry::Function(function) => filters.push(Filter::from(*function)),
+                CanvasFilterEntry::Reference(url) => {
                     // NB: An OffscreenCanvas has no document that a reference to a filter could name.
                     let Self::Element { host, .. } = self else {
                         return None;
                     };
                     let (filter, frames) = libweb_rust::build_canvas_filter(size, |sink| {
-                        // SAFETY: The host and reference are live, and the publisher lends its sink for this call.
+                        // SAFETY: The host is live, the URL is lent for the call, and the publisher lends its sink for
+                        //         this call.
                         unsafe {
                             web_canvas_2d_canvas_resolve_filter_reference(
                                 host.as_ptr(),
-                                reference.0.as_ptr(),
+                                url.raw_identity(),
                                 sink,
                                 &raw mut origin_clean,
                                 &raw mut primitives_used,
@@ -592,23 +620,6 @@ pub(crate) fn create_transport_for_settings_object(
 ) -> Option<CompositorTransport> {
     // SAFETY: LibWeb handed over the transport.
     transport_for_settings_object(settings_object).map(|transport| unsafe { CompositorTransport::adopt(transport) })
-}
-
-/// A CSS <color>, parsed without a canvas to resolve it against, unless the string is not one.
-pub(crate) fn parse_color(color: &Utf16String) -> Option<StyleValue> {
-    // SAFETY: The string is lent for the call, and LibWeb hands over a reference to the style value, or null.
-    unsafe { StyleValue::adopt(web_canvas_2d_parse_color(color.raw_identity())) }
-}
-
-/// A CSS <length>, parsed without a canvas to resolve it against, and its serialization, unless the string is not
-/// one.
-pub(crate) fn parse_length(length: &Utf16String) -> Option<(StyleValue, Utf16String)> {
-    let mut serialized = 0;
-    // SAFETY: The string is lent for the call, and LibWeb hands over a reference to the style value, or null.
-    let style_value =
-        unsafe { StyleValue::adopt(web_canvas_2d_parse_length(length.raw_identity(), &raw mut serialized)) }?;
-    // SAFETY: LibWeb hands over the serialization with the style value.
-    Some((style_value, unsafe { Utf16String::from_raw_owned(serialized) }))
 }
 
 /// A frame of a copy of `height` rows of `width` RGBA8888 pixels that are unpremultiplied, `pitch` bytes apart and in
