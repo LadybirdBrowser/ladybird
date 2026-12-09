@@ -17,15 +17,14 @@
 //! Nothing of this is created for script of the world of the stored values, so the main world pays for none of it.
 
 use libjs_rust::api::{
-    Gc, NativeFunction, Object, Promise, PromiseCapability, PromiseState, PropertyKey, Realm, Value, Vm, WeakMap,
-    wrappable_of,
+    Gc, NativeFunction, Object, Promise, PromiseCapability, PromiseState, PropertyKey, Value, Vm, wrappable_of,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise};
-use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
+use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
@@ -37,30 +36,6 @@ use crate::bindings::generated::wrapper_of_rust_interface_object_in_realm;
 #[cfg(not(web_idl_bindings))]
 fn wrapper_of_rust_interface_object_in_realm(_: &CallContext, _: Gc<Object>) -> Option<Gc<Object>> {
     None
-}
-
-/// Whether script of the realm is of another wrapper world than the realm of a stored value.
-pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Realm>) -> bool {
-    if value_realm == realm {
-        return false;
-    }
-    match (
-        wrapper_world_if_set_up(vm, realm),
-        wrapper_world_if_set_up(vm, value_realm),
-    ) {
-        (Some(world), Some(value_world)) => world != value_world,
-        _ => false,
-    }
-}
-
-/// The weak map of the realm in the slot, which the first use creates.
-pub(crate) fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &core::cell::Cell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
-    if let Some(map) = slot.get() {
-        return map;
-    }
-    let map = WeakMap::create(vm, realm);
-    slot.set(Some(map));
-    map
 }
 
 /// The wrapper in the world of the realm of the call of the object that the platform object wraps, if it is a

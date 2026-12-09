@@ -157,6 +157,30 @@ pub(crate) fn realm_data(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell<RealmData
     data
 }
 
+/// Whether script of the realm is of another wrapper world than the realm of a stored value.
+pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Realm>) -> bool {
+    if value_realm == realm {
+        return false;
+    }
+    match (
+        wrapper_world_if_set_up(vm, realm),
+        wrapper_world_if_set_up(vm, value_realm),
+    ) {
+        (Some(world), Some(value_world)) => world != value_world,
+        _ => false,
+    }
+}
+
+/// The weak map of the realm in the slot of its data, which the first use creates.
+pub(crate) fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &Cell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
+    if let Some(map) = slot.get() {
+        return map;
+    }
+    let map = WeakMap::create(vm, realm);
+    slot.set(Some(map));
+    map
+}
+
 /// The wrapper world of the realm, which LibWeb is asked for once per realm.
 pub(crate) fn wrapper_world_of(vm: &Vm, realm: Gc<Realm>) -> WrapperWorld {
     // NB: LibWeb sets the host defined data of a realm up before any binding runs in it.

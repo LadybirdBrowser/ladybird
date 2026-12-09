@@ -25,8 +25,7 @@ use libjs_rust::api::{
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, implementation_if_wrapper, wrap};
-use crate::bindings::realm_data::realm_data;
-use crate::bindings::world_value::{is_of_another_world, weak_map_in};
+use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::{CallContext, Exception};
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::webidl::observable_array::{

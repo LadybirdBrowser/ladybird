@@ -21,7 +21,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_object};
-use crate::bindings::world_value::is_of_another_world;
+use crate::bindings::realm_data::is_of_another_world;
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
 
