@@ -194,13 +194,13 @@ struct DecodedFrameSlot {
 
 // What Bindings/Rust/src/html/create_image_bitmap.rs asks of LibWeb.
 extern "C" {
-Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject&, Gfx::DecodedImageFrame const&, i32 width, i32 height, u8 scaling_mode);
+Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject&, Gfx::DecodedImageFrame const&, i32 width, i32 height, u8 scaling_mode, bool flip);
 Gfx::DecodedImageFrame* web_html_image_frame_reinterpreted_in_srgb(Gfx::DecodedImageFrame const&);
 void web_html_begin_image_decode_for_image_bitmap(EnvironmentSettingsObject&, GC::Cell* token);
 void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cell* token, DecodedFrameSlot* slot, GC::Cell* cell, void (*steps)(void*));
 }
 
-Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& settings_object, Gfx::DecodedImageFrame const& frame, i32 width, i32 height, u8 raw_scaling_mode)
+Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& settings_object, Gfx::DecodedImageFrame const& frame, i32 width, i32 height, u8 raw_scaling_mode, bool flip)
 {
     VERIFY(raw_scaling_mode >= to_underlying(Gfx::ScalingMode::Bilinear) && raw_scaling_mode <= to_underlying(Gfx::ScalingMode::NearestNeighbor));
     auto scaling_mode = static_cast<Gfx::ScalingMode>(raw_scaling_mode);
@@ -210,10 +210,20 @@ Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& se
     auto output = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { width, height });
     if (output.is_error())
         return nullptr;
-    // NB: The pixels are scaled as they are, and the scaled frame is in the color space of the frame.
-    auto input = Gfx::DecodedImageFrame::create(*frame.bitmap_sharing_pixels());
-    if (input.is_error() || !Painting::rasterize_image_frame(*compositor_host, input.value(), output.value()->rect().to_type<float>(), scaling_mode, output.value()))
+    // NB: The pixels are scaled as they are, through a view of the frame in sRGB that shares its pixels, and the scaled
+    //     frame is in the color space of the frame.
+    auto input = frame.with_pixels_reinterpreted_in({});
+    if (!Painting::rasterize_image_frame(*compositor_host, input, output.value()->rect().to_type<float>(), scaling_mode, output.value()))
         return nullptr;
+    if (flip) {
+        auto& bitmap = *output.value();
+        for (i32 y = 0; y < bitmap.height() / 2; ++y) {
+            auto* top_row = bitmap.scanline(y);
+            auto* bottom_row = bitmap.scanline(bitmap.height() - y - 1);
+            for (i32 x = 0; x < bitmap.width(); ++x)
+                AK::swap(top_row[x], bottom_row[x]);
+        }
+    }
     auto scaled = Gfx::DecodedImageFrame::create(*output.release_value(), frame.color_space());
     if (scaled.is_error())
         return nullptr;
