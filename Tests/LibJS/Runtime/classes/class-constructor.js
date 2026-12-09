@@ -97,3 +97,100 @@ test("a string literal key whose value is constructor names the constructor", ()
     expect(`class C { static "prot\\u006ftype"() {} }`).not.toEval();
     expect(`class C { static "prot\\u006ftype" = 1; }`).not.toEval();
 });
+
+test("the constructor can be any of the class elements", () => {
+    class First {
+        constructor() {
+            this.from = "constructor";
+        }
+        a() {}
+        b() {}
+    }
+    class Middle {
+        a() {}
+        constructor() {
+            this.from = "constructor";
+        }
+        b() {}
+    }
+    class Last {
+        a() {}
+        b() {}
+        constructor() {
+            this.from = "constructor";
+        }
+    }
+    // prettier-ignore
+    class AfterSemicolons {
+        ;;
+        a() {}
+        ;
+        constructor() {
+            this.from = "constructor";
+        };
+        b() {}
+    }
+    for (const C of [First, Middle, Last, AfterSemicolons]) {
+        expect(new C().from).toBe("constructor");
+        expect(C.prototype.constructor).toBe(C);
+        expect(Object.getOwnPropertyNames(C.prototype)).toEqual(["constructor", "a", "b"]);
+        expect(C.toString().includes("constructor()")).toBeTrue();
+    }
+});
+
+test("elements named constructor that are not the constructor", () => {
+    class A {
+        first() {
+            return 1;
+        }
+        static constructor() {
+            return 2;
+        }
+        ["constructor"]() {
+            return 3;
+        }
+    }
+    expect(new A().first()).toBe(1);
+    expect(A.constructor()).toBe(2);
+    expect(new A().constructor()).toBe(3);
+    expect(A.prototype.constructor).not.toBe(A);
+
+    class B {
+        a() {}
+        constructor() {
+            this.from = "constructor";
+        }
+    }
+    expect(new B().from).toBe("constructor");
+    expect(B.prototype.constructor).toBe(B);
+});
+
+test("classes without a constructor", () => {
+    class Base {
+        a() {
+            return 1;
+        }
+    }
+    class Derived extends Base {
+        b() {
+            return 2;
+        }
+    }
+    const derived = new Derived();
+    expect(derived.a()).toBe(1);
+    expect(derived.b()).toBe(2);
+    expect(Derived.prototype.constructor).toBe(Derived);
+
+    // NB: The default constructor of a class that was compiled lazily is parsed again on its own.
+    function makeClasses() {
+        class LazyBase {
+            x = 1;
+        }
+        class LazyDerived extends LazyBase {
+            y = 2;
+        }
+        return new LazyDerived();
+    }
+    const lazy = makeClasses();
+    expect([lazy.x, lazy.y]).toEqual([1, 2]);
+});

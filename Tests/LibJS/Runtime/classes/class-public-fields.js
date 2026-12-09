@@ -45,6 +45,37 @@ test("literal field initializers", () => {
     expect(A.s_str).toBe("world");
 });
 
+test("fields without an initializer", () => {
+    const f = () => 2;
+    class A {
+        x;
+        y = 1;
+        z = f();
+        #p;
+        static s;
+        hasP() {
+            return #p in this && this.#p === undefined;
+        }
+    }
+
+    const a = new A();
+    expect(Object.getOwnPropertyNames(a)).toEqual(["x", "y", "z"]);
+    expect(a.x).toBeUndefined();
+    expect(a.y).toBe(1);
+    expect(a.z).toBe(2);
+    expect(a.hasP()).toBeTrue();
+    expect(Object.hasOwn(A, "s")).toBeTrue();
+    expect(A.s).toBeUndefined();
+});
+
+test("an initializer of undefined reads the binding", () => {
+    const undefined = 5;
+    class A {
+        x = undefined;
+    }
+    expect(new A().x).toBe(5);
+});
+
 test("extended name syntax", () => {
     class A {
         "field with space" = 1;
@@ -116,6 +147,28 @@ test("static fields", () => {
 
     const a = new A();
     expect(a.simple).toBe(2);
+});
+
+test("instance fields are defined before static code runs", () => {
+    const key = name => name;
+    class A {
+        static first = new this();
+        [key("b")] = 1;
+        #p = 2;
+        [key("a")] = 3;
+        static fromBlock;
+        static {
+            this.fromBlock = new this();
+        }
+        getP() {
+            return this.#p;
+        }
+    }
+
+    for (const instance of [A.first, A.fromBlock]) {
+        expect(Object.keys(instance)).toEqual(["b", "a"]);
+        expect(instance.getP()).toBe(2);
+    }
 });
 
 test("with super class", () => {

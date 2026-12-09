@@ -192,6 +192,10 @@ describe("in- and exports", () => {
         expectModulePassed("./declarations-tests.mjs");
     });
 
+    test("functions called by the name of an import or declaration get undefined as this", () => {
+        expectModulePassed("./call-imported-function.mjs");
+    });
+
     test("var declarations can repeat a name", () => {
         expectModulePassed("./var-redeclaration.mjs");
     });

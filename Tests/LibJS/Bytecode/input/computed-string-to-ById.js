@@ -13,8 +13,16 @@ function get_index_prop(o) {
 function get_length_prop(o) {
     return o["length"];
 }
+function get_largest_index_prop(o) {
+    return o["4294967294"];
+}
+function get_non_index_props(o) {
+    return [o["4294967295"], o["01"], o["-0"], o["\u0661"], o["\u00b2"], o["\uff11"]];
+}
 
 get_string_prop({});
 set_string_prop({});
 get_index_prop([]);
 get_length_prop([]);
+get_largest_index_prop([]);
+get_non_index_props([]);

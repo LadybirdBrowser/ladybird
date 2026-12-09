@@ -10,4 +10,8 @@ for (var repeated of []) {
     var other;
 }
 
-export const passed = repeated === 1 && other === 2;
+if (false) {
+    var repeated, deadOnly;
+}
+
+export const passed = repeated === 1 && other === 2 && deadOnly === undefined;

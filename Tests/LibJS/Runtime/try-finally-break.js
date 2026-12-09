@@ -504,3 +504,49 @@ test("Break in finally return in try", () => {
 
     expect(foo()).toEqual(undefined);
 });
+
+test("Unreachable exits after break or return in try", () => {
+    function breakThenReturn() {
+        let x = true;
+        while (x) {
+            try {
+                break;
+                return "returned";
+            } finally {
+                x = false;
+            }
+        }
+        return "broke";
+    }
+    expect(breakThenReturn()).toBe("broke");
+
+    function returnThenBreak() {
+        while (true) {
+            try {
+                return "returned";
+                break;
+            } finally {
+            }
+        }
+        expect.fail("Continued after the loop");
+    }
+    expect(returnThenBreak()).toBe("returned");
+
+    function returnThenBreakOuter() {
+        const order = [];
+        outer: for (;;) {
+            try {
+                try {
+                    return order;
+                    break outer;
+                } finally {
+                    order.push("inner");
+                }
+            } finally {
+                order.push("outer");
+            }
+        }
+        expect.fail("Continued after the loop");
+    }
+    expect(returnThenBreakOuter()).toEqual(["inner", "outer"]);
+});
