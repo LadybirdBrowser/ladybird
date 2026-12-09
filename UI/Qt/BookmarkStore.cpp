@@ -444,24 +444,56 @@ void BookmarkStore::move_item(StringView id, Optional<String const&> target_fold
     notify_observers();
 }
 
-void BookmarkStore::update_favicon(URL::URL const& url, String favicon_hash)
+static void for_each_bookmark(Vector<BookmarkItem>& items, auto const& callback)
 {
-    auto item = find_bookmark_by_url(url);
-    if (!item.has_value() && !favicon_hashes().contains(favicon_hash))
+    for (auto& item : items) {
+        if (item.is_folder())
+            for_each_bookmark(item.folder().children, callback);
+        else
+            callback(item);
+    }
+}
+
+static URL::URL favicon_page_url(URL::URL url)
+{
+    if (url.includes_credentials()) {
+        url.set_username(""sv);
+        url.set_password(""sv);
+    }
+    return url;
+}
+
+void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favicon_hash)
+{
+    auto normalized_page_url = favicon_page_url(page_url);
+
+    bool favicon_is_referenced = false;
+    bool bookmarks_changed = false;
+    for_each_bookmark(m_items, [&](BookmarkItem& item) {
+        auto& bookmark = item.bookmark();
+        favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
+
+        auto normalized_bookmark_url = favicon_page_url(bookmark.url);
+        if (!normalized_bookmark_url.equals(normalized_page_url, URL::ExcludeFragment::Yes))
+            return;
+
+        favicon_is_referenced = true;
+        if (bookmark.favicon_hash == favicon_hash)
+            return;
+
+        bookmark.favicon_hash = favicon_hash;
+        item.last_modified = UnixDateTime::now();
+        bookmarks_changed = true;
+    });
+
+    if (!favicon_is_referenced)
         return;
 
     auto favicon_became_available = cache_favicon(favicon_hash);
-    auto hash_changed = item.has_value() && item->bookmark().favicon_hash != favicon_hash;
-
-    if (hash_changed) {
-        auto& bookmark = const_cast<BookmarkItem::Bookmark&>(item->bookmark());
-        bookmark.favicon_hash = move(favicon_hash);
-        const_cast<BookmarkItem&>(*item).last_modified = UnixDateTime::now();
-
+    if (bookmarks_changed)
         persist_bookmarks();
-    }
 
-    if (hash_changed || favicon_became_available)
+    if (bookmarks_changed || favicon_became_available)
         notify_observers();
 }
 
