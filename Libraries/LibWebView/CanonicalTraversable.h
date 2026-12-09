@@ -70,13 +70,23 @@ public:
         Stage stage { Stage::ApplyingInWebContent };
     };
 
+    struct ReloadRequest {
+        struct Document {
+            Web::HTML::CrossProcessId id;
+            URL::URL entry_url;
+        };
+        // The document that asked for the reload, and the URL of its entry then. The browser's UI names none.
+        Optional<Document> document;
+        bool bypasses_cache { false };
+    };
+
     // Apply-the-history-step coordination. Operations serialize on the traversable's session history traversal
     // queue; the algorithm runs here and dispatches its per-navigable jobs to the processes hosting the documents.
-    void enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry = {});
+    void enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry = {}, Optional<ReloadRequest> = {});
     // Appends plain algorithm steps; a requested traversal defers its target resolution to its queued position, the
     // way the specification's queued steps do, and then starts its operation at that position.
     void append_history_queue_steps(SessionHistoryTraversalSteps);
-    void run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation>, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, NonnullRefPtr<Core::Promise<Empty>>);
+    void run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation>, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<ReloadRequest>, NonnullRefPtr<Core::Promise<Empty>>);
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;
@@ -183,7 +193,7 @@ public:
     bool update_session_history_entry_navigation_api_state(CanonicalNavigable&, Web::HTML::SessionHistoryEntryIdentity const&, Web::HTML::StorageSerializationRecord navigation_api_state);
     bool update_session_history_entry_scroll_restoration_mode(CanonicalNavigable&, Web::HTML::SessionHistoryEntryIdentity const&, Web::HTML::ScrollRestorationMode scroll_restoration_mode);
     bool update_session_history_entry_document_state_navigable_target_name(CanonicalNavigable&, Web::HTML::SessionHistoryEntryIdentity const&, Utf16String navigable_target_name);
-    bool prepare_to_reload(CanonicalNavigable const&, Web::HTML::SessionHistoryEntryIdentity const&, Optional<Web::HTML::StorageSerializationRecord> const& navigation_api_state);
+    Optional<ReloadRequest> prepare_to_reload(CanonicalNavigable const&, Web::HTML::SessionHistoryEntryIdentity const&, Optional<Web::HTML::StorageSerializationRecord> const& navigation_api_state);
     bool remove_nested_history(CanonicalNavigable const& parent_navigable, Web::HTML::CrossProcessId parent_document_state_id, Web::HTML::CrossProcessId child_navigable_id);
     void traverse_the_history_by_delta(int delta, CheckForCancelation, Function<void()> on_ready = nullptr);
     void traverse_the_history_to_step(i32 step, CheckForCancelation, Function<void()> on_ready = nullptr);
@@ -233,12 +243,12 @@ private:
     void finalize_a_cross_document_navigation(HistoryOperation&);
     void apply_history_step(HistoryOperation&, i32 step, bool check_for_cancelation, Optional<Web::HTML::CrossProcessId> initiator_to_check, Web::HTML::UserNavigationInvolvement, Optional<Web::Bindings::NavigationType>, Optional<Web::HTML::NavigationSourceSnapshot> source_snapshot_params = {});
     void apply_the_push_or_replace_history_step(HistoryOperation&, i32 step, Web::HTML::HistoryHandlingBehavior, Web::HTML::UserNavigationInvolvement);
-    void apply_the_reload_history_step(HistoryOperation&, Web::HTML::UserNavigationInvolvement);
+    void apply_the_reload_history_step(HistoryOperation&, Web::ReloadHistoryOperationParameters const&);
     void apply_the_traverse_history_step(HistoryOperation&, i32 step, Optional<Web::HTML::NavigationSourceSnapshot>, Optional<Web::HTML::CrossProcessId> initiator_to_check, Web::HTML::UserNavigationInvolvement);
     void resume_applying_the_traverse_history_step(HistoryOperation&, i32 step, Web::HTML::UserNavigationInvolvement);
     void update_for_navigable_creation_or_destruction(HistoryOperation&);
     void finish_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationOutcome = {});
-    void did_not_apply_reload(Web::HTML::CrossProcessId navigable_id, Optional<Utf16String> const& navigation_id);
+    void did_not_apply_reload(Web::HTML::CrossProcessId navigable_id, CanonicalSessionHistoryEntry* reloading_entry, Optional<Utf16String> const& navigation_id);
     Optional<Utf16String> reload_navigation_id(Web::HTML::CrossProcessId operation_id) const;
     HistoryOperation* ongoing_browser_history_traversal();
 
