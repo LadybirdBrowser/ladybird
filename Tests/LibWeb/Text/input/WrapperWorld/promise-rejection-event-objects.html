@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // PromiseRejectionEvent.promise is an object that need not be a promise. Script of another world than the one that
+    // created the event sees such an object in its own realm, or null if it cannot be cloned, never the object itself.
+    test(() => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.body.addEventListener("main", event => {
+                const promise = event.promise;
+                lines.push("object of the main world: " + (promise instanceof Object) + ", " + (promise && promise.list instanceof Array) + ", same value: " + (promise === event.promise));
+            });
+            document.body.addEventListener("main-function", event => {
+                lines.push("function of the main world: " + event.promise);
+            });
+        `);
+        const lines = [];
+        document.body.addEventListener("world", event => {
+            lines.push("object of the world in the main world: " + (event.promise instanceof Object) + ", " + (event.promise && event.promise.list instanceof Array));
+        });
+        document.body.dispatchEvent(new PromiseRejectionEvent("main", { promise: { list: [1] } }));
+        document.body.dispatchEvent(new PromiseRejectionEvent("main-function", { promise: () => {} }));
+        internals.evaluateInWorld("extension", `document.body.dispatchEvent(new PromiseRejectionEvent("world", { promise: { list: [1] } }));`);
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println(lines.join("\n"));
+    });
+</script>
