@@ -44,6 +44,4 @@ private:
     GC::Ptr<DOM::Element> resolve_fragment_identifier_to_element(Utf16String const& fragment) const;
 };
 
-Gfx::AffineTransform transform_from_transform_list(ReadonlySpan<Transform> transform_list);
-
 }

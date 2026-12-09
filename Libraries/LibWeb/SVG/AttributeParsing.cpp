@@ -40,62 +40,6 @@ Optional<NumberPercentage> parse_number_percentage(Utf16View input)
     return NumberPercentage { value, is_percentage };
 }
 
-Vector<Gfx::FloatPoint> parse_points(Utf16View input)
-{
-    Vector<Gfx::FloatPoint> points;
-    RustFFI::rust_parse_svg_points(ffi_svg_input(input), &points, [](void* context, RustFFI::FfiSvgPoint const* data, size_t length) {
-        auto& points = *static_cast<Vector<Gfx::FloatPoint>*>(context);
-        points.ensure_capacity(length);
-        for (size_t i = 0; i < length; ++i)
-            points.unchecked_append({ data[i].x, data[i].y });
-    });
-    return points;
-}
-
-Optional<Vector<Transform>> parse_transform(Utf16View input)
-{
-    Vector<Transform> transforms;
-    if (!RustFFI::rust_parse_svg_transform(ffi_svg_input(input), &transforms, [](void* context, RustFFI::FfiSvgTransform const* data, size_t length) {
-            auto& transforms = *static_cast<Vector<Transform>*>(context);
-            transforms.ensure_capacity(length);
-            for (size_t i = 0; i < length; ++i) {
-                auto const& transform = data[i];
-                switch (transform.kind) {
-                case RustFFI::TRANSFORM_TRANSLATE:
-                    transforms.unchecked_append({ Transform::Translate { transform.values[0], transform.values[1] } });
-                    break;
-                case RustFFI::TRANSFORM_SCALE:
-                    transforms.unchecked_append({ Transform::Scale { transform.values[0], transform.values[1] } });
-                    break;
-                case RustFFI::TRANSFORM_ROTATE:
-                    transforms.unchecked_append({ Transform::Rotate { transform.values[0], transform.values[1], transform.values[2] } });
-                    break;
-                case RustFFI::TRANSFORM_SKEW_X:
-                    transforms.unchecked_append({ Transform::SkewX { transform.values[0] } });
-                    break;
-                case RustFFI::TRANSFORM_SKEW_Y:
-                    transforms.unchecked_append({ Transform::SkewY { transform.values[0] } });
-                    break;
-                case RustFFI::TRANSFORM_MATRIX:
-                    transforms.unchecked_append({ Transform::Matrix {
-                        transform.values[0],
-                        transform.values[1],
-                        transform.values[2],
-                        transform.values[3],
-                        transform.values[4],
-                        transform.values[5],
-                    } });
-                    break;
-                default:
-                    VERIFY_NOT_REACHED();
-                }
-            }
-        })) {
-        return {};
-    }
-    return transforms;
-}
-
 Vector<float> parse_table_values(Utf16View input)
 {
     Vector<float> values;

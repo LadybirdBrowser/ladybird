@@ -9,45 +9,10 @@
 
 #pragma once
 
-#include <AK/Variant.h>
 #include <AK/Vector.h>
-#include <LibGfx/Point.h>
 #include <LibWeb/Export.h>
 
 namespace Web::SVG {
-
-struct Transform {
-    struct Translate {
-        float x;
-        float y;
-    };
-    struct Scale {
-        float x;
-        float y;
-    };
-    struct Rotate {
-        float a;
-        float x;
-        float y;
-    };
-    struct SkewX {
-        float a;
-    };
-    struct SkewY {
-        float a;
-    };
-    struct Matrix {
-        float a;
-        float b;
-        float c;
-        float d;
-        float e;
-        float f;
-    };
-
-    using Operation = Variant<Translate, Scale, Rotate, SkewX, SkewY, Matrix>;
-    Operation operation;
-};
 
 struct PreserveAspectRatio {
     enum class Align {
@@ -99,8 +64,6 @@ private:
 WEB_API Optional<float> parse_number(Utf16View);
 
 WEB_API Optional<NumberPercentage> parse_number_percentage(Utf16View);
-WEB_API Vector<Gfx::FloatPoint> parse_points(Utf16View);
-WEB_API Optional<Vector<Transform>> parse_transform(Utf16View);
 WEB_API Vector<float> parse_table_values(Utf16View);
 WEB_API Optional<double> parse_clock_value_in_milliseconds(Utf16View);
 

@@ -71,39 +71,6 @@ GC::Ptr<DOM::Element> SVGGraphicsElement::resolve_fragment_identifier_to_element
     return {};
 }
 
-Gfx::AffineTransform transform_from_transform_list(ReadonlySpan<Transform> transform_list)
-{
-    Gfx::AffineTransform affine_transform;
-    for (auto& transform : transform_list) {
-        transform.operation.visit(
-            [&](Transform::Translate const& translate) {
-                affine_transform.multiply(Gfx::AffineTransform {}.translate({ translate.x, translate.y }));
-            },
-            [&](Transform::Scale const& scale) {
-                affine_transform.multiply(Gfx::AffineTransform {}.scale({ scale.x, scale.y }));
-            },
-            [&](Transform::Rotate const& rotate) {
-                Gfx::AffineTransform translate_transform;
-                affine_transform.multiply(
-                    Gfx::AffineTransform {}
-                        .translate({ rotate.x, rotate.y })
-                        .rotate_radians(AK::to_radians(rotate.a))
-                        .translate({ -rotate.x, -rotate.y }));
-            },
-            [&](Transform::SkewX const& skew_x) {
-                affine_transform.multiply(Gfx::AffineTransform {}.skew_radians(AK::to_radians(skew_x.a), 0));
-            },
-            [&](Transform::SkewY const& skew_y) {
-                affine_transform.multiply(Gfx::AffineTransform {}.skew_radians(0, AK::to_radians(skew_y.a)));
-            },
-            [&](Transform::Matrix const& matrix) {
-                affine_transform.multiply(Gfx::AffineTransform {
-                    matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f });
-            });
-    }
-    return affine_transform;
-}
-
 // https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getBBox
 WebIDL::ExceptionOr<GC::Ref<Geometry::DOMRect>> SVGGraphicsElement::get_b_box(Bindings::SVGBoundingBoxOptions const&)
 {

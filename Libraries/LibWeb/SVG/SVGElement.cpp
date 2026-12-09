@@ -22,6 +22,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/AttributeParsing.h>
+#include <LibWeb/SVG/ParserRustFFI.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGDescElement.h>
 #include <LibWeb/SVG/SVGElement.h>
@@ -318,17 +319,21 @@ static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::
     //     grammar and re-express the resulting matrix as a single-function transform
     //     list, the shape the CSS parser produces for the transform property.
     if (property_id == CSS::PropertyID::Transform) {
-        auto transform_list = parse_transform(Utf16String::from_utf16(value));
-        if (!transform_list.has_value())
+        RustFFI::FfiSvgTransformMatrix matrix;
+        RustFFI::FfiUtf16View input {
+            .latin1 = value.has_latin1_storage() ? value.latin1_span().data() : nullptr,
+            .utf16 = value.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(value.utf16_span().data()),
+            .length = value.length_in_code_units(),
+        };
+        if (!RustFFI::rust_parse_svg_transform_matrix(input, &matrix))
             return {};
-        auto matrix = transform_from_transform_list(*transform_list);
         CSS::StyleValueVector matrix_parameters {
-            CSS::NumberStyleValue::create(matrix.a()),
-            CSS::NumberStyleValue::create(matrix.b()),
-            CSS::NumberStyleValue::create(matrix.c()),
-            CSS::NumberStyleValue::create(matrix.d()),
-            CSS::NumberStyleValue::create(matrix.e()),
-            CSS::NumberStyleValue::create(matrix.f()),
+            CSS::NumberStyleValue::create(matrix.a),
+            CSS::NumberStyleValue::create(matrix.b),
+            CSS::NumberStyleValue::create(matrix.c),
+            CSS::NumberStyleValue::create(matrix.d),
+            CSS::NumberStyleValue::create(matrix.e),
+            CSS::NumberStyleValue::create(matrix.f),
         };
         return CSS::StyleValueList::create(
             CSS::StyleValueVector { CSS::TransformationStyleValue::create(CSS::PropertyID::Transform, CSS::TransformFunction::Matrix, move(matrix_parameters)) },
