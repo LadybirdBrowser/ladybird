@@ -1,0 +1,4 @@
+The reload loaded the document its fetch was redirected to: true
+Its navigation type: reload
+Going back loaded the first entry's document again: true
+Its navigation type: back_forward

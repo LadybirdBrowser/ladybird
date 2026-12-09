@@ -1672,11 +1672,6 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     auto& navigable = changing_navigable.navigable();
     auto& target_entry = *changing_navigable.target_entry;
 
-    // AD-HOC: For a reload, targetEntry is the active entry, which navigable's active document and its URL are derived
-    //         from. So what populating targetEntry's document changed in it, and steps 2 and 3 of afterDocumentPopulated,
-    //         are applied once the document is activated. See https://github.com/whatwg/html/issues/9869.
-    navigable.apply_history_entry_updates(target_entry, changing_navigable.history_entry_updates);
-
     Optional<Utf16String const&> navigation_id;
     if (auto navigation = finalized_navigation(operation))
         navigation_id = navigation->navigation_id;
@@ -1687,7 +1682,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     auto const* replaced_document = &navigable.active_document();
     // NB: The page that activated the document hosts it: the job's, which hosts the document the job populated, or else
     //     the navigable's.
-    navigable.did_commit_navigation(target_entry, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page));
+    navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page));
 
     // NB: Another operation's job for the document this replaced cannot run: destroying the document drops its tasks.
     //     This operation's job has ended already.
