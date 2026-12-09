@@ -13,7 +13,6 @@
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFitToViewBox.h>
-#include <LibWeb/SVG/SVGGradientElement.h>
 #include <LibWeb/SVG/SVGStringList.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/WebIDL/DOMException.h>

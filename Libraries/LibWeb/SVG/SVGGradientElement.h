@@ -6,75 +6,24 @@
 
 #pragma once
 
-#include <AK/IterationDecision.h>
-#include <LibGC/RootHashTable.h>
-#include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGStopElement.h>
 
 namespace Web::SVG {
 
-class SVGGradientElement
-    : public SVGElement {
+// https://svgwg.org/svg2-draft/pservers.html#InterfaceSVGGradientElement
+// NB: The members of the interface are implemented in Bindings/Rust/src/svg/svg_gradient_element.rs, and the paint
+//     server that a gradient describes in Rust/src/svg/paint_servers.rs.
+class SVGGradientElement : public SVGElement {
     WEB_WRAPPABLE(SVGGradientElement, SVGElement);
 
 public:
     virtual ~SVGGradientElement() override = default;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-
-    virtual void push_paint_server_description(void* sink) const = 0;
-
-    GradientUnits gradient_units() const;
-
-    SpreadMethod spread_method() const;
-
-    Gfx::InterpolationColorSpace color_space() const;
-
-    Optional<Gfx::AffineTransform> gradient_transform() const;
-
 protected:
-    explicit SVGGradientElement(DOM::RustMadePrefix);
-
-    Layout::RustFFI::FfiSvgGradientDescription base_paint_server_description(Layout::RustFFI::FfiSvgGradientKind) const;
-
-    GC::Ptr<SVGGradientElement const> linked_gradient(GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const;
-
-    template<VoidFunction<SVGStopElement> Callback>
-    void for_each_color_stop(Callback const& callback) const
+    explicit SVGGradientElement(DOM::RustMadePrefix prefix)
+        : SVGElement(prefix)
     {
-        GC::RootHashTable<SVGGradientElement const*> seen_gradients;
-        return for_each_color_stop_impl(callback, seen_gradients);
     }
-
-    void push_color_stops(void* sink) const;
-
-private:
-    template<VoidFunction<SVGStopElement> Callback>
-    void for_each_color_stop_impl(Callback const& callback, GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const
-    {
-        bool color_stops_found = false;
-        for_each_child_of_type<SVG::SVGStopElement>([&](auto& stop) {
-            color_stops_found = true;
-            callback(stop);
-            return IterationDecision::Continue;
-        });
-        if (!color_stops_found) {
-            if (auto gradient = linked_gradient(seen_gradients))
-                gradient->for_each_color_stop_impl(callback, seen_gradients);
-        }
-    }
-
-    GradientUnits gradient_units_impl(GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const;
-    SpreadMethod spread_method_impl(GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const;
-    Optional<Gfx::AffineTransform> gradient_transform_impl(GC::RootHashTable<SVGGradientElement const*>& seen_gradients) const;
-
-    // https://svgwg.org/svg2-draft/pservers.html#LinearGradientAttributes
-    Optional<GradientUnits> m_gradient_units = {};
-
-    Optional<SpreadMethod> m_spread_method = {};
-    Optional<Gfx::AffineTransform> m_gradient_transform = {};
 };
 
 }

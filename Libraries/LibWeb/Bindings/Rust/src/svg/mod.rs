@@ -51,6 +51,7 @@ pub(crate) mod svg_preserve_aspect_ratio;
 pub(crate) mod svg_radial_gradient_element;
 pub(crate) mod svg_rect_element;
 pub(crate) mod svg_script_element;
+pub(crate) mod svg_stop_element;
 pub(crate) mod svg_string_list;
 pub(crate) mod svg_style_element;
 pub(crate) mod svg_text_content_element;

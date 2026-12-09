@@ -135,8 +135,8 @@
                     "SVG::SVGFETurbulenceElement": "shell",
                     "SVG::SVGFilterElement": "shell",
                     "SVG::SVGGradientElement": {
-                        "SVG::SVGLinearGradientElement": {},
-                        "SVG::SVGRadialGradientElement": {}
+                        "SVG::SVGLinearGradientElement": "shell",
+                        "SVG::SVGRadialGradientElement": "shell"
                     },
                     "SVG::SVGGraphicsElement": {
                         "SVG::SVGAElement": {},
@@ -173,7 +173,7 @@
                     "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": {},
                     "SVG::SVGScriptElement": {},
-                    "SVG::SVGStopElement": {},
+                    "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": {},
                     "SVG::SVGTitleElement": {}
                 }

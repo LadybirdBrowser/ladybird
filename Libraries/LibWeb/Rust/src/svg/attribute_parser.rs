@@ -481,6 +481,16 @@ pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Optio
     parse_preserve_aspect_ratio(units_input(input))
 }
 
+/// Whether a units value like ‘gradientUnits’ is objectBoundingBox (0) or userSpaceOnUse (1), as SVG parses it.
+pub fn parse_svg_units(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
+    parse_units(units_input(input))
+}
+
+/// Whether a ‘spreadMethod’ value is pad (0), repeat (1) or reflect (2), as SVG parses it.
+pub fn parse_svg_spread_method(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
+    parse_spread_method(units_input(input))
+}
+
 /// The value of a <number>, as SVG parses it.
 pub fn parse_svg_number(input: ak::Utf16StringUnits<'_>) -> Option<f32> {
     parse_number(units_input(input))
@@ -534,15 +544,6 @@ pub extern "C" fn rust_parse_svg_preserve_aspect_ratio(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_parse_svg_units(input: FfiUtf16View<'_>, value: &mut u8) -> bool {
     let Some(parsed_value) = with_input(input, parse_units).flatten() else {
-        return false;
-    };
-    *value = parsed_value;
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_spread_method(input: FfiUtf16View<'_>, value: &mut u8) -> bool {
-    let Some(parsed_value) = with_input(input, parse_spread_method).flatten() else {
         return false;
     };
     *value = parsed_value;

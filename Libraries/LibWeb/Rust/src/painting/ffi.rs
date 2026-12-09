@@ -464,34 +464,6 @@ pub enum FfiRecordingLanding {
     NeedsVectorImages,
 }
 
-/// Adds a color stop to `sink`, the paint server handed to the callback.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_arena_paint_push_color_stop(
-    sink: &mut crate::painting::svg_paint_resources::PublishedSvgPaintServer,
-    color: libgfx_rust::Color,
-    position: f32,
-) {
-    if let crate::painting::svg_paint_resources::PublishedSvgPaintServer::Gradient(gradient) = sink {
-        gradient
-            .stops
-            .push(crate::painting::svg_paint_resources::PublishedSvgGradientStop { color, position });
-    }
-}
-
-/// Makes `sink`, the paint server handed to the callback, the gradient `description` describes.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_arena_svg_paint_resources_push_gradient(
-    sink: &mut crate::painting::svg_paint_resources::PublishedSvgPaintServer,
-    description: &crate::painting::host::FfiSvgGradientDescription,
-) {
-    *sink = crate::painting::svg_paint_resources::PublishedSvgPaintServer::Gradient(
-        crate::painting::svg_paint_resources::PublishedSvgGradient {
-            description: *description,
-            stops: Vec::new(),
-        },
-    );
-}
-
 /// # Safety
 ///
 /// `css_transform_entries` must point at `css_transform_count` readable `ComputedResolvedTransform` values of a live
