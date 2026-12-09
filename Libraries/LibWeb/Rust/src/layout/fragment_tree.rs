@@ -1299,6 +1299,46 @@ fn sort_in_tree_order(entries: &mut [abspos_inputs::PendingAbsposChild], pass: &
     });
 }
 
+/// https://drafts.csswg.org/css-anchor-position-1/#acceptable-anchor-element
+/// Sorts `entries` so that the boxes of a containing block come after those of the containing blocks inside it, and in
+/// tree order otherwise.
+/// NB: An anchor must be laid out before the box that refers to it, and an absolutely positioned anchor may be in a
+///     containing block inside the box's own: a relatively positioned inline box, whose boxes are laid out with those
+///     of the block around it. Boxes in containing blocks neither of which is inside the other cannot refer to each
+///     other.
+fn sort_nested_containing_blocks_first(entries: &mut [abspos_inputs::PendingAbsposChild], pass: &LayoutPass<'_>) {
+    use std::cmp::Ordering;
+    let in_tree_order = |left: Node, right: Node| {
+        if left == right {
+            Ordering::Equal
+        } else if pass.is_before(left, right) {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    };
+    let containing_block = |entry: &abspos_inputs::PendingAbsposChild| {
+        let inline_containing_block = entry.inline_containing_block();
+        if inline_containing_block.is_invalid() {
+            entry.containing_block()
+        } else {
+            inline_containing_block
+        }
+    };
+    entries.sort_by(|left, right| {
+        let (left_block, right_block) = (containing_block(left), containing_block(right));
+        if left_block != right_block {
+            if pass.is_ancestor(left_block, right_block, Node::INVALID) {
+                return Ordering::Greater;
+            }
+            if pass.is_ancestor(right_block, left_block, Node::INVALID) {
+                return Ordering::Less;
+            }
+        }
+        in_tree_order(left.child_box, right.child_box)
+    });
+}
+
 /// The sizes and box sides of a box, in the frame `frame`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CellsInFrame {
@@ -2427,7 +2467,7 @@ impl RunFragmentBuilder {
             }
             taken
         });
-        sort_in_tree_order(&mut taken, pass);
+        sort_nested_containing_blocks_first(&mut taken, pass);
         taken
     }
 
