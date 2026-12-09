@@ -16,9 +16,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Value, Vm, utf16_formatted,
-};
+use libjs_rust::api::{Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Vm, utf16_formatted};
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, RustUrl};
 
@@ -26,11 +24,8 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks, wrap};
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, deferred_invoke, promise_from_abi, promise_realm, reject_promise_with_exception,
-    resolve_promise,
-};
+use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks};
+use crate::bindings::promise::{WebIdlPromise, deferred_invoke, promise_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
@@ -132,13 +127,13 @@ pub(crate) fn request_media_key_system_access(
     supported_configurations: Vec<MediaKeySystemConfiguration>,
 ) -> WebIdlResult<()> {
     let vm = cx.vm();
+    let promise = StoredPromise::from(promise);
 
     // 1. If this's relevant global object's associated Document is not allowed to use the encrypted-media feature, then throw a "SecurityError" DOMException and abort these steps.
     let associated_document = window_of(this).associated_document();
     if !associated_document.is_allowed_to_use_feature(PolicyControlledFeature::EncryptedMedia) {
-        reject_promise_with_exception(
+        promise.reject_with_exception(
             vm,
-            promise,
             Exception::Dom(
                 "SecurityError",
                 Utf16String::from_ascii(b"This document is not allowed to use the encrypted-media feature"),
@@ -149,9 +144,8 @@ pub(crate) fn request_media_key_system_access(
 
     // 2. If keySystem is the empty string, return a promise rejected with a newly created TypeError.
     if key_system.is_empty() {
-        reject_promise_with_exception(
+        promise.reject_with_exception(
             vm,
-            promise,
             Exception::TypeError(Utf16String::from_ascii(b"keySystem must not be empty")),
         );
         return Ok(());
@@ -159,9 +153,8 @@ pub(crate) fn request_media_key_system_access(
 
     // 3. If supportedConfigurations is empty, return a promise rejected with a newly created TypeError.
     if supported_configurations.is_empty() {
-        reject_promise_with_exception(
+        promise.reject_with_exception(
             vm,
-            promise,
             Exception::TypeError(Utf16String::from_ascii(b"supportedConfigurations must not be empty")),
         );
         return Ok(());
@@ -176,8 +169,8 @@ pub(crate) fn request_media_key_system_access(
 
     // 7. Run the following steps in parallel:
     let captures = RequestMediaKeySystemAccessCaptures {
-        realm: promise_realm(promise),
-        promise: promise.into(),
+        realm: promise.realm(),
+        promise,
         key_system,
         supported_configurations,
         origin,
@@ -190,13 +183,11 @@ pub(crate) fn request_media_key_system_access(
             supported_configurations,
             origin,
         } = captures;
-        let promise = promise.raw();
         with_temporary_execution_context_and_callbacks(realm, || {
             // 1. If keySystem is not one of the Key Systems supported by the user agent, reject promise with a NotSupportedError. String comparison is case-sensitive.
             if !is_supported_key_system(&key_system) {
-                reject_promise_with_exception(
+                promise.reject_with_exception(
                     vm,
-                    promise,
                     Exception::Dom("NotSupportedError", Utf16String::from_ascii(b"Unsupported key system")),
                 );
                 return;
@@ -229,16 +220,14 @@ pub(crate) fn request_media_key_system_access(
                     );
 
                     // 2. Resolve promise with access and abort the parallel steps of this algorithm.
-                    let wrapper = wrap(&CallContext::new(vm, realm), access);
-                    resolve_promise(vm, promise, Value::from_object(wrapper));
+                    promise.resolve(vm, access);
                     return;
                 }
             }
 
             // 4. Reject promise with a NotSupportedError.
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 vm,
-                promise,
                 Exception::Dom(
                     "NotSupportedError",
                     Utf16String::from_ascii(b"No supported configurations found for the requested key system"),
@@ -413,9 +402,9 @@ pub(crate) fn get_battery<'w>(
     // 1. If this.[[BatteryPromise]] is null, then set it to a new promise in this's relevant realm.
     // NB: Steps 2 and 3 only run when the promise is new, as a promise that is rejected stays rejected.
     if battery_promise.is_null() {
-        let promise = create_promise(cx.vm(), window_of(this).realm());
+        let promise = StoredPromise::create(cx.vm(), window_of(this).realm());
         // SAFETY: The Navigator is live, which keeps the promise alive from now on.
-        unsafe { web_html_navigator_set_battery_promise(this.cell_ptr().as_ptr(), promise.as_ptr().cast()) };
+        unsafe { web_html_navigator_set_battery_promise(this.cell_ptr().as_ptr(), promise.as_ptr()) };
 
         // 2. If this's relevant global object's associated Document is not allowed to use the "battery"
         //    policy-controlled feature, then reject this.[[BatteryPromise]] with a "NotAllowedError" DOMException.
@@ -424,14 +413,13 @@ pub(crate) fn get_battery<'w>(
         //           1. If this.[[BatteryManager]] is null, then set it to the result of creating a new BatteryManager
         //              in this's relevant realm.
         //           2. Resolve this.[[BatteryPromise]] with this.[[BatteryManager]].
-        reject_promise_with_exception(
+        promise.reject_with_exception(
             cx.vm(),
-            promise,
             dom_exception("NotAllowedError", "Battery Status API is not yet implemented"),
         );
 
         // 4. Return this.[[BatteryPromise]].
-        return Ok(StoredPromise::from(promise).load(cx));
+        return Ok(promise.load(cx));
     }
 
     // 4. Return this.[[BatteryPromise]].

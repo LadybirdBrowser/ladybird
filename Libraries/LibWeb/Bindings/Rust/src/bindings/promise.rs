@@ -24,7 +24,7 @@ use crate::bindings::environment_settings_object::{relevant_settings_object, set
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
-use crate::bindings::world::StoredValue;
+use crate::bindings::world::{StoredValue, value_for_world_of_realm};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
@@ -626,7 +626,9 @@ fn wait_for_all_with_steps(
         state.rejected.set(true);
 
         // 3. Perform failureSteps given arg.
-        state.failure_steps(vm, vm.argument(0));
+        // NB: A promise waited for can be of another world than the realm, whose script gets the reason as its own
+        //     world sees it.
+        state.failure_steps(vm, value_for_world_of_realm(vm, state.realm, vm.argument(0)));
         Ok(Value::UNDEFINED)
     };
 
@@ -654,9 +656,11 @@ fn wait_for_all_with_steps(
             let (state, promise_index) = *captures;
 
             // 1. Set result[promiseIndex] to arg.
+            // NB: As the reason of failureSteps, the value is as script of the world of the realm sees it.
             if let WaitForAllSteps::SettlePromise { result, .. } = &state.steps {
+                let value = value_for_world_of_realm(vm, state.realm, vm.argument(0));
                 result
-                    .create_data_property(vm, &PropertyKey::from(promise_index), vm.argument(0), None, None)
+                    .create_data_property(vm, &PropertyKey::from(promise_index), value, None, None)
                     .must();
             }
 

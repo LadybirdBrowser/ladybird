@@ -62,12 +62,12 @@ impl NavigationTransition {
         })
     }
 
-    pub(crate) fn committed_promise(&self) -> WebIdlPromise {
-        self.committed_promise.raw()
+    pub(crate) fn committed_promise(&self) -> StoredPromise {
+        self.committed_promise
     }
 
-    pub(crate) fn finished_promise(&self) -> WebIdlPromise {
-        self.finished_promise.raw()
+    pub(crate) fn finished_promise(&self) -> StoredPromise {
+        self.finished_promise
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-navigationtype

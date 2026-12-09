@@ -1,1 +1,1 @@
-rejected: SyntaxError, a DOMException of this world: false, of the world of main
+rejected: SyntaxError, a DOMException of this world: true, of the world of extension

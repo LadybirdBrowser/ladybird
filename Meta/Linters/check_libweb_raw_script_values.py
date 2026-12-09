@@ -85,6 +85,13 @@ TYPE_ALIAS_TYPE = re.compile(r"\s*=\s*([^;]*);")
 # A stored value that a struct keeps on its own in a GcRefCell, which a Cell keeps without a borrow to hold.
 STORED_VALUE_IN_GC_REF_CELL = re.compile(r"\bGcRefCell<\s*(?:Option<\s*)?Stored(?:Value|Promise)\s*>?\s*>")
 
+# The functions that hand script a raw value without converting it for the world of the script: a file that is not on
+# the list settles a promise through StoredPromise, which converts the value in the world of the promise.
+RAW_SCRIPT_VALUE_DELIVERY = re.compile(
+    r"(?<!\.)\b(?:resolve_promise|reject_promise|create_resolved_promise|create_rejected_promise|react_to_promise"
+    r"|upon_fulfillment|upon_rejection)\b(?!\s*!)"
+)
+
 ITEM_START = re.compile(r"\b(struct|enum)\s+\w+")
 
 WHERE_KEYWORD = re.compile(r"where\b")
@@ -489,12 +496,18 @@ def main():
                 "copies it out, so that no borrow is held when it loads."
             )
         if path in listed:
-            if not RAW_SCRIPT_VALUE_TYPE.search(text):
+            if not RAW_SCRIPT_VALUE_TYPE.search(text) and not RAW_SCRIPT_VALUE_DELIVERY.search(text):
                 failures.append(
                     f"{path}: the file names no raw script value type any more. Remove it from "
                     f"{LIST_PATH.relative_to(REPO_ROOT)}, so that the bindings of its interfaces brand their values."
                 )
             continue
+        for match in RAW_SCRIPT_VALUE_DELIVERY.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            failures.append(
+                f"{path}:{line}: `{match.group(0)}` hands script a raw value without converting it for the world of "
+                "the script. Settle and react to the promise through StoredPromise, from crate::bindings::world."
+            )
         for line, field in raw_script_value_fields(source):
             failures.append(
                 f"{path}:{line}: a struct or an enum keeps the raw script value type `{field}`, which "
