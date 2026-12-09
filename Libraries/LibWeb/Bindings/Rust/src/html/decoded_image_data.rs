@@ -646,19 +646,11 @@ impl DecodedImageData {
     }
 }
 
-/// The image data that C++ passes.
-///
-/// # Safety
-///
-/// `cell` must be a live cell of decoded image data.
-unsafe fn data<'a>(cell: NonNull<c_void>) -> (&'a Vm, DataRef) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        (
-            crate::bindings::cpp_cell::vm_of_cell(cell.as_ptr()),
-            Gc::from_non_null(cell.cast::<EmbedderCell<DecodedImageData>>()),
-        )
-    }
+/// Image data that C++ lends for the length of a call, and the VM whose heap it lives in.
+fn lent(cell: &EmbedderCell<DecodedImageData>) -> (&Vm, DataRef) {
+    // SAFETY: The reference is to a live cell, which lives in the heap of its VM.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(cell).cast()) };
+    (vm, Gc::from_ref(cell))
 }
 
 fn into_raw(data: DataRef) -> NonNull<c_void> {
@@ -794,13 +786,12 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
     ))
 }
 
-/// # Safety
-///
-/// `cell` must be live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_set_is_cors_cross_origin(cell: NonNull<c_void>, value: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+pub extern "C" fn web_rust_decoded_image_data_set_is_cors_cross_origin(
+    cell: &EmbedderCell<DecodedImageData>,
+    value: bool,
+) {
+    let (_, data) = lent(cell);
     data.facts.is_cors_cross_origin.set(value);
 }
 
@@ -808,66 +799,54 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_set_is_cors_cross_origin(ce
 ///
 /// # Safety
 ///
-/// `cell` must be live image data, and `client` a live client.
+/// `client` must be a live client.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_register_client(cell: NonNull<c_void>, client: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+pub unsafe extern "C" fn web_rust_decoded_image_data_register_client(
+    cell: &EmbedderCell<DecodedImageData>,
+    client: NonNull<c_void>,
+) {
+    let (_, data) = lent(cell);
     data.clients.register(client);
     data.update_has_clients();
     data.on_client_registered();
 }
 
-/// # Safety
-///
-/// `cell` must be live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_unregister_client(cell: NonNull<c_void>, client: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+pub extern "C" fn web_rust_decoded_image_data_unregister_client(
+    cell: &EmbedderCell<DecodedImageData>,
+    client: NonNull<c_void>,
+) {
+    let (_, data) = lent(cell);
     data.clients.unregister(client);
     data.update_has_clients();
 }
 
 /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
-///
-/// # Safety
-///
-/// `cell` must be live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_restart_animation(cell: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+pub extern "C" fn web_rust_decoded_image_data_restart_animation(cell: &EmbedderCell<DecodedImageData>) {
+    let (_, data) = lent(cell);
     if let Content::AnimatedBitmap(animated) = &data.content {
         animated.restart_animation(&data.clients);
     }
 }
 
 /// Tells an animated image how its document changed.
-///
-/// # Safety
-///
-/// `cell` must be live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_document_state_changed(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_document_state_changed(
+    cell: &EmbedderCell<DecodedImageData>,
     change: DocumentStateChange,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     data.document_state_changed(change);
 }
 
 /// The Gfx::DecodedImageFrame of the image's default image, which the image keeps alive, or null for an image that has
 /// to be rendered, see DecodedImageData::default_frame().
-///
-/// # Safety
-///
-/// `cell` must be live image data of an animated raster image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_animated_default_frame(cell: NonNull<c_void>) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+pub extern "C" fn web_rust_decoded_image_data_animated_default_frame(
+    cell: &EmbedderCell<DecodedImageData>,
+) -> *const c_void {
+    let (_, data) = lent(cell);
     match &data.content {
         // FIXME: This should account for if the file specifies a default frame other than the first frame e.g. the
         //        "static image" in APNG or the "primary image item" in AVIF.
@@ -877,17 +856,12 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_animated_default_frame(cell
 }
 
 /// Writes what tests read of the image to `facts`, and answers whether it is an animated raster image.
-///
-/// # Safety
-///
-/// `cell` must be live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
+    cell: &EmbedderCell<DecodedImageData>,
     facts: &mut AnimatedImageFactsForTesting,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     let Content::AnimatedBitmap(animated) = &data.content else {
         return false;
     };
@@ -903,47 +877,33 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
 }
 
 /// Writes the natural size of an SVG image to `natural_size`.
-///
-/// # Safety
-///
-/// `cell` must be live image data of an SVG image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_vector_natural_size(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_vector_natural_size(
+    cell: &EmbedderCell<DecodedImageData>,
     natural_size: &mut VectorNaturalSize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     *natural_size = data.vector().natural_size();
 }
 
 /// The Gfx::DecodedImageFrame of an SVG image rendered at the size, which the image keeps alive until it is next asked
 /// for a frame, or null.
-///
-/// # Safety
-///
-/// `cell` must be live image data of an SVG image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_vector_frame(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_vector_frame(
+    cell: &EmbedderCell<DecodedImageData>,
     width: i32,
     height: i32,
 ) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     data.vector().current_frame((width, height))
 }
 
 /// Writes how to paint an SVG image into a destination rectangle of the size, which the visual context chain shows at the
 /// accumulated scale, to `paint`, and answers whether there is anything to paint.
-///
-/// # Safety
-///
-/// `cell` must be live image data of an SVG image.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_vector_image_paint(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_vector_image_paint(
+    cell: &EmbedderCell<DecodedImageData>,
     dest_width: f32,
     dest_height: f32,
     accumulated_scale_x: f32,
@@ -951,8 +911,7 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_vector_image_paint(
     color_scheme: u8,
     paint: &mut VectorImagePaint,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     let Some(image_paint) = data.vector().image_paint(
         (dest_width, dest_height),
         (accumulated_scale_x, accumulated_scale_y),
@@ -967,21 +926,16 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_vector_image_paint(
 /// Has the document of an SVG image keep a rendering of it for the key, and answers the document's host, which keeps it,
 /// or null where the image has nothing to show. Where `classifies_for_force_dark` is set, also has the host know how
 /// force dark treats the rendering.
-///
-/// # Safety
-///
-/// `cell` must be live image data of an SVG image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_render_at_scale(
-    cell: NonNull<c_void>,
+pub extern "C" fn web_rust_decoded_image_data_render_at_scale(
+    cell: &EmbedderCell<DecodedImageData>,
     css_width: i32,
     css_height: i32,
     raster_scale: f32,
     color_scheme: u8,
     classifies_for_force_dark: bool,
 ) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, data) = unsafe { data(cell) };
+    let (_, data) = lent(cell);
     let vector = data.vector();
     let key = VectorImageKey::of(css_width, css_height, raster_scale, color_scheme);
     let host = vector.render_at_scale(key);
@@ -992,13 +946,8 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_render_at_scale(
 }
 
 /// Tells an SVG image that its document asked for a frame, so that what it rendered is out of date.
-///
-/// # Safety
-///
-/// `cell` must be live image data of an SVG image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_did_request_frame(cell: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, data) = unsafe { data(cell) };
+pub extern "C" fn web_rust_decoded_image_data_did_request_frame(cell: &EmbedderCell<DecodedImageData>) {
+    let (vm, data) = lent(cell);
     DecodedImageData::did_request_frame(data, vm);
 }

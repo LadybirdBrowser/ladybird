@@ -99,7 +99,7 @@ impl Drop for LoadEventDelayer {
 }
 
 #[repr(C)]
-struct SharedResourceRequest {
+pub(crate) struct SharedResourceRequest {
     // NB: The first field, at SHARED_RESOURCE_REQUEST_FACTS_OFFSET, so that C++ reads it.
     facts: SharedResourceRequestFacts,
     fetch_controller: GcRefCell<Option<CppCell>>,
@@ -287,29 +287,16 @@ impl SharedResourceRequest {
     }
 }
 
-/// The request that C++ passes.
-///
-/// # Safety
-///
-/// `request` must be a live request.
-unsafe fn request<'a>(request: NonNull<c_void>) -> (&'a Vm, RequestRef) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        (
-            crate::bindings::cpp_cell::vm_of_cell(request.as_ptr()),
-            Gc::from_non_null(request.cast::<EmbedderCell<SharedResourceRequest>>()),
-        )
-    }
+/// A request that C++ lends for the length of a call, and the VM whose heap it lives in.
+fn lent(request: &EmbedderCell<SharedResourceRequest>) -> (&Vm, RequestRef) {
+    // SAFETY: The reference is to a live cell, which lives in the heap of its VM.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(request).cast()) };
+    (vm, Gc::from_ref(request))
 }
 
-/// Steps that C++ passes, a GC::Function<void()> or null.
-///
-/// # Safety
-///
-/// `steps` must be null or a live GC::Function<void()>.
-unsafe fn steps(steps: *mut c_void) -> Option<CppSteps> {
-    // SAFETY: Guaranteed by the caller.
-    (!steps.is_null()).then(|| CppSteps::from_lent(unsafe { &*steps.cast::<LentCppCell<cpp_class::Steps>>() }))
+/// Steps that C++ lends, a GC::Function<void()>, or none.
+fn steps(steps: Option<&LentCppCell<cpp_class::Steps>>) -> Option<CppSteps> {
+    steps.map(CppSteps::from_lent)
 }
 
 /// A new request of `document` for `resource`, an HTML::SharedResourceRequest::Resource that it takes over, which is
@@ -317,20 +304,18 @@ unsafe fn steps(steps: *mut c_void) -> Option<CppSteps> {
 ///
 /// # Safety
 ///
-/// `document` must be a live document, and `resource` a resource that nothing else owns.
+/// `resource` must be a resource that nothing else owns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_shared_resource_request_create(
-    document: NonNull<c_void>,
+    document: &LentCppCell<cpp_class::Document>,
     resource: NonNull<c_void>,
     can_be_shared: bool,
 ) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(document.as_ptr()) };
+    let vm = document.vm();
     let request = SHARED_RESOURCE_REQUEST_CLASS.allocate(vm, |_| SharedResourceRequest {
         facts: SharedResourceRequestFacts {
             image_data: ForeignCellSlot::empty(),
-            // SAFETY: Guaranteed by the caller.
-            document: unsafe { CppCell::from_raw(document.as_ptr()) },
+            document: CppCell::from_lent(document),
             resource,
             cache_touch_serial: Cell::new(next_memory_cache_touch_serial()),
             state: Cell::new(if can_be_shared { State::New } else { State::Fetching }),
@@ -352,92 +337,71 @@ pub unsafe extern "C" fn web_rust_shared_resource_request_create(
 
 /// Counts a use of the request, which the document then prunes later than the requests it used before.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_touch(request: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_touch(request: &EmbedderCell<SharedResourceRequest>) {
+    let (_, request) = lent(request);
     request.facts.cache_touch_serial.set(next_memory_cache_touch_serial());
 }
 
 /// Adds the callbacks of a user that waits for the fetch, each a GC::Function<void()> or null, and answers the id that
 /// removes them, or 0 where the fetch ended already, in which case the callback for how it ended has run.
 ///
-/// # Safety
-///
-/// `request` must be a live request, and the callbacks null or live GC::Function<void()>s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_add_callbacks(
-    request: NonNull<c_void>,
-    on_finish: *mut c_void,
-    on_fail: *mut c_void,
-    on_stop: *mut c_void,
+pub extern "C" fn web_rust_shared_resource_request_add_callbacks(
+    request: &EmbedderCell<SharedResourceRequest>,
+    on_finish: Option<&LentCppCell<cpp_class::Steps>>,
+    on_fail: Option<&LentCppCell<cpp_class::Steps>>,
+    on_stop: Option<&LentCppCell<cpp_class::Steps>>,
     delays_load_event: bool,
 ) -> u64 {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
-    // SAFETY: Guaranteed by the caller.
-    let (on_finish, on_fail, on_stop) = unsafe { (steps(on_finish), steps(on_fail), steps(on_stop)) };
+    let (vm, request) = lent(request);
+    let (on_finish, on_fail, on_stop) = (steps(on_finish), steps(on_fail), steps(on_stop));
     request.add_callbacks(vm, on_finish, on_fail, on_stop, delays_load_event)
 }
 
 /// Removes the callbacks with the id, after which the fetch no longer delays the load event for them.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_remove_callbacks(request: NonNull<c_void>, id: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_remove_callbacks(
+    request: &EmbedderCell<SharedResourceRequest>,
+    id: u64,
+) {
+    let (vm, request) = lent(request);
     request.remove_callbacks(vm, id);
 }
 
 /// Records a user that waits for the fetch without callbacks, so that the fetch delays the load event for it.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_wait_without_callbacks(request: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_wait_without_callbacks(
+    request: &EmbedderCell<SharedResourceRequest>,
+) {
+    let (_, request) = lent(request);
     request.wait_without_callbacks();
 }
 
 /// Notes that C++ starts to fetch the resource of the new request.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_will_fetch(request: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_will_fetch(request: &EmbedderCell<SharedResourceRequest>) {
+    let (_, request) = lent(request);
     assert!(request.state() == State::New, "only a new request is fetched");
     request.will_fetch();
 }
 
 /// Keeps the Fetch::Infrastructure::FetchController of the fetch alive until the fetch ends.
 ///
-/// # Safety
-///
-/// `request` must be a live request, and `controller` a live fetch controller.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_set_fetch_controller(
-    request: NonNull<c_void>,
-    controller: NonNull<c_void>,
+pub extern "C" fn web_rust_shared_resource_request_set_fetch_controller(
+    request: &EmbedderCell<SharedResourceRequest>,
+    controller: &LentCppCell<cpp_class::FetchController>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
+    let (vm, request) = lent(request);
     // NB: A fetch that ended before fetch() returned keeps no controller.
     if request.state() != State::Fetching {
         return;
     }
-    // SAFETY: Guaranteed by the caller.
-    *request.fetch_controller.borrow_mut(vm) = Some(unsafe { CppCell::from_raw(controller.as_ptr()) });
+    *request.fetch_controller.borrow_mut(vm) = Some(CppCell::from_lent(controller));
 }
 
 /// Ends the fetch with `image_data`, the HTML::DecodedImageData of the resource, and calls the callbacks for a finished
@@ -445,14 +409,13 @@ pub unsafe extern "C" fn web_rust_shared_resource_request_set_fetch_controller(
 ///
 /// # Safety
 ///
-/// `request` must be a live request, and `image_data` a live image data.
+/// `image_data` must be a live image data.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_shared_resource_request_did_load(
-    request: NonNull<c_void>,
+    request: &EmbedderCell<SharedResourceRequest>,
     image_data: NonNull<c_void>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
+    let (vm, request) = lent(request);
     // SAFETY: Guaranteed by the caller.
     unsafe { request.facts.image_data.set(Some(image_data)) };
     SharedResourceRequest::end_fetch(request, vm, State::Finished, |callbacks| callbacks.on_finish.as_ref());
@@ -462,13 +425,9 @@ pub unsafe extern "C" fn web_rust_shared_resource_request_did_load(
 
 /// Ends the fetch as failed, and calls the callbacks for a failed fetch.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_did_fail(request: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_did_fail(request: &EmbedderCell<SharedResourceRequest>) {
+    let (vm, request) = lent(request);
     SharedResourceRequest::end_fetch(request, vm, State::Failed, |callbacks| callbacks.on_fail.as_ref());
 }
 
@@ -478,13 +437,9 @@ pub unsafe extern "C" fn web_rust_shared_resource_request_did_fail(request: NonN
 /// NB: A stopped fetch never responds, so nothing waits on it anymore, and a later request for the URL fetches it
 ///     again.
 ///
-/// # Safety
-///
-/// `request` must be a live request.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_did_stop(request: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, request) = unsafe { self::request(request) };
+pub extern "C" fn web_rust_shared_resource_request_did_stop(request: &EmbedderCell<SharedResourceRequest>) {
+    let (vm, request) = lent(request);
     if request.state() != State::Fetching {
         return;
     }
