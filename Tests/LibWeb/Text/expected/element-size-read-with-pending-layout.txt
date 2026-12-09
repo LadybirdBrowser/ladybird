@@ -40,3 +40,19 @@ pending inline style of the parent: offset=62x30 fresh=62x30 laid out=true PASS
 pending color change: offset=200x30 fresh=200x30 laid out=false PASS
 pending color change with a transition declared: offset=200x30 fresh=200x30 laid out=false PASS
 transition after the read: 1 running
+child added to a later box: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS
+child removed from a later box: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS
+child added to an earlier box: size=200x30 laid out=false, rect=0,20 200x30 laid out=true PASS
+child added to the shadow tree of the target: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS
+children added to 8 later boxes: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS
+children added to 600 later boxes: size=200x30 laid out=true, rect=0,0 200x30 laid out=true PASS
+child added to a later box, with a quote in the document: size=200x30 laid out=true, rect=0,0 200x30 laid out=true PASS
+child added to a later box, after the quote left: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS
+child added to a later box that styles its first letter: size=200x30 laid out=true, rect=0,0 200x30 laid out=true PASS
+row added to another row group of the table of the target: size=50x30 laid out=true, rect=3,3 50x30 laid out=true PASS
+child added to a later box, with the target in a list whose item numbers are stale: size=760x16 laid out=true, rect=40,32 760x16 laid out=true PASS
+child added to a later box, with a list whose item numbers are stale before the target: size=200x30 laid out=true, rect=0,64 200x30 laid out=true PASS
+style change of a later box, with the target in a list whose item numbers are stale: size=760x16 laid out=false, rect=40,32 760x16 laid out=false PASS
+child added to a later box, with a modal dialog open: size=200x30 laid out=true, rect=0,0 200x30 laid out=true PASS
+child added to a later box, with a viewport that snaps: size=200x30 laid out=true, rect=0,-55 200x30 laid out=true PASS
+child added to a later box, after the viewport stopped snapping: size=200x30 laid out=false, rect=0,0 200x30 laid out=false PASS

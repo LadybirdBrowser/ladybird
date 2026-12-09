@@ -1281,6 +1281,8 @@ pub(crate) struct LayoutNodeArena {
     /// One bit for each row, by slot index: whether such a change is a change of the row itself or of its child
     /// list.
     pub(crate) rows_with_changes_of_their_own: Vec<u64>,
+    /// What the marks tell of the pending layout tree build, kept between the reads that leave the build pending.
+    pub(crate) pending_build_child_lists: super::tree_builder::PendingBuildChildLists,
     /// Whether a layout tree build changed the tree since a layout round last left layout up to date.
     pub(crate) tree_was_built_ahead_of_layout: bool,
     /// The size of the viewport the last layout round that left layout up to date laid the document out in, in raw CSS
@@ -1497,6 +1499,7 @@ impl LayoutNodeArena {
             rows_marked_for_layout_themselves: Vec::new(),
             rows_with_rows_marked_for_layout_inside: Vec::new(),
             rows_with_changes_of_their_own: Vec::new(),
+            pending_build_child_lists: Default::default(),
             tree_was_built_ahead_of_layout: false,
             settled_viewport_size: None,
             pre_order_labels: ForkVec::default(),

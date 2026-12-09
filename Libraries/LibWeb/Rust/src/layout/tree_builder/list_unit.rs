@@ -44,15 +44,10 @@ pub(super) fn update_child_list(
         if !is_element {
             return;
         }
-        let mut ancestor = Some(element);
-        while let Some(current) = ancestor {
-            if engine.has_published_first_letter_style(current)
-                && !state.first_letter_owners_to_split_again.contains(&current)
-            {
-                first_letter_owners.push(current);
-            }
-            ancestor = engine.parent_element_or_host(current);
-        }
+        first_letter_owners.extend(
+            first_letter_owners_at_or_above(engine, element)
+                .filter(|owner| !state.first_letter_owners_to_split_again.contains(owner)),
+        );
     });
     // NB: The list is planned from the box's style, which a style change of the element left to the build.
     if is_element {
@@ -154,6 +149,16 @@ pub(super) fn update_child_list(
             state.first_letter_owners_to_split_again.push(owner);
         }
     }
+}
+
+/// The elements at or above `element` that style a first letter, innermost first. The first letter of each may move
+/// with the child list of the box of `element`.
+pub(super) fn first_letter_owners_at_or_above(
+    engine: &RetainedState,
+    element: StyleNodeID,
+) -> impl Iterator<Item = StyleNodeID> + '_ {
+    std::iter::successors(Some(element), |&current| engine.parent_element_or_host(current))
+        .filter(|&current| engine.has_published_first_letter_style(current))
 }
 
 /// Whether `LIBWEB_VERIFY_KEPT_LAYOUT_BOXES=1` asks the walk to check every box it keeps against a fresh build, read once.
@@ -1346,12 +1351,11 @@ fn finish_planned_list(
     if moves_quote_depth {
         state.asks_for_every_box_again = true;
     }
-    let table_roots: Vec<LayoutNode> = (is_tabular_container(host, root)
-        || display_for_table_fixup(host, root).is_table_column_group())
-    .then(|| nearest_table_root(host, root))
-    .flatten()
-    .into_iter()
-    .collect();
+    let table_roots: Vec<LayoutNode> = child_list_change_fixes_table_up_again(display_for_table_fixup(host, root))
+        .then(|| nearest_table_root(host, root))
+        .flatten()
+        .into_iter()
+        .collect();
     super::planned_build::finish_table_fixup(host, plan, table_roots);
     state.reports.extend(plan.reports_in_walk_order());
     state.reached_unstyled_element |= plan.reached_unstyled_element;

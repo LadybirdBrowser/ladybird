@@ -167,14 +167,10 @@ fn committed_layout_answers_read(
     if any_marked_to_build_box_again {
         return false;
     }
-    // NB: A layout tree build may make the box of an element again without a mark on the element before the build: a
-    //     box that leaves or joins a list has the build make the list items after it again, and so does one that moves
-    //     a counter or the quote depth for the boxes that show them. So no read goes by the committed boxes while a
-    //     build is pending.
-    if host.read_marks(super::tree_update_marks::LayoutTreeUpdateMarks::need_build) {
-        return false;
-    }
-    host.ask(read, |state| holds(state.arena_mut()))
+    host.ask(read, |state| {
+        let arena = state.arena_mut();
+        super::tree_builder::pending_build_keeps_boxes_of(arena, inherited_from) && holds(arena)
+    })
 }
 
 /// The document-side steps of a layout update. Each callback receives the registered

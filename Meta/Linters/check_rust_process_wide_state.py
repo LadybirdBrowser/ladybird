@@ -149,6 +149,7 @@ RENDER_STATE_ALLOWED = {
             "css/style_sheet.rs:NEXT_SHEET_IDENTITY",
             "html/option.rs:SELECTEDNESS_UPDATES",
             "layout/fragment_tree.rs:NEXT_UNRESERVED_IDENTITY",
+            "layout/tree_update_marks.rs:LAST_GENERATION",
             "render_state/owner.rs:NEXT",
         ],
     ),

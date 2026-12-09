@@ -11,7 +11,7 @@
     // The style memory each element adds, by owner: the report on a flat page of 1000 elements, less the one on the
     // same page of 500, over the 500 elements between. Per-document costs cancel out.
     function report() {
-        document.body.offsetWidth;
+        internals.updateLayoutForTesting();
         return internals.styleMemoryReport();
     }
 
