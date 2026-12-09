@@ -36,9 +36,9 @@ static StringView candidate_by_trimming_root_trailing_slash(StringView candidate
 
 // Users type addresses without the scheme and often without "www.", so a suggestion is matched in every
 // form the typed text could be a spelling of. Invokes the callback with each form until it returns true.
-static bool matches_any_candidate_form(String const& suggestion_text, auto callback)
+static bool matches_any_form_of(StringView text, auto callback)
 {
-    auto trimmed = candidate_by_trimming_root_trailing_slash(suggestion_text);
+    auto trimmed = candidate_by_trimming_root_trailing_slash(text);
 
     if (callback(trimmed))
         return true;
@@ -59,8 +59,37 @@ static bool matches_any_candidate_form(String const& suggestion_text, auto callb
     return false;
 }
 
-// NB: Prefix matching is ASCII case-insensitive only. Completion candidates are serialized URLs, so
-//     non-ASCII hosts and paths arrive punycoded or percent-encoded and never need Unicode case folding.
+static Optional<String> decoded_form_of_suggestion(String const& suggestion_text)
+{
+    if (!suggestion_text.contains("xn--"sv) && !suggestion_text.contains('%'))
+        return {};
+
+    auto url = URL::Parser::basic_parse(suggestion_text);
+    if (!url.has_value() || url->serialize() != suggestion_text)
+        return {};
+
+    auto decoded_form = url_for_editing(*url);
+    if (decoded_form == suggestion_text)
+        return {};
+    return decoded_form;
+}
+
+static bool is_navigation(AutocompleteSuggestion const& suggestion)
+{
+    return suggestion.source != AutocompleteSuggestionSource::Search
+        && suggestion.source != AutocompleteSuggestionSource::ChooseSearchEngine;
+}
+
+static bool matches_any_candidate_form(String const& suggestion_text, bool is_navigation, auto callback)
+{
+    if (is_navigation) {
+        if (auto decoded_form = decoded_form_of_suggestion(suggestion_text); decoded_form.has_value() && matches_any_form_of(*decoded_form, callback))
+            return true;
+    }
+    return matches_any_form_of(suggestion_text, callback);
+}
+
+// NB: Prefix matching is ASCII case-insensitive only.
 static String inline_completion_for_candidate(String const& query, StringView candidate)
 {
     auto query_view = query.bytes_as_string_view();
@@ -76,10 +105,10 @@ static String inline_completion_for_candidate(String const& query, StringView ca
     return MUST(builder.to_string());
 }
 
-static String inline_completion_for_suggestion(String const& query, String const& suggestion_text)
+static String inline_completion_for_suggestion(String const& query, String const& suggestion_text, bool is_navigation)
 {
     String completion;
-    matches_any_candidate_form(suggestion_text, [&](StringView candidate) {
+    matches_any_candidate_form(suggestion_text, is_navigation, [&](StringView candidate) {
         completion = inline_completion_for_candidate(query, candidate);
         return !completion.is_empty();
     });
@@ -87,10 +116,13 @@ static String inline_completion_for_suggestion(String const& query, String const
 }
 
 // NB: Unlike completion candidates, search suggestion texts are raw phrases, so the exact-match check
-//     folds Unicode case ("Muller" with a u-umlaut must match "muller" with one).
-static bool suggestion_matches_query_exactly(String const& query, String const& suggestion_text)
+//     folds Unicode case ("Muller" with a u-umlaut must match "muller" with one). An address is a different
+//     address under that folding ("strasse" for a sharp s), so only its ASCII case is folded.
+static bool suggestion_matches_query_exactly(String const& query, String const& suggestion_text, bool is_navigation)
 {
-    return matches_any_candidate_form(suggestion_text, [&](StringView candidate) {
+    return matches_any_candidate_form(suggestion_text, is_navigation, [&](StringView candidate) {
+        if (is_navigation)
+            return candidate.equals_ignoring_ascii_case(query);
         return MUST(String::from_utf8(candidate)).equals_ignoring_case(query);
     });
 }
@@ -134,7 +166,7 @@ static Optional<size_t> index_of_exact_search_suggestion(String const& query, Ve
 {
     return suggestions.find_first_index_if([&](auto const& suggestion) {
         return suggestion.source == AutocompleteSuggestionSource::Search
-            && suggestion_matches_query_exactly(query, suggestion.text);
+            && suggestion_matches_query_exactly(query, suggestion.text, false);
     });
 }
 
@@ -265,9 +297,11 @@ void Omnibox::text_edited(String text, bool cursor_at_end)
 
     auto kept_completion = false;
     if (!completion_is_suppressed() && !m_is_suspended && previous_completion_suggestion.has_value()) {
-        if (suggestion_matches_query_exactly(m_query, *previous_completion_suggestion)) {
+        auto completion_index = index_of_suggestion(*previous_completion_suggestion, m_suggestions);
+        auto completes_navigation = !completion_index.has_value() || is_navigation(m_suggestions[*completion_index]);
+        if (suggestion_matches_query_exactly(m_query, *previous_completion_suggestion, completes_navigation)) {
             // The user typed out the whole suggestion; there is nothing left to complete.
-        } else if (auto completion = inline_completion_for_suggestion(m_query, *previous_completion_suggestion); !completion.is_empty()) {
+        } else if (auto completion = inline_completion_for_suggestion(m_query, *previous_completion_suggestion, completes_navigation); !completion.is_empty()) {
             // The user typed further into the completion; keep it.
             apply_completion(previous_completion_suggestion.release_value(), move(completion));
             kept_completion = true;
@@ -459,7 +493,7 @@ void Omnibox::stabilize_automatic_default(Vector<AutocompleteSuggestion>& sugges
             if (completion_candidate.can_be_automatically_selected
                 && completion_candidate.can_be_inline_completed
                 && challenger.can_be_inline_completed
-                && !inline_completion_for_suggestion(m_query, completion_candidate.text).is_empty()) {
+                && !inline_completion_for_suggestion(m_query, completion_candidate.text, is_navigation(completion_candidate)).is_empty()) {
                 auto best_inline_relevance = completion_candidate.relevance;
                 for (auto const& suggestion : suggestions) {
                     if (suggestion.can_be_inline_completed)
@@ -525,13 +559,13 @@ Optional<size_t> Omnibox::update_completion_for_suggestions(Vector<AutocompleteS
     // stabilize_automatic_default() moves a preserved completion to row 0 so the displayed suffix and
     // Enter action can never refer to different candidates.
     if (m_completion_suggestion.has_value() && suggestions.first().text == *m_completion_suggestion) {
-        if (auto completion = inline_completion_for_suggestion(m_query, *m_completion_suggestion); !completion.is_empty()) {
+        if (auto completion = inline_completion_for_suggestion(m_query, *m_completion_suggestion, is_navigation(suggestions.first())); !completion.is_empty()) {
             apply_completion(*m_completion_suggestion, move(completion));
             return 0;
         }
     }
 
-    if (auto completion = inline_completion_for_suggestion(m_query, suggestions.first().text); !completion.is_empty()) {
+    if (auto completion = inline_completion_for_suggestion(m_query, suggestions.first().text, is_navigation(suggestions.first())); !completion.is_empty()) {
         apply_completion(suggestions.first().text, move(completion));
         return 0;
     }
@@ -698,17 +732,22 @@ void Omnibox::display_suggestion(size_t suggestion_index)
     VERIFY(suggestion_index < m_suggestions.size());
 
     auto const& suggestion_text = m_suggestions[suggestion_index].text;
+    auto navigates = is_navigation(m_suggestions[suggestion_index]);
 
-    if (suggestion_matches_query_exactly(m_query, suggestion_text)) {
+    if (suggestion_matches_query_exactly(m_query, suggestion_text, navigates)) {
         restore_query_display();
         return;
     }
 
-    if (auto completion = inline_completion_for_suggestion(m_query, suggestion_text); !completion.is_empty()) {
+    if (auto completion = inline_completion_for_suggestion(m_query, suggestion_text, navigates); !completion.is_empty()) {
         apply_completion(suggestion_text, move(completion));
         return;
     }
 
+    if (auto decoded_form = decoded_form_of_suggestion(suggestion_text); navigates && decoded_form.has_value()) {
+        apply_preview(decoded_form.release_value());
+        return;
+    }
     apply_preview(suggestion_text);
 }
 
