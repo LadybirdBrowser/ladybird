@@ -279,11 +279,9 @@ impl CyclicModule {
         stack.push(self.as_gc());
 
         // 9. For each ModuleRequest Record request of module.[[RequestedModules]], do
-        for request_index in 0..self.requested_modules.len() {
-            let request = self.requested_modules[request_index].clone();
-
+        for request in &self.requested_modules {
             // a. Let requiredModule be GetImportedModule(module, request).
-            let required_module = self.get_imported_module(&request);
+            let required_module = self.get_imported_module(request);
 
             // b. Set index to ? InnerModuleLinking(requiredModule, stack, index).
             index = required_module.inner_module_linking(vm, stack, index)?;
@@ -513,11 +511,9 @@ impl CyclicModule {
         stack.push(self.as_gc());
 
         // 11. For each ModuleRequest Record request of module.[[RequestedModules]], do
-        for request_index in 0..self.requested_modules.len() {
-            let request = self.requested_modules[request_index].clone();
-
+        for request in &self.requested_modules {
             // a. Let requiredModule be GetImportedModule(module, request).
-            let required_module = self.get_imported_module(&request);
+            let required_module = self.get_imported_module(request);
 
             // b. Set index to ? InnerModuleEvaluation(requiredModule, stack, index).
             index = required_module.inner_module_evaluation(vm, stack, index)?;
@@ -979,15 +975,13 @@ pub fn inner_module_loading(vm: &Vm, state: Gc<GraphLoadingState>, module: Gc<Mo
         state.append_to_visited(vm, cyclic_module);
 
         // b. Let requestedModulesCount be the number of elements in module.[[RequestedModules]].
-        let requested_modules_count = cyclic_module.requested_modules().len();
+        let requested_modules = cyclic_module.requested_modules();
 
         // c. Set state.[[PendingModulesCount]] to state.[[PendingModulesCount]] + requestedModulesCount.
-        state.set_pending_module_count(state.pending_module_count() + requested_modules_count);
+        state.set_pending_module_count(state.pending_module_count() + requested_modules.len());
 
         // d. For each ModuleRequest Record request of module.[[RequestedModules]], do
-        for request_index in 0..requested_modules_count {
-            let request = cyclic_module.requested_modules()[request_index].clone();
-
+        for request in requested_modules {
             // i. If AllImportAttributesSupported(request.[[Attributes]]) is false, then
             if !all_import_attributes_supported(vm, &request.attributes) {
                 // 1. Let error be ThrowCompletion(a newly created SyntaxError object).
@@ -998,7 +992,7 @@ pub fn inner_module_loading(vm: &Vm, state: Gc<GraphLoadingState>, module: Gc<Mo
             }
             // ii. Else if module.[[LoadedModules]] contains a LoadedModuleRequest Record record
             //     such that ModuleRequestsEqual(record, request) is true, then
-            else if let Some(record_module) = cyclic_module.find_record_in_loaded_modules(&request) {
+            else if let Some(record_module) = cyclic_module.find_record_in_loaded_modules(request) {
                 // 1. Perform InnerModuleLoading(state, record.[[Module]]).
                 inner_module_loading(vm, state, record_module);
             }
@@ -1008,7 +1002,7 @@ pub fn inner_module_loading(vm: &Vm, state: Gc<GraphLoadingState>, module: Gc<Mo
                 vm.host_load_imported_module()(
                     vm,
                     ImportedModuleReferrer::CyclicModule(cyclic_module),
-                    &request,
+                    request,
                     state.host_defined(),
                     ImportedModulePayload::GraphLoadingState(state),
                 );
