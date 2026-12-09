@@ -363,6 +363,37 @@ impl Filter {
         Self::deserialize(bytes).is_some_and(|filter| filter.has_mirroring_blur())
     }
 
+    /// Whether the graph reads its source graphic only inside the edge that its blurs mirror at, where only the part
+    /// of its output inside that edge shows: every operation in it is such a blur, or paints each pixel from that
+    /// pixel of its inputs alone.
+    fn reads_source_only_inside_edge_its_blurs_mirror_at(&self) -> bool {
+        let operation_does = match self {
+            Self::Blur {
+                mirrors_at_backdrop_edge,
+                ..
+            } => *mirrors_at_backdrop_edge,
+            Self::Compose { .. }
+            | Self::ColorFilter { .. }
+            | Self::ColorMatrix { .. }
+            | Self::ColorTable { .. }
+            | Self::Saturate { .. }
+            | Self::HueRotate { .. }
+            | Self::ColorSpaceConversion { .. } => true,
+            _ => false,
+        };
+        let mut every_input_does = true;
+        self.for_each_input(&mut |input| {
+            every_input_does = every_input_does && input.reads_source_only_inside_edge_its_blurs_mirror_at();
+        });
+        operation_does && every_input_does
+    }
+
+    /// [`Self::reads_source_only_inside_edge_its_blurs_mirror_at`] for a serialized graph. Bytes that do not hold a
+    /// graph are assumed to read past that edge.
+    pub fn serialized_reads_source_only_inside_edge_its_blurs_mirror_at(bytes: &[u8]) -> bool {
+        Self::deserialize(bytes).is_some_and(|filter| filter.reads_source_only_inside_edge_its_blurs_mirror_at())
+    }
+
     /// [`Self::may_affect_output_bounds`] for a serialized graph, answered without building it.
     /// Bytes that do not hold a graph are assumed to affect the bounds.
     pub fn serialized_may_affect_output_bounds(bytes: &[u8]) -> bool {

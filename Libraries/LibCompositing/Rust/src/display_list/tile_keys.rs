@@ -428,6 +428,9 @@ struct BackdropReadInLayer {
     backdrop_read_reach: Reach<IntRect>,
     read_reach_in_device_pixels: Option<i32>,
     spread_past_region_in_device_pixels: i32,
+    /// The rect that the filter reads its backdrop within however far it reaches, where it reads past a pixel only
+    /// through blurs that mirror at the edge of its region.
+    reads_backdrop_only_within: Option<IntRect>,
 }
 
 // The most backdrop reads that a layer follows one by one, and the most passes over them that follow the reach of
@@ -436,7 +439,8 @@ struct BackdropReadInLayer {
 const MAXIMUM_BACKDROP_READS_A_BAND_FOLLOWS_ONE_BY_ONE: usize = 64;
 const MAXIMUM_PASSES_OVER_BACKDROP_READS: usize = 8;
 
-/// The backdrop reads of the tiles of a layer, in the paint order of their first records.
+/// The backdrop reads of the tiles of a layer, in the order that a replay enters their effects: the paint order of their
+/// first records, and an effect before the effects inside it.
 struct BackdropReadsOfLayer {
     reads_in_paint_order: Vec<BackdropReadInLayer>,
     region_reach_of_every_read: Reach<IntRect>,
@@ -516,24 +520,52 @@ impl BackdropReadsOfLayer {
         reach
     }
 
-    /// How far past `cell` its tiles are rastered, in device pixels: as far as the backdrop filters whose regions touch
-    /// the cell read and spread what they read, or none where that is not known or is farther than
+    /// How far past `cell` its tiles are rastered, in device pixels: as far as they read through the backdrop filters
+    /// that show in them, or none where that is not known or is farther than
     /// `LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS`.
     fn raster_margin_of_cell(&self, cell: IntRect) -> Option<i32> {
         if !self.are_followed_one_by_one() {
             return (!self.region_reach_of_every_read.touches(cell)).then_some(0);
         }
-        self.reads_in_paint_order
-            .iter()
-            .filter(|backdrop_read| backdrop_read.region_reach.touches(cell))
-            .try_fold(0i32, |margin, backdrop_read| {
-                Some(
-                    margin
-                        .saturating_add(backdrop_read.read_reach_in_device_pixels?)
-                        .saturating_add(backdrop_read.spread_past_region_in_device_pixels),
-                )
-            })
-            .filter(|&margin| margin <= LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS)
+        let largest_margin = LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS;
+        let margin_past_cell = |read: IntRect| {
+            [
+                cell.x - read.x,
+                read.right() - cell.right(),
+                cell.y - read.y,
+                read.bottom() - cell.bottom(),
+            ]
+            .into_iter()
+            .fold(0, i32::max)
+        };
+        // A backdrop filter reads what was painted before it, so the read that a replay enters last is followed first.
+        let mut read_by_tiles_of_cell = cell;
+        for backdrop_read in self.reads_in_paint_order.iter().rev() {
+            let part_showing_filtered_backdrop = match backdrop_read.region_reach {
+                Reach::Nothing => continue,
+                Reach::Within(region) => region.intersected(read_by_tiles_of_cell),
+                Reach::Anywhere => return None,
+            };
+            if part_showing_filtered_backdrop.is_empty() {
+                continue;
+            }
+            let distance = backdrop_read
+                .read_reach_in_device_pixels?
+                .saturating_add(backdrop_read.spread_past_region_in_device_pixels);
+            if distance > largest_margin {
+                return None;
+            }
+            let mut read_through_filter =
+                part_showing_filtered_backdrop.inflated_edges(distance, distance, distance, distance);
+            if let Some(within) = backdrop_read.reads_backdrop_only_within {
+                read_through_filter = read_through_filter.intersected(within);
+            }
+            read_by_tiles_of_cell = read_by_tiles_of_cell.united(read_through_filter);
+            if margin_past_cell(read_by_tiles_of_cell) > largest_margin {
+                return None;
+            }
+        }
+        Some(margin_past_cell(read_by_tiles_of_cell))
     }
 }
 
@@ -1290,12 +1322,25 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             .fold(0, i32::max),
             _ => 0,
         };
+        // The edge that the blurs mirror at spans whole pixels, and those are the pixels of a space of its own where
+        // the region is turned.
+        let reads_backdrop_only_within = region_in_device_pixels
+            .filter(|_| {
+                libgfx_rust::filter::Filter::serialized_reads_source_only_inside_edge_its_blurs_mirror_at(
+                    &backdrop_filter.filter,
+                )
+            })
+            .map(|region| {
+                let margin = ANTIALIASING_MARGIN_IN_DEVICE_PIXELS;
+                region.inflated_edges(margin, margin, margin, margin)
+            });
         BackdropReadInLayer {
             first_record_position,
             region_reach,
             backdrop_read_reach: backdrop_filter_read_reach(tree, self.geometry, effect),
             read_reach_in_device_pixels,
             spread_past_region_in_device_pixels,
+            reads_backdrop_only_within,
         }
     }
 
@@ -1877,6 +1922,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             let runs = display_list.chunk(held_chunk.chunk_index).runs();
             for &run_index in &held_chunk.held_run_indices {
                 let run = &runs[run_index.0 as usize];
+                let first_read_entered_at_run = backdrop_reads_in_paint_order.len();
                 let mut effect = run.context.effect;
                 while !effect.is_none()
                     && effect != effect_composited_around_layer
@@ -1891,6 +1937,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                     }
                     effect = node.parent;
                 }
+                backdrop_reads_in_paint_order[first_read_entered_at_run..].reverse();
             }
         }
         BackdropReadsOfLayer::new(backdrop_reads_in_paint_order)
@@ -3156,6 +3203,7 @@ mod tests {
             backdrop_read_reach: Reach::Within(VIEWPORT),
             read_reach_in_device_pixels: Some(read_reach),
             spread_past_region_in_device_pixels: spread_past_region,
+            reads_backdrop_only_within: None,
         }
     }
 
@@ -3164,16 +3212,18 @@ mod tests {
     fn a_tile_whose_backdrop_filters_read_farther_than_the_largest_raster_margin_has_no_margin_known() {
         let cell = TileCoord::new(0, 0).cell_rect();
         let largest = LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS;
+        // The reads show as far as the bottom of the viewport, which is where they reach farthest past the cell.
+        let largest_past_viewport = largest - (VIEWPORT.bottom() - cell.bottom());
         let at_largest = [
-            backdrop_read_of_viewport(2000, largest - 2100),
+            backdrop_read_of_viewport(2000, largest_past_viewport - 2000),
             backdrop_read_of_viewport(100, 0),
         ];
         let raster_margin_of_cell =
             |reads: Vec<BackdropReadInLayer>| BackdropReadsOfLayer::new(reads).raster_margin_of_cell(cell);
         assert_eq!(raster_margin_of_cell(at_largest.into()), Some(largest));
         let past_largest = [
-            backdrop_read_of_viewport(2000, largest - 2100),
-            backdrop_read_of_viewport(101, 0),
+            backdrop_read_of_viewport(2001, largest_past_viewport - 2000),
+            backdrop_read_of_viewport(100, 0),
         ];
         assert_eq!(raster_margin_of_cell(past_largest.into()), None);
         let spread_as_far_as_the_extent: Vec<BackdropReadInLayer> =
@@ -3193,13 +3243,14 @@ mod tests {
             BackdropReadsOfLayer::new(
                 (0..count as i32)
                     .map(|index| {
-                        let region = IntRect::new(TILE_WIDTH_IN_DEVICE_PIXELS + 88 + index, 10, 1, 1);
+                        let region = IntRect::new(TILE_WIDTH_IN_DEVICE_PIXELS + 88 + index, 0, 1, 1);
                         BackdropReadInLayer {
                             first_record_position: ListPosition::new(ChunkIndexInList(0), 100 + index as u32),
                             region_reach: Reach::Within(region),
                             backdrop_read_reach: Reach::Within(region.inflated_edges(1, 1, 1, 1)),
                             read_reach_in_device_pixels: Some(1),
                             spread_past_region_in_device_pixels: 0,
+                            reads_backdrop_only_within: None,
                         }
                     })
                     .collect(),
@@ -3215,10 +3266,7 @@ mod tests {
             followed.reach_extended_through_reads(content_reach, painted_before_every_read),
             content_reach
         );
-        assert_eq!(
-            followed.raster_margin_of_cell(cell_of_regions),
-            Some(MAXIMUM_BACKDROP_READS_A_BAND_FOLLOWS_ONE_BY_ONE as i32)
-        );
+        assert_eq!(followed.raster_margin_of_cell(cell_of_regions), Some(1));
         assert_eq!(followed.raster_margin_of_cell(cell_of_content), Some(0));
 
         let past_bound = backdrop_reads(MAXIMUM_BACKDROP_READS_A_BAND_FOLLOWS_ONE_BY_ONE + 1);
