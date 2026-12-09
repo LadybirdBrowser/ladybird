@@ -1,0 +1,3 @@
+object of the main world: false, false, same value: true
+function of the main world: () => {}
+object of the world in the main world: false, false
