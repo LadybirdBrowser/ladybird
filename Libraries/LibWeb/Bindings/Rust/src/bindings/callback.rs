@@ -16,7 +16,7 @@ use libjs_rust::api::{
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm, call, construct,
 };
 
-use crate::bindings::conversions::{ToJs, to_promise};
+use crate::bindings::conversions::{ToJs, to_promise_in_realm};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::window_from_global_object;
@@ -249,7 +249,7 @@ impl CallbackType {
         vm: &Vm,
         this_argument: Option<Value>,
         arguments: &[Value],
-        convert: impl FnOnce(&Vm, Value) -> ThrowCompletionOr<T>,
+        convert: impl FnOnce(&Vm, Gc<Realm>, Value) -> ThrowCompletionOr<T>,
     ) -> (Gc<Realm>, ThrowCompletionOr<T>) {
         // 1. Let completion be an uninitialized variable.
 
@@ -267,7 +267,7 @@ impl CallbackType {
             // 1. Note: This is only possible when the callback function came from an attribute marked with [LegacyTreatNonObjectAsNull].
 
             // 2. Return the result of converting undefined to the callback function’s return type.
-            return (realm, convert(vm, Value::UNDEFINED));
+            return (realm, convert(vm, realm, Value::UNDEFINED));
         }
 
         // 6. Let relevant settings be realm’s settings object.
@@ -293,7 +293,10 @@ impl CallbackType {
         // 12. If callResult is an abrupt completion, set completion to callResult and jump to the step labeled return.
         // 13. Set completion to the result of converting callResult.[[Value]] to an IDL value of the same type as callable’s
         //     return type. If this throws an exception, set completion to the completion value representing the thrown exception.
-        let completion = call_result.and_then(|value| convert(vm, value));
+        // NB: The running execution context is that of the settings object of the realm, which is that of its
+        //     principal realm, and that is of the main world when the realm is of another world. So the conversion
+        //     creates what it creates in the realm itself.
+        let completion = call_result.and_then(|value| convert(vm, realm, value));
 
         // 14. Return: at this point completion will be set to an IDL value or an abrupt completion.
         //     1. Clean up after running a callback with stored settings.
@@ -315,7 +318,7 @@ impl CallbackType {
         exception_behavior: ExceptionBehavior,
     ) -> ThrowCompletionOr<Value> {
         // FIXME: This does no conversion.
-        let (relevant_realm, completion) = self.invoke(vm, this_argument, arguments, |_, value| Ok(value));
+        let (relevant_realm, completion) = self.invoke(vm, this_argument, arguments, |_, _, value| Ok(value));
 
         //     3. If completion is an IDL value, return completion.
         let Err(error) = completion else {
@@ -661,7 +664,7 @@ impl PromiseCallbackFunction {
     /// Invokes the callback function with the this value and the arguments, https://webidl.spec.whatwg.org/#invoke-a-callback-function:
     /// the promise that it returns, or one rejected with what it throws.
     pub(crate) fn invoke(&self, vm: &Vm, this_value: Option<Value>, arguments: &[Value]) -> WebIdlPromise {
-        let (relevant_realm, completion) = self.0.invoke(vm, this_value, arguments, to_promise);
+        let (relevant_realm, completion) = self.0.invoke(vm, this_value, arguments, to_promise_in_realm);
 
         match completion {
             //     3. If completion is an IDL value, return completion.

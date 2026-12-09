@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The promise that a callback of a world other than the main one returns is converted in the realm of that world.
+    asyncTest(async done => {
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const object = {};
+            lines.push("undefined: " + await navigator.locks.request("first", () => {}));
+            lines.push("an object: " + (await navigator.locks.request("second", () => object) === object));
+            lines.push("a promise: " + await navigator.locks.request("third", () => Promise.resolve("resolved")));
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
