@@ -204,14 +204,13 @@ fn unfullscreen_a_document(main_thread: &mut MainThread<'_>, document: NodeRef) 
 
 /// https://fullscreen.spec.whatwg.org/#fullscreen-an-element
 fn fullscreen_an_element(main_thread: &mut MainThread<'_>, element: NodeRef, request_type: FullscreenRequestType) {
-    // FIXME: Spec issue:  Finding topmost popover ancestor algorithm takes different parameters than those described
-    //        by the fullscreen spec. Since the new algorithm takes 4 parameters, with the new "popover list", we must
-    //        also account for the auto popover list.
+    // FIXME: Spec issue: HTML replaced hide all popovers until with hide popovers until, which takes the document and
+    //        an endpoint that may be null. This runs that, as the show() and showModal() methods of dialog elements do.
     //        See: https://github.com/whatwg/fullscreen/issues/245
     // 1. Let hideUntil be the result of running topmost popover ancestor given element, null, and false.
     // 2. If hideUntil is null, then set hideUntil to element’s node document.
     // 3. Run hide all popovers until given hideUntil, false, and true.
-    popover::hide_all_popovers_until_topmost_popover_ancestor(main_thread, element);
+    popover::hide_popovers_until_topmost_popover_ancestor(main_thread, element);
 
     // NB: Hiding those popovers fires events, whose listeners can show element as a popover. A fullscreen element
     //     can't be hidden as a popover, so it is hidden now, before it becomes one.

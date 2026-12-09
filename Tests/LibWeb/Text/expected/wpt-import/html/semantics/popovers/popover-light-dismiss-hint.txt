@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	Mixed auto/hint light dismiss behavior, click on auto1
+Pass	Mixed auto/hint light dismiss behavior, click on auto2
+Pass	Mixed auto/hint light dismiss behavior, click on innerhint1
+Pass	Mixed auto/hint light dismiss behavior, click on innerhint2
+Pass	Mixed auto/hint light dismiss behavior, click on hint1
+Pass	Mixed auto/hint light dismiss behavior, click on hint2
+Pass	Clicking an auto nested inside a hint keeps the whole chain open
+Pass	Clicking outside closes all setA
+Pass	Clicking outside closes all setB
+Pass	Auto can be nested inside hint (nothing should throw, auto demoted to hint)
