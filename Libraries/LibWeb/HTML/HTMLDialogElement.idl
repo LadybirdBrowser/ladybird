@@ -1,10 +1,3 @@
-[MissingValueDefault=auto, InvalidValueDefault=auto]
-enum ClosedByAttribute {
-    "any",
-    "closerequest",
-    "none"
-};
-
 // https://html.spec.whatwg.org/multipage/semantics.html#htmldialogelement
 [Exposed=Window]
 interface HTMLDialogElement : HTMLElement {
@@ -13,7 +6,7 @@ interface HTMLDialogElement : HTMLElement {
 
     [CEReactions, Reflect] attribute boolean open;
     [ImplementedIn=Rust] attribute DOMString returnValue;
-    [CEReactions, Reflect=closedby, Enumerated=ClosedByAttribute] attribute DOMString closedBy;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString closedBy;
     [CEReactions, ImplementedIn=Rust] undefined show();
     [CEReactions, ImplementedIn=Rust] undefined showModal();
     [CEReactions, ImplementedIn=Rust] undefined close(optional DOMString returnValue);

@@ -1,0 +1,32 @@
+Harness status: OK
+
+Found 27 tests
+
+27 Pass
+Pass	closedby=any, modeless
+Pass	closedby=any, modal
+Pass	closedby=any, open
+Pass	closedby=closerequest, modeless
+Pass	closedby=closerequest, modal
+Pass	closedby=closerequest, open
+Pass	closedby=none, modeless
+Pass	closedby=none, modal
+Pass	closedby=none, open
+Pass	closedby=AnY, modeless
+Pass	closedby=AnY, modal
+Pass	closedby=AnY, open
+Pass	closedby=ClOsErEqUeSt, modeless
+Pass	closedby=ClOsErEqUeSt, modal
+Pass	closedby=ClOsErEqUeSt, open
+Pass	closedby=NoNe, modeless
+Pass	closedby=NoNe, modal
+Pass	closedby=NoNe, open
+Pass	closedby=invalid, modeless
+Pass	closedby=invalid, modal
+Pass	closedby=invalid, open
+Pass	closedby=, modeless
+Pass	closedby=, modal
+Pass	closedby=, open
+Pass	closedby=null, modeless
+Pass	closedby=null, modal
+Pass	closedby=null, open

@@ -1705,6 +1705,34 @@ pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak
     button::set_member(&mut main_thread, element, member, value);
 }
 
+/// The closedBy IDL attribute of `this`, a dialog element.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_closed_by(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::closed_by(&main_thread, element)
+}
+
+/// Sets the closedBy IDL attribute of `this`, a dialog element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_dialog_element_closed_by(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::set_closed_by(&mut main_thread, element, value);
+}
+
 /// The returnValue IDL attribute of `this`, a dialog element.
 ///
 /// # Safety
