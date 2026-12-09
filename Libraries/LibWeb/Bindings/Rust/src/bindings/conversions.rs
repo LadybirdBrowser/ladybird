@@ -888,13 +888,16 @@ unsafe fn borrowed_or_copied_bytes_of_buffer(buffer: &ArrayBuffer, bytes: Range<
 }
 
 /// A promise converted from a JS value, https://webidl.spec.whatwg.org/#js-promise
+pub(crate) fn to_promise(vm: &Vm, value: Value) -> ThrowCompletionOr<WebIdlPromise> {
+    to_promise_in_realm(vm, vm.current_realm().expect("a conversion runs in a realm"), value)
+}
+
+/// The same with the %Promise% of the realm instead of that of the current realm.
 #[allow(
     clippy::unnecessary_wraps,
     reason = "the bindings convert every argument with a conversion that can throw"
 )]
-pub(crate) fn to_promise(vm: &Vm, value: Value) -> ThrowCompletionOr<WebIdlPromise> {
-    let realm = vm.current_realm().expect("a conversion runs in a realm");
-
+pub(crate) fn to_promise_in_realm(vm: &Vm, realm: Gc<Realm>, value: Value) -> ThrowCompletionOr<WebIdlPromise> {
     // INTEROP: Web IDL resolves a new promise with V. If V is already rejected, it takes two microtasks to
     //          propagate the rejection. The first calls V.then() and the second rejects the new promise.
     //          Navigation API ordering tests depend on observing the rejection without those two microtasks.

@@ -1,0 +1,3 @@
+undefined: undefined
+an object: true
+a promise: resolved
