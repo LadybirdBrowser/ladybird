@@ -1019,9 +1019,9 @@ pub struct ReplaySelection<'a> {
     /// The effect that the compositor composites the replayed records inside. The replay leaves it out, with the
     /// effects around it and the clips it is entered within, which the compositor applies as it composites.
     pub composited_effect: Option<EffectNodeIndex>,
-    /// Where the frame is, in the coordinates of the list before the target's own transform, where the target is not
-    /// the frame: a blur of a backdrop mirrors at the edge of the frame there, as it does at the edge of the frame's
-    /// surface in a raster of the frame.
+    /// Where the frame is, in the coordinates of the list before the target's own transform, where the target is the
+    /// surface of an effect the compositor precomposites: a blur of a backdrop composited into it mirrors at the edge
+    /// of the frame there, as one composited into the frame's surface does at the edge of that surface.
     pub frame_edge_backdrop_blurs_mirror_at: Option<FloatRect>,
     /// The node whose subtree the replay draws in its own coordinates, for rasters of a space whose anchor the
     /// compositor animates.
