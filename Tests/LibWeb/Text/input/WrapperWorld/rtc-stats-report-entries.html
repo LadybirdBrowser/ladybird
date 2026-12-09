@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one gets the entries of an RTCStatsReport as objects of its own world, the
+    // same object each time within that world.
+    asyncTest(async done => {
+        window.marker = "main";
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            globalThis.marker = "extension";
+            const describe = entry => {
+                if (entry instanceof Object)
+                    return "an object of this world";
+                return "an object of the world of " + entry.constructor.constructor("return this")().marker;
+            };
+            const connection = new RTCPeerConnection();
+            connection.createDataChannel("channel");
+            const report = await connection.getStats();
+            connection.close();
+            const lines = ["entries: " + (report.size > 0)];
+            const [key] = report.keys();
+            lines.push("get(): " + describe(report.get(key)) + ", the same object again: " + (report.get(key) === report.get(key)));
+            lines.push("values(): " + describe(report.values().next().value) + ", the object of get(): " + (report.values().next().value === report.get(key)));
+            lines.push("entries(): " + describe(report.entries().next().value[1]));
+            let forEachValue = null;
+            report.forEach(value => { forEachValue ??= value; });
+            lines.push("forEach(): " + describe(forEachValue));
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
