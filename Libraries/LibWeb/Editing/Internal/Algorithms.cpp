@@ -212,7 +212,7 @@ GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
     });
 
     // 3. If (start node, start offset) is not a block start point, repeat the following steps:
-    if (!is_block_start_point({ *start_node, start_offset })) {
+    if (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Start)) {
         do {
             // 1. If start offset is zero, set it to start node's index, then set start node to its parent.
             if (start_offset == 0) {
@@ -226,7 +226,7 @@ GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
             }
 
             // 3. If (start node, start offset) is a block boundary point, break from this loop.
-        } while (!is_block_boundary_point({ *start_node, start_offset }));
+        } while (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Boundary));
     }
 
     // 4. While start offset is zero and start node's parent is not null, set start offset to start node's index, then
@@ -248,7 +248,7 @@ GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
     });
 
     // 6. If (end node, end offset) is not a block end point, repeat the following steps:
-    if (!is_block_end_point({ *end_node, end_offset })) {
+    if (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::End)) {
         do {
             // 1. If end offset is end node's length, set it to one plus end node's index, then set end node to its
             //    parent.
@@ -263,7 +263,7 @@ GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
             }
 
             // 3. If (end node, end offset) is a block boundary point, break from this loop.
-        } while (!is_block_boundary_point({ *end_node, end_offset }));
+        } while (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::Boundary));
     }
 
     // 7. While end offset is end node's length and end node's parent is not null, set end offset to one plus end node's
@@ -281,27 +281,6 @@ GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
     return new_range;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#block-node-of
-GC::Ptr<DOM::Node> block_node_of_node(GC::Ref<DOM::Node> input_node)
-{
-    // 1. While node is an inline node, set node to its parent.
-    GC::Ptr<DOM::Node> node = input_node;
-    while (node && is_inline_node(*node))
-        node = node->parent();
-
-    // 2. Return node.
-    return node;
-}
-
-bool editing_ignores_content(DOM::Node const& node)
-{
-    // INTEROP: Blink and WebKit distinguish nodes whose descendants participate in editing from atomic content by
-    //          querying the DOM node, not its renderer. In Ladybird, HTML void elements are the nodes which cannot
-    //          contain an editing boundary. Keeping this independent of layout also makes it safe during mutation.
-    auto const* element = as_if<DOM::Element>(node);
-    return element && element->is_void_element();
-}
-
 DOM::BoundaryPoint end_boundary_of_node(GC::Ref<DOM::Node> node)
 {
     // INTEROP: Editing endpoints are inside text, before a trailing placeholder br, and after atomic content. A raw
@@ -313,7 +292,7 @@ DOM::BoundaryPoint end_boundary_of_node(GC::Ref<DOM::Node> node)
             return { node, static_cast<WebIDL::UnsignedLong>(last_child->index()) };
         return end_boundary_of_node(*last_child);
     }
-    if (editing_ignores_content(node) && !is<HTML::HTMLBRElement>(*node) && node->parent())
+    if (DOM::RustFFI::rust_editing_ignores_content(&*node) && !is<HTML::HTMLBRElement>(*node) && node->parent())
         return { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index() + 1) };
     return { node, 0 };
 }
@@ -473,8 +452,8 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         // 1. If start node has a child in the same editing host with index start offset minus one,
         //    set start node to that child, then set start offset to start node's length.
         auto* offset_minus_one_child = start_node->child_at_index(start_offset - 1);
-        if (offset_minus_one_child && is_in_same_editing_host(*start_node, *offset_minus_one_child)) {
-            if (editing_ignores_content(*offset_minus_one_child) || is<HTML::HTMLAnchorElement>(*offset_minus_one_child))
+        if (offset_minus_one_child && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_node, &*offset_minus_one_child)) {
+            if (DOM::RustFFI::rust_editing_ignores_content(&*offset_minus_one_child) || is<HTML::HTMLAnchorElement>(*offset_minus_one_child))
                 break;
             start_node = *offset_minus_one_child;
             start_offset = start_node->length();
@@ -486,7 +465,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         //    index, then set start node to its parent.
         if (is<HTML::HTMLAnchorElement>(*start_node) && start_offset == 0)
             break;
-        if (start_offset == 0 && !follows_a_line_break(start_node) && is_in_same_editing_host(*start_node, *start_node->parent())) {
+        if (start_offset == 0 && !follows_a_line_break(start_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_node, &*start_node->parent())) {
             start_offset = start_node->index();
             start_node = *start_node->parent();
             continue;
@@ -528,8 +507,8 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         // 1. If end node has a child in the same editing host with index end offset, set end node
         //    to that child, then set end offset to zero.
         auto* offset_child = end_node->child_at_index(end_offset);
-        if (offset_child && is_in_same_editing_host(*end_node, *offset_child)) {
-            if (editing_ignores_content(*offset_child) || is<HTML::HTMLAnchorElement>(*offset_child))
+        if (offset_child && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*offset_child)) {
+            if (DOM::RustFFI::rust_editing_ignores_content(&*offset_child) || is<HTML::HTMLAnchorElement>(*offset_child))
                 break;
             end_node = *offset_child;
             end_offset = 0;
@@ -541,7 +520,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         //    end node's index, then set end node to its parent.
         if (is<HTML::HTMLAnchorElement>(*end_node) && end_offset == end_node->length())
             break;
-        if (end_offset == end_node->length() && !precedes_a_line_break(end_node) && is_in_same_editing_host(*end_node, *end_node->parent())) {
+        if (end_offset == end_node->length() && !precedes_a_line_break(end_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*end_node->parent())) {
             end_offset = end_node->index() + 1;
             end_node = *end_node->parent();
             continue;
@@ -598,7 +577,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
             // 1. If end node has a child in the same editing host with index end offset − 1, set end
             //    node to that child, then set end offset to end node's length.
             auto offset_minus_one_child = end_node->child_at_index(end_offset - 1);
-            if (offset_minus_one_child && is_in_same_editing_host(end_node, *offset_minus_one_child)) {
+            if (offset_minus_one_child && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*offset_minus_one_child)) {
                 end_node = *offset_minus_one_child;
                 end_offset = end_node->length();
                 continue;
@@ -606,7 +585,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
 
             // 2. Otherwise, if end offset is zero and end node's parent is in the same editing host,
             //    set end offset to end node's index, then set end node to its parent.
-            if (end_offset == 0 && is_in_same_editing_host(end_node, *end_node->parent())) {
+            if (end_offset == 0 && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*end_node->parent())) {
                 end_offset = end_node->index();
                 end_node = *end_node->parent();
                 continue;
@@ -655,7 +634,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
     auto* following_text = as_if<DOM::Text>(start_node->child_at_index(start_offset));
     auto preserves_link_separator = is<HTML::HTMLAnchorElement>(preceding_child)
         && following_text && following_text->data().starts_with(u'\u00a0');
-    auto follows_atomic_content = !fix_collapsed_space && preceding_child && editing_ignores_content(*preceding_child);
+    auto follows_atomic_content = !fix_collapsed_space && preceding_child && DOM::RustFFI::rust_editing_ignores_content(&*preceding_child);
     auto non_breaking_start = (start_offset == 0 && follows_a_line_break(start_node)) || preserves_link_separator || follows_atomic_content
         || (preserve_leading_space == PreserveLeadingSpaceAcrossNodeBoundary::Yes && start_node != end_node);
     auto replacement_whitespace = canonical_space_sequence(
@@ -766,7 +745,7 @@ Vector<size_t> remove_collapsed_spaces_in_text_node(DOM::Text& text, size_t offs
 
     // Whether the sequence follows a collapsible space in a preceding Text node of the same line.
     auto follows_collapsible_space = [&] {
-        auto block = block_node_of_node(text);
+        GC::Ptr<DOM::Node> block = DOM::RustFFI::rust_editing_block_node_of_node(&text);
         for (auto* node = text.previous_in_pre_order(); node && node != block.ptr(); node = node->previous_in_pre_order()) {
             if (node->is_inclusive_ancestor_of(text))
                 continue;
@@ -775,7 +754,7 @@ Vector<size_t> remove_collapsed_spaces_in_text_node(DOM::Text& text, size_t offs
                     continue;
                 return !text_preserves_spaces(*previous_text) && previous_text->data().code_unit_at(previous_text->length() - 1) == ' ';
             }
-            if (!is<DOM::Element>(*node) || !is_inline_node(*node) || editing_ignores_content(*node))
+            if (!is<DOM::Element>(*node) || !DOM::RustFFI::rust_editing_is_inline_node(&*node) || DOM::RustFFI::rust_editing_ignores_content(&*node))
                 return false;
         }
         return false;
@@ -1048,7 +1027,7 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
     Optional<DOM::BoundaryPoint> line_end;
     GC::Ptr<DOM::Node> child = first;
     for (; child && !line_end.has_value(); child = child->next_sibling()) {
-        if (!is_inline_node(*child))
+        if (!DOM::RustFFI::rust_editing_is_inline_node(&*child))
             break;
 
         for (GC::Ptr<DOM::Node> node = child; node; node = node->next_in_pre_order(child.ptr())) {
@@ -1101,7 +1080,7 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
 
     GC::RootVector<GC::Ref<DOM::Node>> line;
     for (GC::Ptr<DOM::Node> node = first->is_connected() ? first.ptr() : nullptr; node; node = node->next_sibling()) {
-        if (line_end.has_value() ? node->index() >= line_end->offset : !is_inline_node(*node))
+        if (line_end.has_value() ? node->index() >= line_end->offset : !DOM::RustFFI::rust_editing_is_inline_node(&*node))
             break;
         line.append(*node);
     }
@@ -1276,13 +1255,13 @@ static bool is_at_start_of_line(DOM::BoundaryPoint point)
         node = text->parent();
     }
 
-    while (node && !is_block_start_point({ *node, offset })) {
+    while (node && !DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Start)) {
         auto* child = node->child_at_index(offset - 1);
         // NB: A visible inline element such as a span can end with a br or a preserved newline, so look into it.
-        if (child && is_visible_node(*child) && !child->has_children())
+        if (child && DOM::RustFFI::rust_editing_is_visible_node(&*child) && !child->has_children())
             return ends_with_preserved_newline(*child);
         if (offset == 0 || !child) {
-            if (is_block_node(*node) || node->is_editing_host())
+            if (DOM::RustFFI::rust_editing_is_block_node(&*node) || node->is_editing_host())
                 return true;
             offset = node->index();
             node = node->parent();
@@ -1313,7 +1292,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     auto initial_range = active_range(document);
     if (initial_range->start_container()->is_editing_host() && initial_range->start_offset() == 0) {
         auto* first = initial_range->start_container()->first_child();
-        if (first && is_non_list_single_line_container(*first))
+        if (first && DOM::RustFFI::rust_editing_is_non_list_single_line_container(&*first))
             MUST(initial_range->set_start(*first, 0));
     }
 
@@ -1334,7 +1313,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     ScopeGuard prune_empty_links = [&] {
         for (auto link : links) {
             if (link->is_connected()) {
-                if (has_visible_children(*link))
+                if (DOM::RustFFI::rust_editing_has_visible_children(&*link))
                     continue;
                 remove_node(*link);
             }
@@ -1405,13 +1384,13 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
     // 13. While start block's parent is in the same editing host and start block is an inline node, set start block to
     //     its parent.
-    while (start_block->parent() && is_in_same_editing_host(*start_block->parent(), *start_block) && is_inline_node(*start_block))
+    while (start_block->parent() && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_block->parent(), &*start_block) && DOM::RustFFI::rust_editing_is_inline_node(&*start_block))
         start_block = *start_block->parent();
 
     // 14. If start block is neither a block node nor an editing host, or "span" is not an allowed child of start block,
     //     or start block is a td or th, set start block to null.
-    if ((!is_block_node(*start_block) && !start_block->is_editing_host())
-        || !is_allowed_child_of_node(HTML::TagNames::span, GC::Ref { *start_block })
+    if ((!DOM::RustFFI::rust_editing_is_block_node(&*start_block) && !start_block->is_editing_host())
+        || !DOM::RustFFI::rust_editing_is_allowed_child_of_node(nullptr, HTML::TagNames::span.raw_identity(), &*start_block, 0)
         || is<HTML::HTMLTableCellElement>(*start_block))
         start_block = {};
 
@@ -1420,13 +1399,13 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
     // 16. While end block's parent is in the same editing host and end block is an inline node, set end block to its
     //     parent.
-    while (end_block->parent() && is_in_same_editing_host(*end_block->parent(), *end_block) && is_inline_node(*end_block))
+    while (end_block->parent() && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_block->parent(), &*end_block) && DOM::RustFFI::rust_editing_is_inline_node(&*end_block))
         end_block = end_block->parent();
 
     // 17. If end block is neither a block node nor an editing host, or "span" is not an allowed child of end block, or
     //     end block is a td or th, set end block to null.
-    if ((!is_block_node(*end_block) && !end_block->is_editing_host())
-        || !is_allowed_child_of_node(HTML::TagNames::span, GC::Ref { *end_block })
+    if ((!DOM::RustFFI::rust_editing_is_block_node(&*end_block) && !end_block->is_editing_host())
+        || !DOM::RustFFI::rust_editing_is_allowed_child_of_node(nullptr, HTML::TagNames::span.raw_identity(), &*end_block, 0)
         || is<HTML::HTMLTableCellElement>(*end_block))
         end_block = {};
 
@@ -1522,7 +1501,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             //    editable inline node with length 0, let grandparent be the parent of parent, then remove parent from
             //    grandparent, then set parent to grandparent.
             if (strip_wrappers || !parent->is_inclusive_ancestor_of(start.node)) {
-                while (parent->parent() && parent->is_editable() && is_inline_node(*parent) && parent->length() == 0) {
+                while (parent->parent() && parent->is_editable() && DOM::RustFFI::rust_editing_is_inline_node(&*parent) && parent->length() == 0) {
                     auto grandparent = parent->parent();
                     remove_node(*parent);
                     parent = grandparent;
@@ -1533,14 +1512,14 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //     font element for the text that is inserted next, but with the resolved values instead of the attributes
         //     of the old one, such as color="#0000ff" instead of color="blue". The editing tests expect the old font
         //     element to be kept, for example when typing after deleting all of <font color=blue>[foo]</font>.
-        auto block_node_of_parent = block_node_of_node(*parent);
-        if (block_node_of_parent && !has_visible_children(*block_node_of_parent) && !is<HTML::HTMLFontElement>(*parent))
+        GC::Ptr<DOM::Node> block_node_of_parent = DOM::RustFFI::rust_editing_block_node_of_node(&*parent);
+        if (block_node_of_parent && !DOM::RustFFI::rust_editing_has_visible_children(&*block_node_of_parent) && !is<HTML::HTMLFontElement>(*parent))
             strip_empty_wrappers();
 
         // 3. If the block node of parent has no visible children, and parent is editable or an editing host, call
         //    createElement("br") on the context object and append the result as the last child of parent.
-        block_node_of_parent = block_node_of_node(*parent);
-        if (block_node_of_parent && !has_visible_children(*block_node_of_parent) && parent->is_editable_or_editing_host())
+        block_node_of_parent = DOM::RustFFI::rust_editing_block_node_of_node(&*parent);
+        if (block_node_of_parent && !DOM::RustFFI::rust_editing_has_visible_children(&*block_node_of_parent) && parent->is_editable_or_editing_host())
             MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *parent));
 
         strip_empty_wrappers();
@@ -1558,7 +1537,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
     // 30. If block merging is false, or start block or end block is null, or start block is not in the same editing
     //     host as end block, or start block and end block are the same:
-    if (!block_merging || !start_block || !end_block || !is_in_same_editing_host(*start_block, *end_block) || start_block == end_block) {
+    if (!block_merging || !start_block || !end_block || !DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_block, &*end_block) || start_block == end_block) {
         // 1. If direction is "forward", call collapseToStart() on the context object's selection.
         if (direction == Selection::Direction::Forwards) {
             MUST(selection.collapse_to_start());
@@ -1587,7 +1566,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     }
 
     // 31. If start block has one child, which is a collapsed block prop, remove its child from it.
-    if (start_block->child_count() == 1 && is_collapsed_block_prop(*start_block->first_child()))
+    if (start_block->child_count() == 1 && DOM::RustFFI::rust_editing_is_collapsed_block_prop(&*start_block->first_child()))
         remove_node(*start_block->first_child());
 
     // 32. If start block is an ancestor of end block:
@@ -1620,8 +1599,8 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             // 2. If end block is editable and is not an inline node, and its previousSibling and nextSibling are both
             //    inline nodes, call createElement("br") on the context object and insert it into end block's parent
             //    immediately after end block.
-            if (end_block->is_editable() && !is_inline_node(*end_block) && end_block->previous_sibling() && end_block->next_sibling()
-                && is_inline_node(*end_block->previous_sibling()) && is_inline_node(*end_block->next_sibling())) {
+            if (end_block->is_editable() && !DOM::RustFFI::rust_editing_is_inline_node(&*end_block) && end_block->previous_sibling() && end_block->next_sibling()
+                && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->previous_sibling()) && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->next_sibling())) {
                 auto br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
                 insert_node_before(br, *end_block->parent(), end_block->next_sibling());
             }
@@ -1639,7 +1618,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
         // 5. If end block's firstChild is not an inline node, restore states and values from record, then abort these
         //    steps.
-        if (!is_inline_node(*end_block->first_child())) {
+        if (!DOM::RustFFI::rust_editing_is_inline_node(&*end_block->first_child())) {
             restore_states_and_values(document, overrides);
             return;
         }
@@ -1686,7 +1665,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
         // 4. If reference node's nextSibling is an inline node and start block's lastChild is a br, remove start
         //    block's lastChild from it.
-        if (reference_node->next_sibling() && is_inline_node(*reference_node->next_sibling())
+        if (reference_node->next_sibling() && DOM::RustFFI::rust_editing_is_inline_node(&*reference_node->next_sibling())
             && is<HTML::HTMLBRElement>(start_block->last_child()))
             remove_node(*start_block->last_child());
 
@@ -1698,7 +1677,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //    neither null nor a block node, append its last member's nextSibling to nodes to move.
         // INTEROP: Only the first line is moved, and its line break is removed. See
         //          isolate_first_line_of_inline_run().
-        if (reference_node->next_sibling() && !is_block_node(*reference_node->next_sibling()))
+        if (reference_node->next_sibling() && !DOM::RustFFI::rust_editing_is_block_node(&*reference_node->next_sibling()))
             nodes_to_move = isolate_first_line_of_inline_run(*end_block, *reference_node->next_sibling());
 
         // 8. Record the values of nodes to move, and let values be the result.
@@ -1719,7 +1698,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
         // 2. If end block's firstChild is an inline node and start block's lastChild is a br, remove start block's
         //    lastChild from it.
-        if (end_block->first_child() && is_inline_node(*end_block->first_child())
+        if (end_block->first_child() && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->first_child())
             && start_block->last_child() && is<HTML::HTMLBRElement>(*start_block->last_child()))
             remove_node(*start_block->last_child());
 
@@ -1728,7 +1707,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //          its first line is moved, and its line break is removed. The other lines keep their white-space
         //          style in end block. See isolate_first_line_of_inline_run().
         GC::RootVector<GC::Ref<DOM::Node>> end_block_children;
-        if (end_block->first_child() && is_inline_node(*end_block->first_child())
+        if (end_block->first_child() && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->first_child())
             && resolved_white_space(*start_block) != resolved_white_space(*end_block)) {
             end_block_children = isolate_first_line_of_inline_run(*end_block, *end_block->first_child());
         } else {
@@ -1764,8 +1743,8 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     while (true) {
         bool has_valid_ol_or_ul_ancestor = false;
         ancestor->for_each_inclusive_ancestor([&](GC::Ref<DOM::Node> inclusive_ancestor) {
-            if (inclusive_ancestor->next_sibling() && is_in_same_editing_host(*ancestor, *inclusive_ancestor)
-                && is_in_same_editing_host(*inclusive_ancestor, *inclusive_ancestor->next_sibling())
+            if (inclusive_ancestor->next_sibling() && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*ancestor, &*inclusive_ancestor)
+                && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*inclusive_ancestor, &*inclusive_ancestor->next_sibling())
                 && ((is<HTML::HTMLOListElement>(*inclusive_ancestor) && is<HTML::HTMLOListElement>(*inclusive_ancestor->next_sibling()))
                     || (is<HTML::HTMLUListElement>(*inclusive_ancestor) && is<HTML::HTMLUListElement>(*inclusive_ancestor->next_sibling())))) {
                 has_valid_ol_or_ul_ancestor = true;
@@ -1779,7 +1758,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         // 1. While ancestor and its nextSibling are not both ols in the same editing host, and are also not both uls in
         //    the same editing host, set ancestor to its parent.
         while (ancestor->parent()) {
-            if (ancestor->next_sibling() && is_in_same_editing_host(*ancestor, *ancestor->next_sibling())) {
+            if (ancestor->next_sibling() && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*ancestor, &*ancestor->next_sibling())) {
                 if (is<HTML::HTMLOListElement>(*ancestor) && is<HTML::HTMLOListElement>(*ancestor->next_sibling()))
                     break;
                 if (is<HTML::HTMLUListElement>(*ancestor) && is<HTML::HTMLUListElement>(*ancestor->next_sibling()))
@@ -1871,7 +1850,7 @@ Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node> node, Utf16FlyS
         bool affected_by_superscript = false;
 
         // 2. While node is an inline node:
-        while (node && is_inline_node(*node)) {
+        while (node && DOM::RustFFI::rust_editing_is_inline_node(&*node)) {
             // 1. If node is a sub, set affected by subscript to true.
             if (is<DOM::Element>(*node) && node_as_element()->local_name() == HTML::TagNames::sub) {
                 affected_by_subscript = true;
@@ -1966,7 +1945,7 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
     // 2. If node is not an allowed child of any of its ancestors in the same editing host:
     bool allowed_child_of_any_ancestor = false;
     node->for_each_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-        if (is_in_same_editing_host(ancestor, node) && is_allowed_child_of_node(node, ancestor)) {
+        if (DOM::RustFFI::rust_editing_is_in_same_editing_host(&*ancestor, &*node) && DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, &*ancestor, 0)) {
             allowed_child_of_any_ancestor = true;
             return IterationDecision::Break;
         }
@@ -1990,11 +1969,11 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
         }
 
         // 2. If "p" is not an allowed child of the editing host of node, abort these steps.
-        if (!is_allowed_child_of_node(HTML::TagNames::p, GC::Ref { *node->editing_host() }))
+        if (!DOM::RustFFI::rust_editing_is_allowed_child_of_node(nullptr, HTML::TagNames::p.raw_identity(), &*node->editing_host(), 0))
             return;
 
         // 3. If node is not a prohibited paragraph child, abort these steps.
-        if (!is_prohibited_paragraph_child(node))
+        if (!DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*node))
             return;
 
         // 4. Set the tag name of node to the default single-line container name, and let node be the result.
@@ -2006,7 +1985,7 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
         // 6. Let children be node's children.
         // 7. For each child in children, if child is a prohibited paragraph child:
         node->for_each_child([](DOM::Node& child) {
-            if (!is_prohibited_paragraph_child(child))
+            if (!DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&child))
                 return IterationDecision::Continue;
 
             // 1. Record the values of the one-node list consisting of child, and let values be the result.
@@ -2029,7 +2008,7 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
     auto values = record_the_values_of_nodes({ node });
 
     // 4. While node is not an allowed child of its parent, split the parent of the one-node list consisting of node.
-    while (!is_allowed_child_of_node(node, GC::Ref { *node->parent() }))
+    while (!DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, &*node->parent(), 0))
         split_the_parent_of_nodes({ node });
 
     // 5. Restore the values from values.
@@ -2043,10 +2022,10 @@ bool follows_a_line_break(GC::Ref<DOM::Node> node)
     auto offset = 0u;
 
     // 2. While (node, offset) is not a block boundary point:
-    while (!is_block_boundary_point({ node, offset })) {
+    while (!DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Boundary)) {
         // 1. If node has a visible child with index offset minus one, return false.
         auto* offset_minus_one_child = node->child_at_index(offset - 1);
-        if (offset_minus_one_child && is_visible_node(*offset_minus_one_child))
+        if (offset_minus_one_child && DOM::RustFFI::rust_editing_is_visible_node(&*offset_minus_one_child))
             return false;
 
         // 2. If offset is zero or node has no children, set offset to node's index, then set node
@@ -2082,7 +2061,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         return;
 
     // 4. If node is an allowed child of "span":
-    if (is_allowed_child_of_node(node, HTML::TagNames::span)) {
+    if (DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::span.raw_identity())) {
         // 1. Reorder modifiable descendants of node's previousSibling.
         if (node->previous_sibling())
             reorder_modifiable_descendants(*node->previous_sibling(), command, new_value);
@@ -2105,7 +2084,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
     }
 
     // 5. If node is invisible, abort this algorithm.
-    if (is_invisible_node(node))
+    if (DOM::RustFFI::rust_editing_is_invisible_node(&*node))
         return;
 
     // 6. If the effective command value of command is loosely equivalent to new value on node, abort this algorithm.
@@ -2113,7 +2092,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         return;
 
     // 7. If node is not an allowed child of "span":
-    if (!is_allowed_child_of_node(node, HTML::TagNames::span)) {
+    if (!DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::span.raw_identity())) {
         // 1. Let children be all children of node, omitting any that are Elements whose specified command value for
         //    command is neither null nor equivalent to new value.
         GC::RootVector<GC::Ref<DOM::Node>> children;
@@ -2353,413 +2332,6 @@ void indent(GC::RootVector<GC::Ref<DOM::Node>> node_list)
         fix_disallowed_ancestors_of_node(*new_parent);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#allowed-child
-bool is_allowed_child_of_node(Variant<GC::Ref<DOM::Node>, Utf16FlyString> child, Variant<GC::Ref<DOM::Node>, Utf16FlyString> parent)
-{
-    GC::Ptr<DOM::Node> child_node;
-    if (child.has<GC::Ref<DOM::Node>>())
-        child_node = child.get<GC::Ref<DOM::Node>>();
-
-    GC::Ptr<DOM::Node> parent_node;
-    if (parent.has<GC::Ref<DOM::Node>>())
-        parent_node = parent.get<GC::Ref<DOM::Node>>();
-
-    if (parent.has<Utf16FlyString>() || is<DOM::Element>(parent_node.ptr())) {
-        auto parent_local_name = parent.visit(
-            [](Utf16FlyString local_name) { return local_name; },
-            [](GC::Ref<DOM::Node> node) { return static_cast<DOM::Element&>(*node).local_name(); });
-
-        // 1. If parent is "colgroup", "table", "tbody", "tfoot", "thead", "tr", or an HTML element with local name equal to
-        //    one of those, and child is a Text node whose data does not consist solely of space characters, return false.
-        auto parent_is_table_like = parent_local_name.is_one_of(HTML::TagNames::colgroup, HTML::TagNames::table,
-            HTML::TagNames::tbody, HTML::TagNames::tfoot, HTML::TagNames::thead, HTML::TagNames::tr);
-        if (parent_is_table_like && is<DOM::Text>(child_node.ptr())) {
-            auto child_text_content = child_node->text_content().release_value();
-            if (!all_of(child_text_content, Infra::is_ascii_whitespace))
-                return false;
-        }
-
-        // 2. If parent is "script", "style", "plaintext", or "xmp", or an HTML element with local name equal to one of
-        //    those, and child is not a Text node, return false.
-        if ((child.has<Utf16FlyString>() || !is<DOM::Text>(child_node.ptr()))
-            && parent_local_name.is_one_of(HTML::TagNames::script, HTML::TagNames::style, HTML::TagNames::plaintext, HTML::TagNames::xmp))
-            return false;
-    }
-
-    // 3. If child is a document, DocumentFragment, or DocumentType, return false.
-    if (is<DOM::Document>(child_node.ptr()) || is<DOM::DocumentFragment>(child_node.ptr()) || is<DOM::DocumentType>(child_node.ptr()))
-        return false;
-
-    // 4. If child is an HTML element, set child to the local name of child.
-    if (is<HTML::HTMLElement>(child_node.ptr()))
-        child = static_cast<DOM::Element&>(*child_node).local_name();
-
-    // 5. If child is not a string, return true.
-    if (!child.has<Utf16FlyString>())
-        return true;
-    auto child_local_name = child.get<Utf16FlyString>();
-
-    // 6. If parent is an HTML element:
-    if (is<HTML::HTMLElement>(parent_node.ptr())) {
-        auto& parent_html_element = static_cast<HTML::HTMLElement&>(*parent.get<GC::Ref<DOM::Node>>());
-
-        // 1. If child is "a", and parent or some ancestor of parent is an a, return false.
-        if (child_local_name == HTML::TagNames::a) {
-            DOM::Node* ancestor = &parent_html_element;
-            while (ancestor) {
-                if (is<HTML::HTMLAnchorElement>(*ancestor))
-                    return false;
-                ancestor = ancestor->parent();
-            }
-        }
-
-        // 2. If child is a prohibited paragraph child name and parent or some ancestor of parent is an element with
-        //    inline contents, return false.
-        if (is_prohibited_paragraph_child_name(child_local_name)) {
-            DOM::Node* ancestor = &parent_html_element;
-            while (ancestor) {
-                if (is_element_with_inline_contents(*ancestor))
-                    return false;
-                ancestor = ancestor->parent();
-            }
-        }
-
-        // 3. If child is "h1", "h2", "h3", "h4", "h5", or "h6", and parent or some ancestor of parent is an HTML
-        //    element with local name "h1", "h2", "h3", "h4", "h5", or "h6", return false.
-        if (is_heading(child_local_name)) {
-            DOM::Node* ancestor = &parent_html_element;
-            while (ancestor) {
-                if (is<HTML::HTMLElement>(*ancestor) && is_heading(static_cast<DOM::Element&>(*ancestor).local_name()))
-                    return false;
-                ancestor = ancestor->parent();
-            }
-        }
-
-        // 4. Let parent be the local name of parent.
-        parent = parent_html_element.local_name();
-        parent_node = {};
-    }
-
-    // 7. If parent is an Element or DocumentFragment, return true.
-    if (is<DOM::Element>(parent_node.ptr()) || is<DOM::DocumentFragment>(parent_node.ptr()))
-        return true;
-
-    // 8. If parent is not a string, return false.
-    if (!parent.has<Utf16FlyString>())
-        return false;
-    auto parent_local_name = parent.get<Utf16FlyString>();
-
-    // 9. If parent is on the left-hand side of an entry on the following list, then return true if child is listed on
-    //    the right-hand side of that entry, and false otherwise.
-
-    // * colgroup: col
-    if (parent_local_name == HTML::TagNames::colgroup)
-        return child_local_name == HTML::TagNames::col;
-
-    // * table: caption, col, colgroup, tbody, td, tfoot, th, thead, tr
-    if (parent_local_name == HTML::TagNames::table) {
-        return child_local_name.is_one_of(
-            HTML::TagNames::caption,
-            HTML::TagNames::col,
-            HTML::TagNames::colgroup,
-            HTML::TagNames::tbody,
-            HTML::TagNames::td,
-            HTML::TagNames::tfoot,
-            HTML::TagNames::th,
-            HTML::TagNames::thead,
-            HTML::TagNames::tr);
-    }
-
-    // * tbody, tfoot, thead: td, th, tr
-    if (parent_local_name.is_one_of(HTML::TagNames::tbody, HTML::TagNames::tfoot, HTML::TagNames::thead))
-        return child_local_name.is_one_of(HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::tr);
-
-    // * tr: td, th
-    if (parent_local_name == HTML::TagNames::tr)
-        return child_local_name.is_one_of(HTML::TagNames::td, HTML::TagNames::th);
-
-    // * dl: dt, dd
-    if (parent_local_name == HTML::TagNames::dl)
-        return child_local_name.is_one_of(HTML::TagNames::dt, HTML::TagNames::dd);
-
-    // * dir, ol, ul: dir, li, ol, ul
-    if (parent_local_name.is_one_of(HTML::TagNames::dir, HTML::TagNames::ol, HTML::TagNames::ul))
-        return child_local_name.is_one_of(HTML::TagNames::dir, HTML::TagNames::li, HTML::TagNames::ol, HTML::TagNames::ul);
-
-    // * hgroup: h1, h2, h3, h4, h5, h6
-    if (parent_local_name == HTML::TagNames::hgroup)
-        return is_heading(child_local_name);
-
-    // 10. If child is "body", "caption", "col", "colgroup", "frame", "frameset", "head", "html", "tbody", "td",
-    //     "tfoot", "th", "thead", or "tr", return false.
-    if (child_local_name.is_one_of(
-            HTML::TagNames::body,
-            HTML::TagNames::caption,
-            HTML::TagNames::col,
-            HTML::TagNames::colgroup,
-            HTML::TagNames::frame,
-            HTML::TagNames::frameset,
-            HTML::TagNames::head,
-            HTML::TagNames::html,
-            HTML::TagNames::tbody,
-            HTML::TagNames::td,
-            HTML::TagNames::tfoot,
-            HTML::TagNames::th,
-            HTML::TagNames::thead,
-            HTML::TagNames::tr))
-        return false;
-
-    // 11. If child is "dd" or "dt" and parent is not "dl", return false.
-    if (child_local_name.is_one_of(HTML::TagNames::dd, HTML::TagNames::dt) && parent_local_name != HTML::TagNames::dl)
-        return false;
-
-    // 12. If child is "li" and parent is not "ol" or "ul", return false.
-    if (child_local_name == HTML::TagNames::li && parent_local_name != HTML::TagNames::ol && parent_local_name != HTML::TagNames::ul)
-        return false;
-
-    // 13. If parent is on the left-hand side of an entry on the following list and child is listed on the right-hand
-    //     side of that entry, return false.
-
-    // * a: a
-    if (parent_local_name == HTML::TagNames::a && child_local_name == HTML::TagNames::a)
-        return false;
-
-    // * dd, dt: dd, dt
-    if (parent_local_name.is_one_of(HTML::TagNames::dd, HTML::TagNames::dt)
-        && child_local_name.is_one_of(HTML::TagNames::dd, HTML::TagNames::dt))
-        return false;
-
-    // * h1, h2, h3, h4, h5, h6: h1, h2, h3, h4, h5, h6
-    if (is_heading(parent_local_name) && is_heading(child_local_name))
-        return false;
-
-    // * li: li
-    if (parent_local_name == HTML::TagNames::li && child_local_name == HTML::TagNames::li)
-        return false;
-
-    // * nobr: nobr
-    if (parent_local_name == HTML::TagNames::nobr && child_local_name == HTML::TagNames::nobr)
-        return false;
-
-    // * All names of an element with inline contents: all prohibited paragraph child names
-    if (is_name_of_an_element_with_inline_contents(parent_local_name) && is_prohibited_paragraph_child_name(child_local_name))
-        return false;
-
-    // * td, th: caption, col, colgroup, tbody, td, tfoot, th, thead, tr
-    if (parent_local_name.is_one_of(HTML::TagNames::td, HTML::TagNames::th)
-        && child_local_name.is_one_of(
-            HTML::TagNames::caption,
-            HTML::TagNames::col,
-            HTML::TagNames::colgroup,
-            HTML::TagNames::tbody,
-            HTML::TagNames::td,
-            HTML::TagNames::tfoot,
-            HTML::TagNames::th,
-            HTML::TagNames::thead,
-            HTML::TagNames::tr))
-        return false;
-
-    // 14. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#block-boundary-point
-bool is_block_boundary_point(DOM::BoundaryPoint boundary_point)
-{
-    // A boundary point is a block boundary point if it is either a block start point or a block end point.
-    return is_block_start_point(boundary_point) || is_block_end_point(boundary_point);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#block-end-point
-bool is_block_end_point(DOM::BoundaryPoint boundary_point)
-{
-    // A boundary point (node, offset) is a block end point if either node's parent is null and offset is node's length;
-    if (!boundary_point.node->parent() && boundary_point.offset == boundary_point.node->length())
-        return true;
-
-    // or node has a child with index offset, and that child is a visible block node.
-    // AD-HOC: Test block-ness first. Both conditions are side-effect free, and is_visible_node() resolves style for
-    //         every inclusive ancestor, while is_block_node() rejects a non-Element outright.
-    auto offset_child = boundary_point.node->child_at_index(boundary_point.offset);
-    return offset_child && is_block_node(*offset_child) && is_visible_node(*offset_child);
-}
-
-// Whether a resolved display qualifies an Element as a block node; see is_block_node() below.
-static bool is_block_display(Optional<CSS::Display> const& display)
-{
-    if (!display.has_value())
-        return true;
-    return !(display->is_inline_outside() && (display->is_flow_inside() || display->is_flow_root_inside() || display->is_table_inside()))
-        && !display->is_none();
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#block-node
-bool is_block_node(GC::Ref<DOM::Node> node)
-{
-    // A block node is either an Element whose "display" property does not have resolved value
-    // "inline" or "inline-block" or "inline-table" or "none", or a document, or a DocumentFragment.
-    if (is<DOM::Document>(*node) || is<DOM::DocumentFragment>(*node))
-        return true;
-
-    if (!is<DOM::Element>(*node))
-        return false;
-
-    return is_block_display(resolved_display(node));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#block-start-point
-bool is_block_start_point(DOM::BoundaryPoint boundary_point)
-{
-    // A boundary point (node, offset) is a block start point if either node's parent is null and offset is zero;
-    if (!boundary_point.node->parent() && boundary_point.offset == 0)
-        return true;
-
-    // or node has a child with index offset − 1, and that child is either a visible block node or a visible br.
-    // AD-HOC: Test block-ness first, as in is_block_end_point().
-    auto offset_minus_one_child = boundary_point.node->child_at_index(boundary_point.offset - 1);
-    return offset_minus_one_child
-        && (is_block_node(*offset_minus_one_child) || is<HTML::HTMLBRElement>(*offset_minus_one_child))
-        && is_visible_node(*offset_minus_one_child);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#collapsed-block-prop
-bool is_collapsed_block_prop(GC::Ref<DOM::Node> node)
-{
-    // A collapsed block prop is either a collapsed line break that is not an extraneous line break,
-    if (is_collapsed_line_break(node) && !is_extraneous_line_break(node))
-        return true;
-
-    // or an Element that is an inline node
-    if (!is<DOM::Element>(*node) || !is_inline_node(node))
-        return false;
-
-    // and whose children are all either invisible or collapsed block props
-    bool children_all_invisible_or_collapsed = true;
-    bool has_collapsed_block_prop = false;
-    node->for_each_child([&](GC::Ref<DOM::Node> child) {
-        auto child_is_collapsed_block_prop = is_collapsed_block_prop(child);
-        if (!is_invisible_node(child) && !child_is_collapsed_block_prop) {
-            children_all_invisible_or_collapsed = false;
-            return IterationDecision::Break;
-        }
-        if (child_is_collapsed_block_prop)
-            has_collapsed_block_prop = true;
-        return IterationDecision::Continue;
-    });
-    if (!children_all_invisible_or_collapsed)
-        return false;
-
-    // and that has at least one child that is a collapsed block prop.
-    return has_collapsed_block_prop;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#collapsed-line-break
-bool is_collapsed_line_break(GC::Ref<DOM::Node> node)
-{
-    // A collapsed line break is a br
-    if (!is<HTML::HTMLBRElement>(*node))
-        return false;
-
-    // that begins a line box which has nothing else in it, and therefore has zero height.
-    // AD-HOC: We check this on the DOM level by seeing if the next node is neither a non-empty text node nor a <br>.
-    //         The line box can continue after the end of the inline ancestors of the br, so look at the nodes that
-    //         follow it in tree order within its block.
-    //         The line box ends at the end of an inline editing host.
-    auto block = block_node_of_node(node);
-    if (auto editing_host = node->editing_host(); editing_host && (!block || block->is_inclusive_ancestor_of(*editing_host)))
-        block = editing_host;
-    for (auto* following = node->next_in_pre_order(block.ptr()); following; following = following->next_in_pre_order(block.ptr())) {
-        if (auto text_node = as_if<DOM::Text>(*following)) {
-            if (is_whitespace_node(*text_node))
-                continue;
-            return false;
-        }
-        if (!is<DOM::Element>(*following))
-            continue;
-        if (!is_inline_node(*following))
-            return true;
-        if (editing_ignores_content(*following))
-            return false;
-    }
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#collapsed-whitespace-node
-bool is_collapsed_whitespace_node(GC::Ref<DOM::Node> node)
-{
-    // 1. If node is not a whitespace node, return false.
-    if (!is_whitespace_node(node))
-        return false;
-
-    // 2. If node's data is the empty string, return true.
-    auto node_data = node->text_content();
-    if (!node_data.has_value() || node_data->is_empty())
-        return true;
-
-    // 3. Let ancestor be node's parent.
-    GC::Ptr<DOM::Node> ancestor = node->parent();
-
-    // 4. If ancestor is null, return true.
-    if (!ancestor)
-        return true;
-
-    // 5. If the "display" property of some ancestor of node has resolved value "none", return true.
-    GC::Ptr<DOM::Node> some_ancestor = node->parent();
-    while (some_ancestor) {
-        auto display = resolved_display(*some_ancestor);
-        if (display.has_value() && display->is_none())
-            return true;
-        some_ancestor = some_ancestor->parent();
-    }
-
-    // 6. While ancestor is not a block node and its parent is not null, set ancestor to its parent.
-    while (!is_block_node(*ancestor) && ancestor->parent())
-        ancestor = ancestor->parent();
-
-    // 7. Let reference be node.
-    GC::Ptr<DOM::Node> reference = node;
-
-    // 8. While reference is a descendant of ancestor:
-    while (reference->is_descendant_of(*ancestor)) {
-        // 1. Let reference be the node before it in tree order.
-        reference = reference->previous_in_pre_order();
-
-        // 2. If reference is a block node or a br, return true.
-        if (is_block_node(*reference) || is<HTML::HTMLBRElement>(*reference))
-            return true;
-
-        // 3. If reference is a Text node that is not a whitespace node, or is an img, break from
-        //    this loop.
-        if ((is<DOM::Text>(*reference) && !is_whitespace_node(*reference)) || is<HTML::HTMLImageElement>(*reference))
-            break;
-    }
-
-    // 9. Let reference be node.
-    reference = node;
-
-    // 10. While reference is a descendant of ancestor:
-    while (reference->is_descendant_of(*ancestor)) {
-        // 1. Let reference be the node after it in tree order, or null if there is no such node.
-        reference = reference->next_in_pre_order();
-
-        // NOTE: Both steps below and the loop condition require a reference, so break if it's null.
-        if (!reference)
-            break;
-
-        // 2. If reference is a block node or a br, return true.
-        if (is_block_node(*reference) || is<HTML::HTMLBRElement>(*reference))
-            return true;
-
-        // 3. If reference is a Text node that is not a whitespace node, or is an img, break from
-        //    this loop.
-        if ((is<DOM::Text>(*reference) && !is_whitespace_node(*reference)) || is<HTML::HTMLImageElement>(*reference))
-            break;
-    }
-
-    // 11. Return false.
-    return false;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#effectively-contained
 bool is_effectively_contained_in_range(GC::Ref<DOM::Node> node, GC::Ref<DOM::Range> range)
 {
@@ -2802,42 +2374,6 @@ bool is_effectively_contained_in_range(GC::Ref<DOM::Node> node, GC::Ref<DOM::Ran
     return true;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#element-with-inline-contents
-bool is_element_with_inline_contents(GC::Ref<DOM::Node> node)
-{
-    // An element with inline contents is an HTML element whose local name is a name of an element with inline contents.
-    return is<HTML::HTMLElement>(*node)
-        && is_name_of_an_element_with_inline_contents(static_cast<DOM::Element&>(*node).local_name());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#extraneous-line-break
-bool is_extraneous_line_break(GC::Ref<DOM::Node> node)
-{
-    // An extraneous line break is a br
-    if (!is<HTML::HTMLBRElement>(*node))
-        return false;
-
-    // ...except that a br that is the sole child of an li is not extraneous.
-    GC::Ptr<DOM::Node> parent = node->parent();
-    if (is<HTML::HTMLLIElement>(parent.ptr()) && parent->child_count() == 1)
-        return false;
-
-    // ...that has no visual effect, in that removing it from the DOM would not change layout,
-
-    // AD-HOC: If node's parent is a block node, and node either has no next sibling or its next sibling is a block
-    //         node, and its previous sibling is a visible inline node but not a <br>, node is extraneous.
-    if (parent && is_block_node(*parent) && node->previous_sibling()
-        && (!node->next_sibling() || is_block_node(*node->next_sibling()))
-        && is_visible_node(*node->previous_sibling()) && is_inline_node(*node->previous_sibling())
-        && !is<HTML::HTMLBRElement>(*node->previous_sibling())) {
-        return true;
-    }
-
-    // FIXME: implement more cases that would cause removing a <br> not to have any effect on the layout.
-
-    return false;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View local_name)
 {
@@ -2867,7 +2403,7 @@ Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View loca
     if (local_name == "pre"sv)
         return HTML::TagNames::pre;
 
-    // NB: See the INTEROP note at is_formattable_block_name().
+    // NB: See the INTEROP note at DOM::RustFFI::rust_editing_local_name_is(.raw_identity(), DOM::RustFFI::LocalNameQuestion::IsFormattableBlockName).
     for (auto const* name : { &HTML::TagNames::article, &HTML::TagNames::aside, &HTML::TagNames::blockquote,
              &HTML::TagNames::footer, &HTML::TagNames::header, &HTML::TagNames::hgroup, &HTML::TagNames::main,
              &HTML::TagNames::nav, &HTML::TagNames::section }) {
@@ -2875,44 +2411,6 @@ Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View loca
             return *name;
     }
     return {};
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
-bool is_formattable_block_name(Utf16FlyString const& local_name)
-{
-    // A formattable block name is "address", "dd", "div", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "p", or "pre".
-    if (local_name.is_one_of(HTML::TagNames::address, HTML::TagNames::dd, HTML::TagNames::div, HTML::TagNames::dt,
-            HTML::TagNames::h1, HTML::TagNames::h2, HTML::TagNames::h3, HTML::TagNames::h4, HTML::TagNames::h5,
-            HTML::TagNames::h6, HTML::TagNames::p, HTML::TagNames::pre))
-        return true;
-
-    // INTEROP: Browsers also support the formatBlock command with these sectioning and grouping elements.
-    return is_additional_formattable_block_name(local_name);
-}
-
-bool is_additional_formattable_block_name(Utf16FlyString const& local_name)
-{
-    return local_name.is_one_of(HTML::TagNames::article, HTML::TagNames::aside, HTML::TagNames::blockquote,
-        HTML::TagNames::footer, HTML::TagNames::header, HTML::TagNames::hgroup, HTML::TagNames::main,
-        HTML::TagNames::nav, HTML::TagNames::section);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#formattable-node
-bool is_formattable_node(GC::Ref<DOM::Node> node)
-{
-    // A formattable node is an editable visible node that is either a Text node, an img, or a br.
-    return node->is_editable() && is_visible_node(node)
-        && (is<DOM::Text>(*node) || is<HTML::HTMLImageElement>(*node) || is<HTML::HTMLBRElement>(*node));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#in-the-same-editing-host
-bool is_in_same_editing_host(GC::Ref<DOM::Node> node_a, GC::Ref<DOM::Node> node_b)
-{
-    // Two nodes are in the same editing host if the editing host of the first is non-null and the
-    // same as the editing host of the second.
-    auto editing_host_a = node_a->editing_host();
-    auto editing_host_b = node_b->editing_host();
-    return editing_host_a && editing_host_a == editing_host_b;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#indentation-element
@@ -2935,226 +2433,6 @@ bool is_indentation_element(GC::Ref<DOM::Node> node)
             || !inline_style->get_property_value("margin-right"_utf16_fly_string).is_empty()
             || !inline_style->get_property_value("margin-bottom"_utf16_fly_string).is_empty()
             || !inline_style->get_property_value("margin-left"_utf16_fly_string).is_empty());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#inline-node
-bool is_inline_node(GC::Ref<DOM::Node> node)
-{
-    // An inline node is a node that is not a block node.
-    return !is_block_node(node);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#invisible
-bool is_invisible_node(GC::Ref<DOM::Node> node)
-{
-    // Something is invisible if it is a node that is not visible.
-    return !is_visible_node(node);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#modifiable-element
-bool is_modifiable_element(GC::Ref<DOM::Node> node)
-{
-    // NOTE: All conditions below expect an HTML element.
-    if (!is<HTML::HTMLElement>(*node))
-        return false;
-    auto const& html_element = static_cast<HTML::HTMLElement const&>(*node);
-
-    // A modifiable element is a b, em, i, s, span, strike, strong, sub, sup, or u element with no attributes except
-    // possibly style;
-    auto has_no_attributes_except = [&](auto exclusions) {
-        auto attribute_count = 0;
-        html_element.for_each_attribute([&](DOM::Attr const& attribute) {
-            if (!any_of(exclusions, [&](auto const& exclusion) { return attribute.local_name() == exclusion; }))
-                ++attribute_count;
-        });
-        return attribute_count == 0;
-    };
-    if (html_element.local_name().is_one_of(HTML::TagNames::b, HTML::TagNames::em, HTML::TagNames::i,
-            HTML::TagNames::s, HTML::TagNames::span, HTML::TagNames::strike, HTML::TagNames::strong,
-            HTML::TagNames::sub, HTML::TagNames::sup, HTML::TagNames::u))
-        return has_no_attributes_except(Array { HTML::AttributeNames::style });
-
-    // or a font element with no attributes except possibly style, color, face, and/or size;
-    if (is<HTML::HTMLFontElement>(html_element)) {
-        return has_no_attributes_except(Array { HTML::AttributeNames::style, HTML::AttributeNames::color,
-            HTML::AttributeNames::face, HTML::AttributeNames::size });
-    }
-
-    // or an a element with no attributes except possibly style and/or href.
-    return is<HTML::HTMLAnchorElement>(html_element)
-        && has_no_attributes_except(Array { HTML::AttributeNames::style, HTML::AttributeNames::href });
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#name-of-an-element-with-inline-contents
-bool is_name_of_an_element_with_inline_contents(Utf16FlyString const& local_name)
-{
-    // A name of an element with inline contents is "a", "abbr", "b", "bdi", "bdo", "cite", "code", "dfn", "em", "h1",
-    // "h2", "h3", "h4", "h5", "h6", "i", "kbd", "mark", "p", "pre", "q", "rp", "rt", "ruby", "s", "samp", "small",
-    // "span", "strong", "sub", "sup", "u", "var", "acronym", "listing", "strike", "xmp", "big", "blink", "font",
-    // "marquee", "nobr", or "tt".
-    return local_name.is_one_of(
-        HTML::TagNames::a,
-        HTML::TagNames::abbr,
-        HTML::TagNames::b,
-        HTML::TagNames::bdi,
-        HTML::TagNames::bdo,
-        HTML::TagNames::cite,
-        HTML::TagNames::code,
-        HTML::TagNames::dfn,
-        HTML::TagNames::em,
-        HTML::TagNames::h1,
-        HTML::TagNames::h2,
-        HTML::TagNames::h3,
-        HTML::TagNames::h4,
-        HTML::TagNames::h5,
-        HTML::TagNames::h6,
-        HTML::TagNames::i,
-        HTML::TagNames::kbd,
-        HTML::TagNames::mark,
-        HTML::TagNames::p,
-        HTML::TagNames::pre,
-        HTML::TagNames::q,
-        HTML::TagNames::rp,
-        HTML::TagNames::rt,
-        HTML::TagNames::ruby,
-        HTML::TagNames::s,
-        HTML::TagNames::samp,
-        HTML::TagNames::small,
-        HTML::TagNames::span,
-        HTML::TagNames::strong,
-        HTML::TagNames::sub,
-        HTML::TagNames::sup,
-        HTML::TagNames::u,
-        HTML::TagNames::var,
-        HTML::TagNames::acronym,
-        HTML::TagNames::listing,
-        HTML::TagNames::strike,
-        HTML::TagNames::xmp,
-        HTML::TagNames::big,
-        HTML::TagNames::blink,
-        HTML::TagNames::font,
-        HTML::TagNames::marquee,
-        HTML::TagNames::nobr,
-        HTML::TagNames::tt);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#non-list-single-line-container
-bool is_non_list_single_line_container(GC::Ref<DOM::Node> node)
-{
-    // A non-list single-line container is an HTML element with local name "address", "div", "h1", "h2", "h3", "h4",
-    // "h5", "h6", "listing", "p", "pre", or "xmp".
-    if (!is<HTML::HTMLElement>(*node))
-        return false;
-    auto& local_name = static_cast<HTML::HTMLElement&>(*node).local_name();
-    return is_heading(local_name)
-        || local_name.is_one_of(HTML::TagNames::address, HTML::TagNames::div, HTML::TagNames::listing,
-            HTML::TagNames::p, HTML::TagNames::pre, HTML::TagNames::xmp);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
-bool is_prohibited_paragraph_child(GC::Ref<DOM::Node> node)
-{
-    // A prohibited paragraph child is an HTML element whose local name is a prohibited paragraph child name.
-    return is<HTML::HTMLElement>(*node) && is_prohibited_paragraph_child_name(static_cast<DOM::Element&>(*node).local_name());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child-name
-bool is_prohibited_paragraph_child_name(Utf16FlyString const& local_name)
-{
-    // A prohibited paragraph child name is "address", "article", "aside", "blockquote", "caption", "center", "col",
-    // "colgroup", "dd", "details", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
-    // "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "listing", "menu", "nav", "ol", "p",
-    // "plaintext", "pre", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul", or "xmp".
-    return local_name.is_one_of(
-        HTML::TagNames::address,
-        HTML::TagNames::article,
-        HTML::TagNames::aside,
-        HTML::TagNames::blockquote,
-        HTML::TagNames::caption,
-        HTML::TagNames::center,
-        HTML::TagNames::col,
-        HTML::TagNames::colgroup,
-        HTML::TagNames::dd,
-        HTML::TagNames::details,
-        HTML::TagNames::dir,
-        HTML::TagNames::div,
-        HTML::TagNames::dl,
-        HTML::TagNames::dt,
-        HTML::TagNames::fieldset,
-        HTML::TagNames::figcaption,
-        HTML::TagNames::figure,
-        HTML::TagNames::footer,
-        HTML::TagNames::form,
-        HTML::TagNames::h1,
-        HTML::TagNames::h2,
-        HTML::TagNames::h3,
-        HTML::TagNames::h4,
-        HTML::TagNames::h5,
-        HTML::TagNames::h6,
-        HTML::TagNames::header,
-        HTML::TagNames::hgroup,
-        HTML::TagNames::hr,
-        HTML::TagNames::li,
-        HTML::TagNames::listing,
-        HTML::TagNames::menu,
-        HTML::TagNames::nav,
-        HTML::TagNames::ol,
-        HTML::TagNames::p,
-        HTML::TagNames::plaintext,
-        HTML::TagNames::pre,
-        HTML::TagNames::section,
-        HTML::TagNames::summary,
-        HTML::TagNames::table,
-        HTML::TagNames::tbody,
-        HTML::TagNames::td,
-        HTML::TagNames::tfoot,
-        HTML::TagNames::th,
-        HTML::TagNames::thead,
-        HTML::TagNames::tr,
-        HTML::TagNames::ul,
-        HTML::TagNames::xmp);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#removeformat-candidate
-bool is_remove_format_candidate(GC::Ref<DOM::Node> node)
-{
-    // A removeFormat candidate is an editable HTML element with local name "abbr", "acronym", "b", "bdi", "bdo", "big",
-    // "blink", "cite", "code", "dfn", "em", "font", "i", "ins", "kbd", "mark", "nobr", "q", "s", "samp", "small",
-    // "span", "strike", "strong", "sub", "sup", "tt", "u", or "var".
-    if (!node->is_editable())
-        return false;
-    if (!is<HTML::HTMLElement>(*node))
-        return false;
-    return static_cast<HTML::HTMLElement&>(*node).local_name().is_one_of(
-        HTML::TagNames::abbr,
-        HTML::TagNames::acronym,
-        HTML::TagNames::b,
-        HTML::TagNames::bdi,
-        HTML::TagNames::bdo,
-        HTML::TagNames::big,
-        HTML::TagNames::blink,
-        HTML::TagNames::cite,
-        HTML::TagNames::code,
-        HTML::TagNames::dfn,
-        HTML::TagNames::em,
-        HTML::TagNames::font,
-        HTML::TagNames::i,
-        HTML::TagNames::ins,
-        HTML::TagNames::kbd,
-        HTML::TagNames::mark,
-        HTML::TagNames::nobr,
-        HTML::TagNames::q,
-        HTML::TagNames::s,
-        HTML::TagNames::samp,
-        HTML::TagNames::small,
-        HTML::TagNames::span,
-        HTML::TagNames::strike,
-        HTML::TagNames::strong,
-        HTML::TagNames::sub,
-        HTML::TagNames::sup,
-        HTML::TagNames::tt,
-        HTML::TagNames::u,
-        HTML::TagNames::var);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#simple-indentation-element
@@ -3286,118 +2564,6 @@ bool is_simple_modifiable_element(GC::Ref<DOM::Node> node)
     return false;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#single-line-container
-bool is_single_line_container(GC::Ref<DOM::Node> node)
-{
-    // A single-line container is either a non-list single-line container, or an HTML element with local name "li",
-    // "dt", or "dd".
-    if (is_non_list_single_line_container(node))
-        return true;
-    if (!is<HTML::HTMLElement>(*node))
-        return false;
-    auto& html_element = static_cast<HTML::HTMLElement&>(*node);
-    return html_element.local_name().is_one_of(HTML::TagNames::li, HTML::TagNames::dt, HTML::TagNames::dd);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#visible
-bool is_visible_node(GC::Ref<DOM::Node> node)
-{
-    // excluding any node with an inclusive ancestor Element whose "display" property has resolved
-    // value "none".
-    // NB: Only Elements have a display of their own; on any other node, resolved_display() answers
-    //     with the nearest inclusive ancestor Element's display. So, walking the ancestor Elements
-    //     covers every node in between. The display of node itself also feeds the block-node check
-    //     below. So, it's resolved once here — rather than a second time there.
-    Optional<CSS::Display> node_display;
-    bool has_display_none = false;
-    node->for_each_inclusive_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-        if (!is<DOM::Element>(*ancestor))
-            return IterationDecision::Continue;
-        auto display = resolved_display(ancestor);
-        if (ancestor.ptr() == node.ptr())
-            node_display = display;
-        if (display.has_value() && display->is_none()) {
-            has_display_none = true;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    if (has_display_none)
-        return false;
-
-    // Something is visible if it is a node that either is a block node,
-    if (is<DOM::Element>(*node) ? is_block_display(node_display) : is_block_node(node))
-        return true;
-
-    // or a Text node that is not a collapsed whitespace node,
-    if (is<DOM::Text>(*node) && !is_collapsed_whitespace_node(node))
-        return true;
-
-    // or an img,
-    if (is<HTML::HTMLImageElement>(*node))
-        return true;
-
-    // or a br that is not an extraneous line break,
-    if (is<HTML::HTMLBRElement>(*node) && !is_extraneous_line_break(node))
-        return true;
-
-    // or any node with a visible descendant;
-    // NOTE: We call into is_visible_node() recursively, so check children instead of descendants.
-    bool has_visible_child_node = false;
-    node->for_each_child([&](DOM::Node& child_node) {
-        if (is_visible_node(child_node)) {
-            has_visible_child_node = true;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    return has_visible_child_node;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#whitespace-node
-bool is_whitespace_node(GC::Ref<DOM::Node> node)
-{
-    // NOTE: All constraints below check that node is a Text node
-    if (!is<DOM::Text>(*node))
-        return false;
-
-    // A whitespace node is either a Text node whose data is the empty string;
-    auto& character_data = static_cast<DOM::CharacterData&>(*node);
-    if (character_data.data().is_empty())
-        return true;
-
-    // NOTE: All constraints below require a parent Element with a resolved value for "white-space-collapse"
-    GC::Ptr<DOM::Node> parent = node->parent();
-    if (!is<DOM::Element>(parent.ptr()))
-        return false;
-    auto resolved_white_space_collapse = resolved_keyword(*parent, CSS::PropertyID::WhiteSpaceCollapse);
-    if (!resolved_white_space_collapse.has_value())
-        return false;
-    auto white_space_collapse = resolved_white_space_collapse.value();
-
-    // or a Text node whose data consists only of one or more tabs (0x0009), line feeds (0x000A),
-    // carriage returns (0x000D), and/or spaces (0x0020), and whose parent is an Element whose
-    // resolved value for "white-space" is "normal" or "nowrap";
-    // AD-HOC: We use the equivalent "white-space-collapse" longhand property instead of "white-space" shorthand
-    auto is_tab_lf_cr_or_space = [](u32 codepoint) {
-        return codepoint == '\t' || codepoint == '\n' || codepoint == '\r' || codepoint == ' ';
-    };
-    if (all_of(character_data.data(), is_tab_lf_cr_or_space) && (white_space_collapse == CSS::Keyword::Collapse))
-        return true;
-
-    // or a Text node whose data consists only of one or more tabs (0x0009), carriage returns
-    // (0x000D), and/or spaces (0x0020), and whose parent is an Element whose resolved value for
-    // "white-space" is "pre-line".
-    // AD-HOC: We use the equivalent "white-space-collapse" longhand property instead of "white-space" shorthand
-    auto is_tab_cr_or_space = [](u32 codepoint) {
-        return codepoint == '\t' || codepoint == '\r' || codepoint == ' ';
-    };
-    if (all_of(character_data.data(), is_tab_cr_or_space) && white_space_collapse == CSS::Keyword::PreserveBreaks)
-        return true;
-
-    return false;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
 void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
 {
@@ -3455,7 +2621,7 @@ void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
     new_range->for_each_contained([&](GC::Ref<DOM::Node> node) {
         if ((node_list.is_empty() || !node_list.last()->is_ancestor_of(node))
             && node->is_editable()
-            && is_allowed_child_of_node(node, HTML::TagNames::div)
+            && DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::div.raw_identity())
             && alignment_value_of_node(node) != alignment)
             node_list.append(node);
         return IterationDecision::Continue;
@@ -3672,7 +2838,7 @@ Optional<DOM::BoundaryPoint> next_equivalent_point(DOM::BoundaryPoint boundary_p
 
     // 3. If offset is node's length, and node's parent is not null, and node is an inline node, return (node's parent,
     //    1 + node's index).
-    if (boundary_point.offset == node_length && node->parent() && is_inline_node(*node))
+    if (boundary_point.offset == node_length && node->parent() && DOM::RustFFI::rust_editing_is_inline_node(&*node))
         return DOM::BoundaryPoint { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index() + 1) };
 
     // 5. If node has a child with index offset, and that child's length is not zero, and that child is an inline node,
@@ -3680,7 +2846,7 @@ Optional<DOM::BoundaryPoint> next_equivalent_point(DOM::BoundaryPoint boundary_p
     // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
     //          of it.
     auto child_at_offset = node->child_at_index(boundary_point.offset);
-    if (child_at_offset && child_at_offset->length() != 0 && is_inline_node(*child_at_offset)
+    if (child_at_offset && child_at_offset->length() != 0 && DOM::RustFFI::rust_editing_is_inline_node(&*child_at_offset)
         && !is<HTML::HTMLSelectElement>(*child_at_offset))
         return DOM::BoundaryPoint { *child_at_offset, 0 };
 
@@ -3877,7 +3043,7 @@ void outdent(GC::Ref<DOM::Node> node)
 
         // 4. If target is an inline node that is not a br, and its nextSibling is a br, remove target's nextSibling
         //    from its parent.
-        if (is_inline_node(*target) && !is<HTML::HTMLBRElement>(*target) && is<HTML::HTMLBRElement>(target->next_sibling()))
+        if (DOM::RustFFI::rust_editing_is_inline_node(&*target) && !is<HTML::HTMLBRElement>(*target) && is<HTML::HTMLBRElement>(target->next_sibling()))
             remove_node(*target->next_sibling());
 
         // 5. Let preceding siblings be the precedings siblings of target, and let following siblings be the followings
@@ -3909,10 +3075,10 @@ bool precedes_a_line_break(GC::Ref<DOM::Node> node)
     WebIDL::UnsignedLong offset = node->length();
 
     // 2. While (node, offset) is not a block boundary point:
-    while (!is_block_boundary_point({ node, offset })) {
+    while (!DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Boundary)) {
         // 1. If node has a visible child with index offset, return false.
         auto* offset_child = node->child_at_index(offset);
-        if (offset_child && is_visible_node(*offset_child))
+        if (offset_child && DOM::RustFFI::rust_editing_is_visible_node(&*offset_child))
             return false;
 
         // 2. If offset is node's length or node has no children, set offset to one plus node's
@@ -3944,7 +3110,7 @@ Optional<DOM::BoundaryPoint> previous_equivalent_point(DOM::BoundaryPoint bounda
 
     // 2. If offset is 0, and node's parent is not null, and node is an inline node, return (node's parent, node's
     //    index).
-    if (boundary_point.offset == 0 && node->parent() && is_inline_node(*node))
+    if (boundary_point.offset == 0 && node->parent() && DOM::RustFFI::rust_editing_is_inline_node(&*node))
         return DOM::BoundaryPoint { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index()) };
 
     // 3. If node has a child with index offset − 1, and that child's length is not zero, and that child is an inline
@@ -3952,7 +3118,7 @@ Optional<DOM::BoundaryPoint> previous_equivalent_point(DOM::BoundaryPoint bounda
     // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
     //          of it.
     auto child_at_offset = node->child_at_index(boundary_point.offset - 1);
-    if (child_at_offset && child_at_offset->length() != 0 && is_inline_node(*child_at_offset)
+    if (child_at_offset && child_at_offset->length() != 0 && DOM::RustFFI::rust_editing_is_inline_node(&*child_at_offset)
         && !is<HTML::HTMLSelectElement>(*child_at_offset))
         return DOM::BoundaryPoint { *child_at_offset, static_cast<WebIDL::UnsignedLong>(child_at_offset->length()) };
 
@@ -4181,16 +3347,16 @@ void remove_extraneous_line_breaks_at_the_end_of_node(GC::Ref<DOM::Node> node)
 
     // 3. While ref is invisible but not an extraneous line break, and ref does not equal node, set
     //    ref to the node before it in tree order.
-    while (is_invisible_node(*ref)
-        && !is_extraneous_line_break(*ref)
+    while (DOM::RustFFI::rust_editing_is_invisible_node(&*ref)
+        && !DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)
         && ref != node) {
         ref = ref->previous_in_pre_order();
     }
 
     // 4. If ref is an editable extraneous line break:
-    if (ref->is_editable() && is_extraneous_line_break(*ref)) {
+    if (ref->is_editable() && DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)) {
         // 1. While ref's parent is editable and invisible, set ref to its parent.
-        while (ref->parent()->is_editable() && is_invisible_node(*ref->parent()))
+        while (ref->parent()->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*ref->parent()))
             ref = ref->parent();
 
         // 2. Remove ref from its parent.
@@ -4214,14 +3380,14 @@ void remove_extraneous_line_breaks_before_node(GC::Ref<DOM::Node> node)
 
     // 4. While ref is invisible but not an extraneous line break, and ref does not equal node's
     //    parent, set ref to the node before it in tree order.
-    while (is_invisible_node(*ref)
-        && !is_extraneous_line_break(*ref)
+    while (DOM::RustFFI::rust_editing_is_invisible_node(&*ref)
+        && !DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref)
         && ref.ptr() != node->parent()) {
         ref = ref->previous_in_pre_order();
     }
 
     // 5. If ref is an editable extraneous line break, remove it from its parent.
-    if (ref->is_editable() && is_extraneous_line_break(*ref))
+    if (ref->is_editable() && DOM::RustFFI::rust_editing_is_extraneous_line_break(&*ref))
         remove_node(*ref);
 }
 
@@ -4251,8 +3417,8 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
     // 2. While candidate is a modifiable element, and candidate has exactly one child, and that child is also a
     //    modifiable element, and candidate is not a simple modifiable element or candidate's specified command value
     //    for command is not equivalent to new value, set candidate to its child.
-    while (is_modifiable_element(*candidate) && candidate->child_count() == 1
-        && is_modifiable_element(*candidate->first_child())
+    while (DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate) && candidate->child_count() == 1
+        && DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate->first_child())
         && (!is_simple_modifiable_element(*candidate)
             || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value))) {
         candidate = candidate->first_child();
@@ -4431,7 +3597,7 @@ SelectionsListState selections_list_state(DOM::Document const& document)
             && !is_indentation_element(node)
             && ((is<HTML::HTMLOListElement>(*node) || is<HTML::HTMLUListElement>(*node))
                 || (is<HTML::HTMLOListElement>(node->parent()) || is<HTML::HTMLUListElement>(node->parent()))
-                || is_allowed_child_of_node(node, HTML::TagNames::li)))
+                || DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::li.raw_identity())))
             node_list.append(node);
         return IterationDecision::Continue;
     });
@@ -4531,7 +3697,7 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
     // 2. If there is no formattable node effectively contained in the active range:
     auto has_matching_node = false;
     for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> descendant) {
-        if (is_formattable_node(descendant)) {
+        if (DOM::RustFFI::rust_editing_is_formattable_node(&*descendant)) {
             has_matching_node = true;
             return TraversalDecision::Break;
         }
@@ -4612,11 +3778,11 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
         // INTEROP: Browsers do not change the font size of a br that is the only child of a block, which is the line
         //          break of an empty line.
         if (command == CommandNames::fontSize && is<HTML::HTMLBRElement>(*node) && node->parent()
-            && node->parent()->child_count() == 1 && is_block_node(*node->parent()))
+            && node->parent()->child_count() == 1 && DOM::RustFFI::rust_editing_is_block_node(&*node->parent()))
             continue;
 
         // 2. If node is an allowed child of "span", force the value of node.
-        if (is_allowed_child_of_node(node, HTML::TagNames::span))
+        if (DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::span.raw_identity()))
             force_the_value(node, command, new_value);
     }
 }
@@ -4860,8 +4026,8 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     //     a br, and original parent is not an inline node, remove the first child of original parent from original
     //     parent.
     if (auto* original_parent_first_child = original_parent->first_child(); original_parent_first_child
-        && is_inline_node(last_node) && !is<HTML::HTMLBRElement>(*last_node) && is<HTML::HTMLBRElement>(*original_parent_first_child)
-        && !is_inline_node(original_parent)) {
+        && DOM::RustFFI::rust_editing_is_inline_node(&*last_node) && !is<HTML::HTMLBRElement>(*last_node) && is<HTML::HTMLBRElement>(*original_parent_first_child)
+        && !DOM::RustFFI::rust_editing_is_inline_node(&*original_parent)) {
         remove_node(*original_parent_first_child);
     }
 
@@ -4898,7 +4064,7 @@ bool standard_inline_indeterminate(DOM::Document const& document, Utf16FlyString
     Optional<Utf16String> first_node_value;
     bool has_distinct_values = false;
     for_each_node_effectively_contained_in_range(active_range(document), [&](GC::Ref<DOM::Node> node) {
-        if (!is_formattable_node(node))
+        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*node))
             return TraversalDecision::Continue;
 
         auto node_value = effective_command_value(node, command);
@@ -4925,7 +4091,7 @@ Utf16String standard_inline_value(DOM::Document const& document, Utf16FlyString 
     auto range = active_range(document);
     Optional<Utf16String> value;
     for_each_node_effectively_contained_in_range(range, [&](GC::Ref<DOM::Node> node) {
-        if (!is_formattable_node(node))
+        if (!DOM::RustFFI::rust_editing_is_formattable_node(&*node))
             return TraversalDecision::Continue;
 
         value = effective_command_value(node, command);
@@ -5041,7 +4207,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
             && !is_indentation_element(node)
             && ((is<HTML::HTMLOListElement>(*node) || is<HTML::HTMLUListElement>(*node))
                 || (is<HTML::HTMLOListElement>(node->parent()) || is<HTML::HTMLUListElement>(node->parent()))
-                || is_allowed_child_of_node(node, HTML::TagNames::li)))
+                || DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::li.raw_identity())))
             node_list.append(node);
         return IterationDecision::Continue;
     });
@@ -5128,7 +4294,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
                     //    nextSibling of nodes to wrap's last member and the first member of node list is an inline node
                     //    and the last member of nodes to wrap is an inline node other than a br, remove the first
                     //    member from node list and append it to nodes to wrap.
-                    while (nodes_to_wrap.is_empty() || (!node_list.is_empty() && node_list.first().ptr() == nodes_to_wrap.last()->next_sibling() && is_inline_node(node_list.first()) && is_inline_node(nodes_to_wrap.last()) && !is<HTML::HTMLBRElement>(*nodes_to_wrap.last())))
+                    while (nodes_to_wrap.is_empty() || (!node_list.is_empty() && node_list.first().ptr() == nodes_to_wrap.last()->next_sibling() && DOM::RustFFI::rust_editing_is_inline_node(&*node_list.first()) && DOM::RustFFI::rust_editing_is_inline_node(&*nodes_to_wrap.last()) && !is<HTML::HTMLBRElement>(*nodes_to_wrap.last())))
                         nodes_to_wrap.append(node_list.take_first());
 
                     // 3. Wrap nodes to wrap, with new parent instructions returning the result of calling
@@ -5330,7 +4496,7 @@ GC::Ptr<DOM::Node> wrap(
     // 1. If every member of node list is invisible, and none is a br, return null and abort these steps.
     auto any_node_visible_or_br = false;
     for (auto& node : node_list) {
-        if (is_visible_node(node) || is<HTML::HTMLBRElement>(*node)) {
+        if (DOM::RustFFI::rust_editing_is_visible_node(&*node) || is<HTML::HTMLBRElement>(*node)) {
             any_node_visible_or_br = true;
             break;
         }
@@ -5345,15 +4511,15 @@ GC::Ptr<DOM::Node> wrap(
     // 3. If node list's last member is an inline node that's not a br, and node list's last member's nextSibling is a
     //    br, append that br to node list.
     auto last_member = node_list.last();
-    if (is_inline_node(last_member) && !is<HTML::HTMLBRElement>(*last_member) && is<HTML::HTMLBRElement>(last_member->next_sibling()))
+    if (DOM::RustFFI::rust_editing_is_inline_node(&*last_member) && !is<HTML::HTMLBRElement>(*last_member) && is<HTML::HTMLBRElement>(last_member->next_sibling()))
         node_list.append(*last_member->next_sibling());
 
     // 4. While node list's first member's previousSibling is invisible, prepend it to node list.
-    while (node_list.first()->previous_sibling() && is_invisible_node(*node_list.first()->previous_sibling()))
+    while (node_list.first()->previous_sibling() && DOM::RustFFI::rust_editing_is_invisible_node(&*node_list.first()->previous_sibling()))
         node_list.prepend(*node_list.first()->previous_sibling());
 
     // 5. While node list's last member's nextSibling is invisible, append it to node list.
-    while (node_list.last()->next_sibling() && is_invisible_node(*node_list.last()->next_sibling()))
+    while (node_list.last()->next_sibling() && DOM::RustFFI::rust_editing_is_invisible_node(&*node_list.last()->next_sibling()))
         node_list.append(*node_list.last()->next_sibling());
 
     auto new_parent = [&]() -> GC::Ptr<DOM::Node> {
@@ -5402,11 +4568,11 @@ GC::Ptr<DOM::Node> wrap(
         // 1. If new parent is not an inline node, but the last visible child of new parent and the first visible member
         //    of node list are both inline nodes, and the last child of new parent is not a br, call createElement("br")
         //    on the ownerDocument of new parent and append the result as the last child of new parent.
-        if (!is_inline_node(*new_parent)) {
+        if (!DOM::RustFFI::rust_editing_is_inline_node(&*new_parent)) {
             auto last_visible_child = [&] -> GC::Ptr<DOM::Node> {
                 GC::Ptr<DOM::Node> child = new_parent->last_child();
                 while (child) {
-                    if (is_visible_node(*child))
+                    if (DOM::RustFFI::rust_editing_is_visible_node(&*child))
                         return *child;
                     child = child->previous_sibling();
                 }
@@ -5414,12 +4580,12 @@ GC::Ptr<DOM::Node> wrap(
             }();
             auto first_visible_member = [&] -> GC::Ptr<DOM::Node> {
                 for (auto& member : node_list) {
-                    if (is_visible_node(member))
+                    if (DOM::RustFFI::rust_editing_is_visible_node(&*member))
                         return member;
                 }
                 return {};
             }();
-            if (last_visible_child && is_inline_node(*last_visible_child) && first_visible_member && is_inline_node(*first_visible_member)
+            if (last_visible_child && DOM::RustFFI::rust_editing_is_inline_node(&*last_visible_child) && first_visible_member && DOM::RustFFI::rust_editing_is_inline_node(&*first_visible_member)
                 && !is<HTML::HTMLBRElement>(new_parent->last_child())) {
                 auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
                 MUST(append_node(br_element, *new_parent));
@@ -5437,11 +4603,11 @@ GC::Ptr<DOM::Node> wrap(
         // 1. If new parent is not an inline node, but the first visible child of new parent and the last visible member
         //    of node list are both inline nodes, and the last member of node list is not a br, call createElement("br")
         //    on the ownerDocument of new parent and insert the result as the first child of new parent.
-        if (!is_inline_node(*new_parent)) {
+        if (!DOM::RustFFI::rust_editing_is_inline_node(&*new_parent)) {
             auto first_visible_child = [&] -> GC::Ref<DOM::Node> {
                 GC::Ptr<DOM::Node> child = new_parent->first_child();
                 while (child) {
-                    if (is_visible_node(*child))
+                    if (DOM::RustFFI::rust_editing_is_visible_node(&*child))
                         return *child;
                     child = child->next_sibling();
                 }
@@ -5449,12 +4615,12 @@ GC::Ptr<DOM::Node> wrap(
             }();
             auto last_visible_member = [&] -> GC::Ref<DOM::Node> {
                 for (auto& member : node_list.in_reverse()) {
-                    if (is_visible_node(member))
+                    if (DOM::RustFFI::rust_editing_is_visible_node(&*member))
                         return member;
                 }
                 VERIFY_NOT_REACHED();
             }();
-            if (is_inline_node(first_visible_child) && is_inline_node(last_visible_member)
+            if (DOM::RustFFI::rust_editing_is_inline_node(&*first_visible_child) && DOM::RustFFI::rust_editing_is_inline_node(&*last_visible_member)
                 && !is<HTML::HTMLBRElement>(*node_list.last())) {
                 auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
                 insert_node_before(br_element, *new_parent, new_parent->first_child());
@@ -5477,8 +4643,8 @@ GC::Ptr<DOM::Node> wrap(
         // 1. If new parent is not an inline node, but new parent's last child and new parent's nextSibling's first
         //    child are both inline nodes, and new parent's last child is not a br, call createElement("br") on the
         //    ownerDocument of new parent and append the result as the last child of new parent.
-        if (!is_inline_node(*new_parent) && is_inline_node(*new_parent->last_child())
-            && is_inline_node(*next_sibling->first_child()) && !is<HTML::HTMLBRElement>(new_parent->last_child())) {
+        if (!DOM::RustFFI::rust_editing_is_inline_node(&*new_parent) && DOM::RustFFI::rust_editing_is_inline_node(&*new_parent->last_child())
+            && DOM::RustFFI::rust_editing_is_inline_node(&*next_sibling->first_child()) && !is<HTML::HTMLBRElement>(new_parent->last_child())) {
             auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
             MUST(append_node(br_element, *new_parent));
         }
@@ -5507,7 +4673,7 @@ GC::Ptr<DOM::Node> first_formattable_node_effectively_contained(GC::Ptr<DOM::Ran
 {
     GC::Ptr<DOM::Node> node;
     for_each_node_effectively_contained_in_range(range, [&](GC::Ref<DOM::Node> descendant) {
-        if (is_formattable_node(descendant)) {
+        if (DOM::RustFFI::rust_editing_is_formattable_node(&*descendant)) {
             node = descendant;
             return TraversalDecision::Break;
         }
@@ -5581,30 +4747,6 @@ void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, Fun
         }
         return callback(descendant);
     });
-}
-
-bool has_visible_children(GC::Ref<DOM::Node> node)
-{
-    bool has_visible_child = false;
-    node->for_each_child([&has_visible_child](GC::Ref<DOM::Node> child) {
-        if (is_visible_node(child)) {
-            has_visible_child = true;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    return has_visible_child;
-}
-
-bool is_heading(Utf16FlyString const& local_name)
-{
-    return local_name.is_one_of(
-        HTML::TagNames::h1,
-        HTML::TagNames::h2,
-        HTML::TagNames::h3,
-        HTML::TagNames::h4,
-        HTML::TagNames::h5,
-        HTML::TagNames::h6);
 }
 
 Utf16String justify_alignment_to_string(JustifyAlignment alignment)
@@ -5740,7 +4882,7 @@ ParagraphBounds paragraph_bounds_containing(DOM::Text& text_node, WebIDL::Unsign
     WebIDL::UnsignedLong end_offset = offset;
 
     // Walk backwards to find the paragraph start (a block boundary point).
-    if (!is_block_start_point({ *start_node, start_offset })) {
+    if (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Start)) {
         do {
             if (start_offset == 0) {
                 start_offset = start_node->index();
@@ -5748,11 +4890,11 @@ ParagraphBounds paragraph_bounds_containing(DOM::Text& text_node, WebIDL::Unsign
             } else {
                 --start_offset;
             }
-        } while (start_node && !is_block_boundary_point({ *start_node, start_offset }));
+        } while (start_node && !DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Boundary));
     }
 
     // Walk forwards to find the paragraph end (a block boundary point).
-    if (!is_block_end_point({ *end_node, end_offset })) {
+    if (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::End)) {
         do {
             if (end_offset == end_node->length()) {
                 end_offset = end_node->index() + 1;
@@ -5760,7 +4902,7 @@ ParagraphBounds paragraph_bounds_containing(DOM::Text& text_node, WebIDL::Unsign
             } else {
                 ++end_offset;
             }
-        } while (end_node && !is_block_boundary_point({ *end_node, end_offset }));
+        } while (end_node && !DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::Boundary));
     }
 
     // Fallback if we couldn't find boundaries.

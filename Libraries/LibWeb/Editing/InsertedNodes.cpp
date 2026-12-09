@@ -26,7 +26,7 @@ InsertedNodes::InsertedNodes(GC::RootVector<GC::Ref<DOM::Node>>&& nodes)
         auto* last_leaf = m_last_node.ptr();
         while (last_leaf->last_child())
             last_leaf = last_leaf->last_child();
-        if (editing_ignores_content(*last_leaf) && !is<HTML::HTMLBRElement>(*last_leaf))
+        if (DOM::RustFFI::rust_editing_ignores_content(&*last_leaf) && !is<HTML::HTMLBRElement>(*last_leaf))
             m_last_atomic_node = *last_leaf;
     }
 

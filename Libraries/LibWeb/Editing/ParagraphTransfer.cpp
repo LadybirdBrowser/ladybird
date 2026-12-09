@@ -31,7 +31,7 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
         materialize_single_run_legacy_font_style(source_paragraph);
     }
     if (options.destination_style == ParagraphTransferStyle::PreserveVisualAppearance) {
-        auto destination_paragraph = block_node_of_node(*destination.node);
+        GC::Ptr<DOM::Node> destination_paragraph = DOM::RustFFI::rust_editing_block_node_of_node(&*destination.node);
         if (destination_paragraph)
             materialize_single_run_legacy_font_style(*destination_paragraph);
     }

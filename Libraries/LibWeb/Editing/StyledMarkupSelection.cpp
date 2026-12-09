@@ -37,7 +37,7 @@ static GC::Ref<DOM::Range> create_serialization_range(DOM::Range const& source_r
     // INTEROP: A visible selection which reaches the start of an empty paragraph includes the paragraph break.
     //          Keep its placeholder br inside the traversal range so serializing and reinserting the selection
     //          recreates an empty paragraph instead of an empty block with no caret position.
-    if (rendered_end.offset == 0 && is_prohibited_paragraph_child(rendered_end.node)
+    if (rendered_end.offset == 0 && DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*rendered_end.node)
         && rendered_end.node->child_count() == 1 && is<HTML::HTMLBRElement>(*rendered_end.node->first_child())) {
         end = rendered_end;
         end.offset = 1;

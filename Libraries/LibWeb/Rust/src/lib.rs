@@ -37,6 +37,7 @@ pub(crate) use libcompositing_rust::fast_hash;
 pub(crate) mod animations;
 pub(crate) mod css;
 pub mod dom;
+pub mod editing;
 pub mod html;
 pub(crate) mod layout;
 pub(crate) mod mathml;
