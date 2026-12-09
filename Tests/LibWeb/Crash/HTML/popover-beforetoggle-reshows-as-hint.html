@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<div id="popover" popover="auto">
+    <div id="nested" popover="hint"></div>
+</div>
+<script>
+    popover.showPopover();
+    popover.addEventListener("beforetoggle", (event) => {
+        if (event.newState !== "closed")
+            return;
+        popover.popover = "hint";
+        popover.showPopover();
+        nested.showPopover();
+    }, { once: true });
+    popover.hidePopover();
+</script>

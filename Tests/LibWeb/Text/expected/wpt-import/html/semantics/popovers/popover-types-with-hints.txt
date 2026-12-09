@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	manuals do not close popovers
+Pass	autos close hints but not manuals
+Pass	You can nest hint popovers
+Pass	Opening an auto popover inside a hint popover is allowed and it downgrades to hint.
+Pass	If you: a) show a popover=auto (call it D), then b) show a descendent popover=hint of D (call it T), then c) hide D, then T should be hidden. (A popover=hint gets hidden when its ancestral popover=auto is hidden)
+Pass	If you: a) show a popover=auto (call it D), then b) show a non-descendent popover=hint of D (call it T), then c) hide D, then T should stay open. (Non-nested popover=hint does not get hidden when unrelated popover=autos are hidden)
+Pass	When showing an auto popover, hint popovers should be closed before auto popovers.
