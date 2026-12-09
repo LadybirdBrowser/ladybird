@@ -34,11 +34,11 @@ pub struct EnclosingEnvironmentScope {
 
 impl EnclosingEnvironmentScope {
     pub fn for_module_environment(
-        binding_names: Vec<ak::Utf16FlyString>,
-        import_names: Vec<ak::Utf16FlyString>,
+        binding_names: impl Iterator<Item = Utf16FlyString>,
+        import_names: impl Iterator<Item = Utf16FlyString>,
     ) -> Arc<Self> {
-        fn index_names(names: Vec<ak::Utf16FlyString>) -> HashMap<ak::Utf16FlyString, u32> {
-            let mut indices = HashMap::with_capacity_and_hasher(names.len(), Default::default());
+        fn index_names(names: impl Iterator<Item = Utf16FlyString>) -> HashMap<Utf16FlyString, u32> {
+            let mut indices = HashMap::with_capacity_and_hasher(names.size_hint().0, Default::default());
             for name in names {
                 let index = u32_from_usize(indices.len());
                 let previous_index = indices.insert(name, index);

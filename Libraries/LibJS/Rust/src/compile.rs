@@ -822,13 +822,11 @@ fn collect_module_declarations(
         .var_names
         .iter()
         .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
-        .map(to_utf16_fly_string)
-        .collect();
+        .map(to_utf16_fly_string);
     let import_names = declarations
         .import_entries
         .iter()
-        .map(|entry| to_utf16_fly_string(&entry.local_name))
-        .collect();
+        .map(|entry| to_utf16_fly_string(&entry.local_name));
     let module_environment_scope =
         bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
     let enclosing_code = EnclosingCode::of_program(tree);
