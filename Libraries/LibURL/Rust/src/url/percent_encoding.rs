@@ -116,6 +116,22 @@ pub(super) fn percent_encode_input_into(
     }
 }
 
+/// The UTF-8 percent-encoding of `input` with the component percent-encode set, where `input` is UTF-16 code units, of
+/// which an unpaired surrogate encodes as U+FFFD.
+/// https://url.spec.whatwg.org/#string-utf-8-percent-encode
+pub fn utf8_percent_encode_utf16_with_component_set(input: &[u16]) -> String {
+    let mut output = String::with_capacity(input.len());
+    for code_point in char::decode_utf16(input.iter().copied()) {
+        let code_point = code_point.unwrap_or(char::REPLACEMENT_CHARACTER);
+        if code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Component) {
+            append_percent_encoded(&mut output, code_point);
+        } else {
+            output.push(code_point);
+        }
+    }
+    output
+}
+
 pub(super) fn percent_decode_input(input: super::UrlInput<'_>) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut characters = input.chars();
