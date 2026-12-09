@@ -353,7 +353,6 @@ set(SOURCES
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
     HTML/ImageBitmapRenderingContext.cpp
-    HTML/ImageRequest.cpp
     HTML/ListOfAvailableImages.cpp
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp

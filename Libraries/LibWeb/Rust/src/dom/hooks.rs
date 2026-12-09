@@ -686,14 +686,14 @@ pub struct ElementStepHooks {
     pub image_request_step: unsafe extern "C" fn(
         img: RawNodeRef,
         step: ImageRequestStep,
-        request: *mut c_void,
+        cell: *mut c_void,
         string: usize,
         number: f64,
         document: RawNullableNodeRef,
     ) -> usize,
     /// See [`queue_image_continuation`].
     pub queue_image_continuation:
-        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState),
+        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
     /// See [`rendered_text_box`].
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
@@ -2405,56 +2405,26 @@ pub(crate) fn image_step(
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
 }
 
-/// An ImageRequest of an img element, which C++ keeps alive for as long as Rust holds it: as the img element's current
-/// or pending request, or in the state of a continuation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ImageRequestHandle(NonNull<c_void>);
-
-impl ImageRequestHandle {
-    #[inline(always)]
-    pub(crate) fn from_raw(raw: *mut c_void) -> Option<Self> {
-        NonNull::new(raw).map(Self)
-    }
-
-    #[inline(always)]
-    pub(crate) fn as_raw(self) -> *mut c_void {
-        self.0.as_ptr()
-    }
-}
-
-#[inline(always)]
-fn raw_image_request(request: Option<ImageRequestHandle>) -> *mut c_void {
-    request.map_or(core::ptr::null_mut(), ImageRequestHandle::as_raw)
-}
-
 /// A step that C++ takes for "update the image data" of an img element and the algorithms around it, see
-/// [`image_request_step`]. A step that names no request acts on the img element itself.
+/// [`image_request_step`]. The cell that a step names is a C++ HTML::SharedResourceRequest or HTML::DecodedImageData
+/// that the img element keeps alive.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRequestStep {
     /// Whether the node document of the img element is fully active, as 1 or 0.
     IsFullyActive,
-    /// The current request.
-    CurrentRequest,
-    /// The pending request, or 0 where it is null.
-    PendingRequest,
-    /// The state of the request, an IMAGE_REQUEST_STATE_*.
-    RequestState,
-    /// Sets the state of the request to the number, an IMAGE_REQUEST_STATE_*.
-    SetRequestState,
-    /// The current URL of the request, as a string whose reference passes to the caller.
-    RequestCurrentUrl,
-    /// Sets the current URL of the request to the string, for the node document and the crossorigin attribute state of
-    /// the img element.
-    SetRequestCurrentUrl,
-    /// Whether the current pixel density of the current request is the number, as 1 or 0.
-    CurrentPixelDensityIs,
-    /// Sets the current pixel density of the request to the number.
-    SetRequestCurrentPixelDensity,
-    /// Whether the request was aborted, as 1 or 0.
-    RequestWasAborted,
-    /// Whether the request is available or fetching, as 1 or 0.
-    RequestIsAvailableOrFetching,
+    /// The shared resource request for the URL that the string parses to, for the node document and the crossorigin
+    /// attribute state of the img element, or 0 where the string does not parse.
+    SharedResourceRequestForUrl,
+    /// Removes the callbacks with the id of the number from the shared resource request.
+    RemoveCallbacks,
+    /// Whether the shared resource request is fetching, as 1 or 0.
+    SharedResourceRequestIsFetching,
+    /// The image data of the shared resource request, or 0.
+    SharedResourceRequestImageData,
+    /// Takes the resource from a navigation response that the img element was given, which its next request presents
+    /// instead of fetching the image, or answers 0.
+    TakeResourceFromNavigationResponse,
     /// The result of encoding-parsing-and-serializing a URL given the string, relative to the node document, as a
     /// string whose reference passes to the caller, or 0 for failure.
     EncodingParseAndSerializeUrl,
@@ -2464,22 +2434,18 @@ pub enum ImageRequestStep {
     ClearLoadEventDelayer,
     /// Delays the load event of the node document for the img element.
     DelayLoadEvent,
-    /// Where the list of available images has an entry for the key of the string, sets its ignore higher-layer caching
-    /// flag, aborts the image request for the current and the pending request, sets the pending request to null, sets
-    /// the current request to a new completely available one with its image data and the number as its current pixel
-    /// density, prepares it for presentation and tells the rendering of the image data, and returns 1. Returns 0 where
-    /// the list has no entry for the key.
-    UseAvailableImage,
-    /// UseAvailableImage, which also stops delaying the load event of the node document for the img element.
-    UseAvailableImageForSelectedSource,
-    /// Aborts the image request for the current request and the pending request.
-    AbortCurrentAndPendingRequests,
-    /// Stops waiting for the fetches of the aborted current and pending request, and stops delaying the load event.
-    StopDelayingTheLoadEventForAbortedRequests,
-    /// Aborts the image request for the pending request.
-    AbortPendingRequest,
-    /// Sets the pending request to null.
-    ClearPendingRequest,
+    /// Where the list of available images has an entry for the key of the string, for the crossorigin attribute state
+    /// of the img element, sets its ignore higher-layer caching flag and answers its image data, or answers 0.
+    UseAvailableImageData,
+    /// The image data of the entry for the key of the string and the crossorigin attribute state in the number in the
+    /// list of available images, or 0 where the list has none.
+    AvailableImageData,
+    /// Stops registering the img element with the decoded image data of its current request.
+    UnregisterWithDecodedImageData,
+    /// Registers the img element with the decoded image data of its current request.
+    RegisterWithDecodedImageData,
+    /// Tells style that the replaced content of the img element changed, as its current request did.
+    RecordReplacedContentInput,
     /// Tells the layout, the rendering and the alternative text of the img element that its image data changed.
     ImageDataChanged,
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
@@ -2489,44 +2455,24 @@ pub enum ImageRequestStep {
     RunLazyLoadResumptionSteps,
     /// Rejects the decode() calls that wait for the lazy load resumption steps, as these were superseded.
     RejectDecodesWaitingForLazyLoad,
-    /// A new image request whose current URL is the string and whose current pixel density is the number, or which
-    /// presents the resource from a navigation response that the img element was given.
-    CreateImageRequest,
-    /// A new image request whose current URL is the string and whose current pixel density is the number.
-    CreateImageRequestForEnvironment,
-    /// Makes the request the current request.
-    SetCurrentRequest,
-    /// Makes the request the pending request.
-    SetPendingRequest,
     /// Removes the shadow tree that shows the alternative text of the img element.
     RemoveAltTextShadowTree,
-    /// Sets the image data of the request to that of its fetched resource.
-    SetImageDataFromFetch,
-    /// Aborts the image request for the current request, upgrades the pending request to the current request and
-    /// prepares the request for presentation.
-    UpgradeFetchedPendingRequest,
-    /// https://html.spec.whatwg.org/multipage/images.html#upgrade-the-pending-request-to-the-current-request
-    UpgradePendingRequest,
-    /// Registers the img element with the decoded image data of its current request.
-    RegisterWithDecodedImageData,
-    /// Adds the image of the fetched request to the list of available images of the document, using the key of the
-    /// string, the crossorigin attribute state in the number and the origin of the document, where the document still
-    /// has that fetch for its key, and prunes its image caches.
+    /// Adds the image of the shared resource request to the list of available images of the document, using the key of
+    /// the string, the crossorigin attribute state in the number and the origin of the document, where the document
+    /// still has that shared resource request for its key, and prunes its image caches.
     AddFetchedImageToListOfAvailableImages,
-    /// Adds the image data of the request to the list of available images of the node document, using the key of the
-    /// string, the crossorigin attribute state in the number and the origin of the document, with the ignore
-    /// higher-layer caching flag set, and prunes its image caches.
+    /// Adds the image data to the list of available images of the node document, using the key of the string, the
+    /// crossorigin attribute state in the number and the origin of the document, with the ignore higher-layer caching
+    /// flag set, and prunes its image caches.
     AddImageToListOfAvailableImages,
-    /// Sets the image data of the request to that of the entry for the key of the string and the crossorigin attribute
-    /// state in the number in the list of available images, and returns 1, or returns 0 where the list has none.
-    TakeImageDataFromListOfAvailableImages,
-    /// Tells paint timing that the request became completely available and fires an event named load at the img element.
+    /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became
+    /// completely available, and fires an event named load at the img element.
     FireLoadEvent,
     /// Fires an event named error at the img element.
     FireErrorEvent,
 }
 
-// The states of an image request, as C++'s ImageRequest::State has them.
+// The states of an image request.
 // https://html.spec.whatwg.org/multipage/images.html#img-req-state
 
 pub const IMAGE_REQUEST_STATE_UNAVAILABLE: u8 = 0;
@@ -2534,34 +2480,25 @@ pub const IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE: u8 = 1;
 pub const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
 pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
 
-/// Runs `step` for `img`, an img element, with `request`, `string`, the raw word of a live string or 0, `number` and
+/// Runs `step` for `img`, an img element, with `cell`, `string`, the raw word of a live string or 0, `number` and
 /// `document`.
 ///
 /// Firing events runs script, and so does running the lazy load resumption steps where they resume the fetch, as adding
-/// callbacks to a fetch that already failed fires an error event. Aborting requests and rejecting decode() calls queue
-/// tasks but run no script; the other steps run no script either.
+/// callbacks to a fetch that already failed fires an error event. Rejecting decode() calls queues tasks but runs no
+/// script; the other steps run no script either.
 #[inline]
 pub(crate) fn image_request_step(
     main_thread: &mut MainThread<'_>,
     img: NodeRef,
     step: ImageRequestStep,
-    request: Option<ImageRequestHandle>,
+    cell: *mut c_void,
     string: usize,
     number: f64,
     document: Option<NodeRef>,
 ) -> usize {
-    // SAFETY: The callback is called on the main thread with a live img element, a request C++ keeps alive, a live
+    // SAFETY: The callback is called on the main thread with a live img element, a cell that it keeps alive, a live
     //         string and a live document.
-    unsafe {
-        (hooks(main_thread).element_steps.image_request_step)(
-            img,
-            step,
-            raw_image_request(request),
-            string,
-            number,
-            document.into(),
-        )
-    }
+    unsafe { (hooks(main_thread).element_steps.image_request_step)(img, step, cell, string, number, document.into()) }
 }
 
 /// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. C++ keeps its
@@ -2603,6 +2540,9 @@ pub enum ImageContinuation {
     EnvironmentFetchSucceeded,
     /// An element task, step 16 of "react to changes in the environment".
     EnvironmentImageTask,
+    /// An element task that sets the pending request to null if the request whose fetch for "react to changes in the
+    /// environment" failed is the pending request.
+    EnvironmentFetchFailedTask,
 }
 
 // The flags of an ImageContinuationState.
@@ -2619,7 +2559,12 @@ pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
 /// C++ copies them as it queues the continuation.
 #[repr(C)]
 pub struct ImageContinuationState {
-    pub image_request: *mut c_void,
+    /// The serial of the image request that a fetch is for, or 0.
+    pub image_request: u32,
+    /// The C++ HTML::SharedResourceRequest that fetches the image of that request, or null.
+    // NB: An opaque pointer, as C++ keeps the shared resource request alive through the continuation that holds the
+    //     state.
+    pub shared_resource_request: *mut c_void,
     /// The document that a fetch belongs to, as the start of its cell, or null.
     // NB: An opaque pointer, as C++ keeps the document alive through the continuation that holds the state.
     pub document: *mut c_void,
@@ -2634,11 +2579,6 @@ pub struct ImageContinuationState {
 }
 
 impl ImageContinuationState {
-    #[inline(always)]
-    pub(crate) fn image_request(&self) -> Option<ImageRequestHandle> {
-        ImageRequestHandle::from_raw(self.image_request)
-    }
-
     /// The document that a fetch belongs to, or none.
     #[inline(always)]
     pub(crate) fn document(&self) -> Option<NodeRef> {
@@ -2660,7 +2600,8 @@ impl ImageContinuationState {
     }
 }
 
-/// Queues `continuation` for `img`, an img element, with `state`.
+/// Queues `continuation` for `img`, an img element, with `state`. Answers, for a continuation that adds removable
+/// callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
 ///
 /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and so
 /// runs script. Queuing any other continuation runs no script.
@@ -2670,7 +2611,7 @@ pub(crate) fn queue_image_continuation(
     img: NodeRef,
     continuation: ImageContinuation,
     state: &ImageContinuationState,
-) {
+) -> u64 {
     // SAFETY: The callback is called on the main thread with a live img element and live strings.
     unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, continuation, state) }
 }

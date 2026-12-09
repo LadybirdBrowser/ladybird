@@ -33,7 +33,6 @@
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
-#include <LibWeb/HTML/ImageRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -495,7 +494,7 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         facts.has_image_data = image_data != nullptr;
         facts.is_cors_cross_origin = image_data && image_data->is_cors_cross_origin();
         if (auto* image_element = as_if<HTMLImageElement>(cell))
-            facts.current_request_state = to_underlying(image_element->current_request().state());
+            facts.current_request_state = image_element->current_request_state();
         return;
     }
     case CanvasImageSourceKind::HTMLVideoElement: {
