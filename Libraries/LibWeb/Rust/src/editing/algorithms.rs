@@ -545,9 +545,10 @@ pub(crate) fn is_block_boundary_point(main_thread: &mut MainThread<'_>, node: No
 /// https://w3c.github.io/editing/docs/execCommand/#formattable-node
 pub(crate) fn is_formattable_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     // A formattable node is an editable visible node that is either a Text node, an img, or a br.
-    editability::is_editable(main_thread, node)
+    // OPTIMIZATION: Test the kind of node first, so that no style is resolved for nodes that cannot match.
+    (is_text(node) || is_img(node) || is_br(node))
+        && editability::is_editable(main_thread, node)
         && is_visible_node(main_thread, node)
-        && (is_text(node) || is_img(node) || is_br(node))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#in-the-same-editing-host
@@ -2138,12 +2139,9 @@ pub(crate) fn is_effectively_contained_in_range(
     let Some(first_child) = node.first_child() else {
         return false;
     };
-    if !core::iter::successors(Some(first_child), |child| child.next_sibling())
-        .all(|child| is_effectively_contained_in_range(main_thread, child, range))
-    {
-        return false;
-    }
 
+    // OPTIMIZATION: The two conditions below are tested before the children, so that a node whose edge cuts a Text node
+    //               is rejected without descending into its subtree.
     // and either range's start node is not a descendant of node or is not a Text node or range's start offset is zero;
     if is_descendant_of(start_node, node) && is_text(start_node) && start_offset != 0 {
         return false;
@@ -2155,7 +2153,8 @@ pub(crate) fn is_effectively_contained_in_range(
         return false;
     }
 
-    true
+    core::iter::successors(Some(first_child), |child| child.next_sibling())
+        .all(|child| is_effectively_contained_in_range(main_thread, child, range))
 }
 
 /// The kind of node effectively contained in a range that C++ asks for.
