@@ -2193,6 +2193,7 @@ impl<'a> Scratch<'a> {
             return None;
         }
         let (parent_store, parent_held) = records.custom_stores_of(parent)?;
+        let tree_scope = state.projection.tree_scope(node);
         let matches = match self.gated {
             true => &self.applied,
             false => &self.matches,
@@ -2215,7 +2216,9 @@ impl<'a> Scratch<'a> {
                 adjustment_facts: state.projection.adjustment_facts(node),
                 language: facts.language(),
                 directionality: facts.directionality(),
-                tree_scope: state.projection.tree_scope(node),
+                scope_depth: state.tree_scope_depth(tree_scope),
+                scope_unlayered_rank: state.rules.layer_rank(tree_scope, CascadeLayerID::UNLAYERED),
+                font_feature_values_scope: state.font_feature_values_scope(node),
                 counter_style_environment: state.counter_style_environment_identity_of(node),
             },
             parent_record,
@@ -2241,6 +2244,7 @@ impl<'a> Scratch<'a> {
         }
         let state = context.state;
         let facts = state.projection.facts(node)?;
+        let tree_scope = state.projection.tree_scope(node);
         let records = context.records;
         // NB: Only where these are absent is what `inherited` names held by `inherited.record`, which
         //     the entry holds to keep those addresses from going to others.
@@ -2268,7 +2272,9 @@ impl<'a> Scratch<'a> {
                 adjustment_facts: state.projection.adjustment_facts(node),
                 language: facts.language(),
                 directionality: facts.directionality(),
-                tree_scope: state.projection.tree_scope(node),
+                scope_depth: state.tree_scope_depth(tree_scope),
+                scope_unlayered_rank: state.rules.layer_rank(tree_scope, CascadeLayerID::UNLAYERED),
+                font_feature_values_scope: state.font_feature_values_scope(node),
                 counter_style_environment: state.counter_style_environment_identity_of(node),
             },
             inherited.record,

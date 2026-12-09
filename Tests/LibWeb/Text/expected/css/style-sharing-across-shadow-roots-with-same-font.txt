@@ -1,6 +1,6 @@
 passes for 20 more shadow trees: PARTIAL
-computed: div x1, style x20, p x20, span x20
+computed: div x1, style x1, p x1, span x1
 shared: span x20
-reused: div x19
+reused: div x19, style x19, p x19, span x19
 span font: 13px 700
 all spans alike: true
