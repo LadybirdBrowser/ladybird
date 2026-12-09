@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one gets the errors that LibWeb creates while it calls a callback of that
+    // world as errors of its own world: the TypeError for an acceptNode that is not callable, and the TypeError of a
+    // revoked Proxy as a filter.
+    test(() => {
+        window.marker = "main";
+        println(internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            const describe = error => {
+                if (error instanceof Error)
+                    return error.name + ", an Error of this world";
+                return "an object of the world of " + error.constructor.constructor("return this")().marker;
+            };
+            const lines = [];
+            const walk = (name, filter) => {
+                try {
+                    document.createNodeIterator(document, NodeFilter.SHOW_ALL, filter).nextNode();
+                    lines.push(name + ": no error");
+                } catch (error) {
+                    lines.push(name + ": " + describe(error));
+                }
+            };
+            walk("acceptNode that is not callable", { acceptNode: 42 });
+            const { proxy, revoke } = Proxy.revocable({}, {});
+            revoke();
+            walk("revoked Proxy", proxy);
+            lines.join("\\n");
+        `));
+    });
+</script>
