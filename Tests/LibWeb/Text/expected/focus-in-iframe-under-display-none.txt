@@ -1,0 +1,3 @@
+focus() under display: none: active=input, in frame=BODY
+focus() once the frame is shown: active=hidden-frame, in frame=DIV
+focus() in a visible frame: active=visible-frame
