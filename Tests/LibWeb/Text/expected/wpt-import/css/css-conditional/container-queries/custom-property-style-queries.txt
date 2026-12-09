@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 77 tests
 
-76 Pass
-1 Fail
+77 Pass
 Pass	 style(--inner: true)
 Pass	 style(--inner:true)
 Pass	 style(--inner:true )
@@ -76,7 +75,7 @@ Pass	Match registered <length> custom property with px.
 Pass	Match registered <length> custom property with px via initial keyword.
 Pass	Match registered <length> custom property with em in query.
 Pass	Match registered <length> custom property with em in computed value.
-Fail	Match registered <length> custom property with cqi unit.
+Pass	Match registered <length> custom property with cqi unit.
 Pass	Match registered <length> custom property with initial value.
 Pass	Match registered <length> custom property with initial value via initial keyword.
 Pass	Should only match exact string for numbers in non-registered custom properties
