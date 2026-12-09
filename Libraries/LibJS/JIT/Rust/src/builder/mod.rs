@@ -1867,6 +1867,18 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 value,
             } => return self.build_create_data_property(object, property, value),
             Instruction::In { dst, lhs, rhs } => return self.try_build_in(dst, lhs, rhs),
+            // NB: The code makes no array then, and the slot of the parameter keeps the argument it holds in frame
+            //     memory (see `ExecutableSnapshot::rest_parameter_is_only_forwarded`). The destination is that slot,
+            //     or a temporary that is copied back to it when the slot is out of reach of the operand.
+            Instruction::CreateRestParams { dst, rest_index }
+                if self.function.executable.rest_parameter_is_only_forwarded =>
+            {
+                let slot = self.function.layout.arguments_base() + rest_index;
+                if dst.raw() != slot {
+                    let argument = self.emit(Op::LoadSlot { slot }, &[], Some(Repr::Tagged));
+                    self.write(dst, argument)?;
+                }
+            }
             Instruction::Typeof { dst, src } if self.runtime.layout.typeof_strings.number != 0 => {
                 let value = self.read(src)?;
                 self.assume_no_htmldda_objects();
