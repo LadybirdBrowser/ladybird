@@ -36,9 +36,9 @@ Exception handlers:
   [  38 ..   4d] => handler block2
 
 
-normalOnly$a8658999 using-declaration-exits.js:2:5
+normalOnly$8c32f50f using-declaration-exits.js:2:5
   Registers: 8
-  Blocks:    6
+  Blocks:    4
   Locals:    r~0
   Constants:
     [0] = Int32(0)
@@ -61,21 +61,15 @@ block2:
 
 block3:
   [  1c] DisposeResources stack:reg5, completion_type:reg6, completion_value:reg7
-  [  20] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:0, true_target:block5, false_target:block4
-
-block4:
-  [  30] Throw src:reg7
-
-block5:
-  [  32] End value:Undefined
+  [  20] End value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2
 
 
-returnOnly$9e25aed8 using-declaration-exits.js:7:11
+returnOnly$3bba3bea using-declaration-exits.js:7:11
   Registers: 8
-  Blocks:    6
+  Blocks:    4
   Locals:    r~0
   Constants:
     [0] = Int32(1)
@@ -98,21 +92,15 @@ block2:
 
 block3:
   [  1f] DisposeResources stack:reg5, completion_type:reg6, completion_value:reg7
-  [  23] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:2, true_target:block4, false_target:block5
-
-block4:
-  [  33] Return value:reg7
-
-block5:
-  [  35] Throw src:reg7
+  [  23] Return value:reg7
 
 Exception handlers:
   [   3 ..   18] => handler block2
 
 
-breakAndReturn$29282714 using-declaration-exits.js:13:14
+breakAndReturn$860bb7e2 using-declaration-exits.js:13:14
   Registers: 8
-  Blocks:    11
+  Blocks:    9
   Locals:    r~0
   Constants:
     [0] = Int32(2)
@@ -146,19 +134,13 @@ block5:
   [  31] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:2, true_target:block6, false_target:block7
 
 block6:
-  [  41] Jump target:block10
+  [  41] Jump target:block8
 
 block7:
-  [  46] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg6, rhs:3, true_target:block8, false_target:block9
+  [  46] Return value:reg7
 
 block8:
-  [  56] Return value:reg7
-
-block9:
-  [  58] Throw src:reg7
-
-block10:
-  [  5a] Return value:Int32(2)
+  [  48] Return value:Int32(2)
 
 Exception handlers:
   [   3 ..   26] => handler block4
@@ -190,9 +172,9 @@ Exception handlers:
   [   3 ..    f] => handler block2
 
 
-asyncReturnOnly$151b3a7f using-declaration-exits.js:31:17
+asyncReturnOnly$3c5d9349 using-declaration-exits.js:31:17
   Registers: 12
-  Blocks:    10
+  Blocks:    8
   Locals:    r~0
   Constants:
     [0] = Int32(1)
@@ -231,13 +213,7 @@ block6:
   [  46] Jump target:block4
 
 block7:
-  [  4b] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:2, true_target:block8, false_target:block9
-
-block8:
-  [  5b] Yield value:reg7
-
-block9:
-  [  62] Throw src:reg7
+  [  4b] Yield value:reg7
 
 Exception handlers:
   [   3 ..   18] => handler block2

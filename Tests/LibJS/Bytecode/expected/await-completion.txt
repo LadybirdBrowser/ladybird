@@ -36,9 +36,9 @@ block3:
   [  20] Yield value:reg5
 
 
-disposeResource$e59b0db2 await-completion.js:6:5
+disposeResource$0cdd667c await-completion.js:6:5
   Registers: 12
-  Blocks:    10
+  Blocks:    8
   Locals:    resource~0
   Constants:
     [0] = Int32(0)
@@ -76,13 +76,7 @@ block6:
   [  43] Jump target:block4
 
 block7:
-  [  48] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:0, true_target:block9, false_target:block8
-
-block8:
-  [  58] Throw src:reg7
-
-block9:
-  [  5a] Yield value:Undefined
+  [  48] Yield value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2
