@@ -34,7 +34,8 @@ pub type Extent = Reach<FloatRect>;
 pub(crate) const LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS: f32 = 2048.0;
 
 pub(crate) fn filter_read_reach_in_device_pixels(filter: &[u8], effect_to_device: &FloatMatrix4x4) -> Option<i32> {
-    if !effect_to_device.is_2d_affine() {
+    let effect_plane_to_device = effect_to_device.flattened();
+    if !effect_plane_to_device.is_2d_affine() {
         return None;
     }
     let probe = FloatRect::new(0.0, 0.0, 1.0, 1.0);
@@ -47,7 +48,7 @@ pub(crate) fn filter_read_reach_in_device_pixels(filter: &[u8], effect_to_device
     ]
     .into_iter()
     .fold(0.0f32, f32::max);
-    let affine = effect_to_device.extract_2d_affine();
+    let affine = effect_plane_to_device.extract_2d_affine();
     // A point of the effect's space lands at the device x of a·x + c·y and at the device y of b·x + d·y.
     let largest_stretch_along_a_device_axis =
         (affine.a().abs() + affine.c().abs()).max(affine.b().abs() + affine.d().abs());
