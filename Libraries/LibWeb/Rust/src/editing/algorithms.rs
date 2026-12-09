@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
-use crate::css::css_enums::keyword;
+use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::absolute_size_font_mapping;
@@ -2219,6 +2219,47 @@ fn next_node_effectively_contained(
     None
 }
 
+/// The number that `units` spell between leading and trailing ASCII whitespace, as AK's to_number<float>() reads it:
+/// digits with an optional sign, fraction and exponent, and no infinity or NaN.
+fn parse_number_f32(units: &[u16]) -> Option<f32> {
+    let is_whitespace = |unit: &u16| matches!(*unit, 0x09..=0x0D | 0x20);
+    let start = units.iter().position(|unit| !is_whitespace(unit))?;
+    let end = units.iter().rposition(|unit| !is_whitespace(unit))? + 1;
+    let units = &units[start..end];
+    // NB: Rust's parser also reads infinity and NaN, which only letters other than e spell.
+    if !units
+        .iter()
+        .all(|&unit| matches!(unit, 0x30..=0x39 | 0x2B | 0x2D | 0x2E | 0x45 | 0x65))
+    {
+        return None;
+    }
+    let string: String = units.iter().map(|&unit| char::from(unit as u8)).collect();
+    string.parse().ok()
+}
+
+/// The pixel size of `font_size`, a value of the fontSize command or of "font-size", for a medium font size of
+/// `medium_font_size`.
+fn font_size_to_pixel_size(font_size: &[u16], medium_font_size: CssPixels) -> CssPixels {
+    // If the font size ends in 'px', interpret the preceding as a number and return it.
+    if let Some(number) = font_size
+        .strip_suffix(&[u16::from(b'p'), u16::from(b'x')])
+        .and_then(parse_number_f32)
+    {
+        return CssPixels::nearest_value_for_f32(number);
+    }
+
+    // Try to map the font size directly to a keyword (e.g. medium or x-large)
+    // If that failed, try to interpret it as a legacy font size (e.g. 1 through 7)
+    let Some(keyword) = keyword_from_ascii_case_insensitive(font_size).or_else(|| parse_legacy_font_size(font_size))
+    else {
+        // If that also failed, give up
+        return medium_font_size;
+    };
+
+    // Return scaled pixel size, or give up if the keyword is not an absolute-size
+    absolute_size_font_mapping(keyword, medium_font_size).unwrap_or(medium_font_size)
+}
+
 /// The pixel size of the font size that a font element whose size attribute is set to `size` has, for a medium font
 /// size of `medium_font_size`.
 fn pixel_size_of_legacy_font_size(size: u8, medium_font_size: CssPixels) -> CssPixels {
@@ -2917,13 +2958,39 @@ pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
         })
 }
 
-/// The legacy font size for `pixel_size`, for a medium font size of `medium_font_size` (a raw CSSPixels value), as the
-/// raw word of a new string, which C++ adopts.
+/// The legacy font size for the pixel size of `font_size`, a raw AK::Utf16String that C++ hands over, for a medium font
+/// size of `medium_font_size` (a raw CSSPixels value), as the raw word of a new string, which C++ adopts.
 /// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
+///
+/// # Safety
+///
+/// `font_size` must be the raw word of a string whose reference passes to this call.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_legacy_font_size(pixel_size: i32, medium_font_size: i32) -> usize {
-    let size = legacy_font_size(pixel_size, CssPixels::from_raw(medium_font_size));
+pub unsafe extern "C" fn rust_editing_legacy_font_size(font_size: usize, medium_font_size: i32) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let font_size = unsafe { ak::Utf16String::from_raw_owned(font_size) };
+    let medium_font_size = CssPixels::from_raw(medium_font_size);
+    let pixel_size = font_size_to_pixel_size(&font_size.to_utf16(), medium_font_size);
+    let size = legacy_font_size(pixel_size.to_int(), medium_font_size);
     ak::Utf16String::from_ascii(&[b'0' + size]).into_raw()
+}
+
+/// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, a raw
+/// AK::Utf16String that C++ hands over, for a medium font size of `medium_font_size` (a raw CSSPixels value), or -1
+/// where there is none.
+///
+/// # Safety
+///
+/// `quantity` must be the raw word of a string whose reference passes to this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_legacy_font_size_index_of(quantity: usize, medium_font_size: i32) -> i8 {
+    // SAFETY: Guaranteed by the caller.
+    let quantity = unsafe { ak::Utf16String::from_raw_owned(quantity) };
+    let medium_font_size = CssPixels::from_raw(medium_font_size);
+    let pixel_size = font_size_to_pixel_size(&quantity.to_utf16(), medium_font_size).to_float();
+    (1..=7u8)
+        .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
+        .map_or(-1, |index| index as i8)
 }
 
 /// The value of the justify commands for `alignment`, as the raw word of a new string, which C++ adopts.

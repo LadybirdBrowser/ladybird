@@ -108,7 +108,6 @@ GC::Ptr<DOM::Node> wrap(GC::RootVector<GC::Ref<DOM::Node>>, Function<bool(GC::Re
 
 // Utility methods:
 
-CSSPixels font_size_to_pixel_size(Utf16View const&, CSSPixels medium_font_size);
 CSSPixels medium_font_size_at(GC::Ref<DOM::Node>);
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
 Array<Utf16View, 7> named_font_sizes();
