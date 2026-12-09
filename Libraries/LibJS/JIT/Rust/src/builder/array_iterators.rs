@@ -123,21 +123,18 @@ impl<'a> GraphBuilder<'a, '_> {
         let next = self.read(iterator_next)?;
         let iterator_is_done = self.read(iterator_done)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let (undefined, done, not_done) = (
-            self.constant(value::UNDEFINED),
-            self.constant(value::TRUE),
-            self.constant(value::FALSE),
-        );
+        let undefined = self.constant(value::UNDEFINED);
+        let done = self.constant(value::TRUE);
         let kind = ElementsKind::Holey;
 
-        // Fast array mode. NB: Iterations that are done take the slow path.
+        let (exhausted, live) =
+            self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[iterator_is_done, done]);
+        self.block = exhausted;
+        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
+
+        // Fast array mode.
+        self.block = live;
         let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
-        self.branch_to_slow_path(
-            &mut slow_paths,
-            BranchCondition::TaggedEquals { equal: true },
-            &[iterator_is_done, not_done],
-            true,
-        );
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ElementsKind(kind), &[array], true);
         let array = self.cell_address(array);

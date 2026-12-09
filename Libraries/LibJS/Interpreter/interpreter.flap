@@ -4482,14 +4482,17 @@ handler IteratorNextUnpack(
         call_slow_path(iterator_next_unpack);
     };
 
-    # In fast array mode, the iterator register holds the index of the next element as a number, and the next
-    # register holds the array (see get_iterator() in the runtime). Holes, iterations that are done and all other
-    # iterators take the slow path.
+    let exhausted = || {
+        store(dst_value, Value<Undefined>);
+        dispatch_next;
+    };
+    # NB: The done register holds a boolean.
+    branch_bits_set(load(iterator_done), 1, exhausted);
+
+    # In fast array mode, the iterator register holds the next index and the next register holds the array
+    # (see get_iterator() in the runtime). Holes and other iterators take the slow path.
     guard let Value<i32>(index) = load(iterator_object) else slow;
     guard index >= 0 else slow;
-    # NB: The done register holds a boolean.
-    let iteration_done = load(iterator_done);
-    branch_bits_set(iteration_done, 1, slow);
     guard let Value<Object>(array) = load(iterator_next) else slow;
     let flags = array.flags;
     guard flags has OBJECT_FLAG_HAS_MAGICAL_LENGTH else slow;
