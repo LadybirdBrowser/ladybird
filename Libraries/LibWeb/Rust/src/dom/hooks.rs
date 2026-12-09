@@ -2434,12 +2434,13 @@ pub enum ImageRequestStep {
     ClearLoadEventDelayer,
     /// Delays the load event of the node document for the img element.
     DelayLoadEvent,
-    /// Where the list of available images has an entry for the key of the string, for the crossorigin attribute state
-    /// of the img element, sets its ignore higher-layer caching flag and answers its image data, or answers 0.
-    UseAvailableImageData,
-    /// The image data of the entry for the key of the string and the crossorigin attribute state in the number in the
-    /// list of available images, or 0 where the list has none.
-    AvailableImageData,
+    /// The list of available images of the document, which it owns.
+    AvailableImagesOfDocument,
+    /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
+    /// exactly where they are same origin.
+    OriginOfDocument,
+    /// Prunes the image caches of the document.
+    PruneImageResourceCaches,
     /// Stops registering the img element with the decoded image data of its current request.
     UnregisterWithDecodedImageData,
     /// Registers the img element with the decoded image data of its current request.
@@ -2457,14 +2458,8 @@ pub enum ImageRequestStep {
     RejectDecodesWaitingForLazyLoad,
     /// Removes the shadow tree that shows the alternative text of the img element.
     RemoveAltTextShadowTree,
-    /// Adds the image of the shared resource request to the list of available images of the document, using the key of
-    /// the string, the crossorigin attribute state in the number and the origin of the document, where the document
-    /// still has that shared resource request for its key, and prunes its image caches.
-    AddFetchedImageToListOfAvailableImages,
-    /// Adds the image data to the list of available images of the node document, using the key of the string, the
-    /// crossorigin attribute state in the number and the origin of the document, with the ignore higher-layer caching
-    /// flag set, and prunes its image caches.
-    AddImageToListOfAvailableImages,
+    /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
+    SharedResourceRequestIsTheDocumentsForItsKey,
     /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became
     /// completely available, and fires an event named load at the img element.
     FireLoadEvent,

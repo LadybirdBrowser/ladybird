@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Hex.h>
 #include <AK/TemporaryChange.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
@@ -36,7 +37,6 @@
 #include <LibWeb/HTML/HTMLMapElement.h>
 #include <LibWeb/HTML/HTMLPictureElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
-#include <LibWeb/HTML/ListOfAvailableImages.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -859,16 +859,6 @@ void HTMLImageElement::settle_decodes_waiting_for_lazy_load(LazyLoadOutcome outc
         decode->function()(outcome);
 }
 
-static ListOfAvailableImages::Key list_of_available_images_key(DOM::Document const& document, Utf16String url, CORSSettingAttribute mode)
-{
-    ListOfAvailableImages::Key key;
-    key.url = move(url);
-    key.mode = mode;
-    if (mode != CORSSettingAttribute::NoCORS)
-        key.origin = document.origin();
-    return key;
-}
-
 // NB: The function continues at `continuation` with what `state` holds, which it keeps alive until then.
 GC::Ref<GC::Function<void()>> HTMLImageElement::continuation(DOM::RustFFI::ImageContinuation continuation, DOM::RustFFI::ImageContinuationState const& state)
 {
@@ -999,7 +989,6 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     auto& image = as<HTMLImageElement>(*node);
     auto* shared_resource_request = static_cast<SharedResourceRequest*>(cell);
     auto url = [&] { return Utf16String::from_raw(string); };
-    auto cors_setting = static_cast<CORSSettingAttribute>(number);
     switch (step) {
     case IsFullyActive:
         return image.document().is_fully_active();
@@ -1028,15 +1017,18 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case DelayLoadEvent:
         image.m_load_event_delayer.emplace(image.document());
         return 0;
-    case UseAvailableImageData:
-        if (auto* entry = image.document().list_of_available_images().get(list_of_available_images_key(image.document(), url(), image.cors_setting()))) {
-            entry->ignore_higher_layer_caching = true;
-            return bit_cast<FlatPtr>(entry->image_data.ptr());
-        }
-        return 0;
-    case AvailableImageData:
-        if (auto* entry = image.document().list_of_available_images().get(list_of_available_images_key(image.document(), url(), cors_setting)))
-            return bit_cast<FlatPtr>(entry->image_data.ptr());
+    case AvailableImagesOfDocument:
+        return bit_cast<FlatPtr>(&as<DOM::Document>(*document).list_of_available_images());
+    case OriginOfDocument: {
+        // NB: Two origins serialize the same exactly where they are same origin, but for opaque origins, which are told
+        //     apart by their nonce.
+        auto const& origin = as<DOM::Document>(*document).origin();
+        if (origin.is_opaque())
+            return Utf16String::formatted("null {}", encode_hex(origin.opaque_data().nonce.span())).into_raw();
+        return Utf16String::from_utf8(origin.serialize()).into_raw();
+    }
+    case PruneImageResourceCaches:
+        as<DOM::Document>(*document).prune_image_resource_caches();
         return 0;
     case UnregisterWithDecodedImageData:
         image.unregister_with_decoded_image_data_if_needed();
@@ -1068,18 +1060,10 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
     case RemoveAltTextShadowTree:
         image.remove_alt_text_shadow_tree();
         return 0;
-    case AddFetchedImageToListOfAvailableImages: {
-        auto& originating_document = as<DOM::Document>(*document);
-        auto request_for_key = originating_document.shared_resource_requests().get(shared_resource_request->key());
-        if (shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request)
-            originating_document.list_of_available_images().add(list_of_available_images_key(originating_document, url(), cors_setting), *shared_resource_request->image_data(), true);
-        originating_document.prune_image_resource_caches();
-        return 0;
+    case SharedResourceRequestIsTheDocumentsForItsKey: {
+        auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(shared_resource_request->key());
+        return shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request;
     }
-    case AddImageToListOfAvailableImages:
-        image.document().list_of_available_images().add(list_of_available_images_key(as<DOM::Document>(*document), url(), cors_setting), *static_cast<DecodedImageData*>(cell), true);
-        image.document().prune_image_resource_caches();
-        return 0;
     case FireLoadEvent:
         // https://w3c.github.io/paint-timing/#sec-modifications-dom
         // When an Element element's associated image request has become completely available, run the algorithm to

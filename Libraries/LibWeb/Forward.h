@@ -722,7 +722,6 @@ class HTMLUnknownElement;
 class HTMLVideoElement;
 class ImageBitmap;
 class ImageBitmapRenderingContext;
-class ListOfAvailableImages;
 class LocalNavigable;
 class LocalTraversableNavigable;
 class Location;

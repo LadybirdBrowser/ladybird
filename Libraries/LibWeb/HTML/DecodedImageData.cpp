@@ -6,6 +6,7 @@
 
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 
 namespace Web::HTML {
@@ -49,6 +50,20 @@ void DecodedImageData::notify_clients_did_update()
 {
     for (auto* client : m_clients)
         client->decoded_image_data_did_update();
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+bool web_html_decoded_image_data_has_clients(void* image_data)
+{
+    return static_cast<HTML::DecodedImageData const*>(image_data)->has_clients();
+}
+
+size_t web_html_decoded_image_data_external_memory_size(void* image_data)
+{
+    return static_cast<HTML::DecodedImageData const*>(image_data)->external_memory_size();
 }
 
 }
