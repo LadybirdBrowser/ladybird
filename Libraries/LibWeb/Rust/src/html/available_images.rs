@@ -120,14 +120,16 @@ impl AvailableImages {
         let mut size = cache_size(&images);
         while size.0 > external_memory_limit || size.1 > count_limit {
             let least_recently_used = images
-                .iter()
-                .filter(|(_, entry)| !has_clients(entry))
-                .min_by_key(|(_, entry)| entry.cache_touch_serial)
-                .map(|(key, _)| key.clone());
-            let Some(key) = least_recently_used else {
+                .values()
+                .filter(|entry| !has_clients(entry))
+                .map(|entry| entry.cache_touch_serial)
+                .min();
+            let Some(serial) = least_recently_used else {
                 break;
             };
-            images.remove(&key);
+            // OPTIMIZATION: Every entry has a serial of its own, so removing the entry by its serial removes it without
+            //               hashing its URL, which can be a long data: URL, again.
+            images.retain(|_, entry| entry.cache_touch_serial != serial);
 
             let new_size = cache_size(&images);
             if new_size == size {
