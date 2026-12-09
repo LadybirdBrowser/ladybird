@@ -12,7 +12,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::rc::Rc;
 
-use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use super::document_resize_observers::{register_resize_observer, unregister_resize_observer};
@@ -20,11 +20,11 @@ use super::element_registrations;
 use super::resize_observation::ResizeObservation;
 use super::resize_observer_entry::ResizeObserverEntry;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{CppInterface, ToJs, sequence_to_js};
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Ref, Wrappable, wrap};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 
@@ -269,12 +269,6 @@ impl ResizeObserver {
 
     // https://drafts.csswg.org/resize-observer-1/#resize-observer-callback
     pub(crate) fn invoke_callback(this: Ref<Self>, vm: &Vm, entries: &MarkedVec<'_, Ref<ResizeObserverEntry>>) {
-        let cx = &CallContext::new(vm, this.callback.associated_realm());
-        let Ok(wrapped_entries) = sequence_to_js(cx, entries.to_vec(), |entry| entry.to_js(cx)) else {
-            unreachable!("creating an array of wrappers throws nothing");
-        };
-        let wrapped_observer = Value::from_object(wrap(cx, this));
-        this.callback
-            .invoke_with_this_and_report_raw(vm, wrapped_observer, &[wrapped_entries, wrapped_observer]);
+        this.callback.invoke_and_report(vm, this, (entries, this));
     }
 }
