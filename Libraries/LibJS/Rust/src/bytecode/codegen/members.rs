@@ -38,7 +38,6 @@ fn emit_get_by_key_with_this(
     this_value: Operand,
 ) {
     if generator.context.names.is_length_property_key(key) {
-        generator.length_identifier = Some(key);
         let cache = generator.next_property_lookup_cache();
         generator.put(op::GetLengthWithThis {
             dst,
