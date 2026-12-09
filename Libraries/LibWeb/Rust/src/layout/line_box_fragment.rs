@@ -349,6 +349,12 @@ impl LineBoxFragmentData {
         !self.is_fully_truncated || self.is_hidden_by_text_overflow
     }
 
+    /// Whether line alignment places the fragment on its line: The box of an atomic inline that a block overflow
+    /// ellipsis displaced is hidden but stays where its line puts it, even though it doesn't count toward the line.
+    pub(crate) fn is_placed_by_line_alignment(&self) -> bool {
+        self.takes_part_in_line_alignment() || self.is_atomic_inline
+    }
+
     pub(crate) fn ends_in_whitespace(&self) -> bool {
         self.text().last().is_some_and(|code_unit| is_ascii_space(*code_unit))
     }

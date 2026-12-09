@@ -1,3 +1,5 @@
-standard: height 40, displaced box at (0, 0), its text at (0, 0)
-webkit: height 40, displaced box at (0, 0), its text at (0, 0)
-webkit-after-text: height 40, displaced box at (40, 0), its text at (40, 0)
+standard: height 40, displaced box at (0, 20), its text at (0, 20)
+webkit: height 40, displaced box at (0, 20), its text at (0, 20)
+webkit-after-text: height 40, displaced box at (40, 20), its text at (40, 20)
+webkit-top: height 40, displaced box at (0, 20), its text at (0, 20)
+webkit-bottom: height 40, displaced box at (0, 35), its text at (0, 35)

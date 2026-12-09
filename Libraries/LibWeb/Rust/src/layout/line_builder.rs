@@ -46,6 +46,9 @@ struct LineRelativeAlignedSubtree {
     block_start: CssPixels,
     block_end: CssPixels,
     shift: CssPixels,
+    /// Whether a box that counts toward the line box is in the subtree, rather than only boxes that a block overflow
+    /// ellipsis displaced, which the subtree places but which don't size the line box.
+    sizes_line_box: bool,
 }
 
 /// Extends the aligned subtree whose root and alignment `subtree` names to hold `start..end`, or the line box
@@ -62,6 +65,36 @@ fn extend_aligned_subtree_or_line_box(
         return;
     };
     match aligned_subtrees.iter_mut().find(|subtree| subtree.root == root) {
+        Some(subtree) if subtree.sizes_line_box => {
+            subtree.block_start = subtree.block_start.min(start);
+            subtree.block_end = subtree.block_end.max(end);
+        }
+        Some(subtree) => {
+            subtree.block_start = start;
+            subtree.block_end = end;
+            subtree.sizes_line_box = true;
+        }
+        None => aligned_subtrees.push(LineRelativeAlignedSubtree {
+            root,
+            alignment,
+            block_start: start,
+            block_end: end,
+            shift: CssPixels::default(),
+            sizes_line_box: true,
+        }),
+    }
+}
+
+/// Places a box that a block overflow ellipsis displaced with the aligned subtree whose root and alignment `subtree`
+/// names, without letting the box size that subtree or the line box: It moves with the boxes of the subtree that do,
+/// or on its own where there are none.
+fn place_displaced_box_in_aligned_subtree(
+    aligned_subtrees: &mut Vec<LineRelativeAlignedSubtree>,
+    (root, alignment): (Node, u8),
+    (start, end): (CssPixels, CssPixels),
+) {
+    match aligned_subtrees.iter_mut().find(|subtree| subtree.root == root) {
+        Some(subtree) if subtree.sizes_line_box => {}
         Some(subtree) => {
             subtree.block_start = subtree.block_start.min(start);
             subtree.block_end = subtree.block_end.max(end);
@@ -72,6 +105,7 @@ fn extend_aligned_subtree_or_line_box(
             block_start: start,
             block_end: end,
             shift: CssPixels::default(),
+            sizes_line_box: false,
         }),
     }
 }
@@ -1399,7 +1433,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         };
         let fragment_count = self.line(line_index).fragments.len();
         for fragment_index in 0..fragment_count {
-            if !self.line(line_index).fragments[fragment_index].takes_part_in_line_alignment() {
+            if !self.line(line_index).fragments[fragment_index].is_placed_by_line_alignment() {
                 continue;
             }
             // NB: An ellipsis is text in the block's style, whichever node it stands at.
@@ -1429,6 +1463,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     )
                 };
             self.line_mut(line_index).fragments[fragment_index].baseline = fragment_baseline;
+            if !self.line(line_index).fragments[fragment_index].takes_part_in_line_alignment() {
+                continue;
+            }
             if has_line_relative_aligned_subtree
                 && let Some((root, _)) = self.line_relative_aligned_subtree_root(style_source)
             {
@@ -2118,7 +2155,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let strut_baseline = Self::baseline_for_style(containing_style, containing_style.line_height());
         let fragment_count = self.line(line_index).fragments.len();
         let has_line_relative_aligned_subtree = self.line(line_index).fragments.iter().any(|fragment| {
-            fragment.takes_part_in_line_alignment()
+            fragment.is_placed_by_line_alignment()
                 && self.line_relative_aligned_subtree_root(fragment.style_source).is_some()
         });
         let text = self.line_text_facts(line_index, strut_fragment_start);
@@ -2151,9 +2188,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let mut inline_box_alignments: Vec<InlineBoxAlignment> = Vec::new();
 
         for fragment_index in 0..fragment_count {
-            if !self.line(line_index).fragments[fragment_index].takes_part_in_line_alignment() {
+            if !self.line(line_index).fragments[fragment_index].is_placed_by_line_alignment() {
                 continue;
             }
+            let takes_part_in_line_alignment =
+                self.line(line_index).fragments[fragment_index].takes_part_in_line_alignment();
             inline_box_alignments.clear();
             let mut snapshot = {
                 let fragment = &self.line(line_index).fragments[fragment_index];
@@ -2250,7 +2289,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             // NB: The inline boxes around the root of an aligned subtree are aligned like any other, and hold their own
             //     layout bounds around their baselines. The walk above stops at that root, or skips them altogether
             //     for a root that isn't atomic, and a box it already recorded isn't recorded again.
-            if let Some((root, _)) = aligned_subtree {
+            if takes_part_in_line_alignment && let Some((root, _)) = aligned_subtree {
                 let enclosing_shifts = self.vertical_shifts_of_enclosing_inline_boxes(root);
                 let mut ancestor_shift = enclosing_shifts
                     .iter()
@@ -2299,6 +2338,18 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     snapshot.block_offset + snapshot.baseline + bounds.descent,
                 )
             };
+            // NB: A fragment that doesn't take part in line alignment extends neither the line box nor the inline
+            //     boxes around it, but an aligned subtree still places it.
+            if !takes_part_in_line_alignment {
+                if let Some(subtree) = aligned_subtree {
+                    place_displaced_box_in_aligned_subtree(
+                        &mut aligned_subtrees,
+                        subtree,
+                        (inline_box_start, inline_box_end),
+                    );
+                }
+                continue;
+            }
             if self.fragment_extends_line_box(line_index, &text, fragment_index) {
                 extend_aligned_subtree_or_line_box(
                     &mut aligned_subtrees,
@@ -2395,7 +2446,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let maximum_block_size = |alignment| {
             aligned_subtrees
                 .iter()
-                .filter(|subtree| subtree.alignment == alignment)
+                .filter(|subtree| subtree.alignment == alignment && subtree.sizes_line_box)
                 .map(|subtree| subtree.block_end - subtree.block_start)
                 .max()
                 .unwrap_or_default()
