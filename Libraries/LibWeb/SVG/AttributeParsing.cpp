@@ -110,15 +110,6 @@ Optional<PreserveAspectRatio> parse_preserve_aspect_ratio(Utf16View input)
     };
 }
 
-Optional<SVGUnits> parse_units(Utf16View input)
-{
-    u8 value;
-    if (!RustFFI::rust_parse_svg_units(ffi_svg_input(input), &value))
-        return {};
-    VERIFY(value <= to_underlying(SVGUnits::UserSpaceOnUse));
-    return static_cast<SVGUnits>(value);
-}
-
 Vector<float> parse_table_values(Utf16View input)
 {
     Vector<float> values;

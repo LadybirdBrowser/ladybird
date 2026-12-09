@@ -143,6 +143,7 @@ ffi_entry!(crate::layout::ArenaMainThreadFfiEntry);
 ffi_entry!(crate::svg::filter::MainThreadFfiEntry);
 ffi_entry!(crate::svg::geometry::MainThreadFfiEntry);
 ffi_entry!(crate::svg::paint_servers::MainThreadFfiEntry);
+ffi_entry!(crate::svg::resources::MainThreadFfiEntry);
 ffi_entry!(crate::layout::UpdateMainThreadFfiEntry);
 ffi_entry!(crate::painting::ffi::MainThreadFfiEntry);
 ffi_entry!(crate::painting::display_list::dump::MainThreadFfiEntry);

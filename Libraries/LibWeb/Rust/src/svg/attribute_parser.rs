@@ -491,6 +491,11 @@ pub fn parse_svg_spread_method(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
     parse_spread_method(units_input(input))
 }
 
+/// The minimum x, minimum y, width and height of a ‘viewBox’ value, as SVG parses it.
+pub fn parse_svg_view_box(input: ak::Utf16StringUnits<'_>) -> Option<[f64; 4]> {
+    parse_view_box(units_input(input))
+}
+
 /// The value of a <number>, as SVG parses it.
 pub fn parse_svg_number(input: ak::Utf16StringUnits<'_>) -> Option<f32> {
     parse_number(units_input(input))
@@ -538,15 +543,6 @@ pub extern "C" fn rust_parse_svg_preserve_aspect_ratio(
     };
     *align = parsed_align;
     *meet_or_slice = parsed_meet_or_slice;
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_units(input: FfiUtf16View<'_>, value: &mut u8) -> bool {
-    let Some(parsed_value) = with_input(input, parse_units).flatten() else {
-        return false;
-    };
-    *value = parsed_value;
     true
 }
 

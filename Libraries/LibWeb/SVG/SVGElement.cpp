@@ -29,6 +29,7 @@
 #include <LibWeb/SVG/SVGForeignObjectElement.h>
 #include <LibWeb/SVG/SVGGradientElement.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
+#include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGSymbolElement.h>
@@ -468,6 +469,11 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
         ENUMERATE_GLOBAL_EVENT_HANDLERS(__ENUMERATE)
 #undef __ENUMERATE
     }
+
+    // NB: The boxes that reference a <mask> or <clipPath> are laid out by its area and coordinate systems.
+    if ((is<SVGMaskElement>(*this) && local_name.is_one_of(AttributeNames::maskUnits, AttributeNames::maskContentUnits, AttributeNames::x, AttributeNames::y, AttributeNames::width, AttributeNames::height))
+        || (is<SVGClipPathElement>(*this) && local_name == AttributeNames::clipPathUnits))
+        mark_resource_box_referencing_elements_for_layout_update();
 
     if (old_value != value) {
         update_presentation_attribute_style(local_name, value, namespace_);

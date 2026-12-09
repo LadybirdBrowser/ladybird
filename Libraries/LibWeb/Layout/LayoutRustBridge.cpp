@@ -263,31 +263,6 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
     else if (is<SVG::SVGMaskElement>(dom_node) || is<SVG::SVGClipPathElement>(dom_node))
         preserve_aspect_ratio = { SVG::PreserveAspectRatio::Align::None, {} };
 
-    SVG::SVGUnits content_units {};
-    SVG::SVGUnits pattern_units {};
-    SVG::SVGUnits mask_units {};
-    SVG::NumberPercentage mask_x = SVG::NumberPercentage::create_number(0);
-    SVG::NumberPercentage mask_y = SVG::NumberPercentage::create_number(0);
-    SVG::NumberPercentage mask_width = SVG::NumberPercentage::create_number(0);
-    SVG::NumberPercentage mask_height = SVG::NumberPercentage::create_number(0);
-    SVG::NumberPercentage pattern_width = SVG::NumberPercentage::create_number(0);
-    SVG::NumberPercentage pattern_height = SVG::NumberPercentage::create_number(0);
-    if (auto const* mask_element = as_if<SVG::SVGMaskElement>(dom_node)) {
-        content_units = mask_element->mask_content_units();
-        mask_units = mask_element->mask_units();
-        mask_x = mask_element->mask_x();
-        mask_y = mask_element->mask_y();
-        mask_width = mask_element->mask_width();
-        mask_height = mask_element->mask_height();
-    } else if (auto const* clip_path_element = as_if<SVG::SVGClipPathElement>(dom_node))
-        content_units = clip_path_element->clip_path_units();
-    else if (auto const* pattern_element = as_if<SVG::SVGPatternElement>(dom_node)) {
-        content_units = pattern_element->pattern_content_units();
-        pattern_units = pattern_element->pattern_units();
-        pattern_width = pattern_element->pattern_width();
-        pattern_height = pattern_element->pattern_height();
-    }
-
     SVG::SVGTextContentElement::ParsedTextLength text_length;
     if (auto const* text_positioning_element = as_if<SVG::SVGTextPositioningElement>(dom_node)) {
         text_length = text_positioning_element->parsed_text_length();
@@ -336,15 +311,17 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .active_view_box = active_view_box.has_value() ? to_ffi_svg_view_box(*active_view_box) : RustFFI::FfiSvgViewBox {},
         .preserve_aspect_ratio_align = static_cast<u8>(to_underlying(preserve_aspect_ratio.align)),
         .preserve_aspect_ratio_meet_or_slice = static_cast<u8>(to_underlying(preserve_aspect_ratio.meet_or_slice)),
-        .content_units = static_cast<u8>(to_underlying(content_units)),
-        .pattern_units = static_cast<u8>(to_underlying(pattern_units)),
-        .pattern_width = to_ffi_number_percentage(pattern_width),
-        .pattern_height = to_ffi_number_percentage(pattern_height),
-        .mask_units = static_cast<u8>(to_underlying(mask_units)),
-        .mask_x = to_ffi_number_percentage(mask_x),
-        .mask_y = to_ffi_number_percentage(mask_y),
-        .mask_width = to_ffi_number_percentage(mask_width),
-        .mask_height = to_ffi_number_percentage(mask_height),
+        // NB: rust_svg_publish_attribute_facts() writes the areas and coordinate systems of a <mask>, <clipPath> or
+        //     <pattern>.
+        .content_units = 0,
+        .pattern_units = 0,
+        .pattern_width = {},
+        .pattern_height = {},
+        .mask_units = 0,
+        .mask_x = {},
+        .mask_y = {},
+        .mask_width = {},
+        .mask_height = {},
         // NB: rust_svg_publish_attribute_facts() writes the geometry of a shape element.
         .geometry_kind = 0,
         .line_x1 = {},
@@ -533,8 +510,6 @@ void register_layout_host(NodeArena& arena, DOM::Document& document)
     static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMaxYMax) == 9);
     static_assert(to_underlying(SVG::PreserveAspectRatio::MeetOrSlice::Meet) == 0);
     static_assert(to_underlying(SVG::PreserveAspectRatio::MeetOrSlice::Slice) == 1);
-    static_assert(to_underlying(SVG::SVGUnits::ObjectBoundingBox) == 0);
-    static_assert(to_underlying(SVG::SVGUnits::UserSpaceOnUse) == 1);
     RustFFI::FfiLayoutHostCallbacks callbacks {
         .context = &document,
         .deliver_commit_messages = [](void* context, BegunRead const* read, RustFFI::FfiCommitMessage const* messages, size_t count) {

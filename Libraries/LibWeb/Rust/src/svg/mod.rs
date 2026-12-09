@@ -11,6 +11,7 @@ pub(crate) mod paint_servers;
 mod parser;
 mod path_parser;
 pub(crate) mod reflected_objects;
+pub(crate) mod resources;
 pub(crate) mod stroke_style;
 
 pub use attribute_parser::{
