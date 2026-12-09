@@ -58,6 +58,10 @@ const TIME_HIDDEN_BEFORE_RETIRING_STORES: Duration = Duration::from_milliseconds
 // A store that is still rendered into, shown or read when the hidden context retires its stores is retired this much
 // later.
 const HIDDEN_STORE_RETIREMENT_RETRY_DELAY: Duration = Duration::from_milliseconds(3000);
+// A tab left in the background for this long is unlikely to be the one the user comes back to next, so its context gives
+// up the store that holds its latest frame too. Until the frame it presents once it is shown again, whoever shows the
+// tab shows the background color of its page.
+const TIME_HIDDEN_BEFORE_RETIRING_LAST_STORE: Duration = Duration::from_milliseconds(5 * 60 * 1000);
 // The tiles go when the stores do. The store that is kept shows the latest frame while the tab that is shown again
 // rasters its tiles anew, which takes a few milliseconds.
 const TIME_HIDDEN_BEFORE_DROPPING_TILES: Duration = TIME_HIDDEN_BEFORE_RETIRING_STORES;
@@ -669,6 +673,40 @@ impl ContextPresenting {
             ContextTimer::HiddenStoreRetirement,
             HIDDEN_STORE_RETIREMENT_RETRY_DELAY,
         );
+    }
+
+    pub fn schedule_hidden_last_store_retirement(&self, context_id: CompositorContextId, host: &Host) {
+        host.set_timer(
+            context_id,
+            ContextTimer::HiddenLastStoreRetirement,
+            TIME_HIDDEN_BEFORE_RETIRING_LAST_STORE,
+        );
+    }
+
+    pub fn retry_hidden_last_store_retirement(&self, context_id: CompositorContextId, host: &Host) {
+        host.set_timer(
+            context_id,
+            ContextTimer::HiddenLastStoreRetirement,
+            HIDDEN_STORE_RETIREMENT_RETRY_DELAY,
+        );
+    }
+
+    /// Retires every store, the one that holds the latest frame too, and answers false while one is rendered into.
+    /// Stores that the window server shows from a remote layer stay, as it goes on showing the latest one there.
+    pub fn retire_every_store_of_hidden_context(
+        &mut self,
+        raster: &RasterHost,
+        context_id: CompositorContextId,
+        publishing_presentation: Option<u64>,
+    ) -> bool {
+        if self.backing_stores.publication() == StorePublication::ShownInRemoteLayer {
+            return true;
+        }
+        let Some(retired_bitmap_ids) = self.backing_stores.retire_every_store() else {
+            return false;
+        };
+        Self::report_retired_stores(raster, context_id, publishing_presentation, &retired_bitmap_ids);
+        true
     }
 
     pub fn stores_are_retired_while_hidden(&self) -> bool {

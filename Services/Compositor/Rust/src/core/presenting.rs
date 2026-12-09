@@ -968,6 +968,29 @@ impl CompositorCore {
         }
     }
 
+    pub(super) fn retire_every_backing_store_of_hidden_context(&self, context_id: CompositorContextId) {
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
+            return;
+        };
+        if context.borrow().visibility() == ContextVisibility::Visible {
+            return;
+        }
+        let bound_presentation = context.borrow().bound_presentation();
+        let mut presenting = presenting.borrow_mut();
+        if !presenting.presents_to_client {
+            return;
+        }
+        // The stores are allocated anew once the context is shown, as stores retired while it was hidden are.
+        presenting.start_retiring_stores_while_hidden();
+        let publishing_presentation = bound_presentation
+            .filter(|_| presenting.store_publication() == StorePublication::Published)
+            .map(|presentation| presentation.0);
+        if !presenting.retire_every_store_of_hidden_context(&self.raster, context_id, publishing_presentation) {
+            presenting.retry_hidden_last_store_retirement(context_id, &self.host);
+        }
+    }
+
     /// Drops the tiles of a hidden context and of the contexts nested in it, and the textures of the images they draw.
     /// Their frames make both again once the context is shown.
     pub(super) fn drop_tiles_and_images_of_hidden_context(&self, context_id: CompositorContextId) {

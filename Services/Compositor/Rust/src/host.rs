@@ -80,6 +80,7 @@ pub enum ContextTimer {
     BackingStoreShrink,
     SurplusStoreRetirement,
     HiddenStoreRetirement,
+    HiddenLastStoreRetirement,
     HiddenTileDrop,
     SpareTileEviction,
     TileRasterScratchSurfaceRelease,
