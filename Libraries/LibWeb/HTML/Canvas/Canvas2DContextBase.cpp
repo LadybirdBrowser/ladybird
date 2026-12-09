@@ -76,6 +76,14 @@ struct CanvasFontEnvironment {
 // `CanvasFontSteps` of Bindings/Rust/src/canvas_2d/canvas.rs.
 using CanvasFontSteps = void (*)(void* steps_context, CanvasFontEnvironment const&, CSS::ComputedValuesFFI::FfiLengthResolutionContext const*, CSS::StyleValueFFI::FfiElementFacts const*);
 
+// `ImageSourceFactsWanted` of Bindings/Rust/src/canvas_2d/canvas.rs: which facts of an image source
+// web_canvas_2d_image_source_facts() finds.
+enum class ImageSourceFactsWanted : u8 {
+    All,
+    // Only those that tell whether the image is origin-clean.
+    OriginCleanliness,
+};
+
 // `CanvasImageSourceKind` of Bindings/Rust/src/canvas_2d/canvas.rs: the sources of images that are implemented in C++.
 enum class CanvasImageSourceKind : u8 {
     HTMLImageElement,
@@ -159,7 +167,7 @@ void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, 
 void web_canvas_2d_default_font_metrics(float* out_metrics);
 bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
-void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFacts* out_facts);
+void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
 bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u64* out_canvas_id, bool* out_source_is_2d);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
@@ -469,7 +477,7 @@ static Layout::ImageProvider const& image_provider_from(void* source, CanvasImag
     return as<SVG::SVGImageElement>(cell);
 }
 
-void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, ImageSourceFacts* out_facts)
+void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, ImageSourceFactsWanted wanted, ImageSourceFacts* out_facts)
 {
     auto& facts = *out_facts;
     auto& cell = *static_cast<GC::Cell*>(source);
@@ -477,6 +485,11 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
     case CanvasImageSourceKind::HTMLImageElement:
     case CanvasImageSourceKind::SVGImageElement: {
         auto const& image = image_provider_from(source, kind);
+        auto image_data = image.decoded_image_data();
+        facts.is_cors_cross_origin = image_data && image_data->is_cors_cross_origin();
+        // NB: The natural size of an SVG image can take a style update of its document to find.
+        if (wanted == ImageSourceFactsWanted::OriginCleanliness)
+            return;
         if (auto width = image.intrinsic_width(); width.has_value()) {
             facts.has_natural_width = true;
             facts.natural_width = width->raw_value();
@@ -490,9 +503,7 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
             facts.natural_aspect_ratio_numerator = aspect_ratio->numerator().raw_value();
             facts.natural_aspect_ratio_denominator = aspect_ratio->denominator().raw_value();
         }
-        auto image_data = image.decoded_image_data();
         facts.has_image_data = image_data != nullptr;
-        facts.is_cors_cross_origin = image_data && image_data->is_cors_cross_origin();
         if (auto* image_element = as_if<HTMLImageElement>(cell))
             facts.current_request_state = image_element->current_request_state();
         return;
