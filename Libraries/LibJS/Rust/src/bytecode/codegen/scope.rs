@@ -2230,10 +2230,8 @@ impl Generator<'_> {
                     || flags & (function_flag::SCOPE_USES_THIS | function_flag::INSIGHT_USES_THIS) != 0,
                 this_value_needs_environment_resolution: this_from_environment,
                 function_environment_needed: scope.has_function_environment,
-                creates_environment: self.creates_environment,
-                function_environment_bindings_count: function_environment_binding_count as usize,
-                var_environment_bindings_count: (environment_binding_count - function_environment_binding_count)
-                    as usize,
+                function_environment_bindings_count: function_environment_binding_count,
+                var_environment_bindings_count: environment_binding_count - function_environment_binding_count,
                 might_need_arguments: flags & function_flag::MIGHT_NEED_ARGUMENTS != 0,
                 contains_eval: flags & function_flag::CONTAINS_EVAL != 0,
             },

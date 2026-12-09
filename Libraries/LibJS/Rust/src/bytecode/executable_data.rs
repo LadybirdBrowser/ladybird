@@ -73,10 +73,8 @@ pub struct FunctionSfdMetadata {
     pub uses_this: bool,
     pub this_value_needs_environment_resolution: bool,
     pub function_environment_needed: bool,
-    /// Whether the code of the function can change the running lexical environment.
-    pub creates_environment: bool,
-    pub function_environment_bindings_count: usize,
-    pub var_environment_bindings_count: usize,
+    pub function_environment_bindings_count: u32,
+    pub var_environment_bindings_count: u32,
     pub might_need_arguments: bool,
     pub contains_eval: bool,
 }

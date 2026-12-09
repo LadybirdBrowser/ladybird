@@ -657,11 +657,11 @@ impl SharedFunctionInstanceData {
         self.set_function_environment_needed(metadata.function_environment_needed);
         self.storage
             .function_environment_bindings_count
-            .set(u32::try_from(metadata.function_environment_bindings_count).expect("the count fits in u32"));
+            .set(metadata.function_environment_bindings_count);
         if metadata.var_environment_bindings_count != 0 || self.storage.rare_data.get().is_some() {
             self.rare_data()
                 .var_environment_bindings_count
-                .set(u32::try_from(metadata.var_environment_bindings_count).expect("the count fits in u32"));
+                .set(metadata.var_environment_bindings_count);
         }
         self.set_metadata_bit(
             asm_call_metadata::MIGHT_NEED_ARGUMENTS_OBJECT,
