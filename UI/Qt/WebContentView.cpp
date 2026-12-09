@@ -1981,7 +1981,7 @@ private:
 
 }
 
-void WebContentView::add_floating_surface(QWidget& surface)
+void WebContentView::add_floating_surface(QWidget& surface, FloatingSurfaceStay stay)
 {
     if (any_of(m_floating_surfaces, [&](auto const& floating) { return floating.surface == &surface; }))
         return;
@@ -1989,7 +1989,7 @@ void WebContentView::add_floating_surface(QWidget& surface)
         if (view)
             view->schedule_repaint();
     });
-    m_floating_surfaces.append({ .surface = &surface, .watcher = watcher });
+    m_floating_surfaces.append({ .surface = &surface, .watcher = watcher, .stay = stay });
 
     // A surface that already shows gets no event of being shown over this view.
     if (surface.isVisible())
@@ -2019,6 +2019,16 @@ void WebContentView::set_suggestions_over_page(bool suggestions_over_page)
 bool WebContentView::has_floating_surface_over_page() const
 {
     return m_suggestions_over_page || any_of(m_floating_surfaces, [](auto const& floating) { return floating.surface && floating.surface->isVisible(); });
+}
+
+// Qt paints the page itself while something covers it, which is fastest from CPU memory. Switching costs the page all
+// its backing stores, so a page under a floating surface that comes and goes quickly keeps them, and Qt reads its
+// frames back from GPU memory meanwhile.
+bool WebContentView::presents_from_cpu_memory_while_covered() const
+{
+    return is_page_covered_by_overlay() || any_of(m_floating_surfaces, [](auto const& floating) {
+        return floating.stay == FloatingSurfaceStay::UntilDismissed && floating.surface && floating.surface->isVisible();
+    });
 }
 
 // Overlays are painted by Qt, underneath whatever presents the page on some platforms, which has to step aside for them.

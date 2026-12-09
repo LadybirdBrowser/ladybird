@@ -1255,19 +1255,15 @@ void WebContentView::schedule_vulkan_window_update()
 {
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface) {
-        // NB: Qt paints the page itself while an overlay covers it, which is fastest from CPU memory. Switching costs
-        //     the page all its backing stores, so a hidden view keeps them, and so does one under a floating surface
-        //     such as a hover card, which comes and goes quickly. Qt reads the frame back from GPU memory then.
+        // A hidden view keeps its backing stores, as switching costs the page all of them.
         if (isVisible())
-            set_presents_from_cpu_memory(is_page_covered_by_overlay());
+            set_presents_from_cpu_memory(presents_from_cpu_memory_while_covered());
         update_page_surface(PageSurfaceContent::MayHaveChanged);
         return;
     }
 #endif
 
-    // NB: Qt paints the page itself while something covers it. Reading every frame back from GPU memory for that would
-    //     be slow, so the Compositor shares the frames in CPU memory until the page is uncovered.
-    set_presents_from_cpu_memory(!m_vulkan_window || m_vulkan_window_cannot_import_frames || is_page_covered_by_overlay());
+    set_presents_from_cpu_memory(!m_vulkan_window || m_vulkan_window_cannot_import_frames || presents_from_cpu_memory_while_covered());
 
     if (is_page_covered_by_overlay()) {
         QTimer::singleShot(0, this, [this] {
