@@ -210,6 +210,9 @@ pub struct ExecutableData {
     pub number_of_registers: u32,
     pub number_of_arguments: u32,
     pub is_strict: bool,
+    /// Whether the code only reads its rest parameter to spread it into calls (CallWithRestArguments), which pass on
+    /// the arguments of the frame, so that CreateRestParams creates no array.
+    pub rest_parameter_is_only_forwarded: bool,
     cache_slot_counts: CacheSlotCounts,
     /// The index of the length in the property key table, plus one.
     length_identifier: Option<NonZeroU32>,
@@ -338,6 +341,7 @@ impl ExecutableData {
             number_of_registers,
             number_of_arguments,
             is_strict,
+            rest_parameter_is_only_forwarded: false,
             cache_slot_counts: CacheSlotCounts {
                 property_lookup: CacheSlotCounts::compact(cache_counts.property_lookup),
                 global_variable: CacheSlotCounts::compact(cache_counts.global_variable),

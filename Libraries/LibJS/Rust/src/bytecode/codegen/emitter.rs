@@ -22,6 +22,9 @@ pub struct AssembledBytecode {
     /// One past the highest `Operand::argument` index referenced by any
     /// instruction, or 0 if the bytecode never reads an argument.
     pub number_of_arguments: u32,
+    /// Whether the only instructions that refer to the rest parameter are the CreateRestParams that makes it and
+    /// CallWithRestArguments instructions.
+    pub rest_parameter_is_only_forwarded: bool,
 }
 
 /// A place in the bytes of a block.

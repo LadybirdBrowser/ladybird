@@ -4573,6 +4573,15 @@ handler CallWithArgumentArray(
     arguments: Operand
 ) @cold = call_slow_path(call_with_argument_array);
 
+handler CallWithRestArguments(
+    call_feedback: CallFeedbackIndex,
+    dst: out Operand,
+    callee: Operand,
+    this_value: Operand,
+    rest: Operand,
+    rest_index: u32
+) @cold = call_slow_path(call_with_rest_arguments);
+
 handler CallDirectEvalWithArgumentArray(
     call_feedback: CallFeedbackIndex,
     dst: out Operand,

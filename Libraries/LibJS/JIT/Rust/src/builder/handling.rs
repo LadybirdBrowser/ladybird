@@ -135,9 +135,11 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::SuperCallWithArgumentArray
         | O::SuperCall => GENERIC_CALL,
         O::BindThisFromSuperCall => GENERIC,
-        O::CallDirectEval | O::CallDirectEvalWithArgumentArray | O::SuperCallWithForwardedArguments => {
-            GENERIC_CALL_READS_WHOLE_FRAME
-        }
+        // NB: CallWithRestArguments passes on the arguments of the frame where the code made no array of them.
+        O::CallDirectEval
+        | O::CallDirectEvalWithArgumentArray
+        | O::SuperCallWithForwardedArguments
+        | O::CallWithRestArguments => GENERIC_CALL_READS_WHOLE_FRAME,
 
         O::CreateArguments | O::CreateRestParams | O::GetArgument | O::Debugger => GENERIC_READS_WHOLE_FRAME,
 
