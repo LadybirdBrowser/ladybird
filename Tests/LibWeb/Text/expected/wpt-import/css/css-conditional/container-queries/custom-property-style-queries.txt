@@ -1,0 +1,83 @@
+Harness status: OK
+
+Found 77 tests
+
+76 Pass
+1 Fail
+Pass	 style(--inner: true)
+Pass	 style(--inner:true)
+Pass	 style(--inner:true )
+Pass	 style(--inner: true )
+Pass	 style(--inner-no-space: true)
+Pass	 style(--inner-no-space:true)
+Pass	 style(--inner-no-space:true )
+Pass	 style(--inner-no-space: true )
+Pass	 style(--inner-space-after: true)
+Pass	 style(--inner-space-after:true)
+Pass	 style(--inner-space-after:true )
+Pass	 style(--inner-space-after: true )
+Pass	 style(--outer: true)
+Pass	 style(--outer:true)
+Pass	 style(--outer:true )
+Pass	 style(--outer: true )
+Pass	 style(--outer-no-space: true)
+Pass	 style(--outer-no-space:true)
+Pass	 style(--outer-no-space:true )
+Pass	 style(--outer-no-space: true )
+Pass	 style(--outer-space-after: true)
+Pass	 style(--outer-space-after:true)
+Pass	 style(--outer-space-after:true )
+Pass	 style(--outer-space-after: true )
+Pass	outer style(--inner: true)
+Pass	outer style(--inner:true)
+Pass	outer style(--inner:true )
+Pass	outer style(--inner: true )
+Pass	outer style(--inner-no-space: true)
+Pass	outer style(--inner-no-space:true)
+Pass	outer style(--inner-no-space:true )
+Pass	outer style(--inner-no-space: true )
+Pass	outer style(--inner-space-after: true)
+Pass	outer style(--inner-space-after:true)
+Pass	outer style(--inner-space-after:true )
+Pass	outer style(--inner-space-after: true )
+Pass	outer style(--outer: true)
+Pass	outer style(--outer:true)
+Pass	outer style(--outer:true )
+Pass	outer style(--outer: true )
+Pass	outer style(--outer-no-space: true)
+Pass	outer style(--outer-no-space:true)
+Pass	outer style(--outer-no-space:true )
+Pass	outer style(--outer-no-space: true )
+Pass	outer style(--outer-space-after: true)
+Pass	outer style(--outer-space-after:true)
+Pass	outer style(--outer-space-after:true )
+Pass	outer style(--outer-space-after: true )
+Pass	Query custom property with !important declaration
+Pass	Query custom property using var()
+Pass	Query custom property including unknown var() reference
+Pass	Query custom property including unknown var() reference with non-matching fallback
+Pass	Query custom property including unknown var() reference with matching fallback
+Pass	Query custom property matching guaranteed-invalid values
+Pass	Style query with revert keyword is false
+Pass	Style query with revert-layer keyword is false
+Pass	Style query 'initial' matching
+Pass	Style query matching negated value-less query against initial value
+Pass	Style query 'initial' not matching
+Pass	Style query matching value-less query against non-initial value
+Pass	Style query 'initial' matching (with explicit 'initial' value)
+Pass	Style query matching negated value-less query against initial value (with explicit 'initial' value)
+Pass	Style query 'space' matching
+Pass	Style query 'space' not matching
+Pass	Style query 'inherit' matching
+Pass	Style query 'inherit' not matching
+Pass	Style query 'unset' matching
+Pass	Style query 'unset' not matching
+Pass	Match registered <length> custom property with px.
+Pass	Match registered <length> custom property with px via initial keyword.
+Pass	Match registered <length> custom property with em in query.
+Pass	Match registered <length> custom property with em in computed value.
+Fail	Match registered <length> custom property with cqi unit.
+Pass	Match registered <length> custom property with initial value.
+Pass	Match registered <length> custom property with initial value via initial keyword.
+Pass	Should only match exact string for numbers in non-registered custom properties
+Pass	Spaces should not collapse in non-registered custom properties

@@ -46,7 +46,8 @@ use crate::css::parser::value_parser::{
 };
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{
-    normalized_component_values_equal, serialize_component_values_to_utf16, serialize_resolved_style_value_to_utf16,
+    component_values_text_equal, normalized_component_values_equal, serialize_component_values_to_utf16,
+    serialize_resolved_style_value_to_utf16,
 };
 use crate::css::style_value::RetainedString;
 use crate::css::style_value::RetainedStyleValueData;
@@ -2806,7 +2807,10 @@ fn evaluate_named_style_feature(
             registry, syntax, &computed, query, context,
         ));
     }
-    ConditionEvaluation::Match(normalized_component_values_equal(trim_whitespace(&computed), query))
+    // https://drafts.csswg.org/css-conditional-5/#style-container
+    // NB: The computed value of an unregistered custom property is its text as written, so a query value matches only
+    //     the same text, its numbers spelled and its whitespace kept as they are.
+    ConditionEvaluation::Match(component_values_text_equal(trim_whitespace(&computed), query))
 }
 
 /// The attributes of a query container, which an `attr()` in a style query value reads.
