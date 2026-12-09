@@ -6,7 +6,8 @@
 
 use super::parser::{Input, Parser};
 use crate::css::ffi_support::FfiUtf16View;
-use std::ffi::c_void;
+use core::ffi::c_void;
+use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NumberPercentage {
@@ -382,18 +383,48 @@ fn is_whitespace(unit: u16) -> bool {
     matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
 }
 
+/// The matrix [a b c d e f] that a transform list gives.
 #[derive(Clone, Copy)]
 #[repr(C)]
-pub struct FfiSvgPoint {
-    pub x: f32,
-    pub y: f32,
+pub struct FfiSvgTransformMatrix {
+    pub a: f32,
+    pub b: f32,
+    pub c: f32,
+    pub d: f32,
+    pub e: f32,
+    pub f: f32,
 }
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiSvgTransform {
-    pub kind: u8,
-    pub values: [f32; 6],
+/// The matrix that the transform functions `transforms` multiply to.
+/// https://svgwg.org/svg2-draft/coords.html#TransformProperty
+fn transform_matrix(transforms: Vec<Transform>) -> AffineTransform {
+    // NB: This rounds as AK::to_radians() does, which multiplies by pi before dividing by 180.
+    let to_radians = |degrees: f32| degrees * core::f32::consts::PI / 180.0;
+    transforms
+        .into_iter()
+        .fold(AffineTransform::identity(), |transform, Transform { kind, values }| {
+            let [a, b, c, ..] = values;
+            let next = match kind {
+                TRANSFORM_TRANSLATE => AffineTransform::new(1.0, 0.0, 0.0, 1.0, a, b),
+                TRANSFORM_SCALE => AffineTransform::new(a, 0.0, 0.0, b, 0.0, 0.0),
+                TRANSFORM_ROTATE => {
+                    let (sin, cos) = ak::math::sincos(to_radians(a));
+                    let rotation = AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0);
+                    let around_center = multiply_affine(AffineTransform::new(1.0, 0.0, 0.0, 1.0, b, c), rotation);
+                    multiply_affine(around_center, AffineTransform::new(1.0, 0.0, 0.0, 1.0, -b, -c))
+                }
+                TRANSFORM_SKEW_X => AffineTransform::new(1.0, 0.0, ak::math::tan(to_radians(a)), 1.0, 0.0, 0.0),
+                TRANSFORM_SKEW_Y => AffineTransform::new(1.0, ak::math::tan(to_radians(a)), 0.0, 1.0, 0.0, 0.0),
+                TRANSFORM_MATRIX => AffineTransform { values },
+                _ => unreachable!("the parser makes transforms of the known kinds"),
+            };
+            multiply_affine(transform, next)
+        })
+}
+
+/// The matrix that the transform list of a ‘transform’ value gives, as SVG parses it.
+pub(crate) fn parse_svg_transform_matrix(input: ak::Utf16StringUnits<'_>) -> Option<AffineTransform> {
+    parse_transform(units_input(input)).map(transform_matrix)
 }
 
 fn with_input<T>(input: FfiUtf16View<'_>, parse: impl FnOnce(Input<'_>) -> T) -> Option<T> {
@@ -428,44 +459,15 @@ pub extern "C" fn rust_parse_svg_number_percentage(
     true
 }
 
-/// # Safety
-/// `context` must be valid for `set_points`.
+/// Writes the matrix that the transform list of a ‘transform’ value gives into `matrix`, and returns whether the value
+/// is a valid transform list.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_svg_points(
-    input: FfiUtf16View<'_>,
-    context: *mut c_void,
-    set_points: unsafe extern "C" fn(*mut c_void, *const FfiSvgPoint, usize),
-) {
-    let points = with_input(input, parse_points).unwrap_or_default();
-    let points: Vec<_> = points
-        .into_iter()
-        .map(|point| FfiSvgPoint {
-            x: point[0],
-            y: point[1],
-        })
-        .collect();
-    unsafe { set_points(context, points.as_ptr(), points.len()) };
-}
-
-/// # Safety
-/// `context` must be valid for `set_transforms`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_svg_transform(
-    input: FfiUtf16View<'_>,
-    context: *mut c_void,
-    set_transforms: unsafe extern "C" fn(*mut c_void, *const FfiSvgTransform, usize),
-) -> bool {
-    let Some(transforms) = with_input(input, parse_transform).flatten() else {
+pub extern "C" fn rust_parse_svg_transform_matrix(input: FfiUtf16View<'_>, matrix: &mut FfiSvgTransformMatrix) -> bool {
+    let Some(transform) = with_input(input, parse_transform).flatten().map(transform_matrix) else {
         return false;
     };
-    let transforms: Vec<_> = transforms
-        .into_iter()
-        .map(|transform| FfiSvgTransform {
-            kind: transform.kind,
-            values: transform.values,
-        })
-        .collect();
-    unsafe { set_transforms(context, transforms.as_ptr(), transforms.len()) };
+    let [a, b, c, d, e, f] = transform.values;
+    *matrix = FfiSvgTransformMatrix { a, b, c, d, e, f };
     true
 }
 

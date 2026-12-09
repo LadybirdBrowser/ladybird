@@ -3007,17 +3007,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // SVG parser header - namespace Web::SVG::RustFFI.
     let mut svg_config = base_config.clone();
     svg_config.namespaces = Some(vec!["Web".to_string(), "SVG".to_string(), "RustFFI".to_string()]);
-    svg_config.export.include = vec![
-        "FfiUtf16View".to_string(),
-        "FfiSvgPoint".to_string(),
-        "FfiSvgTransform".to_string(),
-        "TRANSFORM_MATRIX".to_string(),
-        "TRANSFORM_ROTATE".to_string(),
-        "TRANSFORM_SCALE".to_string(),
-        "TRANSFORM_SKEW_X".to_string(),
-        "TRANSFORM_SKEW_Y".to_string(),
-        "TRANSFORM_TRANSLATE".to_string(),
-    ];
+    svg_config.export.include = vec!["FfiUtf16View".to_string(), "FfiSvgTransformMatrix".to_string()];
     // A parsed path is opaque to C++, which holds it by pointer.
     svg_config
         .export

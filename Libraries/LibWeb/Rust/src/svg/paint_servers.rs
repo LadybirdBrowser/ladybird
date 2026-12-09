@@ -11,7 +11,7 @@
 use core::ffi::c_void;
 use std::collections::HashSet;
 
-use libgfx_rust::{AffineTransform, Color, InterpolationColorSpace, multiply_affine};
+use libgfx_rust::{AffineTransform, Color, InterpolationColorSpace};
 
 use crate::css::css_enums::color_interpolation;
 use crate::dom::element::Element;
@@ -31,8 +31,8 @@ use crate::painting::svg_paint_resources::{
 };
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::{
-    TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
-    parse_svg_number_percentage, parse_svg_spread_method, parse_svg_transform, parse_svg_units, parse_svg_view_box,
+    parse_svg_number_percentage, parse_svg_spread_method, parse_svg_transform_matrix, parse_svg_units,
+    parse_svg_view_box,
 };
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -59,29 +59,7 @@ pub(crate) fn percentage(value: f32) -> FfiSvgNumberPercentage {
 /// gives, or none where it is not present or invalid.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
 pub(crate) fn transform_attribute(element: Element<'_>, name: &str) -> Option<AffineTransform> {
-    let transforms = parse_svg_transform(attribute_in_no_namespace(element, name)?.units())?;
-    Some(
-        transforms
-            .into_iter()
-            .fold(AffineTransform::identity(), |transform, (kind, values)| {
-                let [a, b, c, ..] = values;
-                let next = match kind {
-                    TRANSFORM_TRANSLATE => AffineTransform::new(1.0, 0.0, 0.0, 1.0, a, b),
-                    TRANSFORM_SCALE => AffineTransform::new(a, 0.0, 0.0, b, 0.0, 0.0),
-                    TRANSFORM_ROTATE => {
-                        let (sin, cos) = ak::math::sincos(a.to_radians());
-                        let rotation = AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0);
-                        let around_center = multiply_affine(AffineTransform::new(1.0, 0.0, 0.0, 1.0, b, c), rotation);
-                        multiply_affine(around_center, AffineTransform::new(1.0, 0.0, 0.0, 1.0, -b, -c))
-                    }
-                    TRANSFORM_SKEW_X => AffineTransform::new(1.0, 0.0, ak::math::tan(a.to_radians()), 1.0, 0.0, 0.0),
-                    TRANSFORM_SKEW_Y => AffineTransform::new(1.0, ak::math::tan(a.to_radians()), 0.0, 1.0, 0.0, 0.0),
-                    TRANSFORM_MATRIX => AffineTransform { values },
-                    _ => unreachable!("the parser makes transforms of the known kinds"),
-                };
-                multiply_affine(transform, next)
-            }),
-    )
+    parse_svg_transform_matrix(attribute_in_no_namespace(element, name)?.units())
 }
 
 fn is_gradient(class_id: NodeClassId) -> bool {
