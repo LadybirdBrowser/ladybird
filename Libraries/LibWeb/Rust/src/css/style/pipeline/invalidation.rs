@@ -921,6 +921,9 @@ pub(super) struct InvalidationPart {
 const PART_SHIFT: u32 = 22;
 const LOCAL_MASK: u32 = (1 << PART_SHIFT) - 1;
 
+/// The most segments of an index the map numbers parts for, besides its base part.
+pub(super) const MAX_SEGMENT_PARTS: usize = (1 << (32 - PART_SHIFT)) - 2;
+
 fn split(number: u32) -> (usize, u32) {
     ((number >> PART_SHIFT) as usize, number & LOCAL_MASK)
 }
@@ -1048,7 +1051,7 @@ impl InvalidationMap {
             "invalidation map space exhausted"
         );
         assert!(
-            self.segments.len() < (1 << (32 - PART_SHIFT)) - 1,
+            self.segments.len() <= MAX_SEGMENT_PARTS,
             "invalidation map parts exhausted"
         );
         let mut reads_positions = ReadPositions::default();

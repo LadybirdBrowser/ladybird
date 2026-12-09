@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script>
+    let css = "";
+    for (let i = 0; i < 80; i++)
+        css += `.c${i} .d${i} { color: green; }\n`;
+    const shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+    for (let i = 0; i < 1100; i++) {
+        const host = document.createElement("div");
+        const root = host.attachShadow({ mode: "open" });
+        root.adoptedStyleSheets = [shared];
+        root.innerHTML = `<style>.own${i} { color: red; }</style><span class="d1">x</span>`;
+        container.appendChild(host);
+    }
+    getComputedStyle(container).color;
+</script>
