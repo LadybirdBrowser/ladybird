@@ -551,6 +551,8 @@ TEST_CASE(autocomplete_url_completion)
     expect_autocomplete_url_can_complete("https://reddit.co"sv, "https://www.reddit.com/"sv);
     expect_autocomplete_url_can_complete("www.reddit.co"sv, "https://www.reddit.com/"sv);
     expect_autocomplete_url_can_complete("example.com/page#sec"sv, "https://example.com/page#section"sv);
+    expect_autocomplete_url_can_complete("bücher.de/str"sv, "https://www.xn--bcher-kva.de/stra%C3%9Fe"sv);
+    expect_autocomplete_url_can_complete("xn--bcher-kva.de/stra%C3"sv, "https://www.xn--bcher-kva.de/stra%C3%9Fe"sv);
 
     expect_autocomplete_url_cannot_complete("reddit.com"sv, "https://reddit.com/"sv);
     expect_autocomplete_url_cannot_complete("reddit.co"sv, "https://reddit.co/"sv);
@@ -708,4 +710,21 @@ TEST_CASE(host_for_display)
     expect_punycode("a1\u0301.com"sv);
     expect_punycode("\u0131\u0323.com"sv);
     expect_unicode("q\u0301.com"sv);
+}
+
+TEST_CASE(serialized_forms_of_address_text)
+{
+    auto expect_forms = [](StringView text, Vector<StringView> expected_forms) {
+        auto forms = WebView::serialized_forms_of_address_text(text);
+        EXPECT_EQ(forms.size(), expected_forms.size());
+        for (size_t i = 0; i < min(forms.size(), expected_forms.size()); ++i)
+            EXPECT_EQ(forms[i], expected_forms[i]);
+    };
+
+    expect_forms("example.com/path"sv, {});
+    expect_forms("bücher"sv, { "xn--bcher-kva"sv, "b%C3%BCcher"sv });
+    expect_forms("Bücher.de/str"sv, { "xn--bcher-kva.de/str"sv, "B%C3%BCcher.de/str"sv });
+    expect_forms("example.com/straße?q=汉"sv, { "example.com/stra%C3%9Fe?q=%E6%B1%89"sv });
+    expect_forms("https://user@www.例え.jp:8080/パス"sv, { "https://user@www.xn--r8jz45g.jp:8080/%E3%83%91%E3%82%B9"sv, "https://user@www.%E4%BE%8B%E3%81%88.jp:8080/%E3%83%91%E3%82%B9"sv });
+    expect_forms("straße berlin"sv, { "stra%C3%9Fe berlin"sv });
 }

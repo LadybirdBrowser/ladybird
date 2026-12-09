@@ -104,6 +104,7 @@ private:
     virtual void contextMenuEvent(QContextMenuEvent* event) override;
     virtual void focusInEvent(QFocusEvent* event) override;
     virtual void focusOutEvent(QFocusEvent* event) override;
+    virtual void inputMethodEvent(QInputMethodEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
     virtual void native_text_editing_command_will_execute(Web::TextEditingCommand const&) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
@@ -137,7 +138,9 @@ private:
     void slide_site_settings_knobs(qreal travel);
     void update_completion_title();
     void highlight_location();
+    Optional<URL::URL> url_shown_for_editing() const;
     Optional<QString> selected_url_to_copy() const;
+    void text_was_edited();
     QString serialized_url() const;
     QString editing_url() const;
     QString display_url() const;
@@ -175,6 +178,8 @@ private:
     Optional<URL::URL> m_url;
     bool m_url_is_hidden { false };
     bool m_shows_host_only { false };
+    bool m_is_composing { false };
+    bool m_is_highlighting_location { false };
     bool m_is_editing_location { false };
 
     struct ParkedEditingSession {

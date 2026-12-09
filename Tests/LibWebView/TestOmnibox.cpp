@@ -5,6 +5,7 @@
  */
 
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/AutocompleteMuxer.h>
 #include <LibWebView/AutocompleteRanker.h>
 #include <LibWebView/Omnibox.h>
@@ -206,7 +207,13 @@ struct Harness {
         // Text completed inline goes where Return goes, and only the completion is selected, even while new rows are
         // on their way.
         if (omnibox.is_inline_completed()) {
-            if (!return_target.has_value() || !return_target->text.bytes_as_string_view().contains(display_text, CaseSensitivity::CaseInsensitive))
+            auto target_contains_display_text = [&] {
+                if (return_target->text.bytes_as_string_view().contains(display_text, CaseSensitivity::CaseInsensitive))
+                    return true;
+                auto target_url = URL::Parser::basic_parse(return_target->text);
+                return target_url.has_value() && WebView::url_for_editing(*target_url).contains(display_text, CaseSensitivity::CaseInsensitive);
+            };
+            if (!return_target.has_value() || !target_contains_display_text())
                 fail("Return ignores the inline completion on display"sv);
             if (!selection_start.has_value() || !display_text.bytes_as_string_view().starts_with(omnibox.query().bytes_as_string_view(), CaseSensitivity::CaseInsensitive))
                 fail("the inline completion does not extend the text as typed"sv);
@@ -2201,4 +2208,46 @@ TEST_CASE(escape_closes_a_popup_that_shows_older_rows)
     EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::ClosedPopup);
     EXPECT(!harness.shown_popup.is_visible);
     EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::EndEditing);
+}
+
+TEST_CASE(completion_and_preview_show_the_decoded_address)
+{
+    Harness harness;
+    harness.begin_editing();
+
+    harness.press_key('b');
+    harness.provider->deliver({ history_row("https://xn--bcher-kva.de/stra%C3%9Fe"sv), search_row("b"sv) });
+    EXPECT_EQ(harness.display_text, "bücher.de/straße"sv);
+
+    harness.display_text = "bücher.de/s"_string;
+    harness.selection_start = {};
+    harness.omnibox.text_edited(harness.display_text, true);
+    harness.provider->deliver({ history_row("https://xn--bcher-kva.de/stra%C3%9Fe"sv), search_row("bücher.de/s"sv) });
+    EXPECT_EQ(harness.display_text, "bücher.de/straße"sv);
+
+    harness.omnibox.return_pressed();
+    EXPECT_EQ(harness.commits.last(), "https://xn--bcher-kva.de/stra%C3%9Fe"sv);
+
+    harness.begin_editing();
+    harness.press_key('q');
+    harness.provider->deliver({ search_row("q"sv), history_row("https://xn--bcher-kva.de/stra%C3%9Fe"sv) });
+    EXPECT(harness.omnibox.select_next_suggestion());
+    EXPECT_EQ(harness.display_text, "https://bücher.de/straße"sv);
+
+    harness.omnibox.return_pressed();
+    EXPECT_EQ(harness.commits.last(), "https://xn--bcher-kva.de/stra%C3%9Fe"sv);
+
+    harness.begin_editing();
+    harness.press_key('q');
+    harness.provider->deliver({ search_row("q"sv), search_row("https://example.com/caf%C3%A9"sv) });
+    EXPECT(harness.omnibox.select_next_suggestion());
+    EXPECT_EQ(harness.display_text, "https://example.com/caf%C3%A9"sv);
+
+    harness.begin_editing();
+    harness.display_text = "example.com/strasse"_string;
+    harness.selection_start = {};
+    harness.omnibox.text_edited(harness.display_text, true);
+    harness.provider->deliver({ search_row("example.com/strasse"sv), history_row("https://example.com/stra%C3%9Fe"sv) });
+    EXPECT(harness.omnibox.select_next_suggestion());
+    EXPECT_EQ(harness.display_text, "https://example.com/straße"sv);
 }

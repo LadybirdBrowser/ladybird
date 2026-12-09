@@ -72,6 +72,46 @@ static void expect_history_autocomplete_requires_three_characters_for_title_matc
     EXPECT_EQ(entries[0].url, "https://example.com/"_string);
 }
 
+static void expect_history_autocomplete_matches_decoded_address_text(WebView::HistoryStore& store)
+{
+    store.record_visit(parse_url("https://xn--bcher-kva.de/stra%C3%9Fe"sv), "Katalog"_string, UnixDateTime::from_seconds_since_epoch(10));
+    store.record_visit(parse_url("https://example.com/"sv), "Example"_string, UnixDateTime::from_seconds_since_epoch(20));
+
+    for (auto query : { "bücher"sv, "Bücher.de/str"sv, "straße"sv, "xn--bcher"sv, "kat"sv }) {
+        auto entries = store.autocomplete_entries(query, 8);
+        EXPECT_EQ(entries.size(), 1u);
+        if (entries.size() == 1)
+            EXPECT_EQ(entries[0].url, "https://xn--bcher-kva.de/stra%C3%9Fe"_string);
+    }
+
+    EXPECT(store.autocomplete_entries("ß"sv, 8).is_empty());
+
+    store.record_visit(parse_url("https://xn--r8jz45g.jp/"sv), "Example"_string, UnixDateTime::from_seconds_since_epoch(30));
+    auto entries = store.autocomplete_entries("例え"sv, 8);
+    EXPECT_EQ(entries.size(), 1u);
+    if (entries.size() == 1)
+        EXPECT_EQ(entries[0].url, "https://xn--r8jz45g.jp/"_string);
+
+    store.record_visit(parse_url("https://example.org/c3/file-a9cole"sv), "File"_string, UnixDateTime::from_seconds_since_epoch(40));
+    store.record_visit(parse_url("https://example.org/%C3%A9cole"sv), "School"_string, UnixDateTime::from_seconds_since_epoch(50));
+    entries = store.autocomplete_entries("école"sv, 8);
+    EXPECT_EQ(entries.size(), 1u);
+    if (entries.size() == 1)
+        EXPECT_EQ(entries[0].url, "https://example.org/%C3%A9cole"_string);
+
+    store.record_visit(parse_url("https://example.net/"sv), "例え.jp"_string, UnixDateTime::from_seconds_since_epoch(60));
+    entries = store.autocomplete_entries("例え.jp"sv, 1);
+    EXPECT_EQ(entries.size(), 1u);
+    if (entries.size() == 1)
+        EXPECT_EQ(entries[0].url, "https://xn--r8jz45g.jp/"_string);
+
+    store.record_visit(parse_url("https://xn--bcher-kva.de/caf%C3%A9?next=https://example.org"sv), "Café"_string, UnixDateTime::from_seconds_since_epoch(70));
+    entries = store.autocomplete_entries("https://bücher.de/café?next=https://example.org"sv, 8);
+    EXPECT_EQ(entries.size(), 1u);
+    if (entries.size() == 1)
+        EXPECT_EQ(entries[0].url, "https://xn--bcher-kva.de/caf%C3%A9?next=https://example.org"_string);
+}
+
 static void expect_history_autocomplete_requires_three_characters_for_non_prefix_url_matches(WebView::HistoryStore& store)
 {
     store.record_visit(parse_url("https://example.com/wip-path"sv), "Example"_string, UnixDateTime::from_seconds_since_epoch(10));
@@ -370,6 +410,12 @@ TEST_CASE(history_autocomplete_requires_three_characters_for_non_prefix_url_matc
     expect_history_autocomplete_requires_three_characters_for_non_prefix_url_matches(*store);
 }
 
+TEST_CASE(history_autocomplete_matches_decoded_address_text)
+{
+    auto store = WebView::HistoryStore::create();
+    expect_history_autocomplete_matches_decoded_address_text(*store);
+}
+
 TEST_CASE(history_favicon_updates_entry)
 {
     auto favicon_store = WebView::FaviconStore::create();
@@ -660,6 +706,24 @@ TEST_CASE(persisted_history_autocomplete_requires_three_characters_for_non_prefi
     auto store = create_persisted_store(*database);
 
     expect_history_autocomplete_requires_three_characters_for_non_prefix_url_matches(*store);
+}
+
+TEST_CASE(persisted_history_autocomplete_matches_decoded_address_text)
+{
+    auto database_directory = ByteString::formatted(
+        "{}/ladybird-history-store-decoded-autocomplete-test-{}",
+        Core::StandardPaths::tempfile_directory(),
+        generate_random_uuid());
+    TRY_OR_FAIL(Core::Directory::create(database_directory, Core::Directory::CreateDirectories::Yes));
+
+    auto cleanup = ScopeGuard([&] {
+        MUST(FileSystem::remove(database_directory, FileSystem::RecursionMode::Allowed));
+    });
+
+    auto database = TRY_OR_FAIL(Database::Database::create(database_directory, "HistoryStore"sv));
+    auto store = create_persisted_store(*database);
+
+    expect_history_autocomplete_matches_decoded_address_text(*store);
 }
 
 TEST_CASE(persisted_history_autocomplete_entries_include_metadata)
