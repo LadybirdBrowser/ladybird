@@ -46,13 +46,6 @@ use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunction
 use crate::source_code::SourceCode;
 use crate::utf16::Utf16View;
 
-/// SourceTextModule::FunctionToInitialize.
-#[derive(Trace)]
-pub struct FunctionToInitialize {
-    pub shared_data: Gc<SharedFunctionInstanceData>,
-    pub name: Utf16FlyString,
-}
-
 /// SourceTextModule::LexicalBinding: `function_index` refers to the function it is initialized with.
 #[derive(Clone, Trace)]
 pub struct LexicalBinding {
@@ -95,7 +88,7 @@ pub struct SourceTextModule {
     // initialize_environment() can run without walking the AST.
     var_declared_names: Vec<Utf16FlyString>,
     lexical_bindings: Vec<LexicalBinding>,
-    functions_to_initialize: Vec<FunctionToInitialize>,
+    functions_to_initialize: Vec<Gc<SharedFunctionInstanceData>>,
 
     executable: Cell<Option<Gc<Executable>>>,
     tla_shared_data: Option<Gc<SharedFunctionInstanceData>>,
@@ -242,16 +235,13 @@ impl SourceTextModule {
 
         // The functions stay rooted until the module that holds them is allocated.
         let rooted_shared_data = MarkedVec::with_capacity(vm, functions_to_initialize.len());
-        let mut function_names = Vec::with_capacity(functions_to_initialize.len());
-        for function in functions_to_initialize {
-            let description = &function.description;
+        for description in functions_to_initialize {
             rooted_shared_data.push(SharedFunctionInstanceData::create(
                 vm,
                 description,
                 true,
                 Some(&source_code),
             ));
-            function_names.push(fly_string_of(&function.name));
         }
 
         let lexical_bindings = lexical_bindings
@@ -291,12 +281,7 @@ impl SourceTextModule {
             imported_bindings: GcRefCell::new(Vec::new()),
             var_declared_names: var_names.iter().map(fly_string_of).collect(),
             lexical_bindings,
-            functions_to_initialize: rooted_shared_data
-                .values()
-                .iter()
-                .zip(function_names)
-                .map(|(&shared_data, name)| FunctionToInitialize { shared_data, name })
-                .collect(),
+            functions_to_initialize: rooted_shared_data.to_vec(),
             executable: Cell::new(executable),
             tla_shared_data,
             source_code,
@@ -615,7 +600,7 @@ impl SourceTextModule {
 
             // iii. If d is a FunctionDeclaration, a GeneratorDeclaration, an AsyncFunctionDeclaration, or an AsyncGeneratorDeclaration, then
             if let Some(function_index) = binding.function_index {
-                let shared_data = self.functions_to_initialize[function_index].shared_data;
+                let shared_data = self.functions_to_initialize[function_index];
 
                 // 1. Let fo be InstantiateFunctionObject of d with arguments env and privateEnv.
                 let function = EcmascriptFunctionObject::create_from_function_data(

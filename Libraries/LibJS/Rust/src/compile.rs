@@ -574,13 +574,6 @@ pub struct ModuleExportEntry {
     pub module_request: Option<ast::ModuleRequest>,
 }
 
-/// A function declaration of a module, which InitializeEnvironment instantiates.
-pub struct ModuleFunctionToInitialize {
-    pub description: SharedFunctionDescription,
-    /// The name the module binds the function under.
-    pub name: Utf16String,
-}
-
 /// A lexical declaration of a module; `function_index` refers to the function it is initialized with.
 pub struct ModuleLexicalBinding {
     pub name: Utf16String,
@@ -597,7 +590,7 @@ pub struct ModuleDeclarations {
     pub indirect_export_entries: Vec<ModuleExportEntry>,
     pub star_export_entries: Vec<ModuleExportEntry>,
     pub var_names: Vec<Utf16String>,
-    pub functions_to_initialize: Vec<ModuleFunctionToInitialize>,
+    pub functions_to_initialize: Vec<SharedFunctionDescription>,
     pub lexical_bindings: Vec<ModuleLexicalBinding>,
     /// In source order.
     pub requested_modules: Vec<ast::ModuleRequest>,
@@ -621,11 +614,8 @@ impl ModuleDeclarations {
                 + optional_string_size(&entry.import_name)
                 + utf16_string_memory_size(&entry.local_name)
         });
-        let functions_size = self.functions_to_initialize.iter().map(|function| {
-            size_of::<ModuleFunctionToInitialize>()
-                + size_of::<FunctionPayload>()
-                + utf16_string_memory_size(&function.name)
-        });
+        let functions_size = self.functions_to_initialize.len()
+            * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>());
         let lexical_bindings_size = self
             .lexical_bindings
             .iter()
@@ -635,7 +625,7 @@ impl ModuleDeclarations {
             + size_of_val(&*self.requested_modules)
             + export_entries_size.sum::<usize>()
             + import_entries_size.sum::<usize>()
-            + functions_size.sum::<usize>()
+            + functions_size
             + lexical_bindings_size.sum::<usize>()
     }
 }
@@ -756,23 +746,20 @@ fn collect_module_declarations(
                 });
             }
             StatementKind::FunctionDeclaration(function_declaration) => {
-                let is_anonymous_default_export =
-                    is_exported && function_declaration.name.is_some_and(|name| name.text() == "*default*");
-                // The binding name from the AST, e.g. "*default*" for an anonymous default export.
-                let Some(binding_name) = function_declaration.name.map(|name| Utf16String::from(name.text())) else {
+                let Some(binding_name) = function_declaration.name.map(|name| name.text()) else {
                     continue;
                 };
-                let name = if is_anonymous_default_export {
-                    Utf16String::from_utf16(utf16!("default"))
+                let function_name = if is_exported && binding_name == "*default*" {
+                    ak::Utf16FlyString::from_utf8("default")
                 } else {
-                    binding_name.clone()
+                    binding_name.to_utf16_fly_string()
                 };
                 declarations.lexical_bindings.push(ModuleLexicalBinding {
-                    name: binding_name,
+                    name: binding_name.into(),
                     is_constant: false,
                     function_index: Some(functions.len()),
                 });
-                functions.push((function_declaration.function_id, name, is_anonymous_default_export));
+                functions.push((tree.function_row(function_declaration.function_id), function_name));
             }
             StatementKind::ClassDeclaration(class_data) => {
                 if let Some(name) = class_data.name {
@@ -828,19 +815,16 @@ fn collect_module_declarations(
     let module_environment_scope =
         bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
     let enclosing_code = EnclosingCode::of_program(tree);
-    for (function_id, name, is_anonymous_default_export) in functions {
-        let mut description = describe_shared_function(
-            tree,
-            function_id,
-            Some(module_environment_scope.clone()),
-            &enclosing_code,
-        );
-        if is_anonymous_default_export {
-            description.name = fly_string(&name);
-        }
+    for (row, name) in functions {
         declarations
             .functions_to_initialize
-            .push(ModuleFunctionToInitialize { description, name });
+            .push(SharedFunctionDescription::new(
+                &tree.script,
+                row,
+                name,
+                Some(module_environment_scope.clone()),
+                &enclosing_code,
+            ));
     }
 
     // Static Semantics: ModuleRequests. Keep the first occurrence of each request in source order.
@@ -964,7 +948,6 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDesc
     Ok(describe_shared_function(
         tree,
         function_id,
-        None,
         &EnclosingCode::of_program(tree),
     ))
 }
@@ -1007,7 +990,6 @@ fn describe_named_functions(tree: &SyntaxTree<'_>) -> Vec<SharedFunctionDescript
             descriptions.push(describe_shared_function(
                 tree,
                 function_declaration.function_id,
-                None,
                 &enclosing_code,
             ));
         }
@@ -1114,20 +1096,13 @@ impl SharedFunctionDescription {
 fn describe_shared_function(
     tree: &SyntaxTree<'_>,
     function: FunctionId,
-    enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
     enclosing_code: &Arc<EnclosingCode>,
 ) -> SharedFunctionDescription {
     let name = tree
         .function(function)
         .name
         .map_or_else(ak::Utf16FlyString::default, |name| name.text().to_utf16_fly_string());
-    SharedFunctionDescription::new(
-        &tree.script,
-        tree.function_row(function),
-        name,
-        enclosing_environment_scope,
-        enclosing_code,
-    )
+    SharedFunctionDescription::new(&tree.script, tree.function_row(function), name, None, enclosing_code)
 }
 
 impl PendingSharedFunctionData {
