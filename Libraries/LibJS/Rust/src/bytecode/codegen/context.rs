@@ -119,7 +119,6 @@ pub struct Generator<'t> {
     pub(super) enclosing_code: Arc<EnclosingCode>,
 
     pub(super) class_blueprints: Vec<PendingClassBlueprint>,
-    pub(super) length_identifier: Option<PropertyKeyTableIndex>,
 
     pub(super) next_property_lookup_cache: u32,
     pub(super) next_global_variable_cache: u32,
@@ -213,7 +212,6 @@ impl<'t> Generator<'t> {
             variable_environment_coordinate_scope_index: None,
             enclosing_code,
             class_blueprints: Vec::new(),
-            length_identifier: None,
             next_property_lookup_cache: 0,
             next_global_variable_cache: 0,
             next_environment_coordinate_cache: 0,

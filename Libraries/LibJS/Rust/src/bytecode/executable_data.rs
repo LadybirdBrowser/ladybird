@@ -6,7 +6,6 @@
 
 //! Compiled bytecode together with everything needed to run it, as owned Rust values.
 
-use core::num::NonZeroU32;
 use std::sync::Arc;
 
 use ak::Utf16String;
@@ -14,7 +13,6 @@ use libjs_abi::ClassElementKind;
 
 use super::constant::AbstractOperationKind;
 use super::constant::WellKnownSymbolKind;
-use super::operand::PropertyKeyTableIndex;
 use super::source_map::{SourceMapEntries, SourceOffset};
 use crate::compile::SharedFunctionDescription;
 use crate::compile::utf16_string_memory_size;
@@ -214,8 +212,6 @@ pub struct ExecutableData {
     /// the arguments of the frame, so that CreateRestParams creates no array.
     pub rest_parameter_is_only_forwarded: bool,
     cache_slot_counts: CacheSlotCounts,
-    /// The index of the length in the property key table, plus one.
-    length_identifier: Option<NonZeroU32>,
     pub identifier_table: BlockSlice<ak::Utf16FlyString>,
     /// The names of the local variables, then the names of the arguments.
     pub variable_names: BlockSlice<ak::Utf16FlyString>,
@@ -312,7 +308,6 @@ impl ExecutableData {
         string_table: Box<[ak::Utf16FlyString]>,
         variable_names: BlockSlice<ak::Utf16FlyString>,
         local_variable_metadata: BlockSlice<LocalVariableMetadata>,
-        length_identifier: Option<PropertyKeyTableIndex>,
         property_key_table: BlockSlice<ak::Utf16FlyString>,
         constants: BlockSlice<ConstantValue>,
         shared_function_data: BlockSlice<PendingSharedFunctionData>,
@@ -352,8 +347,6 @@ impl ExecutableData {
                 call_feedback: CacheSlotCounts::compact(cache_counts.call_feedback),
                 keyed_feedback: CacheSlotCounts::compact(cache_counts.keyed_feedback),
             },
-            length_identifier: length_identifier
-                .map(|index| NonZeroU32::new(index.0 + 1).expect("the index plus one is not zero")),
             identifier_table,
             variable_names,
             local_variable_metadata,
@@ -385,11 +378,6 @@ impl ExecutableData {
             call_feedback: CacheSlotCounts::expand(counts.call_feedback),
             keyed_feedback: CacheSlotCounts::expand(counts.keyed_feedback),
         }
-    }
-
-    pub fn length_identifier(&self) -> Option<PropertyKeyTableIndex> {
-        self.length_identifier
-            .map(|index| PropertyKeyTableIndex(index.get() - 1))
     }
 
     /// Sorted by start offset, and not overlapping.

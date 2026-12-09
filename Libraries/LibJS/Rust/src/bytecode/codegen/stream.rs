@@ -2039,7 +2039,6 @@ impl Generator<'_> {
 
     pub(super) fn put_get_by_key(&mut self, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
         if self.context.names.is_length_property_key(key) {
-            self.length_identifier = Some(key);
             let cache = self.next_property_lookup_cache();
             let keyed_feedback = self.next_keyed_feedback();
             self.put_with_destination(

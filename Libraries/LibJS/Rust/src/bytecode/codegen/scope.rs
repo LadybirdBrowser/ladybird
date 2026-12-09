@@ -2202,7 +2202,6 @@ impl Generator<'_> {
             string_table,
             variable_names,
             local_variable_metadata,
-            self.length_identifier,
             property_key_table,
             constants,
             shared_function_data,
