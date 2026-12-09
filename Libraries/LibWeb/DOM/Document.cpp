@@ -4549,6 +4549,9 @@ void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses
         spell_check_controller().did_focus(m_focused_area);
     if (m_writing_suggestion_controller)
         m_writing_suggestion_controller->did_focus(m_focused_area);
+
+    if (navigable())
+        page().client().page_did_change_input_method_context();
 }
 
 void Document::note_keyboard_interaction()

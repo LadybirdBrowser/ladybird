@@ -91,6 +91,7 @@ struct WebView::SitePermissionRow {
 [ExistingCpp]
 struct WebView::ViewImplementation::InputMethodState {
     bool is_enabled;
+    bool is_sensitive;
     i32 cursor_position;
     i32 anchor_position;
     Utf16String text_before_cursor;
