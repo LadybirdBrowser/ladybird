@@ -42,8 +42,6 @@ WEB_API CSSPixelPoint absolute_position(Layout::Node const&);
 WEB_API CSSPixelSize content_size(Layout::Node const&);
 WEB_API CSSPixels content_width(Layout::Node const&);
 WEB_API CSSPixels content_height(Layout::Node const&);
-WEB_API CSSPixels border_box_width(Layout::Node const&);
-WEB_API CSSPixels border_box_height(Layout::Node const&);
 WEB_API BoxModelMetrics box_model(Layout::Node const&);
 WEB_API CSSPixelRect transform_reference_box(Layout::Node const&);
 WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);

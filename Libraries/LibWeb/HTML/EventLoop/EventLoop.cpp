@@ -1343,7 +1343,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         // 6. If doc has active resize observations:
         if (document.has_active_resize_observations()) {
             // 1. Set resizeObserverDepth to the result of broadcasting active resize observations given doc.
-            resize_observer_depth = document.broadcast_active_resize_observations(read);
+            resize_observer_depth = document.broadcast_active_resize_observations();
 
             // 2. Continue.
             continue;

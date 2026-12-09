@@ -43,6 +43,7 @@ pub mod node_interface;
 pub mod node_mixins;
 pub mod node_objects;
 pub mod node_ref;
+pub mod observer_geometry;
 pub mod pre_insert;
 pub mod prefix;
 pub mod qualified_name;
