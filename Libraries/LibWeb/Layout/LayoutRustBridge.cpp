@@ -65,16 +65,6 @@ static_assert(to_underlying(CSS::StyleGroupIndex::SizingValues) == RustFFI::STYL
 static_assert(to_underlying(CSS::StyleGroupIndex::SurroundValues) == RustFFI::STYLE_GROUP_INDEX_SURROUND);
 static_assert(to_underlying(CSS::StyleGroupIndex::BoxValues) == RustFFI::STYLE_GROUP_INDEX_BOX);
 
-static RustFFI::FfiSvgViewBox to_ffi_svg_view_box(SVG::ViewBox const& view_box)
-{
-    return {
-        .min_x = view_box.min_x,
-        .min_y = view_box.min_y,
-        .width = view_box.width,
-        .height = view_box.height,
-    };
-}
-
 static RustFFI::FfiSvgLengthValue to_ffi_svg_length_value(Optional<SVG::SVGLengthValue> const& value)
 {
     if (!value.has_value())
@@ -249,20 +239,6 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
     auto const* svg_element = as_if<SVG::SVGElement>(dom_node);
     if (!svg_element)
         return {};
-    auto const* fit_to_view_box = svg_element->fit_to_view_box();
-
-    Optional<SVG::ViewBox> active_view_box;
-    if (auto const* svg_graphics_element = as_if<SVG::SVGGraphicsElement>(dom_node))
-        active_view_box = svg_graphics_element->active_view_box();
-    else if (fit_to_view_box)
-        active_view_box = fit_to_view_box->view_box();
-
-    SVG::PreserveAspectRatio preserve_aspect_ratio {};
-    if (fit_to_view_box)
-        preserve_aspect_ratio = fit_to_view_box->preserve_aspect_ratio().value_or(SVG::PreserveAspectRatio {});
-    else if (is<SVG::SVGMaskElement>(dom_node) || is<SVG::SVGClipPathElement>(dom_node))
-        preserve_aspect_ratio = { SVG::PreserveAspectRatio::Align::None, {} };
-
     SVG::SVGTextContentElement::ParsedTextLength text_length;
     if (auto const* text_positioning_element = as_if<SVG::SVGTextPositioningElement>(dom_node)) {
         text_length = text_positioning_element->parsed_text_length();
@@ -291,6 +267,7 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
     RustFFI::FfiSvgLengthValue natural_width { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
     RustFFI::FfiSvgLengthValue natural_height { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
     Optional<CSSPixelFraction> view_box_aspect_ratio;
+    Optional<RustFFI::FfiSvgViewBox> active_view_box;
     if (auto const* svg_element = as_if<SVG::SVGSVGElement>(dom_node)) {
         auto to_ffi_length = [](Optional<CSS::Length> const& length) -> RustFFI::FfiSvgLengthValue {
             if (!length.has_value())
@@ -300,17 +277,20 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         natural_width = to_ffi_length(svg_element->width_attribute_length());
         natural_height = to_ffi_length(svg_element->height_attribute_length());
         view_box_aspect_ratio = SVG::SVGSVGElement::view_box_natural_aspect_ratio(*svg_element);
+        active_view_box = svg_element->active_view_box();
     }
 
     return {
         .is_graphics_element = is<SVG::SVGGraphicsElement>(dom_node),
         .is_use_element = is<SVG::SVGUseElement>(dom_node),
         .is_text_element = is<SVG::SVGTextElement>(dom_node),
-        .is_fit_to_view_box = fit_to_view_box != nullptr,
+        // NB: rust_svg_publish_attribute_facts() writes whether an element fits its content into a viewport, by which
+        //     view box and preserveAspectRatio, but for the active view box of an <svg>.
+        .is_fit_to_view_box = false,
         .has_active_view_box = active_view_box.has_value(),
-        .active_view_box = active_view_box.has_value() ? to_ffi_svg_view_box(*active_view_box) : RustFFI::FfiSvgViewBox {},
-        .preserve_aspect_ratio_align = static_cast<u8>(to_underlying(preserve_aspect_ratio.align)),
-        .preserve_aspect_ratio_meet_or_slice = static_cast<u8>(to_underlying(preserve_aspect_ratio.meet_or_slice)),
+        .active_view_box = active_view_box.value_or({}),
+        .preserve_aspect_ratio_align = 0,
+        .preserve_aspect_ratio_meet_or_slice = 0,
         // NB: rust_svg_publish_attribute_facts() writes the areas and coordinate systems of a <mask>, <clipPath> or
         //     <pattern>.
         .content_units = 0,
@@ -498,18 +478,6 @@ void publish_pseudo_element_clip_path_references(DOM::Element& element)
 
 void register_layout_host(NodeArena& arena, DOM::Document& document)
 {
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::None) == 0);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMinYMin) == 1);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMidYMin) == 2);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMaxYMin) == 3);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMinYMid) == 4);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMidYMid) == 5);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMaxYMid) == 6);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMinYMax) == 7);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMidYMax) == 8);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::Align::xMaxYMax) == 9);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::MeetOrSlice::Meet) == 0);
-    static_assert(to_underlying(SVG::PreserveAspectRatio::MeetOrSlice::Slice) == 1);
     RustFFI::FfiLayoutHostCallbacks callbacks {
         .context = &document,
         .deliver_commit_messages = [](void* context, BegunRead const* read, RustFFI::FfiCommitMessage const* messages, size_t count) {

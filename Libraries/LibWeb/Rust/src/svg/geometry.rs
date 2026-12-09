@@ -24,6 +24,7 @@ use crate::render_state::DocumentHost;
 use crate::svg::attribute_parser::{parse_svg_number, parse_svg_number_percentage, parse_svg_points};
 use crate::svg::paint_servers::write_pattern_facts;
 use crate::svg::resources::write_resource_facts;
+use crate::svg::view_box::write_view_box_facts;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -105,8 +106,9 @@ pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[F
 }
 
 /// Publishes what the attributes of the SVG element `element` parse to: `facts`, which C++ parsed, with the geometry of
-/// a shape and the areas and coordinate systems of a mask, clip path or pattern written into it, and `text_positions`,
-/// the length lists of a text positioning element.
+/// a shape, the areas and coordinate systems of a mask, clip path or pattern, and the view box and
+/// ‘preserveAspectRatio’ of an element that fits its content into a viewport written into it, and `text_positions`, the
+/// length lists of a text positioning element.
 ///
 /// # Safety
 ///
@@ -133,6 +135,7 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     let element = node.as_element().expect("an SVG element is an element");
     write_geometry_facts(element, &mut facts);
     write_resource_facts(element, &mut facts);
+    write_view_box_facts(element, &mut facts);
     set_svg_attribute_facts(
         host,
         style_node,

@@ -470,6 +470,10 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
 #undef __ENUMERATE
     }
 
+    // NB: The elements that fit their content into a viewport lay it out by their viewBox and preserveAspectRatio.
+    if (local_name.is_one_of(AttributeNames::viewBox, AttributeNames::preserveAspectRatio) && !namespace_.has_value())
+        set_needs_layout_update(DOM::SetNeedsLayoutReason::SVGViewBoxChange);
+
     // NB: The boxes that reference a <mask> or <clipPath> are laid out by its area and coordinate systems.
     if ((is<SVGMaskElement>(*this) && local_name.is_one_of(AttributeNames::maskUnits, AttributeNames::maskContentUnits, AttributeNames::x, AttributeNames::y, AttributeNames::width, AttributeNames::height))
         || (is<SVGClipPathElement>(*this) && local_name == AttributeNames::clipPathUnits))

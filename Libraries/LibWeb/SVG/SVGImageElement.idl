@@ -5,7 +5,7 @@ interface SVGImageElement : SVGGraphicsElement {
     [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
     [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
     [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
-    [SameObject, ImplementedAs=preserve_aspect_ratio_for_bindings, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
+    [SameObject, ImplementedIn=Rust] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
     [Reflect=crossorigin, Enumerated=CORSSettingsAttribute] attribute DOMString? crossOrigin;
 };
 

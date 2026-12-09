@@ -532,20 +532,6 @@ pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_preserve_aspect_ratio(
-    input: FfiUtf16View<'_>,
-    align: &mut u8,
-    meet_or_slice: &mut u8,
-) -> bool {
-    let Some((parsed_align, parsed_meet_or_slice)) = with_input(input, parse_preserve_aspect_ratio).flatten() else {
-        return false;
-    };
-    *align = parsed_align;
-    *meet_or_slice = parsed_meet_or_slice;
-    true
-}
-
 /// # Safety
 /// `context` must be valid for `set_values`.
 #[unsafe(no_mangle)]
@@ -558,21 +544,97 @@ pub unsafe extern "C" fn rust_parse_svg_table_values(
     unsafe { set_values(context, values.as_ptr(), values.len()) };
 }
 
+fn trim_ascii_whitespace(mut units: &[u16]) -> &[u16] {
+    while let [first, rest @ ..] = units
+        && is_whitespace(*first)
+    {
+        units = rest;
+    }
+    while let [rest @ .., last] = units
+        && is_whitespace(*last)
+    {
+        units = rest;
+    }
+    units
+}
+
+/// The view box that an SVG view specification gives, if `fragment` is one: the fragment is no view specification at
+/// all when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
+/// parse.
+/// https://svgwg.org/svg2-draft/linking.html#SVGFragmentIdentifiersDefinitions
+fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 4]>> {
+    // "SVGViewSpec ::= 'svgView(' SVGViewAttributes ')'"
+    let prefix = b"svgView(";
+    if fragment.len() <= prefix.len()
+        || !ascii_token_equals(&fragment[..prefix.len()], prefix)
+        || fragment.last() != Some(&u16::from(b')'))
+    {
+        return None;
+    }
+    // "Spaces are allowed in fragment specifications."
+    let attributes = trim_ascii_whitespace(&fragment[prefix.len()..fragment.len() - 1]);
+    if attributes.is_empty() {
+        return None;
+    }
+
+    // "SVGViewAttributes ::= SVGViewAttribute | SVGViewAttribute ';' SVGViewAttributes"
+    // "SVGViewAttribute ::= viewBoxSpec | preserveAspectRatioSpec | transformSpec | zoomAndPanSpec"
+    let mut view_box = None;
+    let mut seen = [false; 4];
+    for attribute in attributes.split(|unit| *unit == u16::from(b';')) {
+        let attribute = trim_ascii_whitespace(attribute);
+        let open_paren = attribute.iter().position(|unit| *unit == u16::from(b'('))?;
+        if open_paren == 0 || attribute.last() != Some(&u16::from(b')')) {
+            return None;
+        }
+        let name = trim_ascii_whitespace(&attribute[..open_paren]);
+        let value = &attribute[open_paren + 1..attribute.len() - 1];
+        let (index, value_parses) = if ascii_token_equals(name, b"viewBox") {
+            view_box = parse_view_box(Input::Utf16(value));
+            (0, view_box.is_some())
+        } else if ascii_token_equals(name, b"preserveAspectRatio") {
+            (1, parse_preserve_aspect_ratio(Input::Utf16(value)).is_some())
+        } else if ascii_token_equals(name, b"transform") {
+            (2, parse_transform(Input::Utf16(value)).is_some())
+        } else if ascii_token_equals(name, b"zoomAndPan") {
+            let keyword = trim_ascii_whitespace(value);
+            (
+                3,
+                ascii_token_equals(keyword, b"disable") || ascii_token_equals(keyword, b"magnify"),
+            )
+        } else {
+            return None;
+        };
+        if seen[index] || !value_parses {
+            return None;
+        }
+        seen[index] = true;
+    }
+    Some(view_box)
+}
+
+/// Whether `fragment` is an SVG view specification, and the view box it gives, if it gives one.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_view_box(
-    input: FfiUtf16View<'_>,
+pub extern "C" fn rust_parse_svg_view_specification(
+    fragment: FfiUtf16View<'_>,
+    has_view_box: &mut bool,
     min_x: &mut f64,
     min_y: &mut f64,
     width: &mut f64,
     height: &mut f64,
 ) -> bool {
-    let Some(values) = with_input(input, parse_view_box).flatten() else {
+    let fragment: Vec<u16> = match fragment.units() {
+        Some(crate::css::css_tokenizer::TokenizerInput::Latin1(units)) => {
+            units.iter().copied().map(u16::from).collect()
+        }
+        Some(crate::css::css_tokenizer::TokenizerInput::Utf16(units)) => units.to_vec(),
+        None => Vec::new(),
+    };
+    let Some(parsed_view_box) = parse_view_specification(&fragment) else {
         return false;
     };
-    *min_x = values[0];
-    *min_y = values[1];
-    *width = values[2];
-    *height = values[3];
+    *has_view_box = parsed_view_box.is_some();
+    [*min_x, *min_y, *width, *height] = parsed_view_box.unwrap_or_default();
     true
 }
 

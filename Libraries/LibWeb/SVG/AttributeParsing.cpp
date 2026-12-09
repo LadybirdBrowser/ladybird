@@ -96,20 +96,6 @@ Optional<Vector<Transform>> parse_transform(Utf16View input)
     return transforms;
 }
 
-Optional<PreserveAspectRatio> parse_preserve_aspect_ratio(Utf16View input)
-{
-    u8 align;
-    u8 meet_or_slice;
-    if (!RustFFI::rust_parse_svg_preserve_aspect_ratio(ffi_svg_input(input), &align, &meet_or_slice))
-        return {};
-    VERIFY(align <= to_underlying(PreserveAspectRatio::Align::xMaxYMax));
-    VERIFY(meet_or_slice <= to_underlying(PreserveAspectRatio::MeetOrSlice::Slice));
-    return PreserveAspectRatio {
-        static_cast<PreserveAspectRatio::Align>(align),
-        static_cast<PreserveAspectRatio::MeetOrSlice>(meet_or_slice),
-    };
-}
-
 Vector<float> parse_table_values(Utf16View input)
 {
     Vector<float> values;
@@ -120,17 +106,6 @@ Vector<float> parse_table_values(Utf16View input)
             values.unchecked_append(data[i]);
     });
     return values;
-}
-
-Optional<ViewBox> parse_viewbox(Utf16View input)
-{
-    double min_x;
-    double min_y;
-    double width;
-    double height;
-    if (!RustFFI::rust_parse_svg_view_box(ffi_svg_input(input), &min_x, &min_y, &width, &height))
-        return {};
-    return ViewBox { min_x, min_y, width, height };
 }
 
 Optional<double> parse_clock_value_in_milliseconds(Utf16View input)

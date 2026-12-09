@@ -13,6 +13,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
+pub(crate) use crate::svg::svg_fit_to_view_box::preserve_aspect_ratio;
 pub(crate) use crate::svg::svg_uri_reference::href;
 
 /// https://w3c.github.io/svgwg/svg2-draft/embedded.html#__svg__SVGImageElement__x

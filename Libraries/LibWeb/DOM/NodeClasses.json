@@ -169,7 +169,7 @@
                         "SVG::SVGViewElement": {}
                     },
                     "SVG::SVGMPathElement": {},
-                    "SVG::SVGMarkerElement": {},
+                    "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": {},
                     "SVG::SVGScriptElement": {},

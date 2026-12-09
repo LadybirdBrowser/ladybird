@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/SVG/SVGAnimatedPreserveAspectRatio.h>
 #include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
@@ -22,8 +21,6 @@ public:
 
     GC::Ptr<HTML::DecodedImageData> image_data() const;
 
-    GC::Ref<SVGAnimatedPreserveAspectRatio> preserve_aspect_ratio_for_bindings();
-
 private:
     explicit SVGFEImageElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;
@@ -36,7 +33,6 @@ private:
     Optional<URL::URL> m_href;
 
     GC::Ptr<HTML::SharedResourceRequest> m_resource_request;
-    GC::Ptr<SVGAnimatedPreserveAspectRatio> m_preserve_aspect_ratio;
 };
 
 };

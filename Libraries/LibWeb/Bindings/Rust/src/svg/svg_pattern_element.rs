@@ -18,6 +18,7 @@ use crate::svg::svg_unit_types::{
     SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX, SVG_UNIT_TYPE_USERSPACEONUSE,
 };
 
+pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
 pub(crate) use crate::svg::svg_uri_reference::href;
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternUnits
