@@ -20,7 +20,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::abort_controller::AbortController;
@@ -78,7 +78,7 @@ pub(crate) struct NavigateEventInit {
     pub(crate) form_data: Option<Ref<FormData>>,
     pub(crate) has_ua_visual_transition: bool,
     pub(crate) hash_change: bool,
-    pub(crate) info: Option<Value>,
+    pub(crate) info: Option<StoredValue>,
     pub(crate) navigation_type: NavigationType,
     pub(crate) signal: Ref<AbortSignal>,
     pub(crate) source_element: Option<CppInterface>,
@@ -115,7 +115,7 @@ pub(crate) struct NavigateEventFields {
     pub(crate) signal: Ref<AbortSignal>,
     pub(crate) form_data: Option<Ref<FormData>>,
     pub(crate) download_request: Option<Utf16String>,
-    pub(crate) info: Value,
+    pub(crate) info: StoredValue,
     pub(crate) has_ua_visual_transition: bool,
     pub(crate) source_element: Option<CppCell>,
     pub(crate) classic_history_api_state: Option<Vec<u8>>,
@@ -192,7 +192,7 @@ pub(crate) struct NavigateEvent {
     download_request: Option<Utf16String>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-info
-    info: Cell<Value>,
+    info: Cell<StoredValue>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hasuavisualtransition
     #[gc(untraced)]
@@ -273,7 +273,7 @@ impl NavigateEvent {
             signal: event_init_dict.signal,
             form_data: event_init_dict.form_data,
             download_request: event_init_dict.download_request,
-            info: Cell::new(event_init_dict.info.unwrap_or(Value::UNDEFINED)),
+            info: Cell::new(event_init_dict.info.unwrap_or(StoredValue::UNDEFINED)),
             has_ua_visual_transition: event_init_dict.has_ua_visual_transition,
             source_element: event_init_dict.source_element.map(CppInterface::cell),
         });
@@ -361,7 +361,7 @@ impl NavigateEvent {
     }
 
     pub(crate) fn set_info(&self, info: Value) {
-        self.info.set(info);
+        self.info.set(info.into());
     }
 
     // The navigationType, destination, canIntercept, userInitiated, hashChange, signal, formData, downloadRequest,
@@ -408,8 +408,8 @@ impl NavigateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-info
-    pub(crate) fn info(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value_for_world_of_call(cx, self.info.get()))
+    pub(crate) fn info<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.info.get().load(cx))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hasuavisualtransition

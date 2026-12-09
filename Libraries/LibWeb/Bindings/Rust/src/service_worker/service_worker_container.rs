@@ -992,7 +992,7 @@ fn dispatch_client_message(vm: &Vm, realm: Gc<Realm>, message: ClientMessage) {
     // 4.5.6. Dispatch an event named message at destination, using MessageEvent, with its origin initialized to
     //        origin, the source attribute initialized to source, the data attribute initialized to messageClone, and
     //        the ports attribute initialized to newPorts.
-    event_init.data = deserialize_record.deserialized;
+    event_init.data = deserialize_record.deserialized.into();
     event_init.ports = new_ports;
     let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, None);
     event.event().set_is_trusted(true);

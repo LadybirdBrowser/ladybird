@@ -25,6 +25,9 @@
                 const value = event.detail;
                 lines.push("CustomEvent.detail read again while it is cloned: same value: " + (value === reentrantValue) + ", " + (value === event.detail));
             });
+            var retainedEvents = [];
+            document.body.addEventListener("retained", event => retainedEvents.push(event));
+            window.addEventListener("retained-message", event => retainedEvents.push(event));
         `);
         const lines = [];
         document.body.addEventListener("world", event => {
@@ -48,6 +51,18 @@
             },
         };
         document.body.dispatchEvent(new CustomEvent("reentrant", { detail: reentrantDetail }));
+        const retainedEvent = new CustomEvent("retained", {
+            detail: { get value() { retainedEvent.initCustomEvent("retained", false, false, 2); return 1; } },
+        });
+        document.body.dispatchEvent(retainedEvent);
+        const retainedMessage = new MessageEvent("retained-message", {
+            data: { get value() { retainedMessage.initMessageEvent("retained-message", false, false, 2); return 1; } },
+        });
+        window.dispatchEvent(retainedMessage);
+        internals.evaluateInWorld("extension", `
+            lines.push("CustomEvent.detail reinitialized while it is cloned: " + retainedEvents[0].detail.value + ", " + retainedEvents[0].detail);
+            lines.push("MessageEvent.data reinitialized while it is cloned: " + retainedEvents[1].data.value + ", " + retainedEvents[1].data);
+        `);
         internals.evaluateInWorld("extension", `document.body.dispatchEvent(new CustomEvent("world", { detail: { list: [1] } }));`);
         window.postMessage({ list: [1] }, "*");
         await new Promise(resolve => window.addEventListener("message", resolve, { once: true }));

@@ -383,7 +383,7 @@ pub unsafe extern "C" fn web_rust_rtc_data_channel_on_message(
             )
         };
         let mut event_init = MessageEventInit::new(vm);
-        event_init.data = data;
+        event_init.data = data.into();
         let event = MessageEvent::create(vm, realm, &Utf16String::from_ascii(b"message"), event_init, None);
         channel.event_target.dispatch_event(event.event());
     });

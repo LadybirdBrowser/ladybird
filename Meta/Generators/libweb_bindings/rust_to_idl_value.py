@@ -50,6 +50,7 @@ from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_type
 from Generators.libweb_bindings.rust_types import rust_union_path
 from Generators.libweb_bindings.rust_types import rust_union_variant
+from Generators.libweb_bindings.rust_types import stores_script_values
 from Generators.libweb_bindings.rust_types import union_holds_sequence_of_cells
 from Generators.libweb_bindings.rust_types import union_member_types
 from Utils.webidl_parser import Dictionary
@@ -182,6 +183,10 @@ def rust_to_idl_value(
         return f"to_byte_string(vm, {value})"
     if name == "boolean":
         return f"to_boolean({value})"
+    if name == "any" and stores_script_values():
+        return f"ThrowCompletionOr::<Value>::Ok({value}).map(crate::bindings::world::StoredValue::from)"
+    if name == "object" and stores_script_values():
+        return f"to_object(vm, {value}).map(|object| crate::bindings::world::StoredValue::from(Value::from_object(object)))"
     if name == "any":
         return f"ThrowCompletionOr::<Value>::Ok({value})"
     if name == "object":
@@ -440,7 +445,10 @@ def rust_default_value(
     if member.type.nullable and default_value == "null":
         return "None"
     if name == "any" and default_value in ("null", "undefined"):
-        return "Value::NULL" if default_value == "null" else "Value::UNDEFINED"
+        constant = "NULL" if default_value == "null" else "UNDEFINED"
+        if stores_script_values():
+            return f"crate::bindings::world::StoredValue::{constant}"
+        return f"Value::{constant}"
     if isinstance(member.type, IDLParameterizedType) and name == "sequence" and default_value == "[]":
         if is_sequence_of_cells(member.type, context):
             return "MarkedVec::new(vm)"

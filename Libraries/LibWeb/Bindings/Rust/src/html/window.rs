@@ -296,7 +296,7 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
     //    the source attribute initialized to source, the data attribute initialized to messageClone, and the ports
     //    attribute initialized to newPorts.
     let mut event_init = MessageEventInit::new(vm);
-    event_init.data = message_clone;
+    event_init.data = message_clone.into();
     event_init.source = source;
     event_init.ports = new_ports;
     let event = MessageEvent::create(

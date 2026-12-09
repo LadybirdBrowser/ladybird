@@ -1600,7 +1600,7 @@ impl Navigation {
                 signal,
                 form_data,
                 download_request: download_request_filename,
-                info,
+                info: info.into(),
                 has_ua_visual_transition,
                 source_element,
                 classic_history_api_state,

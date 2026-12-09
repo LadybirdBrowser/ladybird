@@ -84,7 +84,7 @@ impl ErrorInformation {
             filename: UsvString::from_utf16_string(&self.filename),
             lineno: self.lineno,
             colno: self.colno,
-            error: Some(self.error),
+            error: Some(self.error.into()),
         };
         ErrorEvent::create(
             vm,

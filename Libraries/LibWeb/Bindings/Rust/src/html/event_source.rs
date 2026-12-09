@@ -678,7 +678,7 @@ impl EventSource {
             .as_ref()
             .expect("Interpreting the event stream follows its response");
         let mut event_init = MessageEventInit::new(vm);
-        event_init.data = Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(data_buffer)));
+        event_init.data = Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(data_buffer))).into();
         event_init.last_event_id = Utf16String::from_utf8(&last_event_id);
         let event = MessageEvent::create(
             vm,

@@ -21,7 +21,7 @@ use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, Realm, Trace, Value, 
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_cursor::AnyIDBCursor;
@@ -69,7 +69,7 @@ pub(crate) struct IDBRequest {
     done: Cell<bool>,
 
     // A request has a result and an error
-    result: Cell<Value>,
+    result: Cell<StoredValue>,
     error: GcRefCell<Option<DomException>>,
 
     // A request has a source object.
@@ -108,7 +108,7 @@ impl IDBRequest {
             event_target: CppEventTarget::new(),
             processed: Cell::new(false),
             done: Cell::new(false),
-            result: Cell::new(Value::UNDEFINED),
+            result: Cell::new(StoredValue::UNDEFINED),
             error: GcRefCell::new(None),
             source: Cell::new(source),
             realm,
@@ -157,7 +157,7 @@ impl IDBRequest {
     }
 
     pub(crate) fn set_result(&self, result: Value) {
-        self.result.set(result);
+        self.result.set(result.into());
     }
 
     pub(crate) fn set_error(&self, vm: &Vm, error: Option<DomException>) {
@@ -190,7 +190,7 @@ impl IDBRequest {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-result
-    pub(crate) fn result(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn result<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done() {
             return Err(Exception::Dom(
@@ -201,13 +201,13 @@ impl IDBRequest {
 
         // 2. Return this's result, or undefined if the request resulted in an error.
         if self.has_error() {
-            return Ok(Value::UNDEFINED);
+            return Ok(world::Value::UNDEFINED);
         }
 
         // NB: The result of an open request is the wrapper of the connection in the realm of the database, which script
         //     of another world sees through its own wrapper. Any other result is of the realm of the call that made the
         //     request.
-        Ok(value_for_world_of_call(cx, self.result.get()))
+        Ok(self.result.get().load(cx))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-error

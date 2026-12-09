@@ -21,7 +21,7 @@ use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, 
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::message_port::MessagePort;
@@ -38,7 +38,7 @@ pub(crate) enum MessageEventSource {
 /// The dictionary MessageEventInit of HTML/MessageEvent.idl, whose members the bindings convert.
 pub(crate) struct MessageEventInit<'vm> {
     pub(crate) parent: EventInit,
-    pub(crate) data: Value,
+    pub(crate) data: StoredValue,
     pub(crate) origin: UsvString,
     pub(crate) last_event_id: Utf16String,
     pub(crate) source: Option<MessageEventSource>,
@@ -54,7 +54,7 @@ impl<'vm> MessageEventInit<'vm> {
                 cancelable: false,
                 composed: false,
             },
-            data: Value::NULL,
+            data: StoredValue::NULL,
             origin: UsvString::from_utf8(""),
             last_event_id: Utf16String::from_utf8(""),
             source: None,
@@ -73,7 +73,7 @@ enum MessageEventOrigin {
 
 #[derive(Trace)]
 struct MessageEventState {
-    data: Value,
+    data: StoredValue,
     #[gc(untraced)]
     origin: MessageEventOrigin,
     #[gc(untraced)]
@@ -157,7 +157,7 @@ impl MessageEvent {
         time_stamp: f64,
         event_name: &Utf16String,
         event_init: EventInit,
-        data: Value,
+        data: StoredValue,
         origin: MessageEventOrigin,
         last_event_id: Utf16String,
         source: Option<MessageEventSource>,
@@ -197,13 +197,14 @@ impl MessageEvent {
         &self.event
     }
 
-    /// The data attribute, for the implementation.
+    /// The data attribute as it was stored, for the implementation.
     pub(crate) fn data_value(&self) -> Value {
-        self.state.borrow().data
+        self.state.borrow().data.raw()
     }
 
-    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value_for_world_of_call(cx, self.data_value()))
+    pub(crate) fn data<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        let data = self.state.borrow().data;
+        Ok(data.load(cx))
     }
 
     // https://html.spec.whatwg.org/multipage/comms.html#dom-messageevent-origin
@@ -226,7 +227,7 @@ impl MessageEvent {
         Ok(self.state.borrow().source)
     }
 
-    pub(crate) fn ports(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn ports<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let ports = self.ports_arrays.get_or_create(cx, || {
             let ports = MarkedVec::new(cx.vm());
             for port in &self.state.borrow().ports {
@@ -235,18 +236,19 @@ impl MessageEvent {
             let array = rooted_sequence_to_js(cx, ports, |port| Ok(Value::from_object(wrap(cx, *port))));
             frozen_array_to_js(cx, array).must().as_object()
         });
-        Ok(Value::from_object(ports))
+        // NB: The array is of the realm of the call, as each world has its own, so loading it returns it as it is.
+        Ok(StoredValue::from(Value::from_object(ports)).load(cx))
     }
 
     // https://html.spec.whatwg.org/multipage/comms.html#dom-messageevent-initmessageevent
     #[allow(clippy::too_many_arguments, reason = "the operation has these arguments")]
-    pub(crate) fn init_message_event(
+    pub(crate) fn init_message_event<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,
-        data: Value,
+        data: world::Value<'w>,
         origin: UsvString,
         last_event_id: Utf16String,
         source: Option<MessageEventSource>,
@@ -265,7 +267,7 @@ impl MessageEvent {
         self.event.initialize_event(&r#type, bubbles, cancelable);
 
         *self.state.borrow_mut(cx.vm()) = MessageEventState {
-            data,
+            data: StoredValue::store(data),
             origin: MessageEventOrigin::String(origin),
             last_event_id,
             source,

@@ -11,12 +11,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::history::history_state;
@@ -24,7 +24,7 @@ use crate::html::history::history_state;
 /// The dictionary PopStateEventInit of HTML/PopStateEvent.idl.
 pub(crate) struct PopStateEventInit {
     pub(crate) parent: EventInit,
-    pub(crate) state: Value,
+    pub(crate) state: StoredValue,
     pub(crate) has_ua_visual_transition: bool,
 }
 
@@ -32,7 +32,7 @@ pub(crate) struct PopStateEventInit {
 #[derive(Trace)]
 pub(crate) struct PopStateEvent {
     event: CppEvent,
-    state: Value,
+    state: StoredValue,
     has_ua_visual_transition: bool,
 }
 
@@ -83,8 +83,8 @@ impl PopStateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-state
-    pub(crate) fn state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value_for_world_of_call(cx, self.state))
+    pub(crate) fn state<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.state.load(cx))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-hasuavisualtransition

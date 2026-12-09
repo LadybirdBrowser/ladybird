@@ -14,13 +14,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -31,7 +31,7 @@ pub(crate) struct ErrorEventInit {
     pub(crate) filename: UsvString,
     pub(crate) lineno: u32,
     pub(crate) colno: u32,
-    pub(crate) error: Option<Value>,
+    pub(crate) error: Option<StoredValue>,
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#errorevent
@@ -42,7 +42,7 @@ pub(crate) struct ErrorEvent {
     filename: UsvString,
     lineno: u32,
     colno: u32,
-    error: Value,
+    error: StoredValue,
     /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
     world_realm: Cell<Option<Gc<Realm>>>,
 }
@@ -73,7 +73,7 @@ impl ErrorEvent {
             filename: event_init.filename,
             lineno: event_init.lineno,
             colno: event_init.colno,
-            error: event_init.error.unwrap_or(Value::UNDEFINED),
+            error: event_init.error.unwrap_or(StoredValue::UNDEFINED),
             world_realm: Cell::new(None),
         });
         object.event.set_owner(object);
@@ -114,8 +114,8 @@ impl ErrorEvent {
         Ok(self.message.clone())
     }
 
-    /// The values of the message, filename, lineno, colno and error attributes.
-    pub(crate) fn error_information(&self) -> (Utf16String, Utf16String, u32, u32, Value) {
+    /// The values of the message, filename, lineno, colno and error attributes, with the error as it was stored.
+    pub(crate) fn error_information(&self) -> (Utf16String, Utf16String, u32, u32, StoredValue) {
         (
             self.message.clone(),
             self.filename.clone().into_utf16_string(),
@@ -141,8 +141,8 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-error
-    pub(crate) fn error(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value_for_world_of_call(cx, self.error))
+    pub(crate) fn error<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.error.load(cx))
     }
 }
 

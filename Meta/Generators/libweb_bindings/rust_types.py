@@ -11,10 +11,12 @@ from collections.abc import Iterable
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import FrozenSet
 from typing import List
 from typing import Optional
+from typing import Set
 from typing import Tuple
 
 from Generators.libweb_bindings.context import GenerationContext
@@ -545,6 +547,106 @@ def rust_module_path(idl_path: Path) -> str:
     return f"crate::{module}::{stem}"
 
 
+# The files of the Rust bindings crate that still take, keep and return script values without the brand of a wrapper
+# world, see Libraries/LibWeb/Bindings/Rust/src/bindings/world.rs. Meta/Linters/check_libweb_raw_script_values.py
+# keeps the list from growing.
+RAW_SCRIPT_VALUE_DEFINITIONS_PATH = Path(__file__).resolve().parent / "raw_script_value_definitions.txt"
+
+
+@lru_cache(maxsize=None)
+def raw_script_value_definitions() -> FrozenSet[str]:
+    lines = RAW_SCRIPT_VALUE_DEFINITIONS_PATH.read_text(encoding="utf-8").splitlines()
+    return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
+
+
+# The definitions on the list of RAW_SCRIPT_VALUE_DEFINITIONS_PATH that take, return or hold a script value, which
+# check_raw_script_value_definitions() requires of each.
+_raw_script_value_definitions_in_use: Set[str] = set()
+
+
+def brands_script_values(definition_name: str, idl_types: Iterable[IDLType]) -> bool:
+    """Whether the hand-written implementation of the interface or the dictionary takes, returns and holds the script
+    values of the types with the brand of the wrapper world of the call, which those of every definition do that is
+    not on the list of RAW_SCRIPT_VALUE_DEFINITIONS_PATH."""
+    if definition_name not in raw_script_value_definitions():
+        return True
+    if any(is_branded_type(idl_type) or holds_branded_type(idl_type) for idl_type in idl_types):
+        _raw_script_value_definitions_in_use.add(definition_name)
+    return False
+
+
+def check_raw_script_value_definitions() -> None:
+    """Raises if a definition on the list of RAW_SCRIPT_VALUE_DEFINITIONS_PATH takes, returns and holds no script value
+    any more, and could leave it, once all the bindings are written."""
+    unused = sorted(raw_script_value_definitions() - _raw_script_value_definitions_in_use)
+    if unused:
+        raise UnsupportedByRustBindings(
+            f"{', '.join(unused)} take, return and hold no script values of the types any, object or a promise type "
+            f"in Rust; remove them from {RAW_SCRIPT_VALUE_DEFINITIONS_PATH.name}"
+        )
+
+
+def is_branded_type(idl_type: IDLType) -> bool:
+    """Whether a value of the type is a script value that a definition that brands_script_values() takes or returns
+    with the brand of a wrapper world: any, object, or a promise type."""
+    return idl_type.name in ("any", "object") or is_promise_type(idl_type)
+
+
+def holds_branded_type(idl_type: IDLType) -> bool:
+    """Whether a value of the type holds a script value of a branded type deeper than the bindings brand it so far: in a
+    sequence, a record or a union."""
+    # NB: The type of the value of a promise is not one of the values that the implementation takes or returns.
+    if is_promise_type(idl_type):
+        return False
+    return any(is_branded_type(child) or holds_branded_type(child) for child in idl_type.child_types())
+
+
+def check_branded_types_are_supported(idl_types: Iterable[IDLType], what: str) -> None:
+    """Raises if one of the types holds a script value deeper than the bindings brand it so far, see
+    holds_branded_type(). A dictionary holds its script values as StoredValue, see stored_script_values()."""
+    for idl_type in idl_types:
+        if holds_branded_type(idl_type):
+            raise UnsupportedByRustBindings(
+                f"{what} has the type {idl_type}, which holds script values of a wrapper world that the Rust bindings "
+                "do not brand yet"
+            )
+
+
+# Whether the bindings being written are those of a dictionary that brands_script_values(), whose members of the types
+# any and object hold StoredValues, see stored_script_values().
+_stores_script_values = False
+
+
+@contextmanager
+def stored_script_values(enabled: bool = True) -> Iterator[None]:
+    """Within this, the Rust type of the IDL values of the types any and object is StoredValue: the dictionaries that
+    brands_script_values() keep the script values of their members as StoredValue, which needs no brand, as other code
+    than the bindings creates them too, and as the objects that take them keep them."""
+    global _stores_script_values
+    previous = _stores_script_values
+    _stores_script_values = enabled
+    try:
+        yield
+    finally:
+        _stores_script_values = previous
+
+
+def stores_script_values() -> bool:
+    return _stores_script_values
+
+
+def dictionary_stores_script_values(dictionary: Dictionary) -> bool:
+    """Whether the struct of the dictionary keeps the script values of its members as StoredValue, which it does unless
+    the dictionary is on the list of brands_script_values()."""
+    if rust_definition_is_generated():
+        return False
+    member_types = [member.type for member in dictionary.members]
+    if not brands_script_values(dictionary.name, member_types):
+        return False
+    check_branded_types_are_supported(member_types, f"the dictionary {dictionary.name}")
+    return True
+
+
 def cpp_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:
     """The interface that the type names, if LibWeb implements it in C++."""
     if isinstance(idl_type, (IDLParameterizedType, IDLUnionType)):
@@ -880,6 +982,8 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         return "Utf16FlyString" if is_result else "Utf16String"
     if name in PLAIN_DATA_TYPES:
         return PLAIN_DATA_TYPES[name]
+    if name in ("any", "object") and stores_script_values():
+        return "StoredValue"
     if name == "any":
         return "Value"
     if name == "object":
