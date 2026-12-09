@@ -27,6 +27,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/ExternalURLHandler.h>
+#include <LibWebView/HostDisplay.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/URL.h>
 
@@ -417,7 +418,8 @@ static void append_authority(StringBuilder& builder, URL::URL const& url, String
 
 String authority_for_display(URL::URL const& url)
 {
-    auto host_view = url.serialized_host();
+    auto host = host_for_display(*url.host());
+    auto host_view = host.bytes_as_string_view();
     if (host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         host_view = host_view.substring_view(4);
 
@@ -511,19 +513,56 @@ static bool starts_with_right_to_left_text(StringView text)
     return false;
 }
 
+static bool ends_with_right_to_left_text(StringView text)
+{
+    auto ends_with_right_to_left_text = false;
+    for (auto code_point : Utf8View { text }) {
+        switch (Unicode::bidirectional_class(code_point)) {
+        case Unicode::BidiClass::LeftToRight:
+            ends_with_right_to_left_text = false;
+            break;
+        case Unicode::BidiClass::RightToLeft:
+        case Unicode::BidiClass::RightToLeftArabic:
+            ends_with_right_to_left_text = true;
+            break;
+        default:
+            break;
+        }
+    }
+    return ends_with_right_to_left_text;
+}
+
+static String path_query_and_fragment_for_display(URL::URL const& url, StringView authority)
+{
+    StringBuilder builder;
+    append_decoded_for_display(builder, url.serialize_path());
+    append_query_and_fragment_for_display(builder, url);
+
+    // Right-to-left text on both sides of the slash after the host would be drawn as one run, with the path first.
+    if (ends_with_right_to_left_text(authority) && starts_with_right_to_left_text(builder.string_view())) {
+        builder.clear();
+        builder.append(url.serialize_path());
+        if (url.query().has_value())
+            builder.appendff("?{}", *url.query());
+        if (url.fragment().has_value())
+            builder.appendff("#{}", *url.fragment());
+    }
+
+    return MUST(builder.to_string());
+}
+
 String url_for_display(URL::URL const& url)
 {
     if (!url.scheme().is_one_of("http"sv, "https"sv))
         return url_for_editing(url);
 
+    auto authority = authority_for_display(url);
+
     StringBuilder builder;
-    builder.append(authority_for_display(url));
+    builder.append(authority);
 
-    auto path = url.serialize_path();
-    if (path != "/"sv || url.query().has_value() || url.fragment().has_value())
-        append_decoded_for_display(builder, path);
-
-    append_query_and_fragment_for_display(builder, url);
+    if (url.serialize_path() != "/"sv || url.query().has_value() || url.fragment().has_value())
+        builder.append(path_query_and_fragment_for_display(url, authority));
 
     // The scheme keeps an address that would start with right-to-left text laid out from left to right.
     if (starts_with_right_to_left_text(builder.string_view()))
@@ -537,12 +576,14 @@ String url_for_editing(URL::URL const& url)
     if (!url.scheme().is_one_of("file"sv, "http"sv, "https"sv))
         return url.serialize();
 
+    StringBuilder authority;
+    append_authority(authority, url, host_for_display(*url.host()));
+
     StringBuilder builder;
     builder.append(url.scheme());
     builder.append("://"sv);
-    append_authority(builder, url, url.serialized_host());
-    append_decoded_for_display(builder, url.serialize_path());
-    append_query_and_fragment_for_display(builder, url);
+    builder.append(authority.string_view());
+    builder.append(path_query_and_fragment_for_display(url, authority.string_view()));
     return MUST(builder.to_string());
 }
 

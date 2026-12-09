@@ -65,6 +65,7 @@ set(SOURCES
     HelperProcess.cpp
     HistoryDebug.cpp
     HistoryStore.cpp
+    HostDisplay.cpp
     HybridSession.cpp
     HSTSStore.cpp
     ImageDecoderControlClient.cpp

@@ -276,3 +276,28 @@ TEST_CASE(whole_address_is_copied_encoded_before_a_click_shows_it_in_full)
         EXPECT(clipboard->text() == selected_text);
     }
 }
+
+TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+    field.set_shows_host_only(true);
+
+    field.set_url(URL::Parser::basic_parse("https://www.example.com/path"sv));
+    EXPECT(field.text() == QStringLiteral("example.com"));
+
+    field.set_url(URL::Parser::basic_parse("https://xn--mgbh0fb.example.com/path?query#fragment"sv));
+    EXPECT(field.text() == QStringLiteral("https://مثال.example.com"));
+
+    field.setFocus(Qt::MouseFocusReason);
+    field.setSelection(QStringLiteral("https://").length(), QStringLiteral("مثال").length());
+    QMouseEvent release { QEvent::MouseButtonRelease, QPointF { 1, 1 }, QPointF { 1, 1 }, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+    QCoreApplication::sendEvent(&field, &release);
+    EXPECT(field.text() == QStringLiteral("https://مثال.example.com/path?query#fragment"));
+    EXPECT(field.selectedText() == QStringLiteral("مثال"));
+}

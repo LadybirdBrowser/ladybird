@@ -75,6 +75,35 @@ ErrorOr<String> to_ascii(Utf16View domain_name, ToAsciiOptions const& options)
     return builder.to_string();
 }
 
+// https://url.spec.whatwg.org/#concept-domain-to-unicode
+String domain_to_unicode(StringView domain)
+{
+    // 1. Let result be the result of running Unicode ToUnicode with domain_name set to domain, CheckHyphens set to
+    //    false, CheckBidi set to true, CheckJoiners set to true, UseSTD3ASCIIRules set to false,
+    //    Transitional_Processing set to false, and IgnoreInvalidPunycode set to false. [UTS46]
+    UErrorCode status = U_ZERO_ERROR;
+
+    u32 icu_options = UIDNA_CHECK_BIDI | UIDNA_CHECK_CONTEXTJ | UIDNA_NONTRANSITIONAL_TO_ASCII | UIDNA_NONTRANSITIONAL_TO_UNICODE;
+    auto idna = adopt_own_if_nonnull(icu::IDNA::createUTS46Instance(icu_options, status));
+
+    icu::UnicodeString result;
+    icu::IDNAInfo info;
+    if (icu_success(status))
+        idna->nameToUnicode(icu_string(domain), result, info, status);
+
+    // NB: ICU checks hyphens unconditionally. It also verifies the lengths that only ToASCII is meant to verify.
+    auto ignored_errors = UIDNA_ERROR_HYPHEN_3_4 | UIDNA_ERROR_LEADING_HYPHEN | UIDNA_ERROR_TRAILING_HYPHEN
+        | UIDNA_ERROR_EMPTY_LABEL | UIDNA_ERROR_LABEL_TOO_LONG | UIDNA_ERROR_DOMAIN_NAME_TOO_LONG;
+    auto errors = info.getErrors() & ~ignored_errors;
+
+    // 2. If an error was recorded, then return domain.
+    if (icu_failure(status) || errors != 0)
+        return MUST(String::from_utf8(domain));
+
+    // 3. Return result.
+    return icu_string_to_string(result);
+}
+
 }
 
 namespace Unicode::FFI {
