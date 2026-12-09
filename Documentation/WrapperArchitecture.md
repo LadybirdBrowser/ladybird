@@ -184,6 +184,11 @@ world; a branded value is never coerced, and the lint rejects a `to_*` method
 on the branded types. The raw forms end in `_raw`, and the lint rejects them in
 files off its list.
 
+An exception that script threw stays raw in `Exception::Thrown`, and
+`Exception::throw()` converts its value for the world of the realm it throws
+into, as `load()` converts a stored value: script of another world gets a clone
+of an Error and its own wrapper of a DOMException.
+
 Two lists track the code that does not use the brand yet. Both only shrink:
 
 - `Meta/Generators/libweb_bindings/raw_script_value_definitions.txt` names the
