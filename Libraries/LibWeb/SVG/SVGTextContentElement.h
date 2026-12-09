@@ -10,7 +10,6 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/SVG/AttributeNames.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -22,14 +21,6 @@ class SVGTextContentElement : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGTextContentElement, SVGGraphicsElement);
 
 public:
-    // What the textLength and lengthAdjust attributes ask of layout: The length to fit the text to, where the element
-    // gives a valid one, and whether the glyphs stretch along with the spacing between them.
-    struct ParsedTextLength {
-        Optional<SVGLengthValue> text_length;
-        bool adjusts_glyphs { false };
-    };
-    ParsedTextLength parsed_text_length() const;
-
     WebIDL::ExceptionOr<WebIDL::Long> get_number_of_chars();
     WebIDL::ExceptionOr<float> get_computed_text_length();
     WebIDL::ExceptionOr<float> get_sub_string_length(WebIDL::UnsignedLong charnum, WebIDL::UnsignedLong nchars);

@@ -6815,6 +6815,28 @@ pub(crate) fn parse_attribute_as_css_type(
     )
 }
 
+/// Parses an attribute value as one value of the primitive CSS value type `value_type`, as C++'s parse_css_type() does
+/// with the parsing params of an SVG presentation attribute, which name no document.
+pub(crate) fn parse_svg_presentation_attribute_as_css_type(value_type: u8, source: &[u16]) -> Option<StyleValueArc> {
+    if source.is_empty() {
+        return None;
+    }
+    let random_function_index = RandomFunctionIndex::new(0);
+    let context = ParseContext {
+        is_svg_presentation_attribute: true,
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    // NB: C++ accepts any value of the type that a float can hold.
+    parse_entire_css_primitive_from_source(
+        &context,
+        value_type,
+        TokenizerInput::Utf16(source),
+        f64::from(f32::MIN),
+        f64::from(f32::MAX),
+    )
+}
+
 /// Tries the Rust value parser and returns a strong StyleValueData reference
 /// on success. A null return is disambiguated by `out_status`.
 ///

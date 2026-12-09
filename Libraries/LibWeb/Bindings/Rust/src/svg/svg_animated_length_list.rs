@@ -7,13 +7,14 @@
 //! SVGAnimatedLengthList, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedLengthList
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::dom::element::CppElement;
+use crate::svg::reflection::reflected_object;
 use crate::svg::svg_length::Directionality;
 use crate::svg::svg_length_list::SVGLengthList;
 
@@ -36,36 +37,34 @@ impl SVGAnimatedLengthList {
     }
 }
 
-/// A new SVGAnimatedLengthList of the attribute of the element with the name, a raw AK::Utf16String that C++ hands
-/// over.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_length_list_create(
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    directionality: Directionality,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    let reflected_attribute = Utf16FlyString::from_utf16_string(&reflected_attribute);
-
-    // On getting baseVal or animVal, an SVGLengthList object is returned that reflects the base value of the reflected
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    let base_val = SVGLengthList::create(vm, element.clone(), reflected_attribute.clone(), directionality, false);
-    let anim_val = SVGLengthList::create(vm, element, reflected_attribute, directionality, true);
-    cell_into_abi(allocate(vm, |_| SVGAnimatedLengthList { base_val, anim_val }))
+impl SVGAnimatedLengthList {
+    /// The SVGAnimatedLengthList of the reflecting IDL attribute of `this` that reflects `attribute`, whose lengths have
+    /// the directionality `directionality`.
+    pub(crate) fn reflect(this: &DomNode, attribute: &'static str, directionality: Directionality) -> Ref<Self> {
+        reflected_object(
+            this,
+            attribute,
+            0,
+            Some(synchronize_cell),
+            |vm, element, reflected_attribute| {
+                // On getting baseVal or animVal, an SVGLengthList object is returned that reflects the base value of
+                // the reflected attribute.
+                // NB: List interface objects reflected through the animVal IDL attribute are always read only.
+                let base_val =
+                    SVGLengthList::create(vm, element.clone(), reflected_attribute.clone(), directionality, false);
+                let anim_val = SVGLengthList::create(vm, element, reflected_attribute, directionality, true);
+                allocate(vm, |_| SVGAnimatedLengthList { base_val, anim_val })
+            },
+        )
+    }
 }
 
+/// Synchronizes the SVGAnimatedLengthList whose cell starts at `cell` with its reflected attribute.
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_length_list_synchronize(animated_list: &InterfaceCell) {
-    let vm = animated_list.vm();
-    let animated_list = animated_list.implementation::<SVGAnimatedLengthList>();
+fn synchronize_cell(cell: NonNull<c_void>) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The element passes the cell of an SVGAnimatedLengthList that it keeps.
+    let animated_list = unsafe { cell_from_abi::<SVGAnimatedLengthList>(cell.as_ptr()) };
     SVGLengthList::synchronize(&animated_list.base_val, vm);
     SVGLengthList::synchronize(&animated_list.anim_val, vm);
 }

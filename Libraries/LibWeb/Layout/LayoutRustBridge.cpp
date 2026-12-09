@@ -43,11 +43,8 @@
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
-#include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGTextElement.h>
-#include <LibWeb/SVG/SVGTextPathElement.h>
-#include <LibWeb/SVG/SVGTextPositioningElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 
 namespace Web::Layout {
@@ -65,41 +62,8 @@ static_assert(to_underlying(CSS::StyleGroupIndex::SizingValues) == RustFFI::STYL
 static_assert(to_underlying(CSS::StyleGroupIndex::SurroundValues) == RustFFI::STYLE_GROUP_INDEX_SURROUND);
 static_assert(to_underlying(CSS::StyleGroupIndex::BoxValues) == RustFFI::STYLE_GROUP_INDEX_BOX);
 
-static RustFFI::FfiSvgLengthValue to_ffi_svg_length_value(Optional<SVG::SVGLengthValue> const& value)
-{
-    if (!value.has_value())
-        return { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
-    switch (value->kind()) {
-    case SVG::SVGLengthValue::Kind::Number:
-        return { .value = value->value(), .kind = RustFFI::SVG_LENGTH_KIND_NUMBER, .unit = 0 };
-    case SVG::SVGLengthValue::Kind::Length:
-        return { .value = value->value(), .kind = RustFFI::SVG_LENGTH_KIND_LENGTH, .unit = static_cast<u8>(to_underlying(value->unit())) };
-    case SVG::SVGLengthValue::Kind::Percentage:
-        return { .value = value->value(), .kind = RustFFI::SVG_LENGTH_KIND_PERCENTAGE, .unit = 0 };
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// The element an SVG reference names, as the style mirror's id index can answer for it: the URL's decoded fragment,
-// interned as the atom the element's id is indexed under. Parsing a URL is document work rather than layout work, so a
-// reference travels as an atom and the pass resolves it through the index instead of asking the document for the
-// element.
-// FIXME: A same-document fragment is all this carries, which is all SVG resolves today.
-static CSS::StyleAtomID svg_reference_fragment_atom(DOM::Element& element, Optional<Utf16String> const& url_string)
-{
-    if (!url_string.has_value())
-        return {};
-    auto url = element.document().encoding_parse_url(*url_string);
-    if (!url.has_value() || !url->fragment().has_value())
-        return {};
-    auto fragment = SVG::decode_fragment_identifier(*url->fragment());
-    // `#` alone names no element, as no element answers to an empty id.
-    if (fragment.is_empty())
-        return {};
-    return element.document().style_computer().style_engine().intern_atom(Utf16FlyString::from_utf16(fragment.utf16_view()));
-}
-
-// The same, for a reference a graphics element's style carries rather than its `href`.
+// The element a reference that a graphics element's style carries names, as the style mirror's id index can answer for
+// it: the URL's decoded fragment, interned as the atom the element's id is indexed under.
 // `SVGGraphicsElement::resolve_url_to_element(CSS::URL const&)` takes the text after the first `#` of the URL as
 // written, with no base-URL resolution, so `url(other.svg#shape)` names `#shape` in this document. Reproduced here as
 // written.
@@ -239,24 +203,6 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
     auto const* svg_element = as_if<SVG::SVGElement>(dom_node);
     if (!svg_element)
         return {};
-    SVG::SVGTextContentElement::ParsedTextLength text_length;
-    if (auto const* text_positioning_element = as_if<SVG::SVGTextPositioningElement>(dom_node)) {
-        text_length = text_positioning_element->parsed_text_length();
-    }
-
-    CSS::StyleAtomID reference_fragment;
-    SVG::NumberPercentage start_offset = SVG::NumberPercentage::create_number(0);
-    if (auto const* text_path_element = as_if<SVG::SVGTextPathElement>(dom_node)) {
-        reference_fragment = svg_reference_fragment_atom(dom_node, text_path_element->href_attribute_value());
-        start_offset = text_path_element->parsed_start_offset().value_or(start_offset);
-    } else if (auto const* pattern_element = as_if<SVG::SVGPatternElement>(dom_node)) {
-        // The pattern a <pattern> inherits its content and attributes from. An empty href names nothing, rather than
-        // naming the document's own fragment.
-        auto link = pattern_element->href_attribute_value();
-        if (link.has_value() && !link->is_empty())
-            reference_fragment = svg_reference_fragment_atom(dom_node, link);
-    }
-
     // The resources an element's style names. They live with the presentation attributes because both are read as a
     // box is built, but they change with the element's style rather than with an attribute, so they have a
     // republication of their own.
@@ -310,16 +256,18 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .line_y2 = {},
         .has_path_length = false,
         .path_length = 0,
-        .text_length = to_ffi_svg_length_value(text_length.text_length),
-        .text_length_adjusts_glyphs = text_length.adjusts_glyphs,
-        .reference_fragment_atom = reference_fragment.value(),
+        // NB: rust_svg_publish_attribute_facts() writes what positions, fits and references text, and the pattern a
+        //     <pattern> references.
+        .text_length = {},
+        .text_length_adjusts_glyphs = false,
+        .reference_fragment_atom = 0,
         .mask_reference_atom = style_references[0].value(),
         .clip_path_reference_atom = style_references[1].value(),
         .fill_reference_atom = style_references[2].value(),
         .stroke_reference_atom = style_references[3].value(),
         .before_clip_path_reference_atom = 0,
         .after_clip_path_reference_atom = 0,
-        .text_path_start_offset = to_ffi_number_percentage(start_offset),
+        .text_path_start_offset = {},
         .natural_width = natural_width,
         .natural_height = natural_height,
         .has_view_box_aspect_ratio = view_box_aspect_ratio.has_value(),
@@ -416,25 +364,8 @@ void publish_table_spans(DOM::Element const& element)
 void publish_svg_attribute_facts(DOM::Element& element)
 {
     VERIFY(element.style_node_id() != 0);
-    Vector<RustFFI::FfiSvgTextPosition> text_positions;
-    if (auto const* text_element = as_if<SVG::SVGTextPositioningElement>(element)) {
-        auto positioning = text_element->parsed_text_positioning();
-        auto length = max(max(positioning.x.size(), positioning.y.size()), max(positioning.dx.size(), positioning.dy.size()));
-        text_positions.ensure_capacity(length);
-        auto value_at = [](auto const& values, size_t index) {
-            return index < values.size() ? to_ffi_svg_length_value(values[index]) : RustFFI::FfiSvgLengthValue {};
-        };
-        for (size_t index = 0; index < length; ++index) {
-            text_positions.unchecked_append({
-                .x = value_at(positioning.x, index),
-                .y = value_at(positioning.y, index),
-                .dx = value_at(positioning.dx, index),
-                .dy = value_at(positioning.dy, index),
-            });
-        }
-    }
     auto facts = build_svg_attribute_facts(element);
-    RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element, &facts, text_positions.span());
+    RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element, &facts);
 }
 
 // Republished on its own when an element's style record is replaced: the presentation attributes it sits beside are

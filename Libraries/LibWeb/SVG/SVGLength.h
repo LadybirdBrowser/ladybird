@@ -29,12 +29,6 @@ public:
         Vertical,
         Unspecified,
     };
-
-    // Parses a value using the CSS syntax [ <number> | <length> | <percentage> ], if it parses to a scalar value.
-    static Optional<SVGLengthValue> parse_scalar_value(Utf16View);
-
-    // Parses a list of lengths, percentages and numbers that are separated by commas and/or whitespace.
-    static Vector<SVGLengthValue> parse_list(Utf16View);
 };
 
 }

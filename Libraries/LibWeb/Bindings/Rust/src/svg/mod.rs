@@ -58,6 +58,7 @@ pub(crate) mod svg_style_element;
 pub(crate) mod svg_symbol_element;
 pub(crate) mod svg_text_content_element;
 pub(crate) mod svg_text_path_element;
+pub(crate) mod svg_text_positioning_element;
 pub(crate) mod svg_transform;
 pub(crate) mod svg_transform_list;
 pub(crate) mod svg_unit_types;

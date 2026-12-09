@@ -159,7 +159,7 @@
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": {},
                         "SVG::SVGTextContentElement": {
-                            "SVG::SVGTextPathElement": {},
+                            "SVG::SVGTextPathElement": "shell",
                             "SVG::SVGTextPositioningElement": {
                                 "SVG::SVGTSpanElement": {},
                                 "SVG::SVGTextElement": {}

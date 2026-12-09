@@ -52,7 +52,6 @@ static SVGLengthValue from_rust(RustSVGLengthValue const& value)
 extern "C" {
 // Called by Bindings/Rust/src/svg/svg_length.rs.
 u8 web_svg_length_parse(size_t text, RustSVGLengthValue* out_value, size_t* out_serialization);
-void web_svg_length_list_parse(size_t text, void* context, void (*callback)(void*, RustSVGLengthValue const*));
 bool web_svg_length_value(SVGElement* element, SVGLength::Directionality directionality, RustSVGLengthValue const* scalar_value, size_t text, float* out_value);
 bool web_svg_length_convert_px_to_specified_units(SVGElement* element, SVGLength::Directionality directionality, float value, RustSVGLengthValue const* target, RustSVGLengthValue* out_value);
 size_t web_svg_length_serialize_non_scalar_value(size_t text);
@@ -143,52 +142,6 @@ static RefPtr<CSS::StyleValue const> parse_css_length_value(Utf16View const& val
     return nullptr;
 }
 
-Optional<SVGLengthValue> SVGLength::parse_scalar_value(Utf16View value)
-{
-    auto parsed_value = parse_css_length_value(value);
-    if (!parsed_value)
-        return {};
-    return SVGLengthValue::from_style_value(*parsed_value);
-}
-
-// Parses a list of lengths, percentages and numbers that are separated by commas and/or whitespace.
-Vector<SVGLengthValue> SVGLength::parse_list(Utf16View input)
-{
-    Vector<SVGLengthValue> values;
-    auto is_separator = [](char16_t code_unit) { return code_unit == ',' || code_unit == ' ' || code_unit == '\t' || code_unit == '\n' || code_unit == '\r' || code_unit == '\f'; };
-
-    size_t position = 0;
-    auto length = input.length_in_code_units();
-    while (true) {
-        // Skip whitespace, and at most one comma.
-        bool seen_comma = false;
-        while (position < length && is_separator(input.code_unit_at(position))) {
-            if (input.code_unit_at(position) == ',') {
-                // A comma must separate two values.
-                if (seen_comma || values.is_empty())
-                    return {};
-                seen_comma = true;
-            }
-            ++position;
-        }
-        if (position >= length) {
-            // A trailing comma is invalid.
-            if (seen_comma)
-                return {};
-            break;
-        }
-
-        auto start = position;
-        while (position < length && !is_separator(input.code_unit_at(position)))
-            ++position;
-        auto value = parse_scalar_value(input.substring_view(start, position - start));
-        if (!value.has_value())
-            return {};
-        values.append(*value);
-    }
-    return values;
-}
-
 // The value of an SVGLength, which is a scalar value or the text of a non-scalar value.
 // NB: The text of a non-scalar value always parses.
 using InternalValue = Variant<SVGLengthValue, NonnullRefPtr<CSS::StyleValue const>>;
@@ -270,16 +223,6 @@ u8 web_svg_length_parse(size_t text, RustSVGLengthValue* out_value, size_t* out_
     if (out_serialization)
         *out_serialization = parsed_value->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
     return 2;
-}
-
-// Stores the values of the list that the text, which is lent for the call, holds, as SVGLength::parse_list() parses
-// it.
-void web_svg_length_list_parse(size_t text, void* context, void (*callback)(void*, RustSVGLengthValue const*))
-{
-    for (auto const& value : SVGLength::parse_list(Utf16String::from_raw(text))) {
-        auto rust_value = to_rust(value);
-        callback(context, &rust_value);
-    }
 }
 
 // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value, from step 3 on, given the scalar value of
