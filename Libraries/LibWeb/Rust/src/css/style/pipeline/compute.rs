@@ -1011,7 +1011,17 @@ impl RetainedState {
                 });
             (length, font, author_disables_native_appearance)
         };
-        writer.set_native_appearance_disabled(author_disables_native_appearance);
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
+        // A select's appearance in the devolved state, as well as its appearance when the computed value of its
+        // 'appearance' property is 'menulist-button', is that of a drop-down box.
+        let is_menulist_button_select = !is_pseudo_element
+            && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0
+            && matches!(
+                writer.get(prop::APPEARANCE).map(RetainedStyleValueData::data),
+                Some(StyleValueData::Keyword { keyword })
+                    if *keyword == crate::css::style_compute::keyword::MENULIST_BUTTON
+            );
+        writer.set_native_appearance_disabled(author_disables_native_appearance || is_menulist_button_select);
         // https://html.spec.whatwg.org/multipage/rendering.html#margin-collapsing-quirks
         // Layout ignores some margins the user agent's style sheet sets where they collapse into the start or end of
         // a quirks-mode body or table cell, so it reads which margins those are. Only a quirks-mode document
