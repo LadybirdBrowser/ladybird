@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="local" name="localChild"></iframe>
+<script>
+    // Script of a world other than the main one sees WindowProxies of its own for child navigables, whether this
+    // process or another hosts their documents, and gets the cross-origin functions of a WindowProxy in its own realm.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const remoteUrl = new URL(
+            await httpServer.createEcho("GET", "/wrapper-world-child-window-proxies", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>parent.postMessage("from the remote frame", "*");<\/script>`,
+            })
+        );
+        remoteUrl.hostname = uniqueLocalhostHostname("wrapper-world-child-window-proxies");
+
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        inWorld(`
+            var lines = [];
+            window.addEventListener("message", event => lines.push("MessageEvent.source: " + (event.source === document.getElementById("remote").contentWindow)));
+        `);
+        const message = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        const remote = document.createElement("iframe");
+        remote.id = "remote";
+        remote.name = "remoteChild";
+        remote.src = remoteUrl;
+        document.body.appendChild(remote);
+        await message;
+        if (!(await waitForCondition(() => remoteFrameCount() === 1))) {
+            println("iframe did not become remote");
+            return;
+        }
+
+        println(`main reads the close() of the remote frame: ${remote.contentWindow.close instanceof Function}`);
+        println(inWorld(`
+            const local = document.getElementById("local").contentWindow;
+            const remote = document.getElementById("remote").contentWindow;
+            lines.push(
+                "frames[0]: " + (frames[0] === local),
+                "window[0]: " + (window[0] === local),
+                "window.localChild: " + (window.localChild === local),
+                "local frame is a Window of this world: " + (local instanceof Window),
+                "frames[1]: " + (frames[1] === remote),
+                "window.remoteChild: " + (window.remoteChild === remote),
+                "remote frame is stable: " + (document.getElementById("remote").contentWindow === remote),
+                "remote frame's parent and top: " + (remote.parent === globalThis && remote.top === globalThis),
+                "remote frame's self and frames: " + (remote.self === remote && remote.frames === remote),
+                "remote frame's close() and postMessage() are of this realm: " + (remote.close instanceof Function && remote.postMessage instanceof Function),
+                "remote frame's location setter is of this realm: " + (Object.getOwnPropertyDescriptor(remote, "location").set instanceof Function),
+            );
+            lines.join("\\n");
+        `));
+        println(`the remote frame of the extension is not that of the main world: ${inWorld(`document.getElementById("remote").contentWindow`) !== remote.contentWindow}`);
+    });
+</script>
