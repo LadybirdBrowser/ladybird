@@ -5,12 +5,11 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/VisiblePosition.h>
-#include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Layout/TextNode.h>
+#include <LibWeb/Layout/NodeArena.h>
+#include <LibWeb/Layout/RenderDocument.h>
 
 namespace Web::Editing {
 
@@ -118,166 +117,46 @@ Optional<DOM::BoundaryPoint> VisiblePosition::canonical_boundary_for_extension(D
     return boundary_point(location);
 }
 
-static bool has_rendered_text_before(Layout::BegunRead const& read, DOM::Text const& text, size_t offset)
+// What comes first next to the location within the block that holds it, if a block holds it.
+static Optional<DOM::RustFFI::AdjacentContent> adjacent_content(DOM::Document& document, DOM::RustFFI::CaretLocation const& location, bool forward)
 {
-    auto const* layout_node = text.layout_node(read);
-    if (!layout_node)
-        return false;
-    return Layout::RustFFI::render_state_text_has_rendered_text_before(layout_node->document_host(), Layout::Node::slot_id(layout_node), offset);
-}
-
-static bool has_rendered_text_after(Layout::BegunRead const& read, DOM::Text const& text, size_t offset)
-{
-    auto const* layout_node = text.layout_node(read);
-    if (!layout_node)
-        return false;
-    return Layout::RustFFI::render_state_text_has_rendered_text_after(layout_node->document_host(), Layout::Node::slot_id(layout_node), offset);
-}
-
-static bool is_rendered_atomic_inline(Layout::BegunRead const& read, DOM::Node const& node)
-{
-    // NB: is_before_or_after_containing_block() reaches this without updating layout first, so it
-    //     has to read whatever layout it finds.
-    auto const* layout_node = node.unsafe_layout_node(read);
-    return layout_node && layout_node->is_atomic_inline();
-}
-
-enum class AdjacentContent : u8 {
-    BlockBoundary,
-    ParagraphBoundary,
-    RenderedContent,
-};
-
-enum class ScanDirection : u8 {
-    Backward,
-    Forward,
-};
-
-static bool has_sibling_toward(DOM::Node const& node, DOM::Node const& block, ScanDirection direction)
-{
-    for (auto const* ancestor = &node; ancestor != &block; ancestor = ancestor->parent()) {
-        if (!ancestor)
-            return false;
-        if (direction == ScanDirection::Forward ? ancestor->next_sibling() : ancestor->previous_sibling())
-            return true;
-    }
-    return false;
-}
-
-static AdjacentContent scan_adjacent_content(Layout::BegunRead const& read, DOM::RustFFI::CaretLocation const& position, DOM::Node& block, ScanDirection direction)
-{
-    auto scan_backward = direction == ScanDirection::Backward;
-    if (auto const* text = as_if<DOM::Text>(*position.node)) {
-        if ((scan_backward && has_rendered_text_before(read, *text, position.offset))
-            || (!scan_backward && has_rendered_text_after(read, *text, position.offset)))
-            return AdjacentContent::RenderedContent;
-    }
-
-    GC::Ptr<DOM::Node> node;
-    if (!is<DOM::Text>(*position.node)) {
-        if (scan_backward && position.offset > 0) {
-            node = position.node->child_at_index(position.offset - 1);
-            while (node && node->last_child())
-                node = node->last_child();
-        } else if (!scan_backward && position.offset < position.node->child_count()) {
-            node = position.node->child_at_index(position.offset);
-        }
-    }
-    if (!node && scan_backward) {
-        node = position.node->previous_in_pre_order();
-    } else if (!node) {
-        // A boundary at the end of an element is after that element's subtree. next_in_pre_order() would enter its
-        // first child and rescan content which is before the boundary, so climb until a following sibling is found.
-        for (auto* ancestor = position.node.ptr(); ancestor && ancestor != &block; ancestor = ancestor->parent()) {
-            if (ancestor->next_sibling()) {
-                node = ancestor->next_sibling();
-                break;
-            }
-        }
-    }
-
-    while (node && node.ptr() != &block && block.is_inclusive_ancestor_of(*node)) {
-        if (is<HTML::HTMLBRElement>(*node)) {
-            // INTEROP: A br at the outer edge of its containing block is a caret placeholder, not an internal
-            //          paragraph boundary. Blink and WebKit therefore treat the position before a trailing br as the
-            //          end of both the paragraph and its block when planning a rich selection replacement.
-            if (!has_sibling_toward(*node, block, direction))
-                return AdjacentContent::BlockBoundary;
-            return AdjacentContent::ParagraphBoundary;
-        }
-        if (is_block_node(*node))
-            return AdjacentContent::ParagraphBoundary;
-        if (auto const* text = as_if<DOM::Text>(*node); text
-            && (scan_backward ? has_rendered_text_before(read, *text, text->length()) : has_rendered_text_after(read, *text, 0)))
-            return AdjacentContent::RenderedContent;
-        if (is_rendered_atomic_inline(read, *node))
-            return AdjacentContent::RenderedContent;
-        node = scan_backward ? node->previous_in_pre_order() : node->next_in_pre_order(&block);
-    }
-    return AdjacentContent::BlockBoundary;
+    Layout::ForcedReadScope read { document };
+    document.update_layout_if_needed_for_node(*location.node, DOM::UpdateLayoutReason::CursorLineNavigation);
+    DOM::RustFFI::AdjacentContent content {};
+    if (!DOM::RustFFI::rust_selection_adjacent_content(&document, document.layout_node_arena().host(), read, &location, forward, &content))
+        return {};
+    return content;
 }
 
 bool VisiblePosition::is_start_of_paragraph() const
 {
-    Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(*m_boundary.node);
-    if (!block)
-        return false;
-
-    return scan_adjacent_content(read, m_boundary, *block, ScanDirection::Backward) != AdjacentContent::RenderedContent;
+    auto content = adjacent_content(m_document, m_boundary, false);
+    return content.has_value() && *content != DOM::RustFFI::AdjacentContent::RenderedContent;
 }
 
 bool VisiblePosition::is_end_of_paragraph() const
 {
-    Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(*m_boundary.node);
-    if (!block)
-        return false;
-
-    return scan_adjacent_content(read, m_boundary, *block, ScanDirection::Forward) != AdjacentContent::RenderedContent;
+    auto content = adjacent_content(m_document, m_boundary, true);
+    return content.has_value() && *content != DOM::RustFFI::AdjacentContent::RenderedContent;
 }
 
 bool VisiblePosition::is_start_of_containing_block() const
 {
-    Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(*m_boundary.node);
-    if (!block)
-        return false;
-
-    return scan_adjacent_content(read, m_boundary, *block, ScanDirection::Backward) == AdjacentContent::BlockBoundary;
+    auto content = adjacent_content(m_document, m_boundary, false);
+    return content.has_value() && *content == DOM::RustFFI::AdjacentContent::BlockBoundary;
 }
 
 bool VisiblePosition::is_end_of_containing_block() const
 {
-    Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(*m_boundary.node);
-    if (!block)
-        return false;
-
-    return scan_adjacent_content(read, m_boundary, *block, ScanDirection::Forward) == AdjacentContent::BlockBoundary;
+    auto content = adjacent_content(m_document, m_boundary, true);
+    return content.has_value() && *content == DOM::RustFFI::AdjacentContent::BlockBoundary;
 }
 
 bool VisiblePosition::is_before_or_after_containing_block() const
 {
-    auto block = block_node_of_node(*m_deep_equivalent.node);
-    if (!block || m_deep_equivalent.node.ptr() != block.ptr())
-        return false;
-
-    Layout::ForcedReadScope read { block->document() };
-
-    // INTEROP: Blink and WebKit Positions retain whether a block-owned offset is anchored before or after an atomic
-    //          inline. DOM::BoundaryPoint has no anchor type, but an adjacent rendered atomic child proves that the
-    //          position is inside the paragraph rather than outside its containing block.
-    auto* child_after = block->child_at_index(m_deep_equivalent.offset);
-    auto* child_before = m_deep_equivalent.offset > 0 ? block->child_at_index(m_deep_equivalent.offset - 1) : nullptr;
-    auto is_adjacent_atomic = [&read](DOM::Node const* child) {
-        return child && is_rendered_atomic_inline(read, *child);
-    };
-    return !is_adjacent_atomic(child_before) && !is_adjacent_atomic(child_after);
+    // NB: This reads whatever layout it finds, without updating it first.
+    Layout::ForcedReadScope read { *m_document };
+    return DOM::RustFFI::rust_selection_is_before_or_after_containing_block(m_document.ptr(), m_document->layout_node_arena().host(), read, &m_deep_equivalent);
 }
 
 }

@@ -45,7 +45,8 @@ use crate::painting::ffi::{
     render_state_caret_line_block_coordinate, render_state_caret_line_outside_atomic_inlines,
     render_state_caret_position_at_inline_coordinate, render_state_caret_position_at_line_edge,
     render_state_has_paintable_row, render_state_text_character_step, render_state_text_edge,
-    render_state_text_has_rendered_text, render_state_text_rendered_edge_line,
+    render_state_text_has_rendered_text, render_state_text_has_rendered_text_after,
+    render_state_text_has_rendered_text_before, render_state_text_rendered_edge_line,
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -98,6 +99,15 @@ pub enum SelectionGranularity {
     PhysicalLineBoundary,
     /// The boundary of the active editing host, which is the effective document for contenteditable navigation.
     DocumentBoundary,
+}
+
+/// What comes first next to a visible position, within the block that holds it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdjacentContent {
+    BlockBoundary,
+    ParagraphBoundary,
+    RenderedContent,
 }
 
 /// A caret location as C++ passes one, or as caret navigation answers one.
@@ -1485,23 +1495,26 @@ impl<'m> Navigator<'_, 'm> {
 
     /// Whether the nearest inclusive ancestor of `node` that is an element preserves newlines, as its resolved
     /// 'white-space-collapse' says.
-    fn preserves_newlines(&self, node: NodeRef) -> bool {
-        let main_thread = self.main_thread();
-        let Some(element) = node
-            .read(main_thread)
-            .inclusive_ancestors()
-            .find_map(|ancestor| ancestor.as_element())
+    fn preserves_newlines(&mut self, node: NodeRef) -> bool {
+        let Some(element) =
+            core::iter::successors(Some(node), |ancestor| ancestor.parent()).find(|ancestor| ancestor.is_element())
         else {
             return false;
         };
-        element.installed_style().is_some_and(|style| {
-            matches!(
-                style.computed_values().white_space_collapse(),
+        // NB: Only an element with a box is known to hold a current computed style, see is_block_node().
+        let white_space_collapse = self
+            .layout_row(element)
+            .and_then(|_| element.read(self.main_thread()).as_element()?.installed_style())
+            .map(|style| style.computed_values().white_space_collapse());
+        match white_space_collapse {
+            Some(white_space_collapse) => matches!(
+                white_space_collapse,
                 white_space_collapse::PRESERVE
                     | white_space_collapse::PRESERVE_BREAKS
                     | white_space_collapse::BREAK_SPACES
-            )
-        })
+            ),
+            None => hooks::unstyled_element_preserves_newlines(self.main_thread, element),
+        }
     }
 
     fn move_to_paragraph_boundary(&mut self, location: Location, direction: SelectionDirection) -> Option<Location> {
@@ -1575,7 +1588,7 @@ impl<'m> Navigator<'_, 'm> {
     }
 
     /// https://w3c.github.io/editing/docs/execCommand/#block-node
-    fn is_block_node(&self, node: NodeRef) -> bool {
+    fn is_block_node(&mut self, node: NodeRef) -> bool {
         // A block node is either an Element whose "display" property does not have resolved value "inline" or
         // "inline-block" or "inline-table" or "none", or a document, or a DocumentFragment.
         if matches!(
@@ -1584,20 +1597,141 @@ impl<'m> Navigator<'_, 'm> {
         ) {
             return true;
         }
-        let Some(element) = node.read(self.main_thread()).as_element() else {
+        if !node.is_element() {
+            return false;
+        }
+        // NB: The resolved value of 'display' is its computed value. Only an element with a box is known to hold a
+        //     current computed style, as the layout is up to date. Any other element, such as one below an element
+        //     that is not displayed, which keeps the style it had before, has its style resolved on demand.
+        let display = self
+            .layout_row(node)
+            .and_then(|_| node.read(self.main_thread()).as_element()?.installed_style())
+            .map(|style| style.computed_values().display());
+        let Some(display) = display else {
+            return hooks::unstyled_element_is_block_node(self.main_thread, node);
+        };
+        !(display.is_inline_outside()
+            && (display.is_flow_inside() || display.is_flow_root_inside() || display.is_table_inside()))
+            && !display.is_none()
+    }
+
+    fn has_rendered_text_before(&self, text: NodeRef, offset: usize) -> bool {
+        self.layout_row(text)
+            .is_some_and(|row| render_state_text_has_rendered_text_before(self.host, row, offset))
+    }
+
+    fn has_rendered_text_after(&self, text: NodeRef, offset: usize) -> bool {
+        self.layout_row(text)
+            .is_some_and(|row| render_state_text_has_rendered_text_after(self.host, row, offset))
+    }
+
+    fn is_rendered_atomic_inline(&self, node: NodeRef) -> bool {
+        self.layout_row(node).is_some_and(|row| self.row_is_atomic_inline(row))
+    }
+
+    /// What comes first next to `location` in `block`, in the direction `forward` says.
+    fn adjacent_content(&mut self, location: Location, block: NodeRef, forward: bool) -> AdjacentContent {
+        let position = location.node;
+        if is_text(position)
+            && (if forward {
+                self.has_rendered_text_after(position, location.offset)
+            } else {
+                self.has_rendered_text_before(position, location.offset)
+            })
+        {
+            return AdjacentContent::RenderedContent;
+        }
+
+        let mut node = None;
+        if !is_text(position) {
+            if !forward && location.offset > 0 {
+                node = child_at_index(position, location.offset - 1);
+                while let Some(last_child) = node.and_then(NodeRef::last_child) {
+                    node = Some(last_child);
+                }
+            } else if forward {
+                node = child_at_index(position, location.offset);
+            }
+        }
+        if node.is_none() && !forward {
+            node = previous_in_pre_order(position);
+        } else if node.is_none() {
+            // A boundary at the end of an element is after that element's subtree. next_in_pre_order() would enter its
+            // first child and rescan content which is before the boundary, so climb until a following sibling is found.
+            node = core::iter::successors(Some(position), |ancestor| ancestor.parent())
+                .take_while(|&ancestor| ancestor != block)
+                .find_map(NodeRef::next_sibling);
+        }
+
+        while let Some(current) = node
+            && current != block
+            && self.is_inclusive_ancestor_of(block, current)
+        {
+            if is_br(current) {
+                // INTEROP: A br at the outer edge of its containing block is a caret placeholder, not an internal
+                //          paragraph boundary. Other browsers therefore treat the position before a trailing br as the
+                //          end of both the paragraph and its block when planning a rich selection replacement.
+                let has_sibling_toward = core::iter::successors(Some(current), |ancestor| ancestor.parent())
+                    .take_while(|&ancestor| ancestor != block)
+                    .any(|ancestor| {
+                        if forward {
+                            ancestor.next_sibling().is_some()
+                        } else {
+                            ancestor.previous_sibling().is_some()
+                        }
+                    });
+                if !has_sibling_toward {
+                    return AdjacentContent::BlockBoundary;
+                }
+                return AdjacentContent::ParagraphBoundary;
+            }
+            if self.is_block_node(current) {
+                return AdjacentContent::ParagraphBoundary;
+            }
+            if is_text(current)
+                && (if forward {
+                    self.has_rendered_text_after(current, 0)
+                } else {
+                    self.has_rendered_text_before(current, self.length(current))
+                })
+            {
+                return AdjacentContent::RenderedContent;
+            }
+            if self.is_rendered_atomic_inline(current) {
+                return AdjacentContent::RenderedContent;
+            }
+            node = if forward {
+                next_in_pre_order(current, Some(block))
+            } else {
+                previous_in_pre_order(current)
+            };
+        }
+        AdjacentContent::BlockBoundary
+    }
+
+    /// Whether `location`, a deep equivalent, is before or after the block that holds it rather than inside it.
+    fn is_before_or_after_containing_block(&mut self, location: Location) -> bool {
+        let Some(block) = self.block_node_of_node(location.node) else {
             return false;
         };
-        // NB: The resolved value of 'display' is its computed value.
-        element.installed_style().is_none_or(|style| {
-            let display = style.computed_values().display();
-            !(display.is_inline_outside()
-                && (display.is_flow_inside() || display.is_flow_root_inside() || display.is_table_inside()))
-                && !display.is_none()
-        })
+        if location.node != block {
+            return false;
+        }
+        // INTEROP: Other browsers' positions retain whether a block-owned offset is anchored before or after an atomic
+        //          inline. DOM::BoundaryPoint has no anchor type, but an adjacent rendered atomic child proves that the
+        //          position is inside the paragraph rather than outside its containing block.
+        let is_adjacent_atomic =
+            |child: Option<NodeRef>| child.is_some_and(|child| self.is_rendered_atomic_inline(child));
+        let child_after = child_at_index(block, location.offset);
+        let child_before = location
+            .offset
+            .checked_sub(1)
+            .and_then(|index| child_at_index(block, index));
+        !is_adjacent_atomic(child_before) && !is_adjacent_atomic(child_after)
     }
 
     /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
-    fn block_node_of_node(&self, input_node: NodeRef) -> Option<NodeRef> {
+    fn block_node_of_node(&mut self, input_node: NodeRef) -> Option<NodeRef> {
         // 1. While node is an inline node, set node to its parent.
         // https://w3c.github.io/editing/docs/execCommand/#inline-node
         // An inline node is a node that is not a block node.
@@ -1870,6 +2004,53 @@ pub unsafe extern "C" fn rust_selection_canonical_location_for_extension(
     // SAFETY: Guaranteed by the caller.
     let canonical = unsafe { navigate(document, host, read, steps) };
     CaretLocation::write(canonical, out)
+}
+
+/// Writes what comes first next to `location` in `document`, within the block that holds it, in the direction
+/// `forward` says, to `out`, and answers whether a block holds it. The layout must be up to date for the node of
+/// `location`. Runs no script.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_adjacent_content(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    forward: bool,
+    out: &mut AdjacentContent,
+) -> bool {
+    let steps = |navigator: &mut Navigator<'_, '_>| {
+        let location = location.location();
+        let block = navigator.block_node_of_node(location.node)?;
+        Some(navigator.adjacent_content(location, block, forward))
+    };
+    // SAFETY: Guaranteed by the caller.
+    let Some(content) = (unsafe { navigate(document, host, read, steps) }) else {
+        return false;
+    };
+    *out = content;
+    true
+}
+
+/// Whether `location` in `document`, the deep equivalent of a visible position, is before or after the block that
+/// holds it, rather than inside it. Reads whatever layout there is. Runs no script.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_is_before_or_after_containing_block(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+) -> bool {
+    let steps = |navigator: &mut Navigator<'_, '_>| navigator.is_before_or_after_containing_block(location.location());
+    // SAFETY: Guaranteed by the caller.
+    unsafe { navigate(document, host, read, steps) }
 }
 
 /// Writes the inline-axis coordinate of the caret at `location` in `document`, as a raw CSSPixels value, to `out`, and
