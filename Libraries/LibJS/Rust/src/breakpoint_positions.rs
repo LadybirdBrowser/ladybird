@@ -48,7 +48,7 @@ pub fn breakpoint_positions_for_source(
             let module = compiled.into_module();
             add_positions_of_executable(&module.executable, &mut positions);
             for function in &module.declarations.functions_to_initialize {
-                add_positions_of_payload(&function.description.payload, &mut positions);
+                add_positions_of_payload(&function.payload, &mut positions);
             }
         }
     }
