@@ -2259,6 +2259,74 @@ pub(crate) fn legacy_font_size(pixel_size: i32, medium_font_size: CssPixels) -> 
     7
 }
 
+/// Whether the white-space of `node` preserves line breaks.
+fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE).is_some_and(|white_space_collapse| {
+        matches!(
+            white_space_collapse,
+            keyword::PRESERVE | keyword::PRESERVE_BREAKS | keyword::BREAK_SPACES
+        )
+    })
+}
+
+/// Whether nothing visible precedes `point` on its line, i.e. whether `point` is at the start of a block, or follows a
+/// br or a preserved newline.
+fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: BoundaryPoint) -> bool {
+    let ends_with_preserved_newline = |main_thread: &mut MainThread<'_>, node: NodeRef| {
+        if !is_text(node) {
+            return false;
+        }
+        let length = length_of_usize(main_thread, node);
+        length > 0
+            && code_unit_of(main_thread, node, length - 1) == u16::from(b'\n')
+            && preserves_line_breaks(main_thread, node)
+    };
+
+    let (mut node, mut offset) = point;
+    if is_text(node) {
+        if offset > 0 {
+            return code_unit_of(main_thread, node, offset as usize - 1) == u16::from(b'\n')
+                && preserves_line_breaks(main_thread, node);
+        }
+        offset = index_of(main_thread, node);
+        let Some(parent) = node.parent() else {
+            return true;
+        };
+        node = parent;
+    }
+
+    while !is_block_start_point(main_thread, node, offset) {
+        let child = offset
+            .checked_sub(1)
+            .and_then(|index| child_at_index(node, index as usize));
+        // NB: A visible inline element such as a span can end with a br or a preserved newline, so look into it.
+        // OPTIMIZATION: Test for children first, which needs no style.
+        if let Some(child) = child
+            && child.first_child().is_none()
+            && is_visible_node(main_thread, child)
+        {
+            return ends_with_preserved_newline(main_thread, child);
+        }
+        match child {
+            Some(child) => {
+                offset = length_of(main_thread, child);
+                node = child;
+            }
+            None => {
+                if is_block_node(main_thread, node) || editability::is_editing_host(main_thread, node) {
+                    return true;
+                }
+                offset = index_of(main_thread, node);
+                let Some(parent) = node.parent() else {
+                    return true;
+                };
+                node = parent;
+            }
+        }
+    }
+    true
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -2468,34 +2536,6 @@ pub unsafe extern "C" fn rust_editing_is_in_same_editing_host(node_a: &NodeCell,
             // SAFETY: The node is live.
             let node_b = NodeRef::from_cell(node_b, main_thread);
             is_in_same_editing_host(main_thread, node_a, node_b)
-        })
-    }
-}
-
-/// Whether the boundary point (`node`, `offset`) is a block start point, a block end point or a block boundary point,
-/// as `which` says.
-/// https://w3c.github.io/editing/docs/execCommand/#block-boundary-point
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BlockPoint {
-    Start,
-    End,
-    Boundary,
-}
-
-/// Whether the boundary point (`node`, `offset`) is the kind of block point `which` names.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_block_point(node: &NodeCell, offset: u32, which: BlockPoint) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| match which {
-            BlockPoint::Start => is_block_start_point(main_thread, node, offset),
-            BlockPoint::End => is_block_end_point(main_thread, node, offset),
-            BlockPoint::Boundary => is_block_boundary_point(main_thread, node, offset),
         })
     }
 }
@@ -2896,4 +2936,20 @@ pub extern "C" fn rust_editing_justify_alignment_to_string(alignment: JustifyAli
         JustifyAlignment::Right => b"right",
     };
     ak::Utf16String::from_ascii(value).into_raw()
+}
+
+/// Whether nothing visible precedes the boundary point on its line, i.e. whether it is at the start of a block, or
+/// follows a br or a preserved newline.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_is_at_start_of_line(node: &NodeCell, offset: u32) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            is_at_start_of_line(main_thread, (node, offset))
+        })
+    }
 }
