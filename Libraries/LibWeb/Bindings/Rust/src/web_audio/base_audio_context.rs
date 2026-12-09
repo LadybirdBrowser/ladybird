@@ -839,7 +839,7 @@ impl BaseAudioContext {
                     error,
                 });
                 self.queue_a_media_element_task(vm, state, |vm, state| {
-                    if let Err(error) = state.callback.invoke(vm, None, &[state.error]) {
+                    if let Err(error) = state.callback.invoke_raw(vm, None, &[state.error]) {
                         report_the_exception(vm, error.value(), state.realm);
                     }
                 });
@@ -919,7 +919,7 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
                     }
                 }
                 if let Some(callback) = &operation.error_callback {
-                    if let Err(error) = callback.invoke(vm, None, &[error]) {
+                    if let Err(error) = callback.invoke_raw(vm, None, &[error]) {
                         report_the_exception(vm, error.value(), realm);
                     }
                 }
@@ -991,7 +991,7 @@ pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c
                     }
                 }
                 if let Some(callback) = &operation.success_callback {
-                    if let Err(error) = callback.invoke(vm, None, &[value]) {
+                    if let Err(error) = callback.invoke_raw(vm, None, &[value]) {
                         report_the_exception(vm, error.value(), realm);
                     }
                 }

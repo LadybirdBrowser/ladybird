@@ -509,7 +509,7 @@ pub unsafe extern "C" fn web_html_invoke_timer_handler(
         unsafe { Gc::<EmbedderCell<TimerArguments>>::from_non_null(arguments.cast()) }
     });
     let values = arguments.as_ref().map_or(&[][..], |arguments| &arguments.values[..]);
-    callback.invoke_with_this_and_report(vm, Value::from_object(this_value), values);
+    callback.invoke_with_this_and_report_raw(vm, Value::from_object(this_value), values);
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
@@ -654,7 +654,7 @@ pub(crate) fn cancel_animation_frame(this: &DomEventTarget, cx: &mut CallContext
 pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
     let vm = Vm::of_this_thread();
     let callback = CallbackFunction::from_lent(callback);
-    if let Err(error) = callback.invoke(vm, None, &[Value::from_f64(now)]) {
+    if let Err(error) = callback.invoke_raw(vm, None, &[Value::from_f64(now)]) {
         crate::bindings::interface::report_an_exception(callback.callback_realm(), error.value());
     }
 }

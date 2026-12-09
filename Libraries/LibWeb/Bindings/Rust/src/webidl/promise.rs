@@ -645,7 +645,7 @@ fn invoke_on_fulfilled_callback(
     callbacks: Gc<EmbedderCell<PromiseReactionCallbacks>>,
     value: Value,
 ) -> WebIdlResult<Value> {
-    callbacks.on_fulfilled.invoke_and_report(cx.vm(), &[value]);
+    callbacks.on_fulfilled.invoke_and_report_raw(cx.vm(), &[value]);
     Ok(Value::UNDEFINED)
 }
 
@@ -655,6 +655,6 @@ fn invoke_on_rejected_callback(
     callbacks: Gc<EmbedderCell<PromiseReactionCallbacks>>,
     reason: Value,
 ) -> WebIdlResult<Value> {
-    callbacks.on_rejected.invoke_and_report(cx.vm(), &[reason]);
+    callbacks.on_rejected.invoke_and_report_raw(cx.vm(), &[reason]);
     Ok(Value::UNDEFINED)
 }

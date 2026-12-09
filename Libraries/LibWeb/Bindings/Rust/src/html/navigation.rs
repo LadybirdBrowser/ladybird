@@ -1321,7 +1321,7 @@ impl Navigation {
         let promises_list = MarkedVec::new(vm);
         let mut index = 0;
         while let Some(handler) = event.navigation_handler(index) {
-            promises_list.push(handler.invoke(vm, None, &[]));
+            promises_list.push(handler.invoke_raw(vm, None, &[]));
             index += 1;
         }
 
@@ -1708,7 +1708,7 @@ impl Navigation {
                 let precommit_promises_list = MarkedVec::new(vm);
                 let mut index = 0;
                 while let Some(handler) = event.navigation_precommit_handler(index) {
-                    precommit_promises_list.push(handler.invoke(vm, None, &[precommit_controller_value]));
+                    precommit_promises_list.push(handler.invoke_raw(vm, None, &[precommit_controller_value]));
                     index += 1;
                 }
 

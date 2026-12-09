@@ -169,6 +169,21 @@ of the promise's realm with the value as that world sees it. Each method takes
 the `StoredPromise` by value: copy it out of a `GcRefCell` before the call, as
 settling a promise can run script.
 
+Callbacks take their arguments the same way. `CallbackFunction::invoke(cx,
+this, (a, b))` converts the this value and a tuple of `ToWorldValue` arguments
+for the world of the callback in its realm, and returns the result as a
+`Value<'w>` of the caller's world. `invoke_detached()` and
+`invoke_and_report()` are for steps that run outside of a call,
+`PromiseCallbackFunction::invoke()` returns a `StoredPromise`, and
+`CallbackInterface::call_user_object_operation()` converts as `invoke()` does.
+A callback whose return type holds no script value goes through
+`invoke_returning()` or `call_user_object_operation_returning()`, which convert
+the result to its IDL type in the realm of the callback. A value is converted
+to its IDL type in the realm it comes from, before it crosses into another
+world; a branded value is never coerced, and the lint rejects a `to_*` method
+on the branded types. The raw forms end in `_raw`, and the lint rejects them in
+files off its list.
+
 Two lists track the code that does not use the brand yet. Both only shrink:
 
 - `Meta/Generators/libweb_bindings/raw_script_value_definitions.txt` names the

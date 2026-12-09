@@ -106,7 +106,7 @@ pub extern "C" fn web_dom_invoke_event_listener(
 
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget
     //     attribute value.
-    let result = callback.call_handle_event(
+    let result = callback.call_handle_event_raw(
         vm,
         this_value.map(Value::from_object),
         &[Value::from_object(wrapped_event)],
@@ -136,13 +136,13 @@ pub(crate) fn invoke_event_handler(
     let this_value = current_target_wrapper(&CallContext::new(vm, callback_realm), event);
 
     if let Some(error_arguments) = error_arguments {
-        return callback.invoke(vm, this_value.map(Value::from_object), error_arguments);
+        return callback.invoke_raw(vm, this_value.map(Value::from_object), error_arguments);
     }
 
     let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
     // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
     let wrapped_event = unsafe { wrap_wrappable(&CallContext::new(vm, event_realm), event) };
-    callback.invoke(
+    callback.invoke_raw(
         vm,
         this_value.map(Value::from_object),
         &[Value::from_object(wrapped_event)],

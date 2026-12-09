@@ -19,7 +19,8 @@ The check reads the text of the files, without parsing them: it does not see a r
 through a type alias of a file on the list or a type of another file, nor one in a `static`. Of the borrows that a
 `let` binds, it sees only those whose initializer ends in the borrow call, not `Some(cell.borrow())`, and it does not
 see a borrow that the scrutinee of a `match` or an `if let` holds across a load in one of its arms. Each run checks
-the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS and SELF_TEST_CELLS first;
+the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS and
+SELF_TEST_COERCIONS first;
 --self-test runs only that.
 """
 
@@ -70,6 +71,12 @@ RAW_SCRIPT_VALUE_TYPE = re.compile(
 # What only the module of the brand may name: the conversions between worlds, and the brand of a raw value.
 BRAND_INTERNALS = re.compile(r"(?<!\bmod )\bworld_value\b|\bargument_unchecked\b")
 
+# The start of an inherent impl block of a branded type of the module of the brand. Such a block must define no
+# coercion (`fn to_*`): a value is converted to its IDL type in the realm that it comes from, before it crosses into
+# another world, so a branded value, which has crossed already, is never coerced.
+BRANDED_TYPE_IMPL = re.compile(r"\bimpl\s*(?:<[^{}]*?>)?\s*(?:Value|Object|Promise)\s*<[^{}]*?>\s*\{")
+COERCION = re.compile(r"\bfn\s+(to_\w+)")
+
 # A borrow of a cell, and a load of a stored value. The load may run script, which can borrow the cell mutably and
 # panic: a statement that borrows a cell must not load a stored value after the borrow, as the guard of the borrow
 # lives to the end of the statement, and a guard that a `let` binds must not be alive at a load.
@@ -90,6 +97,13 @@ STORED_VALUE_IN_GC_REF_CELL = re.compile(r"\bGcRefCell<\s*(?:Option<\s*)?Stored(
 RAW_SCRIPT_VALUE_DELIVERY = re.compile(
     r"(?<!\.)\b(?:resolve_promise|reject_promise|create_resolved_promise|create_rejected_promise|react_to_promise"
     r"|upon_fulfillment|upon_rejection)\b(?!\s*!)"
+)
+
+# The calls of callbacks that pass raw values to a callback without converting them for the world of the callback: a
+# file that is not on the list calls a callback through the methods that take ToWorldValue and CallbackArguments.
+RAW_CALLBACK_CALL = re.compile(
+    r"\.(?:invoke_raw|invoke_and_report_raw|invoke_with_this_and_report_raw|call_user_object_operation_raw"
+    r"|call_handle_event_raw|construct_raw)\s*\("
 )
 
 ITEM_START = re.compile(r"\b(struct|enum)\s+\w+")
@@ -275,6 +289,19 @@ def skip_balanced_angle_brackets(text, index):
     return index
 
 
+def coercions_of_branded_types(text):
+    """The coercion methods that the inherent impl blocks of branded types in the text define, with their lines."""
+    text = without_comments_and_strings(text)
+    for block in BRANDED_TYPE_IMPL.finditer(text):
+        depth = 1
+        end = block.end()
+        while end < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        for match in COERCION.finditer(text, block.end(), end):
+            yield text.count("\n", 0, match.start()) + 1, match.group(1)
+
+
 def statements(text):
     """The statements of the text, as the text between a `;`, a `{` or a `}` and the next one, with their offsets."""
     start = 0
@@ -416,6 +443,14 @@ SELF_TEST_LOADS = (
     ("let state = self.state.borrow();\nif done { drop(state); }\ndrop(state);\nOk(stored.load(cx))", 0),
 )
 
+# Sources with the coercion methods that the check finds on branded types.
+SELF_TEST_COERCIONS = (
+    ("impl Value<'_> { pub(crate) fn to_i32(self, vm: &Vm) -> i32 { self.value.to_i32(vm) } }", ["to_i32"]),
+    ("impl<T> Object<'_, T> { fn new(object: Gc<T>) -> Self { Self { object } } }", []),
+    ("impl<'w> Promise<'w> { fn raw(self) {} fn to_string(self) {} }", ["to_string"]),
+    ("impl ToWorldValue for Value<'_> { fn to_world_value(self) {} }", []),
+)
+
 # Sources with the number of stored values that the check finds a struct keeping on its own in a GcRefCell.
 SELF_TEST_CELLS = (
     ("struct Event { detail: GcRefCell<StoredValue> }", 1),
@@ -426,8 +461,8 @@ SELF_TEST_CELLS = (
 
 
 def self_test():
-    """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS and
-    SELF_TEST_CELLS."""
+    """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS,
+    SELF_TEST_CELLS and SELF_TEST_COERCIONS."""
     failures = []
     for source, expected in SELF_TEST_FIELDS:
         found = [field for _, field in raw_script_value_fields(source)]
@@ -445,6 +480,10 @@ def self_test():
         found = len(list(stored_values_in_gc_ref_cells(source)))
         if found != expected:
             failures.append(f"self-test: {source!r} keeps {found} stored values in a GcRefCell, not {expected}")
+    for source, expected in SELF_TEST_COERCIONS:
+        found = [method for _, method in coercions_of_branded_types(source)]
+        if found != expected:
+            failures.append(f"self-test: {source!r} coerces with {found}, not {expected}")
     return failures
 
 
@@ -474,6 +513,13 @@ def main():
     for path in sorted(set(listed) - set(paths)):
         failures.append(f"{path}: the file is on the list but does not exist; remove it from the list.")
 
+    for path in sorted(BRAND_FILES):
+        for line, method in coercions_of_branded_types((REPO_ROOT / path).read_text(encoding="utf-8")):
+            failures.append(
+                f"{path}:{line}: `{method}` coerces a branded value. Convert a value to its IDL type in the realm "
+                "that it comes from, before it crosses, as the typed forms of a callback do."
+            )
+
     for path in paths:
         if path in BRAND_FILES:
             continue
@@ -496,7 +542,10 @@ def main():
                 "copies it out, so that no borrow is held when it loads."
             )
         if path in listed:
-            if not RAW_SCRIPT_VALUE_TYPE.search(text) and not RAW_SCRIPT_VALUE_DELIVERY.search(text):
+            if not any(
+                pattern.search(text)
+                for pattern in (RAW_SCRIPT_VALUE_TYPE, RAW_SCRIPT_VALUE_DELIVERY, RAW_CALLBACK_CALL)
+            ):
                 failures.append(
                     f"{path}: the file names no raw script value type any more. Remove it from "
                     f"{LIST_PATH.relative_to(REPO_ROOT)}, so that the bindings of its interfaces brand their values."
@@ -507,6 +556,13 @@ def main():
             failures.append(
                 f"{path}:{line}: `{match.group(0)}` hands script a raw value without converting it for the world of "
                 "the script. Settle and react to the promise through StoredPromise, from crate::bindings::world."
+            )
+        for match in RAW_CALLBACK_CALL.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            failures.append(
+                f"{path}:{line}: `{match.group(0)}` passes raw values to a callback without converting them for the "
+                "world of the callback. Call it through invoke(), invoke_detached(), invoke_and_report() or "
+                "call_user_object_operation(), whose arguments convert for the world of the callback."
             )
         for line, field in raw_script_value_fields(source):
             failures.append(

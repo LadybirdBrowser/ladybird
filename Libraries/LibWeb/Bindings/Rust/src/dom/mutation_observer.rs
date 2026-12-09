@@ -317,7 +317,7 @@ impl MutationObserver {
         };
         let wrapped_observer = Value::from_object(wrap(cx, this));
         this.callback
-            .invoke_with_this_and_report(vm, wrapped_observer, &[wrapped_records, wrapped_observer]);
+            .invoke_with_this_and_report_raw(vm, wrapped_observer, &[wrapped_records, wrapped_observer]);
     }
 }
 

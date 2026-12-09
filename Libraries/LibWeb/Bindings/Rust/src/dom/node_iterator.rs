@@ -16,7 +16,7 @@ use core::cell::Cell;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Trace, Value};
+use libjs_rust::api::{Gc, Object, Trace};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::traversal::{
@@ -24,8 +24,8 @@ use libweb_rust::dom::traversal::{
 };
 
 use crate::bindings::callback::CallbackInterface;
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, wrap_node, wrap_node_in_realm};
+use crate::bindings::conversions::{CppInterface, to_unsigned_short};
+use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -70,10 +70,10 @@ pub(super) fn traverse_with_filter(
             // 6. Let result be the return value of call a user object’s operation with traverser’s filter,
             //    "acceptNode", and « node ».
             // NB: The node is wrapped in the associated realm of the filter.
-            let wrapped_node = wrap_node_in_realm(filter.associated_realm(), node);
-            let result = filter
-                .call_user_object_operation(vm, "acceptNode", &[Value::from_object(wrapped_node)])
-                .and_then(|result| result.to_i32(vm));
+            // SAFETY: The traverser passes a live node.
+            let node = unsafe { DomNode::from_cell(node) };
+            // NB: The result is converted to an unsigned short in the realm of the filter, before it leaves its world.
+            let result = filter.call_user_object_operation_returning(vm, "acceptNode", (node,), to_unsigned_short);
             match result {
                 // NB: The result is one of the NodeFilter constants, which C++ took as a u8.
                 Ok(result) => NodeFilterCall {
@@ -103,11 +103,9 @@ pub(super) fn traverse_with_filter(
             "InvalidStateError",
             Utf16String::from_utf8(active_error_message),
         )),
-        Err(TraversalError::CallbackException) => {
-            Err(Exception::Thrown(thrown.take().expect(
-                "a traversal stops for a callback exception only once the filter threw",
-            )))
-        }
+        Err(TraversalError::CallbackException) => Err(thrown
+            .take()
+            .expect("a traversal stops for a callback exception only once the filter threw")),
     }
 }
 

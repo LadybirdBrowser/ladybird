@@ -600,7 +600,7 @@ pub(crate) fn to_blob(
             };
 
             // 2. Invoke callback with « result » and "report".
-            serialization.callback.invoke_and_report(vm, &[result]);
+            serialization.callback.invoke_and_report_raw(vm, &[result]);
         });
         // SAFETY: The canvas element and the cell are live.
         unsafe { web_html_canvas_element_queue_blob_serialization_task(canvas, cell, run_pending_steps) };

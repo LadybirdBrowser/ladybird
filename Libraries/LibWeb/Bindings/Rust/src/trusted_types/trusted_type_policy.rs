@@ -353,7 +353,7 @@ impl TrustedTypePolicy {
         args.extend_from_slice(values);
 
         // 6. Let policyValue be the result of invoking function with args and "rethrow".
-        let policy_value = function.invoke(vm, None, &args.values())?;
+        let policy_value = function.invoke_raw(vm, None, &args.values())?;
 
         // 7. Return policyValue.
         Ok(policy_value)
@@ -472,7 +472,7 @@ fn get_parser_options_policy_value(
 
     // 7. Let policyValue be the result of invoking function with args and "rethrow".
     // 8. Return policyValue.
-    Ok(function.invoke(vm, None, &args.values())?)
+    Ok(function.invoke_raw(vm, None, &args.values())?)
 }
 
 // NB: A SetHTMLUnsafeOptions or ParseHTMLUnsafeOptions options needs vetting if options["runScripts"] exists and is
