@@ -12,7 +12,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGStringList.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -35,9 +34,6 @@ public:
     GC::Ptr<Geometry::DOMMatrix> get_screen_ctm();
 
     GC::Ptr<DOM::Element> resolve_url_to_element(CSS::URL const& url) const;
-
-    // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
-    bool conditional_processing_attributes_evaluate_to_true() const;
 
 protected:
     explicit SVGGraphicsElement(DOM::RustMadePrefix);

@@ -55,7 +55,6 @@
 #include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
@@ -1106,11 +1105,6 @@ void record_element_associated_with_animation(DOM::Element& element)
 // The box the element asks layout for.
 CSS::ElementBoxKind box_kind_for_layout(DOM::Element const& element)
 {
-    // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
-    // NB: An element whose conditional processing attributes evaluate to false, and its children, are skipped and thus
-    //     will not be rendered.
-    if (auto const* svg_graphics_element = as_if<SVG::SVGGraphicsElement>(element); svg_graphics_element && !svg_graphics_element->conditional_processing_attributes_evaluate_to_true())
-        return CSS::ElementBoxKind::NoBox;
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         return CSS::ElementBoxKind::NoBox;
     return static_cast<CSS::ElementBoxKind>(DOM::RustFFI::rust_dom_element_box_kind(&element));

@@ -80,6 +80,7 @@ use crate::html::text_area;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
+use crate::svg::conditional_processing::conditional_processing_attributes_evaluate_to_true;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -1234,6 +1235,19 @@ pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     let class = element.class_id();
+    // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
+    // NB: An element whose conditional processing attributes evaluate to false, and its children, are skipped and thus
+    //     will not be rendered.
+    if class.is_a(NodeClassId::SVGGraphicsElement)
+        && !conditional_processing_attributes_evaluate_to_true(
+            element
+                .read(&main_thread)
+                .as_element()
+                .expect("an SVG graphics element is an element"),
+        )
+    {
+        return ElementBoxKind::NoBox as u8;
+    }
     let box_kind = match element_steps(class).box_kind {
         Some(BoxKindStep::Is(box_kind)) => box_kind,
         Some(BoxKindStep::Of(box_kind)) => box_kind(
