@@ -7,7 +7,6 @@
 use core::cell::{Cell, OnceCell};
 use core::ops::{ControlFlow, Deref};
 use core::ptr::NonNull;
-use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
@@ -1189,10 +1188,6 @@ impl EcmascriptFunctionObject {
 
     pub fn formal_parameter_count(&self) -> u32 {
         self.shared_data().formal_parameter_count()
-    }
-
-    pub fn parameter_binding_names(&self) -> Rc<[Utf16FlyString]> {
-        self.shared_data().parameter_binding_names()
     }
 
     pub fn bytecode_executable(&self) -> Option<Gc<Executable>> {

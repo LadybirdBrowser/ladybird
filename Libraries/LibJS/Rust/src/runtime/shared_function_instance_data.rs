@@ -809,11 +809,11 @@ impl SharedFunctionInstanceData {
             .map_or(&[], |names| &names.mapped_argument_names)
     }
 
-    pub fn parameter_binding_names(&self) -> Rc<[Utf16FlyString]> {
-        self.storage.parameter_names.get().map_or_else(
-            || Vm::of_cell(self).no_parameter_names.clone(),
-            |names| names.parameter_binding_names.clone(),
-        )
+    pub fn parameter_binding_names(&self) -> &[Utf16FlyString] {
+        self.storage
+            .parameter_names
+            .get()
+            .map_or(&[], |names| &names.parameter_binding_names)
     }
 
     pub fn strict(&self) -> bool {
