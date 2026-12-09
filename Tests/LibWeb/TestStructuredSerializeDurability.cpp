@@ -18,7 +18,6 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/Geometry/DOMRectReadOnly.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/QuotaExceededError.h>
 
@@ -507,10 +506,8 @@ TEST_CASE(image_serializables_round_trip)
 {
     {
         Array<u8, 4> pixels { 1, 2, 3, 4 };
-        auto& image = unwrap_wrappable<Web::HTML::ImageData>(MUST(storage_deserialize(frozen_image_data_record({ pixels.data(), pixels.size() }, 1, 1, "srgb"sv))));
-        EXPECT_EQ(image.width(), 1u);
-        EXPECT_EQ(image.height(), 1u);
-        EXPECT(image.pixels() != nullptr);
+        auto image = MUST(principal_storage_deserialize(frozen_image_data_record({ pixels.data(), pixels.size() }, 1, 1, "srgb"sv)));
+        EXPECT(image.boolean("v => v instanceof ImageData && v.width === 1 && v.height === 1 && v.data.join() === '1,2,3,4'"sv));
     }
 
     {
@@ -543,19 +540,18 @@ TEST_CASE(image_data_over_a_shrunk_resizable_buffer_has_no_pixels)
     append_storage_signed_leb128(body, 2);
     append_storage_signed_leb128(body, 1);
     append_storage_string(body, "srgb"sv);
-    auto value = MUST(storage_deserialize(serializable_storage_record("ImageData"sv, 1, body)));
-    auto& image = unwrap_wrappable<Web::HTML::ImageData>(value);
-    EXPECT(image.pixels() != nullptr);
-    EXPECT(!image.bitmap().is_error());
+    auto value = MUST(principal_storage_deserialize(serializable_storage_record("ImageData"sv, 1, body)));
+    // NB: putImageData() throws an "InvalidStateError" DOMException for an ImageData whose pixels it cannot read.
+    constexpr auto pixels_cannot_be_read = "v => { try { new OffscreenCanvas(2, 1).getContext('2d').putImageData(v, 0, 0); return false; } catch (error) { return error.name === 'InvalidStateError'; } }"sv;
+    EXPECT(!value.boolean(pixels_cannot_be_read));
 
     EXPECT(value.boolean("v => v.data.buffer.resizable"sv));
     (void)value.apply("v => v.data.buffer.resize(4)"sv);
 
     // The data no longer has room for the pixels, so they are not read: putImageData() and createImageBitmap() see
     // no pixels, and WebGL uploads none.
-    EXPECT(!image.is_detached());
-    EXPECT_EQ(image.pixels(), nullptr);
-    EXPECT(image.bitmap().is_error());
+    EXPECT(!value.boolean("v => v.data.buffer.detached"sv));
+    EXPECT(value.boolean(pixels_cannot_be_read));
 }
 
 TEST_CASE(crypto_key_algorithm_variants_decode_from_frozen_bytes)

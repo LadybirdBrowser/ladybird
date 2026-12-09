@@ -19,7 +19,6 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/Geometry/DOMRectReadOnly.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/QuotaExceededError.h>
@@ -412,7 +411,6 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
     {
         // NB: The global object of a principal realm has the interface objects.
         auto image_wrapper = create_test_value(principal_test_settings(), "new ImageData(1, 1)"sv);
-        auto image = GC::Ref { unwrap_wrappable<Web::HTML::ImageData>(image_wrapper) };
         auto pixels = property_of(image_wrapper, "data"sv);
 
         // Build the data sub-value from the live typed array.
@@ -422,7 +420,7 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
         append_storage_signed_leb128(body, 1); // width
         append_storage_signed_leb128(body, 1); // height
         append_storage_string(body, "srgb"sv);
-        expect_storage_encoding(image, serializable_storage_record("ImageData"sv, 1, body));
+        expect_storage_encoding(image_wrapper, serializable_storage_record("ImageData"sv, 1, body));
     }
 
     {

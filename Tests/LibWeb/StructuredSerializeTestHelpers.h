@@ -42,7 +42,6 @@
 #include <LibWeb/Geometry/DOMPoint.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
@@ -853,5 +852,3 @@ template<>
 constexpr StringView interface_name_for_testing<Web::Geometry::DOMRectReadOnly>() { return "DOMRectReadOnly"sv; }
 template<>
 constexpr StringView interface_name_for_testing<Web::HTML::ImageBitmap>() { return "ImageBitmap"sv; }
-template<>
-constexpr StringView interface_name_for_testing<Web::HTML::ImageData>() { return "ImageData"sv; }
