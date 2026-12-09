@@ -12,12 +12,13 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, Realm, ThrowCompletionOr, Value, Vm, raw_native,
-    wrappable_of,
+    Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
+    Value, Vm, raw_native, wrappable_of,
 };
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::InterfaceCell;
+use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::dom::event_handlers::{UncompiledEventHandler, compile_event_handler};
 use crate::dom::event_listener_invocation::invoke_event_handler;
 use crate::html::before_unload_event::BeforeUnloadEvent;
@@ -32,6 +33,17 @@ unsafe extern "C" {
     fn web_dom_current_event_handler_for_event(
         event: *mut c_void,
         uncompiled_handler: *mut UncompiledEventHandler,
+        special_error_event: *mut *const InterfaceCell,
+        before_unload_event: *mut *const InterfaceCell,
+        is_beforeunload: *mut bool,
+    ) -> *mut c_void;
+
+    /// Steps 2 to 5 of the event handler processing algorithm, as web_dom_current_event_handler_for_event() runs them,
+    /// with the event handler of `world`, a Web::Bindings::WrapperWorld other than the main one, which is never
+    /// uncompiled.
+    fn web_dom_current_other_world_event_handler_for_event(
+        event: *mut c_void,
+        world: *mut c_void,
         special_error_event: *mut *const InterfaceCell,
         before_unload_event: *mut *const InterfaceCell,
         is_beforeunload: *mut bool,
@@ -54,20 +66,40 @@ unsafe extern "C" {
 /// algorithm, given the event that it is called with, whose currentTarget and type are the eventTarget and name of
 /// the event handler.
 fn event_handler_listener_steps(vm: &Vm) -> ThrowCompletionOr<Value> {
+    process_event_handler_for_event(vm, event_of_listener_call(vm), None)?;
+    Ok(Value::UNDEFINED)
+}
+
+/// The steps of the callback of the listener of an event handler of a wrapper world other than the main one, whose
+/// function is in a realm of that world: the event handler processing algorithm with the event handler of that world.
+fn other_world_event_handler_listener_steps(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let realm = vm
+        .current_realm()
+        .expect("the listener of an event handler runs in the realm of its function");
+    process_event_handler_for_event(vm, event_of_listener_call(vm), Some(wrapper_world_of(vm, realm)))?;
+    Ok(Value::UNDEFINED)
+}
+
+/// The Event that the listener of an event handler is called with.
+#[inline(always)]
+fn event_of_listener_call(vm: &Vm) -> NonNull<c_void> {
     // The event dispatcher should only call this with one argument.
     assert_eq!(vm.argument_count(), 1);
 
     // The argument must be an object and it must be an Event.
     let argument = vm.argument(0);
     assert!(argument.is_object());
-    let event = wrappable_of(&argument.as_object()).expect("the listener of an event handler is called with an Event");
-
-    process_event_handler_for_event(vm, event)?;
-    Ok(Value::UNDEFINED)
+    wrappable_of(&argument.as_object()).expect("the listener of an event handler is called with an Event")
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
-fn process_event_handler_for_event(vm: &Vm, event: NonNull<c_void>) -> ThrowCompletionOr<()> {
+// NB: With the event handler of `other_world`, a wrapper world other than the main one, if any.
+#[inline(always)]
+fn process_event_handler_for_event(
+    vm: &Vm,
+    event: NonNull<c_void>,
+    other_world: Option<WrapperWorld>,
+) -> ThrowCompletionOr<()> {
     // FIXME: 1. If the result of WebDriver BiDi scripting is enabled with eventTarget's relevant settings object is
     //           false, then return.
 
@@ -82,15 +114,24 @@ fn process_event_handler_for_event(vm: &Vm, event: NonNull<c_void>) -> ThrowComp
     let mut special_error_event: *const InterfaceCell = core::ptr::null();
     let mut before_unload_event: *const InterfaceCell = core::ptr::null();
     let mut is_beforeunload = false;
-    // SAFETY: The event is live, and the out parameters outlive the call.
+    // SAFETY: The event and the world are live, and the out parameters outlive the call.
     let mut callback = unsafe {
-        web_dom_current_event_handler_for_event(
-            event.as_ptr(),
-            &raw mut uncompiled_handler,
-            &raw mut special_error_event,
-            &raw mut before_unload_event,
-            &raw mut is_beforeunload,
-        )
+        match other_world {
+            None => web_dom_current_event_handler_for_event(
+                event.as_ptr(),
+                &raw mut uncompiled_handler,
+                &raw mut special_error_event,
+                &raw mut before_unload_event,
+                &raw mut is_beforeunload,
+            ),
+            Some(world) => web_dom_current_other_world_event_handler_for_event(
+                event.as_ptr(),
+                world.as_ptr(),
+                &raw mut special_error_event,
+                &raw mut before_unload_event,
+                &raw mut is_beforeunload,
+            ),
+        }
     };
     if callback.is_null() {
         if !uncompiled_handler.is_some() {
@@ -203,16 +244,18 @@ fn value_from_u32(value: u32) -> Value {
 /// The function of the callback that step 4 of activating an event handler creates, in the realm.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
 pub(crate) fn create_event_handler_listener_function(vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {
+    create_listener_function(vm, realm, raw_native!(event_handler_listener_steps))
+}
+
+/// The function of the callback that step 4 of activating an event handler of a wrapper world other than the main one
+/// creates, in the realm of that world.
+pub(crate) fn create_other_world_event_handler_listener_function(vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {
+    create_listener_function(vm, realm, raw_native!(other_world_event_handler_listener_steps))
+}
+
+fn create_listener_function(vm: &Vm, realm: Gc<Realm>, steps: RawNativeFunctionPointer) -> Gc<Object> {
     // NB: The listener is eventTarget's and has type name, so the event that it is called with gives both, and the
     //     function needs no captures.
-    let function = RawNativeFunction::create(
-        vm,
-        raw_native!(event_handler_listener_steps),
-        0,
-        &PropertyKey::from_utf8(""),
-        Some(realm),
-        None,
-        None,
-    );
+    let function = RawNativeFunction::create(vm, steps, 0, &PropertyKey::from_utf8(""), Some(realm), None, None);
     function.upcast::<Object>()
 }

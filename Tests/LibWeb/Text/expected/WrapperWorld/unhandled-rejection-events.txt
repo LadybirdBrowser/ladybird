@@ -1,12 +1,16 @@
 unhandled rejections:
+  main onunhandledrejection: rejected by the extension, reason: an object of this world, promise: an object of this world
   main unhandledrejection listener: rejected by the extension, reason: an object of this world
+  main onunhandledrejection: rejected by the main world, reason: an object of this world, promise: an object of this world
   main unhandledrejection listener: rejected by the main world, reason: an object of this world
   extension onunhandledrejection: rejected by the extension, reason: an object of this world, promise: an object of this world
   extension unhandledrejection listener: rejected by the extension, reason: an object of this world
   extension onunhandledrejection: rejected by the main world, reason: an object of this world, promise: an object of this world
   extension unhandledrejection listener: rejected by the main world, reason: an object of this world
 rejections handled later:
+  main onrejectionhandled: rejected by the extension, reason: an object of this world, promise: an object of this world
   main rejectionhandled listener: rejected by the extension, reason: an object of this world
+  main onrejectionhandled: rejected by the main world, reason: an object of this world, promise: an object of this world
   main rejectionhandled listener: rejected by the main world, reason: an object of this world
   extension onrejectionhandled: rejected by the extension, reason: an object of this world, promise: an object of this world
   extension rejectionhandled listener: rejected by the extension, reason: an object of this world

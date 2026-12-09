@@ -171,6 +171,8 @@ bool web_bindings_has_event_listener(DOM::EventTarget*, ReadonlyBytes type);
 bool web_bindings_has_event_listeners(DOM::EventTarget*);
 WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, DOM::UncompiledEventHandler*);
 void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, WebIDL::CallbackType* callback);
+WebIDL::CallbackType* web_bindings_other_world_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, WrapperWorld* world);
+void web_bindings_set_other_world_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, WrapperWorld* world, WebIDL::CallbackType* callback);
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
@@ -235,6 +237,20 @@ WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget* even
 void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, WebIDL::CallbackType* callback)
 {
     event_target->set_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), callback);
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+// NB: For script of a wrapper world other than the main one.
+WebIDL::CallbackType* web_bindings_other_world_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, WrapperWorld* world)
+{
+    return event_target->other_world_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), *world);
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+// NB: For script of a wrapper world other than the main one.
+void web_bindings_set_other_world_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, WrapperWorld* world, WebIDL::CallbackType* callback)
+{
+    event_target->set_other_world_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), *world, callback);
 }
 
 void web_bindings_add_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)

@@ -15,6 +15,7 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -67,10 +68,11 @@ namespace Web::DOM {
 
 extern "C" {
 // Defined in Bindings/Rust/src/dom/event_handlers.rs.
-WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(WebIDL::CallbackType* event_handler_value, HTML::EnvironmentSettingsObject*);
+WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(WebIDL::CallbackType* event_handler_value, HTML::EnvironmentSettingsObject*, Bindings::WrapperWorld* other_world);
 
 // Called by Bindings/Rust/src/dom/event_handler_processing.rs and Bindings/Rust/src/dom/event_handlers.rs.
 WebIDL::CallbackType* web_dom_current_event_handler_for_event(Event&, UncompiledEventHandler*, Bindings::RustInterfaceCell** special_error_event, Bindings::RustInterfaceCell** before_unload_event, bool* is_beforeunload);
+WebIDL::CallbackType* web_dom_current_other_world_event_handler_for_event(Event&, Bindings::WrapperWorld&, Bindings::RustInterfaceCell** special_error_event, Bindings::RustInterfaceCell** before_unload_event, bool* is_beforeunload);
 WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event&, WebIDL::CallbackType&, Bindings::RustInterfaceCell** special_error_event, Bindings::RustInterfaceCell** before_unload_event, bool* is_beforeunload);
 bool web_dom_uncompiled_event_handler(UncompiledEventHandler const&, EventTarget** element, EventTarget** document, EventTarget** form_owner, HTML::EnvironmentSettingsObject** settings_object, FlatPtr* body);
 void web_dom_set_event_handler_value(HTML::EventHandler&, WebIDL::CallbackType*);
@@ -138,8 +140,16 @@ void EventTarget::visit_edges(Cell::Visitor& visitor)
 
 void EventTarget::visit_data_edges(Cell::Visitor& visitor)
 {
-    if (auto const* data = m_data.ptr())
-        visitor.visit(data->event_handler_map);
+    auto const* data = m_data.ptr();
+    if (!data)
+        return;
+    visitor.visit(data->event_handler_map);
+    if (data->other_world_event_handler_maps) {
+        for (auto const& [world, handler_map] : *data->other_world_event_handler_maps) {
+            visitor.visit(world);
+            visitor.visit(handler_map);
+        }
+    }
 }
 
 size_t EventTarget::external_memory_size() const
@@ -150,6 +160,11 @@ size_t EventTarget::external_memory_size() const
 
     size = JS::saturating_add_external_memory_size(size, m_data->event_listener_list.capacity * sizeof(GC::Member<DOMEventListener>));
     size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(m_data->event_handler_map));
+    if (auto const* maps = m_data->other_world_event_handler_maps.ptr()) {
+        size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(*maps));
+        for (auto const& entry : *maps)
+            size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(entry.value));
+    }
     return size;
 }
 
@@ -624,8 +639,87 @@ void EventTarget::set_event_handler_attribute(Utf16FlyString const& name, GC::Pt
     event_target->activate_event_handler(name, *event_handler);
 }
 
+// The event handler IDL attribute getter for script of a wrapper world other than the main one, as
+// event_handler_attribute() is for the main world.
+WebIDL::CallbackType* EventTarget::other_world_event_handler_attribute(Utf16FlyString const& name, Bindings::WrapperWorld& world)
+{
+    // 1. Let eventTarget be the result of determining the target of an event handler given this object and name.
+    auto target = determine_target_of_event_handler(*this, name);
+
+    // 2. If eventTarget is null, then return null.
+    if (!target)
+        return nullptr;
+
+    // 3. Return the result of getting the current value of the event handler given eventTarget and name.
+    return target->other_world_event_handler_value(name, world);
+}
+
+// Getting the current value of the event handler of a wrapper world other than the main one. Only script of that world
+// sets its event handlers, and only to callbacks, so none is uncompiled.
+// https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler
+WebIDL::CallbackType* EventTarget::other_world_event_handler_value(Utf16FlyString const& name, Bindings::WrapperWorld& world) const
+{
+    if (!m_data || !m_data->other_world_event_handler_maps)
+        return nullptr;
+    auto handler_map = m_data->other_world_event_handler_maps->find(world);
+    if (handler_map == m_data->other_world_event_handler_maps->end())
+        return nullptr;
+    auto event_handler = handler_map->value.get(name);
+    if (!event_handler.has_value())
+        return nullptr;
+    return (*event_handler)->value.get<GC::Ptr<WebIDL::CallbackType>>().ptr();
+}
+
+// The event handler IDL attribute setter for script of a wrapper world other than the main one, as
+// set_event_handler_attribute() is for the main world.
+// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:event-handler-idl-attributes-3
+void EventTarget::set_other_world_event_handler_attribute(Utf16FlyString const& name, Bindings::WrapperWorld& world, GC::Ptr<WebIDL::CallbackType> value)
+{
+    // 1. Let eventTarget be the result of determining the target of an event handler given this object and name.
+    auto event_target = determine_target_of_event_handler(*this, name);
+
+    // 2. If eventTarget is null, then return.
+    if (!event_target)
+        return;
+
+    auto& data = event_target->ensure_data();
+
+    // 3. If the given value is null, then deactivate an event handler given eventTarget and name.
+    if (!value) {
+        if (!data.other_world_event_handler_maps)
+            return;
+        auto handler_map = data.other_world_event_handler_maps->find(world);
+        if (handler_map == data.other_world_event_handler_maps->end())
+            return;
+        auto event_handler = handler_map->value.take(name);
+        if (!event_handler.has_value())
+            return;
+        if (auto listener = (*event_handler)->listener)
+            event_target->remove_an_event_listener(*listener);
+        if (handler_map->value.is_empty())
+            data.other_world_event_handler_maps->remove(handler_map);
+        return;
+    }
+
+    // 4. Otherwise:
+    //  1. Let handlerMap be eventTarget's event handler map.
+    if (!data.other_world_event_handler_maps)
+        data.other_world_event_handler_maps = make<HashMap<GC::Ref<Bindings::WrapperWorld>, HashMap<Utf16FlyString, GC::Ref<HTML::EventHandler>>>>();
+    auto& handler_map = data.other_world_event_handler_maps->ensure(world);
+
+    //  2. Let eventHandler be handlerMap[name].
+    //  3. Set eventHandler's value to the given value.
+    auto& event_handler = handler_map.ensure(name, [&] { return GC::Heap::the().allocate<HTML::EventHandler>(*value); });
+    event_handler->value = GC::Ptr(value);
+
+    //  4. Activate an event handler given eventTarget and name.
+    event_target->activate_event_handler(name, *event_handler, &world);
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
-void EventTarget::activate_event_handler(Utf16FlyString const& name, HTML::EventHandler& event_handler)
+// NB: The listener of an event handler of other_world, a wrapper world other than the main one, runs the event handler
+//     processing algorithm with the event handler of that world.
+void EventTarget::activate_event_handler(Utf16FlyString const& name, HTML::EventHandler& event_handler, Bindings::WrapperWorld* other_world)
 {
     // 1. Let handlerMap be eventTarget's event handler map.
     // 2. Let eventHandler be handlerMap[name].
@@ -650,7 +744,7 @@ void EventTarget::activate_event_handler(Utf16FlyString const& name, HTML::Event
         else
             settings_object = &as<HTML::Window>(*this).associated_document().relevant_settings_object();
     }
-    auto& callback = *web_dom_create_event_handler_listener_callback(value, settings_object);
+    auto& callback = *web_dom_create_event_handler_listener_callback(value, settings_object, other_world);
 
     // 5. Let listener be a new event listener whose type is the event handler event type corresponding to eventHandler and callback is callback.
     auto listener = GC::Heap::the().allocate<DOMEventListener>();
@@ -712,6 +806,8 @@ void EventTarget::erase_all_event_listeners_and_handlers()
     // NB: Deactivating an event handler removes it from the map, so collect the names up front.
     for (auto const& name : m_data->event_handler_map.keys())
         deactivate_event_handler(name);
+    // NB: The event handlers of the other wrapper worlds go too, whose listeners the next step removes.
+    m_data->other_world_event_handler_maps = nullptr;
 
     // 2. Remove all event listeners given eventTarget.
     remove_all_event_listeners();
@@ -726,6 +822,20 @@ WebIDL::CallbackType* web_dom_current_event_handler_for_event(Event& event, Unco
 {
     // 2. Let callback be the result of getting the current value of the event handler given eventTarget and name.
     auto* callback = event.current_target()->event_handler_value(event.type(), *uncompiled_handler);
+
+    // 3. If callback is null, then return.
+    if (!callback)
+        return nullptr;
+
+    return web_dom_event_handler_callback_for_event(event, *callback, special_error_event, before_unload_event, is_beforeunload);
+}
+
+// Steps 2 to 5 of the event handler processing algorithm, as web_dom_current_event_handler_for_event() runs them, for
+// the listener of an event handler of a wrapper world other than the main one.
+WebIDL::CallbackType* web_dom_current_other_world_event_handler_for_event(Event& event, Bindings::WrapperWorld& world, Bindings::RustInterfaceCell** special_error_event, Bindings::RustInterfaceCell** before_unload_event, bool* is_beforeunload)
+{
+    // 2. Let callback be the result of getting the current value of the event handler given eventTarget and name.
+    auto* callback = event.current_target()->other_world_event_handler_value(event.type(), world);
 
     // 3. If callback is null, then return.
     if (!callback)
