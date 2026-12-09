@@ -701,10 +701,8 @@ public:
     bool is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowHidden) const;
     bool is_viewport_propagation_source() const;
 
-    void set_scroll_top(double y);
-    void set_scroll_left(double x);
-
     static void rust_prepare_geometry_read(Node*, RustFFI::GeometryRead, RustFFI::GeometryReadFacts*);
+    static bool rust_scroll_step(Node*, RustFFI::ScrollStep, RustFFI::ScrollStepArguments const*, void* promise);
 
     bool is_actually_disabled() const;
     bool is_disabled_form_control() const;
@@ -778,13 +776,6 @@ public:
     void set_custom_element_definition(GC::Ptr<HTML::CustomElementDefinition>);
     void clear_custom_element_reaction_queue();
     void setup_custom_element_from_constructor(HTML::CustomElementDefinition& custom_element_definition, Optional<Utf16FlyString> const& is_value);
-
-    using ScrollToOptions = HTML::ScrollToOptions;
-
-    void scroll(ScrollToOptions, GC::Ptr<WebIDL::Promise>, Optional<CSSPixelPoint> relative_displacement = {});
-    void scroll(double x, double y, GC::Ptr<WebIDL::Promise>);
-    void scroll_by(ScrollToOptions, GC::Ptr<WebIDL::Promise>);
-    void scroll_by(double x, double y, GC::Ptr<WebIDL::Promise>);
 
     // https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
     struct CheckVisibilityOptions {
