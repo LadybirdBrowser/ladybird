@@ -105,7 +105,7 @@ impl ResponseBodyForwarding {
             this.reader,
             ReadRequest::ForwardResponseBody {
                 forwarding: this,
-                promise,
+                promise: promise.into(),
             },
         );
         promise

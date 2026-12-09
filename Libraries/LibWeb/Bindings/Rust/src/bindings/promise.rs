@@ -24,8 +24,8 @@ use crate::bindings::environment_settings_object::{relevant_settings_object, set
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
+use crate::bindings::world::StoredValue;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
-use crate::bindings::world_value::{operation_promise_value_for_world_of_call, value_for_world_of_call};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
 
@@ -206,11 +206,12 @@ fn value_for_world_of_promise(vm: &Vm, promise: WebIdlPromise, value: Value) -> 
 fn value_of_another_world_for_promise(vm: &Vm, realm: Gc<Realm>, value: Value) -> Value {
     // NB: Cloning the value runs the getters of its objects, so it runs with an execution context of the realm.
     with_temporary_execution_context_and_callbacks(realm, || {
-        let cx = CallContext::new(vm, realm);
-        if value.as_object().downcast::<Promise>().is_some() {
-            return operation_promise_value_for_world_of_call(&cx, value);
-        }
-        value_for_world_of_call(&cx, value)
+        CallContext::new(vm, realm).with_brand(|cx| {
+            if let Some(promise) = value.as_object().downcast::<Promise>() {
+                return Value::from_object(cx.operation_promise(promise).raw());
+            }
+            StoredValue::from(value).load(cx).raw()
+        })
     })
 }
 

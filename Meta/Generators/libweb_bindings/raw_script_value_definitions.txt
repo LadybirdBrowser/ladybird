@@ -5,7 +5,6 @@
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 AbortController
 AbortSignal
-Animation
 AudioWorkletNodeOptions
 BaseAudioContext
 Blob
@@ -31,8 +30,6 @@ FileSystemDirectoryHandle
 FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
-FontFace
-FontFaceSet
 Global
 HTMLCanvasElement
 HTMLInputElement
@@ -58,9 +55,7 @@ NavigationOptions
 NavigationPreloadManager
 NavigationReloadOptions
 NavigationResult
-NavigationTransition
 NavigationUpdateCurrentEntryOptions
-Navigator
 Notification
 NotificationOptions
 OffscreenCanvas

@@ -170,7 +170,7 @@ impl ReadableStreamBYOBReader {
         //        1. Resolve promise with «[ "value" → chunk, "done" → true ]».
         //    error steps, given e
         //        1. Reject promise with e.
-        let read_into_request = ReadIntoRequest::BYOBReaderRead(promise);
+        let read_into_request = ReadIntoRequest::BYOBReaderRead(promise.into());
 
         // 10. Perform ! ReadableStreamBYOBReaderRead(this, view, options["min"], readIntoRequest).
         this.generic.run_read_steps_in_reader_realm(vm, || {

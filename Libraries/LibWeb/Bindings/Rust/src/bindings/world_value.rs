@@ -16,9 +16,7 @@
 //!
 //! Nothing of this is created for script of the world of the stored values, so the main world pays for none of it.
 
-use libjs_rust::api::{
-    Gc, NativeFunction, Object, Promise, PromiseCapability, PromiseState, PropertyKey, Value, Vm, wrappable_of,
-};
+use libjs_rust::api::{Gc, NativeFunction, Object, Promise, PromiseState, PropertyKey, Value, Vm, wrappable_of};
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
@@ -89,39 +87,16 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
 
 /// The promise that an object stored, as script of the realm of the call may see it: the promise itself if it is of a
 /// realm of the world of the call, and else the promise of the realm of the call that mirrors it.
-pub(crate) fn promise_for_world_of_call(cx: &CallContext, promise: WebIdlPromise) -> WebIdlPromise {
-    let stored = promise_object(promise);
-    let promise_for_world = promise_object_for_world_of_call(cx, stored);
-    if promise_for_world == stored {
-        return promise;
-    }
-    // NB: The bindings only take the promise of the capability that a getter returns.
-    PromiseCapability::create_for_promise_without_resolving_functions(cx.vm(), cx.realm(), promise_for_world)
-}
-
-/// The same for the Promise object that the C++ steps of an attribute return.
-pub(crate) fn promise_value_for_world_of_call(cx: &CallContext, promise: Value) -> Value {
-    let stored = promise
-        .as_object()
-        .downcast::<Promise>()
-        .expect("an attribute of a promise type returns a Promise");
-    Value::from_object(promise_object_for_world_of_call(cx, stored).upcast::<Object>())
+pub(crate) fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc<Promise> {
+    mirror_promise_for_world_of_call(cx, stored, Mirror::OfStoredPromise)
 }
 
 /// The Promise object that the C++ steps of an operation return, which is for the call alone, as script of the realm of
 /// the call may see it: the promise itself if it is of a realm of the world of the call, and else the promise of the
 /// realm of the call that mirrors it. No script of the world of the promise sees it then, so it is handled, and a
 /// rejection of the mirror that script of the world of the call does not handle is reported to that world instead.
-pub(crate) fn operation_promise_value_for_world_of_call(cx: &CallContext, promise: Value) -> Value {
-    let promise = promise
-        .as_object()
-        .downcast::<Promise>()
-        .expect("an operation of a promise type returns a Promise");
-    Value::from_object(mirror_promise_for_world_of_call(cx, promise, Mirror::OfOperationResult).upcast::<Object>())
-}
-
-pub(crate) fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc<Promise> {
-    mirror_promise_for_world_of_call(cx, stored, Mirror::OfStoredPromise)
+pub(crate) fn operation_promise_object_for_world_of_call(cx: &CallContext, promise: Gc<Promise>) -> Gc<Promise> {
+    mirror_promise_for_world_of_call(cx, promise, Mirror::OfOperationResult)
 }
 
 /// What a mirror stands in for.

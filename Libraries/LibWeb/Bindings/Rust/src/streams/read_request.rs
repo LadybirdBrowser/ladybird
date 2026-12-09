@@ -13,6 +13,7 @@ use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Value, Vm, create_iterator
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{WebIdlPromise, promise_realm, reject_promise, resolve_promise};
 use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::StoredPromise;
 use crate::fetch::fetching::ResponseBodyForwarding;
 use crate::streams::cpp::CppReadRequest;
 use crate::streams::readable_stream::async_iterator_read_request_steps;
@@ -24,14 +25,14 @@ use crate::streams::readable_stream_tee::{ByteTeeBYOBReadRequest, ByteTeeState, 
 #[derive(Clone, Trace)]
 pub(crate) enum ReadRequest {
     /// The read request of ReadableStreamDefaultReader's read(), https://streams.spec.whatwg.org/#default-reader-read
-    DefaultReaderRead(WebIdlPromise),
+    DefaultReaderRead(StoredPromise),
     /// The read request of a read-loop, https://streams.spec.whatwg.org/#read-loop
     ReadLoop(Gc<EmbedderCell<ReadLoop>>),
     /// The read request of getting the next iteration result of a ReadableStream's asynchronous iterator,
     /// https://streams.spec.whatwg.org/#ref-for-dfn-get-the-next-iteration-result
     AsyncIterator {
         reader: Ref<ReadableStreamDefaultReader>,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
     },
     /// The read request of ReadableStreamDefaultTee's pullAlgorithm.
     DefaultTee(Gc<EmbedderCell<DefaultTeeState>>),
@@ -45,7 +46,7 @@ pub(crate) enum ReadRequest {
     /// given the promise of its pull.
     ForwardResponseBody {
         forwarding: Gc<EmbedderCell<ResponseBodyForwarding>>,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
     },
 }
 
@@ -55,19 +56,19 @@ impl ReadRequest {
         match self {
             Self::DefaultReaderRead(promise) => {
                 // Resolve promise with «[ "value" → chunk, "done" → false ]».
-                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, false);
-                resolve_promise(vm, *promise, Value::from_object(result));
+                let result = create_iterator_result_object(vm, result_realm(vm, promise.raw()), chunk, false);
+                resolve_promise(vm, promise.raw(), Value::from_object(result));
             }
             Self::ReadLoop(read_loop) => ReadLoop::chunk_steps(*read_loop, vm, chunk),
             Self::AsyncIterator { reader, promise } => {
-                async_iterator_read_request_steps::chunk_steps(vm, *reader, *promise, chunk);
+                async_iterator_read_request_steps::chunk_steps(vm, *reader, promise.raw(), chunk);
             }
             Self::DefaultTee(state) => DefaultTeeState::read_request_chunk_steps(*state, vm, chunk),
             Self::ByteTee(state) => ByteTeeState::default_read_request_chunk_steps(*state, vm, chunk),
             Self::PipeTo(pipe_to) => PipeTo::read_request_chunk_steps(*pipe_to, vm, chunk),
             Self::Cpp(read_request) => read_request.chunk_steps(chunk),
             Self::ForwardResponseBody { forwarding, promise } => {
-                forwarding.read_request_chunk_steps(vm, *promise, chunk);
+                forwarding.read_request_chunk_steps(vm, promise.raw(), chunk);
             }
         }
     }
@@ -77,18 +78,18 @@ impl ReadRequest {
         match self {
             Self::DefaultReaderRead(promise) => {
                 // Resolve promise with «[ "value" → undefined, "done" → true ]».
-                let result = create_iterator_result_object(vm, result_realm(vm, *promise), Value::UNDEFINED, true);
-                resolve_promise(vm, *promise, Value::from_object(result));
+                let result = create_iterator_result_object(vm, result_realm(vm, promise.raw()), Value::UNDEFINED, true);
+                resolve_promise(vm, promise.raw(), Value::from_object(result));
             }
             Self::ReadLoop(read_loop) => read_loop.close_steps(vm),
             Self::AsyncIterator { reader, promise } => {
-                async_iterator_read_request_steps::close_steps(vm, *reader, *promise);
+                async_iterator_read_request_steps::close_steps(vm, *reader, promise.raw());
             }
             Self::DefaultTee(state) => DefaultTeeState::read_request_close_steps(*state, vm),
             Self::ByteTee(state) => ByteTeeState::default_read_request_close_steps(*state, vm),
             Self::PipeTo(pipe_to) => PipeTo::read_request_close_steps(*pipe_to, vm),
             Self::Cpp(read_request) => read_request.close_steps(),
-            Self::ForwardResponseBody { forwarding, promise } => forwarding.read_request_close_steps(vm, *promise),
+            Self::ForwardResponseBody { forwarding, promise } => forwarding.read_request_close_steps(vm, promise.raw()),
         }
     }
 
@@ -96,17 +97,17 @@ impl ReadRequest {
     pub(crate) fn error_steps(&self, vm: &Vm, error: Value) {
         match self {
             // Reject promise with e.
-            Self::DefaultReaderRead(promise) => reject_promise(vm, *promise, error),
+            Self::DefaultReaderRead(promise) => reject_promise(vm, promise.raw(), error),
             Self::ReadLoop(read_loop) => read_loop.error_steps(vm, error),
             Self::AsyncIterator { reader, promise } => {
-                async_iterator_read_request_steps::error_steps(vm, *reader, *promise, error);
+                async_iterator_read_request_steps::error_steps(vm, *reader, promise.raw(), error);
             }
             Self::DefaultTee(state) => DefaultTeeState::read_request_error_steps(*state, vm, error),
             Self::ByteTee(state) => ByteTeeState::default_read_request_error_steps(*state, vm, error),
             Self::PipeTo(pipe_to) => PipeTo::read_request_error_steps(*pipe_to, vm, error),
             Self::Cpp(read_request) => read_request.error_steps(error),
             Self::ForwardResponseBody { forwarding, promise } => {
-                forwarding.read_request_error_steps(vm, *promise, error);
+                forwarding.read_request_error_steps(vm, promise.raw(), error);
             }
         }
     }
@@ -116,7 +117,7 @@ impl ReadRequest {
 #[derive(Clone, Trace)]
 pub(crate) enum ReadIntoRequest {
     /// The read-into request of ReadableStreamBYOBReader's read(), https://streams.spec.whatwg.org/#byob-reader-read
-    BYOBReaderRead(WebIdlPromise),
+    BYOBReaderRead(StoredPromise),
     /// The read-into request of ReadableByteStreamTee's pullWithBYOBReader.
     ByteTee(Gc<EmbedderCell<ByteTeeBYOBReadRequest>>),
 }
@@ -127,8 +128,8 @@ impl ReadIntoRequest {
         match self {
             Self::BYOBReaderRead(promise) => {
                 // 1. Resolve promise with «[ "value" → chunk, "done" → false ]».
-                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, false);
-                resolve_promise(vm, *promise, Value::from_object(result));
+                let result = create_iterator_result_object(vm, result_realm(vm, promise.raw()), chunk, false);
+                resolve_promise(vm, promise.raw(), Value::from_object(result));
             }
             Self::ByteTee(read_into_request) => read_into_request.chunk_steps(vm, chunk),
         }
@@ -139,8 +140,8 @@ impl ReadIntoRequest {
         match self {
             Self::BYOBReaderRead(promise) => {
                 // 1. Resolve promise with «[ "value" → chunk, "done" → true ]».
-                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, true);
-                resolve_promise(vm, *promise, Value::from_object(result));
+                let result = create_iterator_result_object(vm, result_realm(vm, promise.raw()), chunk, true);
+                resolve_promise(vm, promise.raw(), Value::from_object(result));
             }
             Self::ByteTee(read_into_request) => read_into_request.close_steps(vm, chunk),
         }
@@ -150,7 +151,7 @@ impl ReadIntoRequest {
     pub(crate) fn error_steps(&self, vm: &Vm, error: Value) {
         match self {
             // 1. Reject promise with e.
-            Self::BYOBReaderRead(promise) => reject_promise(vm, *promise, error),
+            Self::BYOBReaderRead(promise) => reject_promise(vm, promise.raw(), error),
             Self::ByteTee(read_into_request) => read_into_request.error_steps(vm, error),
         }
     }
