@@ -5246,6 +5246,10 @@ impl<'a> GroupValuesWriter<'a> {
         self.effective_color_scheme = scheme;
     }
 
+    pub(crate) fn effective_zoom(&self) -> f32 {
+        self.effective_zoom
+    }
+
     pub(crate) fn set_effective_zoom(&mut self, zoom: f32) {
         self.effective_zoom = zoom;
     }

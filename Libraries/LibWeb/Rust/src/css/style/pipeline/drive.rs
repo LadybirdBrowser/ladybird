@@ -723,16 +723,32 @@ impl RetainedState {
             line_height,
         };
 
+        // https://drafts.csswg.org/css-viewport/#zoom-property
+        // NB: The line height an lh resolves against is the parent's, which the element's own zoom applies to, as it
+        //     does to the font metrics, which are zoomed already.
+        let parent_effective_zoom = parent_view
+            .as_ref()
+            .map_or(1.0, |parent_view| f64::from(parent_view.longhands().effective_zoom()));
+        // NB: Zoom does not apply to the lengths of SVG elements.
+        let applies_zoom =
+            self.projection.adjustment_facts(target.node()) & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0;
+        let own_zoom = if applies_zoom {
+            f64::from(writer.effective_zoom()) / parent_effective_zoom
+        } else {
+            1.0
+        };
+        let zoomed_parent_line_height_used = parent_line_height_used * own_zoom;
         let line_height_length = if is_document_element {
+            // NB: DriveZoom zooms the root font metrics itself, so the root's basis for rlh stays unzoomed here.
             length_context(
-                own_metrics(parent_line_height_used),
+                own_metrics(zoomed_parent_line_height_used),
                 results.font_metrics_depend_on_viewport_metrics,
                 own_metrics(parent_line_height_used),
                 results.font_metrics_depend_on_viewport_metrics,
             )
         } else {
             length_context(
-                own_metrics(parent_line_height_used),
+                own_metrics(zoomed_parent_line_height_used),
                 results.font_metrics_depend_on_viewport_metrics,
                 document_root_font_metrics,
                 inputs.root_font_metrics_depend_on_viewport_metrics,
