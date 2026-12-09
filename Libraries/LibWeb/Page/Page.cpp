@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -264,8 +263,10 @@ void Page::system_focus_changed()
     }
 
     if (auto focused_navigable = hosted_focused_navigable()) {
-        if (auto focused_document = focused_navigable->active_document())
-            HTML::dispatch_system_focus_events(*focused_document, client().has_focus());
+        if (auto focused_document = focused_navigable->active_document()) {
+            HTML::TemporaryExecutionContext execution_context { focused_document->relevant_settings_object() };
+            DOM::RustFFI::rust_html_dispatch_system_focus_events(focused_document.ptr(), client().has_focus());
+        }
     }
 }
 
@@ -291,7 +292,7 @@ void Page::focused_navigable_changed_in_another_page(HTML::CrossProcessId id)
     auto new_focused_area = root->currently_focused_area_shown_by_focused_navigable();
     if (old_focused_area == new_focused_area)
         return;
-    HTML::run_focus_update_steps(HTML::focus_chain(old_focused_area), HTML::focus_chain(new_focused_area), new_focused_area);
+    DOM::RustFFI::rust_html_run_focus_update_steps_between(old_focused_area.ptr(), new_focused_area.ptr());
 }
 
 void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)

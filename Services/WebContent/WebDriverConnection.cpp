@@ -47,7 +47,6 @@
 #include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
@@ -1622,7 +1621,8 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
         fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::mousedown, parent_node);
 
         // 5. Run the focusing steps on parent node.
-        Web::HTML::run_focusing_steps(parent_node.has_value() ? &*parent_node : nullptr);
+        if (parent_node.has_value())
+            parent_node->document().run_focusing_steps(*parent_node);
 
         // 6. If element is not disabled:
         if (!option_element.is_actually_disabled()) {
@@ -1749,13 +1749,13 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
             return;
 
         // 2. Run the focusing steps for element.
-        Web::HTML::run_focusing_steps(&element);
+        element.document().run_focusing_steps(element);
 
         // 3. Set element's innerHTML IDL attribute to an empty string.
         (void)element.set_inner_html(""_utf16);
 
         // 4. Run the unfocusing steps for the element.
-        Web::HTML::run_unfocusing_steps(&element);
+        element.document().run_unfocusing_steps(element);
     };
 
     // https://w3c.github.io/webdriver/#dfn-clear-a-resettable-element
@@ -1785,13 +1785,13 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
             return;
 
         // 3. Invoke the focusing steps for element.
-        Web::HTML::run_focusing_steps(&element);
+        element.document().run_focusing_steps(element);
 
         // 4. Invoke the clear algorithm for element.
         form_associated_element.clear_algorithm();
 
         // 5. Invoke the unfocusing steps for the element.
-        Web::HTML::run_unfocusing_steps(&element);
+        element.document().run_unfocusing_steps(element);
     };
 
     // 3. Let element be the result of trying to get a known element with session and element id.
@@ -1884,7 +1884,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
 
         // 7. If element is not the active element run the focusing steps for the element.
         if (!element->is_the_active_element())
-            Web::HTML::run_focusing_steps(element);
+            element->document().run_focusing_steps(*element);
     }
 
     // 8. Run the substeps of the first matching condition:

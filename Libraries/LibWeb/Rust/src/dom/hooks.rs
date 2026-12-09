@@ -475,8 +475,6 @@ pub struct ElementStepHooks {
     pub set_has_form_or_fieldset_element: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`click_labeled_control`].
     pub click_labeled_control: unsafe extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
-    /// See [`run_focusing_steps`].
-    pub run_focusing_steps: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_dom_token_list`].
     pub create_dom_token_list:
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
@@ -635,6 +633,10 @@ pub struct ElementStepHooks {
     pub fire_an_untrusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`focus_step`].
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
+    /// See [`focus_action`].
+    pub focus_action: unsafe extern "C" fn(node: RawNodeRef, action: FocusAction, other: RawNullableNodeRef, value: u8),
+    /// See [`record_focus_within_state`].
+    pub record_focus_within_state: unsafe extern "C" fn(elements: *const RawNodeRef, count: usize, matches: bool),
     /// See [`fullscreen_step`].
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
@@ -978,16 +980,6 @@ pub(crate) fn click_labeled_control(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live label, event and control.
     unsafe { (hooks(main_thread).element_steps.click_labeled_control)(label, event, control) }
-}
-
-/// Runs the focusing steps for `element`.
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn run_focusing_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.run_focusing_steps)(element) };
 }
 
 /// Has the style engine restyle `element`, whose validity may have changed, and the elements whose style depends on it.
@@ -1497,12 +1489,6 @@ pub(crate) fn fire_command_event(
 pub enum PopoverStep {
     /// Sets the implicit anchor element of the element to the node, or to null.
     SetImplicitAnchorElement,
-    /// Answers the focused area of the element, a document, or null.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
-    FocusedArea,
-    /// Runs the focusing steps for the element, without scrolling the viewport.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
-    RunFocusingStepsWithoutScrolling,
     /// Tells the style engine that the popover visibility state of the element is now showing.
     VisibilityStateChangedToShowing,
     /// Tells the style engine that the popover visibility state of the element is now hidden.
@@ -1642,6 +1628,88 @@ pub enum FocusStep {
     /// same origin, and sets its autofocus processed flag.
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
     ClearAutofocusCandidatesOfTopDocument,
+    /// Gives the focused area of the node, a document, or null where its viewport is focused.
+    FocusedArea,
+    /// Answers whether the node, a navigable container, has a content navigable, and gives that navigable's active
+    /// document, or null, where the navigable is in this process, and the container where another process hosts it.
+    ContentNavigableActiveDocument,
+    /// Answers whether the node, a document, has a browsing context and a node navigable, whose top-level traversable
+    /// the focus algorithms compare against, and gives the currently focused area of that top-level traversable.
+    CurrentlyFocusedAreaOfTopLevelTraversable,
+    /// Answers whether the node navigable of the node, a document, has a parent, and gives that navigable's container
+    /// where it is in this process.
+    ParentNavigableContainer,
+    /// Answers whether the node, a document, has a node navigable without a parent.
+    IsTopLevelDocument,
+    /// Answers whether the page of the node has system focus.
+    PageHasSystemFocus,
+    /// Answers whether the node navigable of the node, a document, has system focus.
+    NavigableHasSystemFocus,
+    /// Answers whether the node, a document, is the active document of the focused navigable of its page.
+    IsActiveDocumentOfFocusedNavigable,
+    /// Makes the navigable of the node, a focused area, the focused navigable of its page: the content navigable of a
+    /// navigable container another process hosts, and the node navigable of the node otherwise.
+    SetFocusedNavigable,
+    /// Answers whether the focused area of the node, a document, is a navigable container that was focused itself
+    /// rather than through focus in its contents.
+    FocusedContainerHasExplicitFocus,
+    /// Answers whether the node, an element, indicates focus.
+    ShouldIndicateFocus,
+    /// Answers whether a listener for blur or focusout events can run as they are dispatched at the node, an element:
+    /// whether there is one on its flat tree inclusive ancestors, its node document, or its relevant global object.
+    AHandlerMayReadStyleDuringBlur,
+    /// Answers whether the node navigable of the node, a document, has a local root other than its top-level
+    /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
+    /// local root.
+    FocusedAreaBelowLocalRoot,
+}
+
+/// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusAction {
+    /// For the node, an input element, runs step 2.1 of the focus update steps: where the change event applies, the
+    /// element has no input activation behavior, and the user changed its value without committing the change, sets
+    /// its user validity to true and fires an event named change at it, with the bubbles attribute initialized to
+    /// true.
+    CommitUncommittedChanges,
+    /// Fires a focus event named focus at the node, an element, or where the value is 1, at the relevant global object
+    /// of the node, a document, with the other node as the related target.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
+    FireFocusEvent,
+    /// Fires a focus event named blur, as FireFocusEvent fires one named focus.
+    FireBlurEvent,
+    /// AD-HOC: Fires a focus event named focusin that bubbles, as FireFocusEvent fires one named focus.
+    ///         See: https://github.com/whatwg/html/issues/3514
+    FireFocusinEvent,
+    /// AD-HOC: Fires a focus event named focusout that bubbles, as FireFocusEvent fires one named focus.
+    ///         See: https://github.com/whatwg/html/issues/3514
+    FireFocusoutEvent,
+    /// Designates the other node as the focused area of the node, a document, or its viewport where the other node is
+    /// null. The focus pseudo-classes are invalidated where the value is 1.
+    SetFocusedArea,
+    /// Records that the focused area of the node, a document, a navigable container, was focused itself.
+    SetFocusedContainerHasExplicitFocus,
+    /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of
+    /// the node to the value, 0 or 1.
+    SetFocusChangedDuringOngoingNavigation,
+    /// Has the focused element of the node, a document, indicate focus where the value is 1 and not where it is 0, as
+    /// focus()'s focusVisible option asks.
+    RequestFocusVisibilityForFocusedElement,
+    /// Records, in the node document of the node, a new focus target, the FocusTrigger of the focus in the low four
+    /// bits of the value, and the RequestedFocusVisibility for the node in the high four bits.
+    RecordFocusTrigger,
+    /// Scrolls the node, an element, into view: centered where needed if the value is 1, and to the nearest edge
+    /// otherwise.
+    ScrollIntoView,
+    /// Asks the process that hosts the content navigable of the node, a navigable container, to run the focusing
+    /// steps for it. The value is the FocusTrigger of the focus.
+    RequestFocusingStepsForRemoteNavigable,
+    /// Has the style engine hear that the node, an element, matches :focus where the value has bit 0 set, and not
+    /// otherwise, along with the elements whose :focus its focus holds on, and :focus-visible where bit 1 is set too.
+    PublishFocusState,
+    /// Has the style engine hear that :focus and :focus-visible moved from the node, an element, to the other node.
+    InvalidateFocusPseudoClasses,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
@@ -1653,6 +1721,33 @@ pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: 
     // SAFETY: The callback is called on the main thread with a live node.
     let answer = unsafe { (hooks(main_thread).element_steps.focus_step)(node, step, &mut result) };
     (answer, result.into())
+}
+
+/// Takes `action` for `node`, given `other` and `value`, as the action describes them.
+///
+/// Can run script, allocate and change the tree where the action fires an event, commits changes or scrolls.
+#[inline]
+pub(crate) fn focus_action(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    action: FocusAction,
+    other: Option<NodeRef>,
+    value: u8,
+) {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.focus_action)(node, action, other.into(), value) };
+}
+
+/// Has the style engine hear that each of `elements` matches :focus-within where `matches` is true, and not otherwise.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn record_focus_within_state(main_thread: &mut MainThread<'_>, elements: &[NodeRef], matches: bool) {
+    if elements.is_empty() {
+        return;
+    }
+    // SAFETY: The callback is called on the main thread with live elements, which it only reads.
+    unsafe { (hooks(main_thread).element_steps.record_focus_within_state)(elements.as_ptr(), elements.len(), matches) };
 }
 
 /// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].

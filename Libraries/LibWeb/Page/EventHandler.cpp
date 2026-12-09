@@ -38,7 +38,6 @@
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
@@ -628,10 +627,10 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
         if (editing_host && !is<HTML::FormAssociatedTextControlElement>(focus_candidate.ptr()))
             focus_candidate = editing_host;
         if (focus_candidate) {
-            HTML::run_focusing_steps(focus_candidate, nullptr, HTML::FocusTrigger::Click);
+            DOM::RustFFI::rust_html_run_focusing_steps(focus_candidate.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         } else {
             // INTEROP: As for a left click, a right click without a focusable target focuses the document's viewport.
-            HTML::run_focusing_steps(document);
+            DOM::RustFFI::rust_html_run_focusing_steps(document.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         }
 
         // NB: Focusing may have run script that navigated away from the document.
@@ -2378,7 +2377,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
 
     if (!(modifiers & UIEvents::KeyModifier::Mod_Ctrl)) {
         if (key == UIEvents::KeyCode::Key_Tab)
-            return focus_sequentially(modifiers & UIEvents::KeyModifier::Mod_Shift ? HTML::SequentialFocusDirection::Backward : HTML::SequentialFocusDirection::Forward);
+            return focus_sequentially(modifiers & UIEvents::KeyModifier::Mod_Shift ? DOM::RustFFI::SequentialFocusDirection::Backward : DOM::RustFFI::SequentialFocusDirection::Forward);
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
@@ -3653,7 +3652,7 @@ EventResult EventHandler::input_event(Utf16FlyString const& event_name, Utf16Fly
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
-EventResult EventHandler::focus_sequentially(HTML::SequentialFocusDirection direction)
+EventResult EventHandler::focus_sequentially(DOM::RustFFI::SequentialFocusDirection direction)
 {
     auto document = m_navigable->active_document();
     if (!document || !document->is_fully_active())
@@ -3663,19 +3662,22 @@ EventResult EventHandler::focus_sequentially(HTML::SequentialFocusDirection dire
     //    focus sequentially from there, or else the top-level traversable itself, if the user instead requested to
     //    move focus from outside the top-level traversable.
     // NB: Without a focused element, we start from the navigable, which makes us start at the beginning (or end) of
-    //     the sequential focus navigation order.
-    Variant<GC::Ref<HTML::LocalNavigable>, GC::Ref<DOM::Node>> starting_point = GC::Ref<HTML::LocalNavigable> { *m_navigable };
-    if (auto focused_area = document->focused_area(); focused_area && !is<DOM::Document>(*focused_area))
-        starting_point = GC::Ref { *focused_area };
+    //     the sequential focus navigation order. A navigable starting point is given to the search as its active
+    //     document.
+    GC::Ptr<DOM::Node> starting_point = document;
+    bool starting_point_is_navigable = true;
+    if (auto focused_area = document->focused_area(); focused_area && !is<DOM::Document>(*focused_area)) {
+        starting_point = focused_area;
+        starting_point_is_navigable = false;
+    }
 
     // 2. If there is a sequential focus navigation starting point defined and it is inside starting point, then let
     //    starting point be the sequential focus navigation starting point instead.
     if (auto sequential_starting_point = document->sequential_focus_navigation_starting_point(); sequential_starting_point && &sequential_starting_point->document() == document.ptr()) {
-        auto is_inside_starting_point = starting_point.visit(
-            [](GC::Ref<HTML::LocalNavigable>) { return true; },
-            [&](GC::Ref<DOM::Node> node) { return node->is_shadow_including_inclusive_ancestor_of(*sequential_starting_point); });
-        if (is_inside_starting_point)
-            starting_point = GC::Ref { *sequential_starting_point };
+        if (starting_point_is_navigable || starting_point->is_shadow_including_inclusive_ancestor_of(*sequential_starting_point)) {
+            starting_point = sequential_starting_point;
+            starting_point_is_navigable = false;
+        }
     }
 
     // 3. Let direction be "forward" if the user requested the next control, and "backward" if the user requested the
@@ -3685,19 +3687,17 @@ EventResult EventHandler::focus_sequentially(HTML::SequentialFocusDirection dire
     //    Document's sequential focus navigation order.
     //    Otherwise, starting point is not in its Document's sequential focus navigation order; let selection mechanism
     //    be "DOM".
-    auto selection_mechanism = starting_point.visit(
-        [](GC::Ref<HTML::LocalNavigable>) { return HTML::SelectionMechanism::Sequential; },
-        [](GC::Ref<DOM::Node> node) {
-            return HTML::is_in_sequential_focus_navigation_order(node) ? HTML::SelectionMechanism::Sequential : HTML::SelectionMechanism::DOM;
-        });
+    auto selection_mechanism = starting_point_is_navigable || DOM::RustFFI::rust_html_is_in_sequential_focus_navigation_order(starting_point.ptr())
+        ? DOM::RustFFI::SelectionMechanism::Sequential
+        : DOM::RustFFI::SelectionMechanism::Dom;
 
     // 5. Let candidate be the result of running the sequential navigation search algorithm with starting point,
     //    direction, and selection mechanism.
-    auto candidate = HTML::sequential_navigation_search(starting_point, direction, selection_mechanism);
+    GC::Ptr<DOM::Node> candidate = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_sequential_navigation_search(starting_point.ptr(), starting_point_is_navigable, direction, selection_mechanism));
 
-    auto focus_candidate = [&](DOM::Element& candidate) {
-        HTML::run_focusing_steps(&candidate, nullptr, HTML::FocusTrigger::Key);
-        if (direction != HTML::SequentialFocusDirection::Backward)
+    auto focus_candidate = [&](DOM::Node& candidate) {
+        DOM::RustFFI::rust_html_run_focusing_steps(&candidate, nullptr, DOM::RustFFI::FocusTrigger::Key, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+        if (direction != DOM::RustFFI::SequentialFocusDirection::Backward)
             return;
         if (auto* input = as_if<HTML::HTMLInputElement>(candidate); input && document->focused_area().ptr() == input)
             input->activate_last_date_time_field();
@@ -3719,9 +3719,9 @@ EventResult EventHandler::focus_sequentially(HTML::SequentialFocusDirection dire
     // NB: We do not move focus to the browser's own controls, and keep focus inside a child navigable. In both cases,
     //     we restart these steps with the navigable itself as the starting point, which the spec allows a user agent
     //     without sequentially focusable controls to do.
-    if (starting_point.has<GC::Ref<HTML::LocalNavigable>>())
+    if (starting_point_is_navigable)
         return EventResult::Dropped;
-    candidate = HTML::sequential_navigation_search(GC::Ref<HTML::LocalNavigable> { *m_navigable }, direction, HTML::SelectionMechanism::Sequential);
+    candidate = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_sequential_navigation_search(document.ptr(), true, direction, DOM::RustFFI::SelectionMechanism::Sequential));
     if (!candidate)
         return EventResult::Dropped;
     focus_candidate(*candidate);
@@ -4129,14 +4129,14 @@ Optional<Painting::CaretPosition> EventHandler::prepare_mouse_selection(DOM::Doc
         // NB: A press in a control that has the focus already is no new focus, but the user interacts with the control
         //     as much as with one that they move to, which a request with conditional mediation waits for.
         auto was_focused_before = document.focused_area() == focus_candidate;
-        HTML::run_focusing_steps(focus_candidate, nullptr, HTML::FocusTrigger::Click);
+        DOM::RustFFI::rust_html_run_focusing_steps(focus_candidate.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         if (auto* input = as_if<HTML::HTMLInputElement>(*focus_candidate); input && was_focused_before)
             input->user_interacted_with_web_authentication_field();
         else if (auto* textarea = as_if<HTML::HTMLTextAreaElement>(*focus_candidate); textarea && was_focused_before)
             textarea->user_interacted_with_web_authentication_field();
     } else {
         // INTEROP: For clicks without a focusable target, focus the clicked document's viewport.
-        HTML::run_focusing_steps(&document);
+        DOM::RustFFI::rust_html_run_focusing_steps(&document, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
@@ -4698,9 +4698,9 @@ bool EventHandler::maybe_request_paste_for_middle_click(Layout::BegunRead const&
         return false;
 
     if (auto focus_candidate = focus_candidate_for_position(read, visual_viewport_position))
-        HTML::run_focusing_steps(focus_candidate, nullptr, HTML::FocusTrigger::Click);
+        DOM::RustFFI::rust_html_run_focusing_steps(focus_candidate.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
     else if (auto editing_host = hit_node->editing_host())
-        HTML::run_focusing_steps(editing_host, nullptr, HTML::FocusTrigger::Click);
+        DOM::RustFFI::rust_html_run_focusing_steps(editing_host.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
 
     auto* target = document.active_input_events_target(hit_node.ptr());
     if (!target)
@@ -6006,7 +6006,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                         return EventResult::Handled;
                     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
                     if (auto focus_target = focus_candidate_for_position(read, visual_viewport_position))
-                        HTML::run_focusing_steps(focus_target, nullptr, HTML::FocusTrigger::Click);
+                        DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
                 }
                 if (m_navigable->active_document() != document)
                     return EventResult::Handled;
@@ -6025,7 +6025,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                     return EventResult::Handled;
                 document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
                 if (auto focus_target = focus_candidate_for_position(read, visual_viewport_position))
-                    HTML::run_focusing_steps(focus_target, nullptr, HTML::FocusTrigger::Click);
+                    DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
             }
         }
         if (m_navigable->active_document() != document)

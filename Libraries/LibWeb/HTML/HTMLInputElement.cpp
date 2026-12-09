@@ -47,7 +47,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -1696,7 +1695,7 @@ bool HTMLInputElement::handle_radio_button_key(UIEvents::KeyCode key, u32 modifi
     if (!neighbor)
         return false;
     GC::Ref<HTMLInputElement> neighbor_input = as<HTMLInputElement>(*neighbor);
-    run_focusing_steps(neighbor_input, nullptr, FocusTrigger::Key);
+    DOM::RustFFI::rust_html_run_focusing_steps(neighbor_input.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Key, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
     // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
     if (neighbor_input->type_state() == TypeAttributeState::RadioButton)
         HTMLElement::fire_a_synthetic_pointer_event(EventNames::click, neighbor_input, NotTrusted::No, modifiers);
