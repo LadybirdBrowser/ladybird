@@ -181,8 +181,7 @@ void show_search_results_pages_as_searches(StringView query, Vector<Autocomplete
 static Optional<URL::URL> url_of_suggestion(AutocompleteSuggestion const& suggestion)
 {
     // NB: Most rows hold serialized URLs. The row for the text as typed holds that text, and a learned row holds the
-    //     address as the user typed it, unless they chose a row for it. Only such text is classified, as that looks at
-    //     the file system.
+    //     address as the user typed it, unless they chose a row for it. Only such text is classified.
     Optional<URL::URL> url;
     if (suggestion.source != AutocompleteSuggestionSource::LiteralURL)
         url = URL::Parser::basic_parse(suggestion.text);
@@ -242,9 +241,9 @@ static bool suggestion_destinations_are_the_same(SuggestionDestination const& le
 
 Optional<size_t> index_of_suggestion_with_same_destination(AutocompleteSuggestion const& needle, ReadonlySpan<AutocompleteSuggestion> suggestions)
 {
-    // OPTIMIZATION: The row looked for is usually still there as it was, and working out where the row for the text as
-    //               typed goes looks at the file system, so rows with the same text are looked for first. The muxer
-    //               never gives two rows that go to the same place, so this is still the first that goes there.
+    // OPTIMIZATION: The row looked for is usually still there as it was, and working out where a row goes means parsing
+    //               its text, so rows with the same text are looked for first. The muxer never gives two rows that go
+    //               to the same place, so this is still the first that goes there.
     for (size_t index = 0; index < suggestions.size(); ++index) {
         if (suggestions[index].source == needle.source && suggestions[index].text == needle.text)
             return index;
