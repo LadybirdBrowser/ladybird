@@ -5,7 +5,7 @@
     // The style memory each element with a presentational hint adds, by owner: the report on a page of 1000 elements,
     // less the one on the same page of 500, over the 500 elements between.
     function report() {
-        document.body.offsetWidth;
+        internals.updateLayoutForTesting();
         return internals.styleMemoryReport();
     }
 

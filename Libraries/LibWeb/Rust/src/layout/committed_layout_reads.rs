@@ -72,6 +72,7 @@ impl LayoutNodeArena {
         self.rows_marked_for_layout_themselves.clear();
         self.rows_with_rows_marked_for_layout_inside.clear();
         self.rows_with_changes_of_their_own.clear();
+        self.pending_build_child_lists = Default::default();
         self.tree_was_built_ahead_of_layout = false;
     }
 
@@ -87,6 +88,12 @@ impl LayoutNodeArena {
     /// Whether a change marked the box `row`, or a box inside it, for layout itself.
     fn row_has_row_marked_for_layout_inside(&self, row: NodeSlotId) -> bool {
         row_bit(&self.rows_with_rows_marked_for_layout_inside, row)
+    }
+
+    /// Whether a pending change of the child list of the box `row` is noted, see
+    /// [`Self::note_layout_change_pending_in_row`]. The proofs below then see the change.
+    pub(crate) fn layout_change_is_noted_in_row(&self, row: NodeSlotId) -> bool {
+        self.row_has_change_of_its_own(row) && self.row_has_row_marked_for_layout_inside(row)
     }
 
     /// Whether the committed size of the box `node` still holds while layout work is pending. The read is of its
@@ -437,6 +444,7 @@ impl LayoutNodeArena {
         if node.is_invalid() || !self.slot_is_live(node) {
             return false;
         }
+        let needs_tree_build = self.layout_tree_update_marks().need_build();
         let mut chain = chain.iter();
         let mut current = node;
         loop {
@@ -451,6 +459,9 @@ impl LayoutNodeArena {
                 return false;
             };
             if chain.next() != Some(&style_node.raw()) {
+                return false;
+            }
+            if needs_tree_build && !self.kept_box_holds_published_style(style_node, current) {
                 return false;
             }
             current = data.parent.get();

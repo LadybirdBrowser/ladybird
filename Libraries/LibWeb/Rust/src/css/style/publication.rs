@@ -356,6 +356,18 @@ impl RetainedState {
         self.computed_group_sets.holds_no_records_affecting_generated_content()
     }
 
+    /// Whether no record that an element or a box holds opens or closes quotes in `content`.
+    #[must_use]
+    pub(crate) fn holds_no_records_opening_or_closing_quotes(&self) -> bool {
+        self.computed_group_sets.holds_no_records_opening_or_closing_quotes()
+    }
+
+    /// Whether no node holds any pseudo-element record.
+    #[must_use]
+    pub(crate) fn has_no_pseudo_rows_anywhere(&self) -> bool {
+        self.computed_group_sets.has_no_pseudo_rows_anywhere()
+    }
+
     /// What the node and its descendants, those in the shadow trees below it among them, do to the two pieces of
     /// generated-content state that run along the whole tree rather than staying inside one box, themselves or through
     /// a `::before`, `::after` or `::marker`. Inserting such a subtree can change what the boxes after it show.

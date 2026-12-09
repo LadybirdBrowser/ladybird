@@ -103,6 +103,20 @@ impl LayoutNodeArena {
         (plain && shows_old_record).then_some(RowInstall::Box(slot))
     }
 
+    /// Whether `install_published_style_in_kept_box` would leave the box `slot` of `element` with the style record it
+    /// already holds.
+    pub(crate) fn kept_box_holds_published_style(&self, element: StyleNodeID, slot: NodeSlotId) -> bool {
+        let Some((record, _)) = self.element_box_style_record(Some(element)) else {
+            return false;
+        };
+        let index = slot.slot_index() as usize;
+        self.style_records[index] == record
+            || matches!(
+                self.style_record_pins[index],
+                ArenaStylePin::Derived | ArenaStylePin::Sampled
+            )
+    }
+
     /// Installs the record the element `element` published in its box `slot`, which the layout tree build keeps while it
     /// plans the box's child list or pseudo-elements again, as the build stamps the record of a box it builds. A style
     /// change that asks the build for the element's pseudo-elements leaves the record of the element's own box to it.

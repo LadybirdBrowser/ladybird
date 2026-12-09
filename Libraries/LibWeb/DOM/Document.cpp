@@ -2518,6 +2518,8 @@ enum class GeometryReadConcern : u32 {
     StylesDecidedBySizeContainers = 1 << 16,
     // A document up the container chain has a concern of its own that stops a read in a document it embeds.
     EmbeddingDocument = 1 << 17,
+    // The viewport snaps, so a layout update may scroll it to where a snap area moved.
+    ViewportSnaps = 1 << 18,
 };
 AK_ENUM_BITWISE_OPERATORS(GeometryReadConcern);
 
@@ -2573,6 +2575,10 @@ static bool concern_stops_read(GeometryReadConcern concern, GeometryReadPath pat
         return path == GeometryReadPath::DeferPendingStyle;
     case GeometryReadConcern::ScrollStateQueryContainers:
     case GeometryReadConcern::StylesDecidedBySizeContainers:
+        return path == GeometryReadPath::LeavePendingLayout;
+    case GeometryReadConcern::ViewportSnaps:
+        // NB: Each layout update re-snaps the viewport after its commit, and script can see where that leaves the
+        //     scroll offset, whatever it reads. Layout proves nothing about the snap areas.
         return path == GeometryReadPath::LeavePendingLayout;
     }
     VERIFY_NOT_REACHED();
@@ -2674,6 +2680,12 @@ GeometryReadConcern Document::geometry_read_concerns(Layout::BegunRead const& re
         concerns |= GeometryReadConcern::ScrollStateQueryContainers;
     if (CSS::StyleEngineFFI::style_engine_may_have_styles_decided_by_size_containers(style_engine.host(), &read))
         concerns |= GeometryReadConcern::StylesDecidedBySizeContainers;
+    // NB: The viewport takes its snap type from the style of the document element.
+    if (m_may_have_scroll_snap_areas && document_element) {
+        auto const* misc_interaction_values = document_element->style_group<CSS::ComputedValues::MiscInteractionValues>();
+        if (misc_interaction_values && misc_interaction_values->scroll_snap_strictness_value() != CSS::ScrollSnapStrictness::None)
+            concerns |= GeometryReadConcern::ViewportSnaps;
+    }
     return concerns;
 }
 
@@ -2727,11 +2739,14 @@ LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, La
 
     // NB: The pending style may move layout or not. The style update tells which.
     update_style();
+    process_pending_list_item_renumbers();
     concerns = geometry_read_concerns(read);
     // NB: A style update that leaves no layout work can still change what a layout update does after it, such as a
     //     transform that changes the scrollable overflow and so the range of the scroll offset. Only pending layout
     //     work that layout proves things about may stay pending.
-    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout) || has_flag(concerns, GeometryReadConcern::StyleTransaction) || !has_flag(concerns, GeometryReadConcern::LayoutWork))
+    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout)
+        || has_flag(concerns, GeometryReadConcern::StyleTransaction)
+        || !has_flag(concerns, GeometryReadConcern::LayoutWork))
         return LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate;
     return LayoutForGeometryRead::Pending;
 }
@@ -2759,6 +2774,39 @@ static bool collect_elements_box_is_laid_out_in(Element const& element, Vector<u
     return true;
 }
 
+// Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
+// the elements `inherited_from` names, innermost first. A build that shows a counter value in such a list has the list
+// built again (see reconcile_stale_list_item_counters_after_tree_build()). No mark tells that ahead of the build, so the
+// proof that layout makes for a read cannot see it.
+bool Document::pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u32> inherited_from) const
+{
+    if (m_list_owners_with_stale_item_counters.is_empty() || !m_layout_node_arena
+        || !Layout::RustFFI::render_state_layout_tree_update_marks_need_build(m_layout_node_arena->host()))
+        return false;
+    // NB: A read that the committed layout answers leaves the build pending, so the next read checks the lists again.
+    //     A document with more such lists than this lays out.
+    static constexpr size_t most_stale_lists_a_read_checks = 16;
+    if (m_list_owners_with_stale_item_counters.size() > most_stale_lists_a_read_checks)
+        return true;
+    auto generates_no_box = [](Element const& element) {
+        auto const& installed = element.installed_style();
+        return installed && installed.groups()
+            && CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(installed.groups()).display).is_contents();
+    };
+    for (auto const& list_owner : m_list_owners_with_stale_item_counters) {
+        // The build makes the box of the list again.
+        if (inherited_from.contains_slow(list_owner->style_node_id().value()))
+            return true;
+        // The build plans the child list of the nearest box above the list again.
+        auto const* box_above = list_owner->flat_tree_parent_element();
+        while (box_above && generates_no_box(*box_above))
+            box_above = box_above->flat_tree_parent_element();
+        if (box_above && inherited_from.slice(1).contains_slow(box_above->style_node_id().value()))
+            return true;
+    }
+    return false;
+}
+
 // The box that the committed layout left for the element, where layout work is pending that a read of its geometry may
 // leave to the next rendering update. Otherwise null, with layout brought up to date for the read as
 // update_layout_if_needed_for_node() does for `reason`. Fills the two chains as collect_elements_box_is_laid_out_in()
@@ -2773,7 +2821,8 @@ Layout::NodeWithStyle const* Document::committed_box_of_element(Element const& e
         update_layout(reason, ThrottledAnimationSamplingScope::Element);
         return nullptr;
     }
-    if (layout == LayoutForGeometryRead::Pending && collect_elements_box_is_laid_out_in(element, inherited_from, laid_out_in)) {
+    if (layout == LayoutForGeometryRead::Pending && collect_elements_box_is_laid_out_in(element, inherited_from, laid_out_in)
+        && !pending_tree_build_may_reconcile_stale_list_above(inherited_from)) {
         // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
         //     caller asks for checks that it is still the box of the element.
         auto const* layout_node = element.unsafe_layout_node(read);

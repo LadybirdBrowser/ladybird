@@ -26,6 +26,9 @@
     .narrow-class .target {
         width: 50%;
     }
+    .styles-first-letter::first-letter {
+        color: red;
+    }
 </style>
 <div id="area"></div>
 <script src="include.js"></script>
@@ -65,6 +68,53 @@
         const laidOut = internals.takeLayoutTrace() !== "";
         const fresh = freshSizes(target);
         println(`${name}: offset=${read} fresh=${fresh} laid out=${laidOut} ${read === fresh ? "PASS" : "FAIL"}`);
+    }
+
+    function rectOf(element) {
+        const rect = element.getBoundingClientRect();
+        return `${rect.x},${rect.y} ${rect.width}x${rect.height}`;
+    }
+
+    // Lays the built content out, changes it, and reads the size and the rect of the target. Tells whether each read
+    // laid the document out.
+    function runTreeChangeCase(name, build, mutate) {
+        const area = document.getElementById("area");
+        area.innerHTML = "";
+        const target = build(area);
+        internals.updateLayoutForTesting();
+        mutate(target, area);
+        internals.beginLayoutTrace();
+        const size = `${target.offsetWidth}x${target.offsetHeight}`;
+        const sizeLaidOut = internals.takeLayoutTrace() !== "";
+        internals.updateLayoutForTesting();
+        const sizeIsFresh = size === `${target.offsetWidth}x${target.offsetHeight}`;
+
+        area.innerHTML = "";
+        const rectTarget = build(area);
+        internals.updateLayoutForTesting();
+        mutate(rectTarget, area);
+        internals.beginLayoutTrace();
+        const rect = rectOf(rectTarget);
+        const rectLaidOut = internals.takeLayoutTrace() !== "";
+        internals.updateLayoutForTesting();
+        const rectIsFresh = rect === rectOf(rectTarget);
+        println(
+            `${name}: size=${size} laid out=${sizeLaidOut}, rect=${rect} laid out=${rectLaidOut} ${sizeIsFresh && rectIsFresh ? "PASS" : "FAIL"}`
+        );
+    }
+
+    // A fixed-size target in one box, and another box after it. Answers the target.
+    function targetWithBoxAfter(area) {
+        const wrapper = block(area, "width: 400px");
+        const target = block(wrapper, "width: 50%; height: 30px");
+        const other = block(area, "width: 100px");
+        other.id = "other";
+        block(other, "height: 5px");
+        return target;
+    }
+
+    function addToBoxAfter() {
+        block(document.getElementById("other"), "height: 20px");
     }
 
     function block(parent, style = "") {
@@ -608,5 +658,171 @@
         transitioning.style.width = "200px";
         getComputedStyle(transitioning).width;
         println(`transition after the read: ${transitioning.getAnimations().length} running`);
+
+        runTreeChangeCase("child added to a later box", targetWithBoxAfter, addToBoxAfter);
+
+        runTreeChangeCase("child removed from a later box", targetWithBoxAfter, () => {
+            document.getElementById("other").firstChild.remove();
+        });
+
+        runTreeChangeCase(
+            "child added to an earlier box",
+            area => {
+                const other = block(area, "width: 100px");
+                other.id = "other";
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "width: 50%; height: 30px");
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "child added to the shadow tree of the target",
+            area => {
+                const host = block(area, "width: 200px; height: 30px; overflow: hidden");
+                host.attachShadow({ mode: "open" }).innerHTML = "<div>Content</div>";
+                return host;
+            },
+            target => {
+                target.shadowRoot.appendChild(document.createElement("div")).textContent = "More";
+            }
+        );
+
+        runTreeChangeCase(
+            "children added to 8 later boxes",
+            area => {
+                const target = targetWithBoxAfter(area);
+                for (let i = 0; i < 7; ++i)
+                    block(area, "width: 100px");
+                return target;
+            },
+            (target, area) => {
+                for (let other = document.getElementById("other"); other; other = other.nextSibling)
+                    block(other, "height: 20px");
+            }
+        );
+
+        runTreeChangeCase(
+            "children added to 600 later boxes",
+            area => {
+                const target = targetWithBoxAfter(area);
+                for (let i = 0; i < 599; ++i)
+                    block(area, "width: 100px");
+                return target;
+            },
+            (target, area) => {
+                for (let other = document.getElementById("other"); other; other = other.nextSibling)
+                    block(other, "height: 20px");
+            }
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with a quote in the document",
+            area => {
+                const target = targetWithBoxAfter(area);
+                area.appendChild(document.createElement("q")).textContent = "Quote";
+                return target;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase("child added to a later box, after the quote left", targetWithBoxAfter, addToBoxAfter);
+
+        runTreeChangeCase(
+            "child added to a later box that styles its first letter",
+            area => {
+                const target = targetWithBoxAfter(area);
+                const other = document.getElementById("other");
+                other.className = "styles-first-letter";
+                other.firstChild.textContent = "Text";
+                return target;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "row added to another row group of the table of the target",
+            area => {
+                const table = area.appendChild(document.createElement("table"));
+                const target = block(table.createTBody().insertRow().insertCell(), "width: 50px; height: 30px");
+                table.createTBody().insertRow().insertCell().textContent = "a";
+                return target;
+            },
+            target => {
+                target.closest("table").tBodies[1].insertRow().insertCell().textContent = "b";
+            }
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with the target in a list whose item numbers are stale",
+            area => {
+                const list = area.appendChild(document.createElement("ul"));
+                list.style.listStyle = "none";
+                for (let i = 0; i < 3; ++i)
+                    list.appendChild(document.createElement("li")).textContent = "Item";
+                block(area, "width: 100px").id = "other";
+                internals.updateLayoutForTesting();
+                list.firstChild.remove();
+                return list.lastChild;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with a list whose item numbers are stale before the target",
+            area => {
+                const list = area.appendChild(document.createElement("ul"));
+                list.style.listStyle = "none";
+                for (let i = 0; i < 3; ++i)
+                    list.appendChild(document.createElement("li")).textContent = "Item";
+                const target = targetWithBoxAfter(area);
+                internals.updateLayoutForTesting();
+                list.firstChild.remove();
+                return target;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "style change of a later box, with the target in a list whose item numbers are stale",
+            area => {
+                const list = area.appendChild(document.createElement("ul"));
+                list.style.listStyle = "none";
+                for (let i = 0; i < 3; ++i)
+                    list.appendChild(document.createElement("li")).textContent = "Item";
+                block(area, "width: 100px").id = "other";
+                internals.updateLayoutForTesting();
+                list.firstChild.remove();
+                return list.lastChild;
+            },
+            () => {
+                document.getElementById("other").style.height = "20px";
+            }
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with a modal dialog open",
+            area => {
+                const target = targetWithBoxAfter(area);
+                area.appendChild(document.createElement("dialog")).showModal();
+                return target;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with a viewport that snaps",
+            area => {
+                document.documentElement.style.scrollSnapType = "y mandatory";
+                const target = targetWithBoxAfter(area);
+                block(area, "height: 10px; scroll-snap-align: start");
+                return target;
+            },
+            addToBoxAfter
+        );
+        document.documentElement.style.scrollSnapType = "";
+        window.scrollTo(0, 0);
+
+        runTreeChangeCase("child added to a later box, after the viewport stopped snapping", targetWithBoxAfter, addToBoxAfter);
     });
 </script>

@@ -133,12 +133,21 @@ fn is_table_non_root_box_sibling(tree: &impl TableFixupTree, sibling: NodeSlotId
 
 /// https://drafts.csswg.org/css-tables-3/#tabular-container
 pub(crate) fn is_tabular_container(tree: &impl TableFixupTree, node: NodeSlotId) -> bool {
-    let display = tree.display(node);
+    display_is_of_tabular_container(tree.display(node))
+}
+
+fn display_is_of_tabular_container(display: FfiDisplay) -> bool {
     display.is_table_inside()
         || display.is_table_row()
         || display.is_table_row_group()
         || display.is_table_header_group()
         || display.is_table_footer_group()
+}
+
+/// Whether a change of the child list of a box with the display `display` has the table that the box is in fixed up
+/// again: the box is a tabular container, or a column group.
+pub(crate) fn child_list_change_fixes_table_up_again(display: FfiDisplay) -> bool {
+    display_is_of_tabular_container(display) || display.is_table_column_group()
 }
 
 fn is_ignorable_whitespace(tree: &mut impl TableFixupTree, node: NodeSlotId) -> bool {

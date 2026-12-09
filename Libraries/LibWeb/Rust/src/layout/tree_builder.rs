@@ -26,7 +26,9 @@ use crate::layout::quote_depth::QuoteDepthCursor;
 use crate::layout::text_chunker::GraphemeSegmenter;
 use crate::layout::tree_mutation::{HostCalls, OwedHostWork, UnplacedLayoutNode};
 use crate::layout::tree_plan::planner::StaleSubtreeScope;
-use crate::layout::tree_plan::table_fixup::{AnonymousTableBoxKind, display_for_table_fixup, is_tabular_container};
+use crate::layout::tree_plan::table_fixup::{
+    AnonymousTableBoxKind, child_list_change_fixes_table_up_again, display_for_table_fixup, is_tabular_container,
+};
 use crate::layout::tree_update_marks::layout_tree_update_reuse_reason;
 use crate::layout::{ComputedValuesView, FfiDisplay};
 use crate::painting::paint_read::PaintRead;
@@ -36,6 +38,9 @@ use ak::unicode_utils::{code_point_at, code_unit_length_for_code_point};
 mod driver;
 mod list_unit;
 mod planned_build;
+
+pub(crate) use driver::PendingBuildChildLists;
+pub(in crate::layout) use driver::pending_build_keeps_boxes_of;
 
 type LayoutNode = NodeSlotId;
 
