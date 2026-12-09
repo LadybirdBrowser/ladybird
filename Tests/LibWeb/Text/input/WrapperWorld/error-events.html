@@ -39,7 +39,8 @@
             println(`${title}:`);
             for (const line of lines)
                 println(`  ${line}`);
-            println(`  ${inWorld(`lines.splice(0).join("\\n  ")`)}`);
+            for (const line of inWorld(`lines.splice(0)`))
+                println(`  ${line}`);
             lines = [];
         };
 
@@ -55,5 +56,23 @@
         inWorld(`window.dispatchEvent(new ErrorEvent("error", { message: "synthetic", error: { name: "not an Error" } }));`);
         window.dispatchEvent(new ErrorEvent("error", { message: "synthetic of the main world", error: { name: "not an Error" } }));
         flush("each world dispatches an ErrorEvent at the window");
+
+        window.addEventListener("error", event => lines.push(`main once listener: ${event.message}`), { once: true });
+        target.dispatchEvent(new Event("throw-in-extension"));
+        target.dispatchEvent(new Event("throw-in-main"));
+        target.dispatchEvent(new Event("throw-in-main"));
+        flush("a main once listener, then the extension throws, then the main world throws twice");
+
+        inWorld(`window.addEventListener("error", event => lines.push("extension once listener: " + event.message), { once: true });`);
+        target.dispatchEvent(new Event("throw-in-main"));
+        target.dispatchEvent(new Event("throw-in-extension"));
+        target.dispatchEvent(new Event("throw-in-extension"));
+        flush("an extension once listener, then the main world throws, then the extension throws twice");
+
+        inWorld(`reportError(new Error("reported by the extension"));`);
+        flush("the extension calls reportError()");
+
+        reportError(new Error("reported by the main world"));
+        flush("the main world calls reportError()");
     });
 </script>

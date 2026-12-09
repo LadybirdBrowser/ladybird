@@ -1,19 +1,37 @@
 an extension listener throws:
-  main onerror: Error: thrown by the extension, has source: false, error: an object of the world of extension
-  main error listener: Error: thrown by the extension, error: an Error of this world
   extension onerror: Error: thrown by the extension, has source: false, error: an Error of this world
   extension error listener: Error: thrown by the extension, error: an Error of this world
 a main listener throws:
   main onerror: Error: thrown by the main world, has source: true, error: an Error of this world
   main error listener: Error: thrown by the main world, error: an Error of this world
-  extension onerror: Error: thrown by the main world, has source: true, error: an object of the world of main
-  extension error listener: Error: thrown by the main world, error: an Error of this world
 each world dispatches an ErrorEvent at the window:
-  main onerror: synthetic, has source: false, error: an object of the world of extension
+  main onerror: synthetic, has source: false, error: an object of the world of main
   main error listener: synthetic, error: an object of the world of main
   main onerror: synthetic of the main world, has source: false, error: an object of the world of main
   main error listener: synthetic of the main world, error: an object of the world of main
   extension onerror: synthetic, has source: false, error: an object of the world of extension
   extension error listener: synthetic, error: an object of the world of extension
-  extension onerror: synthetic of the main world, has source: false, error: an object of the world of main
+  extension onerror: synthetic of the main world, has source: false, error: an object of the world of extension
   extension error listener: synthetic of the main world, error: an object of the world of extension
+a main once listener, then the extension throws, then the main world throws twice:
+  main onerror: Error: thrown by the main world, has source: true, error: an Error of this world
+  main error listener: Error: thrown by the main world, error: an Error of this world
+  main once listener: Error: thrown by the main world
+  main onerror: Error: thrown by the main world, has source: true, error: an Error of this world
+  main error listener: Error: thrown by the main world, error: an Error of this world
+  extension onerror: Error: thrown by the extension, has source: false, error: an Error of this world
+  extension error listener: Error: thrown by the extension, error: an Error of this world
+an extension once listener, then the main world throws, then the extension throws twice:
+  main onerror: Error: thrown by the main world, has source: true, error: an Error of this world
+  main error listener: Error: thrown by the main world, error: an Error of this world
+  extension onerror: Error: thrown by the extension, has source: false, error: an Error of this world
+  extension error listener: Error: thrown by the extension, error: an Error of this world
+  extension once listener: Error: thrown by the extension
+  extension onerror: Error: thrown by the extension, has source: false, error: an Error of this world
+  extension error listener: Error: thrown by the extension, error: an Error of this world
+the extension calls reportError():
+  extension onerror: Error: reported by the extension, has source: false, error: an Error of this world
+  extension error listener: Error: reported by the extension, error: an Error of this world
+the main world calls reportError():
+  main onerror: Error: reported by the main world, has source: true, error: an Error of this world
+  main error listener: Error: reported by the main world, error: an Error of this world

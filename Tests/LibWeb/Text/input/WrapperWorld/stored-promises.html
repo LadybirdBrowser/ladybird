@@ -62,13 +62,16 @@
 
         // The promise of a PromiseRejectionEvent is the promise of the world that mirrors the promise, rejected with the
         // reason that the event gives script of the world.
+        // NB: The event is dispatched to the listeners of the world of the promise only, so the main world hands it on.
         const rejectionCheck = internals.evaluateInWorld("extension", `new Promise(resolve => {
-            window.addEventListener("unhandledrejection", event => {
-                event.preventDefault();
+            document.addEventListener("rejection", ({ detail: event }) => {
                 event.promise.catch(reason => resolve("PromiseRejectionEvent.promise: " + (event.promise instanceof Promise) + ", rejected with the reason of the event: " + (reason === event.reason)));
             }, { once: true });
         })`);
-        window.addEventListener("unhandledrejection", event => event.preventDefault(), { once: true });
+        window.addEventListener("unhandledrejection", event => {
+            event.preventDefault();
+            document.dispatchEvent(new CustomEvent("rejection", { detail: event }));
+        }, { once: true });
         Promise.reject({ list: [1] });
         println(await rejectionCheck);
 

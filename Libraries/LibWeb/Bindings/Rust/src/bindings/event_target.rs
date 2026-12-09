@@ -114,6 +114,7 @@ unsafe extern "C" {
     fn web_bindings_event_related_target(event: *mut c_void) -> *mut c_void;
     fn web_bindings_event_set_related_target(event: *mut c_void, related_target: *mut c_void);
     fn web_bindings_event_set_is_trusted(event: *mut c_void, is_trusted: bool);
+    fn web_bindings_event_set_for_one_world(event: *mut c_void);
     pub(crate) fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
     fn web_bindings_event_stop_immediate_propagation(event: *mut c_void);
     fn web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(
@@ -467,6 +468,13 @@ impl CppEvent {
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
+    }
+
+    /// Makes the event one that is dispatched only to the listeners of one wrapper world, which the object that owns it
+    /// knows, see crate::dom::event_listener_invocation.
+    pub(crate) fn set_for_one_world(&self) {
+        // SAFETY: The event is live.
+        unsafe { web_bindings_event_set_for_one_world(self.as_ptr()) };
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-istrusted

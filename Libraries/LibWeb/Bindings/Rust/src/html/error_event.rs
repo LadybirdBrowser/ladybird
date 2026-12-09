@@ -12,7 +12,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use core::cell::Cell;
+
+use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
@@ -41,6 +43,8 @@ pub(crate) struct ErrorEvent {
     lineno: u32,
     colno: u32,
     error: Value,
+    /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    world_realm: Cell<Option<Gc<Realm>>>,
 }
 
 impl Wrappable for ErrorEvent {
@@ -70,6 +74,7 @@ impl ErrorEvent {
             lineno: event_init.lineno,
             colno: event_init.colno,
             error: event_init.error.unwrap_or(Value::UNDEFINED),
+            world_realm: Cell::new(None),
         });
         object.event.set_owner(object);
         object
@@ -90,6 +95,18 @@ impl ErrorEvent {
 
     pub(crate) fn event(&self) -> &CppEvent {
         &self.event
+    }
+
+    /// Makes the event, which reports an exception of script of the wrapper world of the realm, one that is dispatched
+    /// only to the listeners of that world.
+    pub(crate) fn set_for_world_of(&self, realm: Gc<Realm>) {
+        self.world_realm.set(Some(realm));
+        self.event.set_for_one_world();
+    }
+
+    /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    pub(crate) fn world_realm(&self) -> Option<Gc<Realm>> {
+        self.world_realm.get()
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-message

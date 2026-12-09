@@ -36,6 +36,11 @@ extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" EventTarget* web_dom_current_target_global(WebIDL::CallbackType&, Event&);
 
+// NB: Whether the listener's callback is of the wrapper world of an event that is for one world, given the object of
+//     the interface implemented in Rust that owns the event, which the Rust bindings find the world in, in
+//     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
+extern "C" bool web_dom_listener_is_of_world_of_event(WebIDL::CallbackType&, Bindings::RustInterfaceCell* error_event, Bindings::RustInterfaceCell* promise_rejection_event);
+
 // https://dom.spec.whatwg.org/#concept-event-listener-invoke
 static Optional<Utf16FlyString> legacy_event_type_for_event_type(Utf16FlyString const& event_type)
 {
@@ -124,6 +129,13 @@ struct RustEventHooks {
         DOM::run_listener(*event, *listener, invocation_target_in_shadow_tree, *legacy_output_did_listeners_throw);
     }
 
+    static bool listener_is_of_world_of_event(Event* event, DOMEventListener* listener)
+    {
+        auto* error_event = event->rust_event_owner(Bindings::InterfaceName::ErrorEvent);
+        auto* promise_rejection_event = error_event ? nullptr : event->rust_event_owner(Bindings::InterfaceName::PromiseRejectionEvent);
+        return web_dom_listener_is_of_world_of_event(listener->callback->callback(), error_event, promise_rejection_event);
+    }
+
     static void event_listener_list_changed(EventTarget* target, DOMEventListener* listener, bool added)
     {
         target->run_event_listener_list_changed_steps(*listener, added);
@@ -179,6 +191,7 @@ struct RustEventHooks {
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .run_listener = RustEventHooks::run_listener,
+    .listener_is_of_world_of_event = RustEventHooks::listener_is_of_world_of_event,
     .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
     .set_event_type = RustEventHooks::set_event_type,
     .get_the_parent = RustEventHooks::get_the_parent,

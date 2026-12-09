@@ -128,6 +128,11 @@ public:
     bool is_trusted() const { return m_event_core.is_trusted; }
     void set_is_trusted(bool is_trusted) { m_event_core.is_trusted = is_trusted; }
 
+    // NB: An event that reports an exception or a promise rejection of script of one wrapper world is dispatched only
+    //     to the listeners of that world, which the Rust bindings tell, see web_dom_listener_is_of_world_of_event().
+    bool is_for_one_world() const { return m_event_core.is_for_one_world; }
+    void set_for_one_world() { m_event_core.is_for_one_world = true; }
+
     void stop_propagation() { m_event_core.stop_propagation = true; }
 
     bool cancel_bubble() const { return m_event_core.stop_propagation; }
