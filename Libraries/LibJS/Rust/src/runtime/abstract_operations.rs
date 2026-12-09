@@ -16,7 +16,7 @@ use num_integer::Integer;
 use num_traits::{Signed, Zero};
 
 use crate::bytecode::executable::{Executable, StaticPropertyLookupCacheSite};
-use crate::compile::{CompiledEval, EvalContext, parse_eval};
+use crate::compile::{CompiledEval, EvalContext};
 use crate::gc::class::{Extends, GcCell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -1369,17 +1369,18 @@ fn compile_eval(
         allow_super_constructor_call: in_derived_constructor,
         in_class_field_initializer,
     };
-    let parsed = parse_eval(&source_code.code(), context).map_err(|errors| {
+    let CompiledEval {
+        executable,
+        declarations,
+        is_strict,
+        private_names,
+    } = crate::compile::compile_eval(&source_code.code(), context).map_err(|errors| {
         errors
             .first()
             .map(|error| format!("{} (line: {}, column: {})", error.message, error.line, error.column))
             .unwrap_or_default()
     })?;
 
-    let CompiledEval {
-        executable,
-        declarations,
-    } = crate::compile::compile_eval(parsed);
     let executable = Executable::create_with_source_code(vm, executable, Some(&source_code));
     executable.set_name(Utf16FlyString::from_utf8("eval"));
 
@@ -1390,7 +1391,7 @@ fn compile_eval(
         functions_to_initialize_shared_data.push(SharedFunctionInstanceData::create_from_pending_shared_function_data(
             vm,
             &function.shared_function_data,
-            declarations.is_strict,
+            is_strict,
             Some(&source_code),
         ));
         let name = fly_string_of(&function.name);
@@ -1413,13 +1414,13 @@ fn compile_eval(
                 is_constant: binding.is_constant,
             })
             .collect(),
-        referenced_private_names: fly_strings_of(&declarations.private_names),
+        referenced_private_names: fly_strings_of(&private_names),
     };
 
     Ok(EvalResult {
         executable,
         // If the caller is strict, the eval is always strict regardless of what Rust reported.
-        is_strict_mode: declarations.is_strict || strict_caller == CallerMode::Strict,
+        is_strict_mode: is_strict || strict_caller == CallerMode::Strict,
         declaration_data,
     })
 }

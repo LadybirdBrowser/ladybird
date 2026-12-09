@@ -569,14 +569,16 @@ pub struct EvalContext {
     pub in_class_field_initializer: bool,
 }
 
-/// The code of an eval, parsed and analyzed without errors, which its parse also compiled, as the tree of the code
-/// lives only as long as the job of the parse.
-pub struct ParsedEval {
-    compiled: CompiledEval,
+/// An eval compiled to bytecode, with what EvalDeclarationInstantiation needs from it.
+pub struct CompiledEval {
+    pub executable: Arc<ExecutableData>,
+    pub declarations: ScriptDeclarations,
+    pub is_strict: bool,
+    pub private_names: Vec<Utf16String>,
 }
 
-/// Parses the code of an eval, or returns its syntax errors and then its early errors.
-pub fn parse_eval(source: &ak::Utf16String, context: EvalContext) -> Result<ParsedEval, Vec<ParseError>> {
+/// Parse and compile an eval, or return its syntax errors and then its early errors.
+pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<CompiledEval, Vec<ParseError>> {
     let mut options = ParseOptions::new(ProgramType::Script);
     options.starts_in_strict_mode = context.starts_in_strict_mode;
     options.initiated_by_eval = true;
@@ -587,24 +589,13 @@ pub fn parse_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Pars
     with_parsed_tree(source, &options, |tree, top_level_rows| {
         let mut executable = compile_program(tree, top_level_rows, None);
         finish_top_level_code(&mut executable, false);
-        ParsedEval {
-            compiled: CompiledEval {
-                executable: Arc::new(executable),
-                declarations: collect_eval_declarations(tree),
-            },
+        CompiledEval {
+            executable: Arc::new(executable),
+            declarations: collect_script_declarations(tree),
+            is_strict: tree.is_strict_mode(),
+            private_names: tree.eval_referenced_private_names(),
         }
     })
-}
-
-/// An eval compiled to bytecode, with what EvalDeclarationInstantiation needs from it.
-pub struct CompiledEval {
-    pub executable: Arc<ExecutableData>,
-    pub declarations: EvalDeclarations,
-}
-
-/// Compiles the code of an eval.
-pub fn compile_eval(parsed: ParsedEval) -> CompiledEval {
-    parsed.compiled
 }
 
 // =============================================================================
@@ -1356,8 +1347,9 @@ pub struct LexicalBinding {
     pub is_constant: bool,
 }
 
-/// The names and functions that GlobalDeclarationInstantiation needs from a script.
+/// The names and functions for GlobalDeclarationInstantiation and EvalDeclarationInstantiation.
 /// https://tc39.es/ecma262/#sec-globaldeclarationinstantiation
+/// https://tc39.es/ecma262/#sec-evaldeclarationinstantiation
 pub struct ScriptDeclarations {
     pub var_names: Vec<Utf16String>,
     /// The last declaration of each function name, in source order.
@@ -1365,19 +1357,6 @@ pub struct ScriptDeclarations {
     pub var_scoped_names: Vec<Utf16String>,
     pub annex_b_candidate_names: Vec<Utf16String>,
     pub lexical_bindings: Vec<LexicalBinding>,
-}
-
-/// The names and functions that EvalDeclarationInstantiation needs from an eval script.
-/// https://tc39.es/ecma262/#sec-evaldeclarationinstantiation
-pub struct EvalDeclarations {
-    pub is_strict: bool,
-    pub var_names: Vec<Utf16String>,
-    /// The last declaration of each function name, in source order.
-    pub functions_to_initialize: Vec<FunctionToInitialize>,
-    pub var_scoped_names: Vec<Utf16String>,
-    pub annex_b_candidate_names: Vec<Utf16String>,
-    pub lexical_bindings: Vec<LexicalBinding>,
-    pub private_names: Vec<Utf16String>,
 }
 
 impl ScriptDeclarations {
@@ -1400,45 +1379,8 @@ impl ScriptDeclarations {
     }
 }
 
-/// Collect what GlobalDeclarationInstantiation needs from a script's top-level scope.
-pub fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
-    let declarations = collect_var_scoped_declarations(tree);
-    ScriptDeclarations {
-        var_names: declarations.var_names,
-        functions_to_initialize: declarations.functions_to_initialize,
-        var_scoped_names: declarations.var_scoped_names,
-        annex_b_candidate_names: declarations.annex_b_candidate_names,
-        lexical_bindings: declarations.lexical_bindings,
-    }
-}
-
-/// Collect what EvalDeclarationInstantiation needs from an eval script's top-level scope.
-pub fn collect_eval_declarations(tree: &SyntaxTree<'_>) -> EvalDeclarations {
-    let declarations = collect_var_scoped_declarations(tree);
-    EvalDeclarations {
-        is_strict: tree.is_strict_mode(),
-        var_names: declarations.var_names,
-        functions_to_initialize: declarations.functions_to_initialize,
-        var_scoped_names: declarations.var_scoped_names,
-        annex_b_candidate_names: declarations.annex_b_candidate_names,
-        lexical_bindings: declarations.lexical_bindings,
-        private_names: tree.eval_referenced_private_names(),
-    }
-}
-
-struct VarScopedDeclarations {
-    var_names: Vec<Utf16String>,
-    functions_to_initialize: Vec<FunctionToInitialize>,
-    var_scoped_names: Vec<Utf16String>,
-    annex_b_candidate_names: Vec<Utf16String>,
-    lexical_bindings: Vec<LexicalBinding>,
-}
-
-/// Collect var names + function declaration names, deduplicated function
-/// initializations, var-scoped names, annex B names, and lexical bindings.
-///
-/// Shared by both script and eval declaration instantiation.
-fn collect_var_scoped_declarations(tree: &SyntaxTree<'_>) -> VarScopedDeclarations {
+/// Collect the declarations of a script or eval body in source order.
+fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     use ast::DeclarationKind;
 
     let scope = program_scope(tree);
@@ -1525,7 +1467,7 @@ fn collect_var_scoped_declarations(tree: &SyntaxTree<'_>) -> VarScopedDeclaratio
         }
     }
 
-    VarScopedDeclarations {
+    ScriptDeclarations {
         var_names,
         functions_to_initialize,
         var_scoped_names,
