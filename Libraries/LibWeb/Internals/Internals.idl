@@ -53,8 +53,8 @@ interface Internals {
     [ImplementedIn=Rust] boolean wrapperIsPreserved(object object);
     // Runs the script in the realm that the window of this document has in the world of the given name, which is a
     // world other than the main one, as that of a browser extension, made on first use. Returns the completion value
-    // of the script as it is, or throws what the script throws.
-    [ImplementedIn=Rust] any evaluateInWorld(DOMString worldName, DOMString source);
+    // of the script as it is, or throws what the script throws, which are of that world.
+    [ImplementedIn=Rust, ReturnsValuesOfOtherWorlds] any evaluateInWorld(DOMString worldName, DOMString source);
     // Asks the global of the given document, or else the global of the object's realm.
     [ImplementedIn=Rust] boolean hasPendingActivity(object object, optional Document document);
     unsigned long long messagePortPendingOutgoingMessageCount(MessagePort port);

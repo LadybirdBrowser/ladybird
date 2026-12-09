@@ -422,8 +422,8 @@ macro_rules! reflected_attributes {
         pub(crate) const REFLECTED_ATTRIBUTES: &[crate::bindings::reflection::ReflectedAttribute] = &[$($attribute),*];
 
         pub(crate) static REFLECTED_ATTRIBUTE_ACCESSORS: &[[libjs_rust::api::RawNativeFunctionPointer; 2]] = &[$([
-            libjs_rust::api::raw_native!(crate::bindings::reflection::reflected_getter::<$number>),
-            libjs_rust::api::raw_native!(crate::bindings::reflection::reflected_setter::<$number>),
+            crate::bindings::world_boundary::web_native!(crate::bindings::reflection::reflected_getter::<$number>),
+            crate::bindings::world_boundary::web_native!(crate::bindings::reflection::reflected_setter::<$number>),
         ]),*];
 
         const _: () = {

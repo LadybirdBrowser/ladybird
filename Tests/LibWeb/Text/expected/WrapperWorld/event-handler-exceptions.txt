@@ -1,0 +1,9 @@
+the extension sets its handler first, then the main world:
+  main error listener: Error: thrown by the main handler, an Error of this realm
+  extension error listener: Error: thrown by the extension handler, an Error of this realm
+the extension replaces its handler:
+  main error listener: Error: thrown by the main handler, an Error of this realm
+  extension error listener: Error: thrown by the new extension handler, an Error of this realm
+the main world replaces its handler with a function of a same-origin iframe:
+  main error listener: Error: thrown by a handler of the iframe, an Error of the iframe
+  extension error listener: Error: thrown by the new extension handler, an Error of this realm

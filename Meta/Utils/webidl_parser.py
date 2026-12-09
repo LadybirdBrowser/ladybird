@@ -76,6 +76,8 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "ReflectSetter",
         "Replaceable",
         "ReturnsJSValue",
+        # The operation hands script values of other wrapper worlds on purpose, which only a test hook may do.
+        "ReturnsValuesOfOtherWorlds",
         # The Rust bindings check the this value and convert the arguments, and the C++ method runs the steps.
         "RustBindings",
         "SameObject",

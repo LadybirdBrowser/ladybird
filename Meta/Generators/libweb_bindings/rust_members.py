@@ -93,6 +93,8 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "NewObject",
     # NB: The implementation returns the JS value of the result, as it does for an attribute.
     "ReturnsJSValue",
+    # NB: The native function of the operation is no web_native!(), see native_function_of_operation_set().
+    "ReturnsValuesOfOtherWorlds",
     "RustBindings",
     "SameObject",
     "SecureContext",

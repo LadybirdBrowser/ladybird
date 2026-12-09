@@ -22,6 +22,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
+use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
@@ -284,6 +285,8 @@ impl CallbackType {
             Err(exception) => return (realm, Err(exception.throw(&CallContext::new(vm, realm)))),
         };
 
+        verify_arguments_are_of_world_of_realm(vm, realm, this_argument, arguments);
+
         let completion = run_in_realm_of_world(vm, realm, &relevant_settings, ScriptOrModule::Empty, || {
             // FIXME: 10. Let jsArgs be the result of converting args to a JavaScript arguments list.
             //            If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
@@ -399,6 +402,8 @@ impl CallbackType {
                 this_argument = Value::from_object(object);
             }
 
+            verify_arguments_are_of_world_of_realm(vm, realm, this_argument, arguments);
+
             // FIXME: 11. Let esArgs be the result of converting args to an ECMAScript arguments list. If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
 
             // 12. Let callResult be Call(X, thisArg, esArgs).
@@ -418,6 +423,19 @@ impl CallbackType {
         // NB: No operation of a callback interface that the bindings implement returns a promise, so the steps that
         //     follow, which convert the abrupt completion to a rejected promise, are never reached.
         completion
+    }
+}
+
+/// Verifies that the this value and the arguments that LibWeb hands a callback are of the wrapper world of the realm
+/// of the callback, if they are objects.
+#[inline(always)]
+#[track_caller]
+fn verify_arguments_are_of_world_of_realm(vm: &Vm, realm: Gc<Realm>, this_argument: Value, arguments: &[Value]) {
+    verify_value_is_of_world_of_realm(vm, realm, this_argument, "the this value of a callback", &String::new);
+    for (index, argument) in arguments.iter().enumerate() {
+        verify_value_is_of_world_of_realm(vm, realm, *argument, "the argument of a callback at index", &|| {
+            index.to_string()
+        });
     }
 }
 
@@ -500,6 +518,8 @@ impl CallbackFunction {
             .0
             .prepare_to_run(vm, realm, true)
             .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
+
+        verify_arguments_are_of_world_of_realm(vm, realm, Value::UNDEFINED, arguments);
 
         // FIXME: 9. Let jsArgs be the result of converting args to a JavaScript arguments list. If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
 

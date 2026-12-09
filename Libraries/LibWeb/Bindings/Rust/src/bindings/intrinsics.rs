@@ -32,6 +32,7 @@ use crate::bindings::interface::{
     realm_exposes_experimental_member, realm_is_secure_context,
 };
 use crate::bindings::realm_data::{RealmData, realm_data, wrapper_world_of};
+use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::html::location_internal_methods::initialize_location_object;
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
@@ -866,6 +867,16 @@ unsafe extern "C" fn construct_interface_object(
     };
     // SAFETY: The steps take the interface object and the new target of a construction.
     let completion = unsafe { construct(function.cast(), new_target.cast()) }.into_completion();
+    let completion_value = completion.as_ref().map_or_else(|throw| throw.value(), |value| *value);
+    // SAFETY: The runtime passes a live interface object.
+    let function_realm = unsafe { object_from_abi(function) }.shape().realm();
+    verify_value_is_of_world_of_realm(
+        vm,
+        function_realm,
+        completion_value,
+        "the result of the constructor",
+        &|| metadata.namespaced_name().into(),
+    );
     completion_into_abi(completion.map(Value::as_object))
 }
 

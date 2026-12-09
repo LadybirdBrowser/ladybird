@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<iframe id="frame"></iframe>
+<script>
+    // An event handler that throws reports its exception to the error listeners of its own world, whichever world set
+    // its handler first, and a handler of the main world may be a function of another realm of the main world.
+    test(() => {
+        removeTestErrorHandler();
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const lines = [];
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const describe = error => error instanceof Error ? "an Error of this realm" : error instanceof frameWindow.Error ? "an Error of the iframe" : "something else";
+        window.addEventListener("error", event => lines.push(`main error listener: ${event.message}, ${describe(event.error)}`));
+        inWorld(`
+            var lines = [];
+            window.addEventListener("error", event => lines.push("extension error listener: " + event.message + ", " + (event.error instanceof Error ? "an Error of this realm" : "something else")));
+        `);
+        const target = document.getElementById("target");
+        const flush = title => {
+            println(`${title}:`);
+            for (const line of lines.splice(0))
+                println(`  ${line}`);
+            for (const line of inWorld(`lines.splice(0)`))
+                println(`  ${line}`);
+        };
+
+        inWorld(`document.getElementById("target").onclick = () => { throw new Error("thrown by the extension handler"); };`);
+        target.onclick = () => { throw new Error("thrown by the main handler"); };
+        target.click();
+        flush("the extension sets its handler first, then the main world");
+
+        inWorld(`document.getElementById("target").onclick = () => { throw new Error("thrown by the new extension handler"); };`);
+        target.click();
+        flush("the extension replaces its handler");
+
+        target.onclick = new frameWindow.Function(`throw new Error("thrown by a handler of the iframe");`);
+        frameWindow.addEventListener("error", event => lines.push(`iframe error listener: ${event.message}`));
+        target.click();
+        flush("the main world replaces its handler with a function of a same-origin iframe");
+    });
+</script>
