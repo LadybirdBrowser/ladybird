@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-backdrop-blurs-across-tile-rastered-after-scroll-ref.html">
+<meta name="fuzzy" content="maxDifference=0-2;totalPixels=0-20000">
+<style>
+    body { margin: 0; }
+    iframe { display: block; width: 300px; height: 200px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    // A row of tiles ends 512px down the page of the iframe, inside both boxes. The first frames show the row above it
+    // only. The scroll then shows the row below, whose tile is rastered by itself and has to take in the stripes of the
+    // row above as far as the blurs of the two boxes read them, the inner one through the outer one.
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            html { scrollbar-width: none; }
+            body { margin: 0; height: 2000px; }
+            .stripes { position: absolute; left: 0; top: 0; width: 300px; height: 1200px; background: repeating-linear-gradient(black 0 30px, white 30px 60px); }
+            .panel { position: absolute; left: 20px; top: 430px; width: 260px; height: 150px; backdrop-filter: blur(10px); }
+            .chip { position: absolute; left: 40px; top: 40px; width: 180px; height: 80px; backdrop-filter: blur(10px); }
+        </style>
+        <div class="stripes"></div>
+        <div class="panel"><div class="chip"></div></div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        iframe.contentWindow.scrollTo(0, 400);
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
