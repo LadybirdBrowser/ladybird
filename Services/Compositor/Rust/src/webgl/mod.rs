@@ -442,14 +442,15 @@ impl WebGLContexts {
         client: WebContentClientId,
         canvas_id: CanvasId,
         preserve_drawing_buffer: bool,
-    ) -> Result<(), ReplayError> {
+    ) -> Result<bool, ReplayError> {
         let (context, _) = self.context_and_gl(client, canvas_id)?;
-        match host.present_webgl_context(
+        let outcome = host.present_webgl_context(
             client,
             canvas_id,
             preserve_drawing_buffer,
             context.needs_clear_before_next_frame,
-        ) {
+        );
+        match outcome {
             PresentOutcome::Presented => {
                 if !preserve_drawing_buffer {
                     context.needs_clear_before_next_frame = true;
@@ -460,7 +461,7 @@ impl WebGLContexts {
                 ak::warnln!("Compositor: Cannot present a WebGL context without a drawing buffer");
             }
         }
-        Ok(())
+        Ok(outcome == PresentOutcome::Presented)
     }
 
     /// A context that is gone already is left alone.

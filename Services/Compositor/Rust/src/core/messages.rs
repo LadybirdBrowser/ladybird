@@ -239,11 +239,15 @@ impl MessagesFromWebContent<'_> {
                 };
                 return Ok(Some(response.encode_message()?));
             }
-            PreparedWebContentMessage::Canvas2dStream(message) => self
-                .core
-                .canvas_2d_contexts()
-                .play_stream(self.client_id, self.core.raster(), &message.segments)
-                .map_err(Misbehavior)?,
+            PreparedWebContentMessage::Canvas2dStream(message) => {
+                let canvases_that_presented = self
+                    .core
+                    .canvas_2d_contexts()
+                    .play_stream(self.client_id, self.core.raster(), &message.segments)
+                    .map_err(Misbehavior)?;
+                self.core
+                    .canvases_changed(self.client_id, &canvases_that_presented, self.now);
+            }
         }
         Ok(None)
     }
@@ -516,7 +520,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         self.core
             .canvas_2d_contexts()
             .create(self.client_id, self.core.raster(), creation)
-            .map_err(Misbehavior)
+            .map_err(Misbehavior)?;
+        self.core
+            .canvases_changed(self.client_id, &[message.canvas_id], self.now);
+        Ok(())
     }
 
     fn update_canvas_2d_stream(&mut self, _: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
@@ -527,6 +534,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         self.core
             .canvas_2d_contexts()
             .destroy(self.client_id, self.core.raster(), message.canvas_id);
+        self.core.canvas_was_destroyed(self.client_id, message.canvas_id);
         Ok(())
     }
 
@@ -543,6 +551,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             .core
             .webgl_contexts()
             .create(self.core.raster(), self.client_id, options);
+        if let Some(created) = &created {
+            self.core
+                .canvases_changed(self.client_id, &[created.canvas_id], self.now);
+        }
         Ok(match created {
             Some(created) => CreateWebglContextResponse {
                 success: true,
@@ -561,6 +573,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         self.core
             .webgl_contexts()
             .destroy(self.core.raster(), self.client_id, message.canvas_id);
+        self.core.canvas_was_destroyed(self.client_id, message.canvas_id);
         Ok(())
     }
 
@@ -614,7 +627,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn webgl_present_canvas(&mut self, message: WebglPresentCanvas) -> Result<(), Misbehavior> {
-        self.core
+        let presented_new_content = self
+            .core
             .webgl_contexts()
             .present(
                 self.core.raster(),
@@ -622,7 +636,12 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
                 message.canvas_id,
                 message.preserve_drawing_buffer,
             )
-            .map_err(misbehavior)
+            .map_err(misbehavior)?;
+        if presented_new_content {
+            self.core
+                .canvases_changed(self.client_id, &[message.canvas_id], self.now);
+        }
+        Ok(())
     }
 
     fn webgl_clear_drawing_buffer(&mut self, message: WebglClearDrawingBuffer) -> Result<(), Misbehavior> {

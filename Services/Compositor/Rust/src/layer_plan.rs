@@ -7,7 +7,7 @@
 //! The inputs of a scene's plan and the work of planning its layers.
 
 use crate::core::messages::display_list_timing_enabled;
-use libcompositing_rust::display_list::commands::SpatialNodeIndex;
+use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
 use libcompositing_rust::display_list::layers::LayerStack;
 use libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan;
 use libcompositing_rust::display_list::placement::spatial_nodes_whose_scroll_offset_placement_leaves_out;
@@ -51,6 +51,7 @@ pub(crate) struct WantedLayerPlan<'a> {
     pub tree: Arc<VisualContextTree>,
     pub scroll_offsets: Cow<'a, [FloatPoint]>,
     pub viewport_rect: IntRect,
+    pub still_canvases: Arc<[CanvasId]>,
     pub earlier: Option<Arc<InputsOfLayerPlan>>,
 }
 
@@ -61,6 +62,7 @@ impl WantedLayerPlan<'_> {
             tree: self.tree,
             scroll_offsets: Cow::Owned(self.scroll_offsets.into_owned()),
             viewport_rect: self.viewport_rect,
+            still_canvases: self.still_canvases,
             earlier: self.earlier,
         }
     }
@@ -73,13 +75,17 @@ impl WantedLayerPlan<'_> {
             &self.scroll_offsets,
             self.viewport_rect,
         )
+        .with_still_canvases(self.still_canvases.clone())
     }
 
     pub fn matches(&self, inputs: &InputsOfLayerPlan) -> bool {
-        // With identical list and tree objects only the viewport and the offsets the plan reads can differ.
+        // With identical list and tree objects only the viewport, the still canvases and the offsets the plan reads
+        // can differ.
         Arc::ptr_eq(&self.list, inputs.list())
             && Arc::ptr_eq(&self.tree, inputs.tree())
             && self.viewport_rect == inputs.viewport_rect()
+            && (Arc::ptr_eq(&self.still_canvases, inputs.still_canvases())
+                || self.still_canvases == *inputs.still_canvases())
             && inputs.reads_same_offsets(&self.scroll_offsets)
     }
 }
