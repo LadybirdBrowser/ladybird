@@ -12,7 +12,7 @@
 
 namespace Web::Selection {
 
-void SelectionModifier::modify(SelectionAlteration alteration, SelectionDirection direction, SelectionGranularity granularity)
+void SelectionModifier::modify(DOM::RustFFI::SelectionAlteration alteration, DOM::RustFFI::SelectionDirection direction, DOM::RustFFI::SelectionGranularity granularity)
 {
     auto range = m_selection->range();
     if (!range)
@@ -27,17 +27,17 @@ void SelectionModifier::modify(SelectionAlteration alteration, SelectionDirectio
     // this state, traversing a short line permanently shifts the caret column for every subsequent line. Any other
     // change of the selection forgets it, but a move that leaves the caret where it was keeps it.
     auto preferred_inline_coordinate = m_selection->preferred_inline_coordinate();
-    auto is_vertical_movement = granularity == SelectionGranularity::Line || granularity == SelectionGranularity::Page;
+    auto is_vertical_movement = granularity == DOM::RustFFI::SelectionGranularity::Line || granularity == DOM::RustFFI::SelectionGranularity::Page;
     if (is_vertical_movement && !preferred_inline_coordinate.has_value())
         preferred_inline_coordinate = origin.inline_coordinate();
 
     Optional<Editing::VisiblePosition> destination;
     Optional<DOM::BoundaryPoint> canonical_anchor;
-    if (alteration == SelectionAlteration::Move && granularity == SelectionGranularity::Character && !m_selection->is_collapsed()) {
-        auto boundary = direction == SelectionDirection::Forward ? range->end() : range->start();
+    if (alteration == DOM::RustFFI::SelectionAlteration::Move && granularity == DOM::RustFFI::SelectionGranularity::Character && !m_selection->is_collapsed()) {
+        auto boundary = direction == DOM::RustFFI::SelectionDirection::Forward ? range->end() : range->start();
         destination = Editing::VisiblePosition::create(*m_selection->document(), boundary);
     } else {
-        if (alteration == SelectionAlteration::Extend && m_selection->is_collapsed())
+        if (alteration == DOM::RustFFI::SelectionAlteration::Extend && m_selection->is_collapsed())
             canonical_anchor = origin.canonical_boundary_for_extension(direction);
         destination = origin.move(alteration, direction, granularity, preferred_inline_coordinate);
     }
@@ -46,12 +46,12 @@ void SelectionModifier::modify(SelectionAlteration alteration, SelectionDirectio
         return;
 
     auto destination_boundary = destination->boundary();
-    if (alteration == SelectionAlteration::Move && m_selection->is_collapsed() && destination_boundary.node.ptr() == focus.ptr()
+    if (alteration == DOM::RustFFI::SelectionAlteration::Move && m_selection->is_collapsed() && destination_boundary.node.ptr() == focus.ptr()
         && destination_boundary.offset == m_selection->focus_offset() && destination->affinity() == m_selection->focus_affinity())
         return;
     // Apply exactly one selection mutation after navigation has produced a complete destination. In particular, do
     // not use Selection itself as scratch state while walking across DOM nodes or painted lines.
-    if (alteration == SelectionAlteration::Move) {
+    if (alteration == DOM::RustFFI::SelectionAlteration::Move) {
         MUST(m_selection->collapse(destination_boundary.node, destination_boundary.offset));
         m_selection->document()->reset_cursor_blink_cycle();
     } else {
@@ -78,8 +78,8 @@ void SelectionModifier::select_all()
         return;
 
     auto origin = Editing::VisiblePosition::create(*m_selection->document(), { *focus, static_cast<WebIDL::UnsignedLong>(m_selection->focus_offset()) }, m_selection->focus_affinity());
-    auto start = origin.move(SelectionAlteration::Move, SelectionDirection::Backward, SelectionGranularity::DocumentBoundary);
-    auto end = origin.move(SelectionAlteration::Move, SelectionDirection::Forward, SelectionGranularity::DocumentBoundary);
+    auto start = origin.move(DOM::RustFFI::SelectionAlteration::Move, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::DocumentBoundary);
+    auto end = origin.move(DOM::RustFFI::SelectionAlteration::Move, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::DocumentBoundary);
     if (!start.has_value() || !end.has_value())
         return;
 

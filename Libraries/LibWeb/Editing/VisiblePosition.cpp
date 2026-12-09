@@ -9,85 +9,113 @@
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/TextNode.h>
 
 namespace Web::Editing {
 
-VisiblePosition::VisiblePosition(DOM::Document& document, Web::Selection::CaretLocation boundary, Web::Selection::CaretLocation deep_equivalent)
+VisiblePosition::VisiblePosition(DOM::Document& document, DOM::RustFFI::CaretLocation boundary, DOM::RustFFI::CaretLocation deep_equivalent)
     : m_document(document)
-    , m_boundary(::move(boundary))
-    , m_deep_equivalent(::move(deep_equivalent))
+    , m_boundary(boundary)
+    , m_deep_equivalent(deep_equivalent)
 {
+}
+
+static DOM::BoundaryPoint boundary_point(DOM::RustFFI::CaretLocation const& location)
+{
+    return { *location.node, static_cast<WebIDL::UnsignedLong>(location.offset) };
+}
+
+static DOM::RustFFI::CaretLocation deep_equivalent_of(DOM::Document& document, DOM::RustFFI::CaretLocation const& location)
+{
+    Layout::ForcedReadScope read { document };
+    DOM::RustFFI::CaretLocation deep_equivalent {};
+    DOM::RustFFI::rust_selection_deep_equivalent_location(&document, document.layout_node_arena().host(), read, &location, &deep_equivalent);
+    return deep_equivalent;
 }
 
 VisiblePosition VisiblePosition::create(DOM::Document& document, DOM::BoundaryPoint boundary, TextAffinity affinity)
 {
-    Web::Selection::CaretLocation location { boundary.node, boundary.offset, affinity };
-    Web::Selection::CaretNavigator navigator(document);
-    auto deep_equivalent = navigator.canonical_location_for_editing(location);
-    deep_equivalent = navigator.upstream_equivalent_location(deep_equivalent);
-    return { document, location, deep_equivalent };
+    DOM::RustFFI::CaretLocation location { boundary.node, boundary.offset, affinity == TextAffinity::Downstream };
+    return { document, location, deep_equivalent_of(document, location) };
 }
 
-Optional<VisiblePosition> VisiblePosition::move(Web::Selection::SelectionAlteration alteration, Web::Selection::SelectionDirection direction, Web::Selection::SelectionGranularity granularity, Optional<CSSPixels> preferred_inline_coordinate) const
+static Optional<DOM::RustFFI::CaretLocation> move_caret(DOM::Document& document, DOM::RustFFI::CaretLocation const& location, DOM::RustFFI::SelectionAlteration alteration, DOM::RustFFI::SelectionDirection direction, DOM::RustFFI::SelectionGranularity granularity, Optional<CSSPixels> preferred_inline_coordinate = {})
 {
-    Web::Selection::CaretNavigator navigator(m_document);
-    auto destination = navigator.move(m_boundary, alteration, direction, granularity, preferred_inline_coordinate);
+    // NB: A move by page is at most as tall as the viewport.
+    i32 viewport_height = 0;
+    if (granularity == DOM::RustFFI::SelectionGranularity::Page) {
+        if (auto window = document.window())
+            viewport_height = window->inner_height();
+    }
+    Layout::ForcedReadScope read { document };
+    DOM::RustFFI::CaretLocation destination {};
+    if (!DOM::RustFFI::rust_selection_move_caret(&document, document.layout_node_arena().host(), read, &location, alteration, direction, granularity,
+            preferred_inline_coordinate.has_value(), preferred_inline_coordinate.value_or(0).raw_value(), viewport_height, &destination))
+        return {};
+    return destination;
+}
+
+Optional<VisiblePosition> VisiblePosition::move(DOM::RustFFI::SelectionAlteration alteration, DOM::RustFFI::SelectionDirection direction, DOM::RustFFI::SelectionGranularity granularity, Optional<CSSPixels> preferred_inline_coordinate) const
+{
+    auto destination = move_caret(m_document, m_boundary, alteration, direction, granularity, preferred_inline_coordinate);
     if (!destination.has_value())
         return {};
-    auto deep_equivalent = navigator.upstream_equivalent_location(navigator.canonical_location_for_editing(*destination));
+    auto deep_equivalent = deep_equivalent_of(m_document, *destination);
 
     // INTEROP: A character move from a DOM boundary between elements, such as before an inline element after text,
     //          can land on another representation of the same rendered caret. Other engines move by a visible
     //          position, so move once more from there. A move to another block is never one of these, even when the
     //          equivalent of its destination is upstream across the block boundary.
-    auto is_same_location = [](Web::Selection::CaretLocation const& a, Web::Selection::CaretLocation const& b) {
-        return a.node.ptr() == b.node.ptr() && a.offset == b.offset && a.affinity == b.affinity;
+    auto is_same_location = [](DOM::RustFFI::CaretLocation const& a, DOM::RustFFI::CaretLocation const& b) {
+        return a.node.ptr() == b.node.ptr() && a.offset == b.offset && a.downstream == b.downstream;
     };
-    if (granularity == Web::Selection::SelectionGranularity::Character && is_same_location(deep_equivalent, m_deep_equivalent)
-        && block_node_of_node(m_boundary.node) == block_node_of_node(destination->node)) {
-        if (auto next_destination = navigator.move(*destination, alteration, direction, granularity, preferred_inline_coordinate); next_destination.has_value()) {
+    if (granularity == DOM::RustFFI::SelectionGranularity::Character && is_same_location(deep_equivalent, m_deep_equivalent)
+        && block_node_of_node(*m_boundary.node) == block_node_of_node(*destination->node)) {
+        if (auto next_destination = move_caret(m_document, *destination, alteration, direction, granularity, preferred_inline_coordinate); next_destination.has_value()) {
             destination = next_destination;
-            deep_equivalent = navigator.upstream_equivalent_location(navigator.canonical_location_for_editing(*destination));
+            deep_equivalent = deep_equivalent_of(m_document, *destination);
         }
     }
     return VisiblePosition { m_document, *destination, deep_equivalent };
 }
 
-static Optional<VisiblePosition> adjacent_visible_position(DOM::Document& document, Web::Selection::CaretLocation const& deep_equivalent, Web::Selection::SelectionDirection direction)
+static Optional<VisiblePosition> adjacent_visible_position(DOM::Document& document, DOM::RustFFI::CaretLocation const& deep_equivalent, DOM::RustFFI::SelectionDirection direction)
 {
-    Web::Selection::CaretNavigator navigator(document);
-    auto destination = navigator.move(deep_equivalent, Web::Selection::SelectionAlteration::Move, direction, Web::Selection::SelectionGranularity::Character);
+    auto destination = move_caret(document, deep_equivalent, DOM::RustFFI::SelectionAlteration::Move, direction, DOM::RustFFI::SelectionGranularity::Character);
     if (!destination.has_value())
         return {};
-    return VisiblePosition::create(document, { destination->node, static_cast<WebIDL::UnsignedLong>(destination->offset) }, destination->affinity);
+    return VisiblePosition::create(document, boundary_point(*destination), destination->downstream ? TextAffinity::Downstream : TextAffinity::Upstream);
 }
 
 Optional<VisiblePosition> VisiblePosition::next() const
 {
     // INTEROP: Blink and WebKit find the next visually distinct position from the canonical deep equivalent. Starting
     //          at the DOM boundary instead can count another representation of the same rendered caret as a move.
-    return adjacent_visible_position(m_document, m_deep_equivalent, Web::Selection::SelectionDirection::Forward);
+    return adjacent_visible_position(m_document, m_deep_equivalent, DOM::RustFFI::SelectionDirection::Forward);
 }
 
 Optional<VisiblePosition> VisiblePosition::previous() const
 {
-    return adjacent_visible_position(m_document, m_deep_equivalent, Web::Selection::SelectionDirection::Backward);
+    return adjacent_visible_position(m_document, m_deep_equivalent, DOM::RustFFI::SelectionDirection::Backward);
 }
 
 Optional<CSSPixels> VisiblePosition::inline_coordinate() const
 {
-    Web::Selection::CaretNavigator navigator(m_document);
-    return navigator.inline_coordinate(m_boundary);
+    Layout::ForcedReadScope read { *m_document };
+    i32 coordinate = 0;
+    if (!DOM::RustFFI::rust_selection_caret_inline_coordinate(m_document.ptr(), m_document->layout_node_arena().host(), read, &m_boundary, &coordinate))
+        return {};
+    return CSSPixels::from_raw(coordinate);
 }
 
-Optional<DOM::BoundaryPoint> VisiblePosition::canonical_boundary_for_extension(Web::Selection::SelectionDirection direction) const
+Optional<DOM::BoundaryPoint> VisiblePosition::canonical_boundary_for_extension(DOM::RustFFI::SelectionDirection direction) const
 {
-    Web::Selection::CaretNavigator navigator(m_document);
-    auto location = navigator.canonical_location_for_extension(m_boundary, direction);
-    if (!location.has_value())
+    Layout::ForcedReadScope read { *m_document };
+    DOM::RustFFI::CaretLocation location {};
+    if (!DOM::RustFFI::rust_selection_canonical_location_for_extension(m_document.ptr(), m_document->layout_node_arena().host(), read, &m_boundary, direction, &location))
         return {};
-    return DOM::BoundaryPoint { location->node, static_cast<WebIDL::UnsignedLong>(location->offset) };
+    return boundary_point(location);
 }
 
 static bool has_rendered_text_before(Layout::BegunRead const& read, DOM::Text const& text, size_t offset)
@@ -136,7 +164,7 @@ static bool has_sibling_toward(DOM::Node const& node, DOM::Node const& block, Sc
     return false;
 }
 
-static AdjacentContent scan_adjacent_content(Layout::BegunRead const& read, Web::Selection::CaretLocation const& position, DOM::Node& block, ScanDirection direction)
+static AdjacentContent scan_adjacent_content(Layout::BegunRead const& read, DOM::RustFFI::CaretLocation const& position, DOM::Node& block, ScanDirection direction)
 {
     auto scan_backward = direction == ScanDirection::Backward;
     if (auto const* text = as_if<DOM::Text>(*position.node)) {
@@ -192,8 +220,8 @@ static AdjacentContent scan_adjacent_content(Layout::BegunRead const& read, Web:
 bool VisiblePosition::is_start_of_paragraph() const
 {
     Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(m_boundary.node);
+    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
+    auto block = block_node_of_node(*m_boundary.node);
     if (!block)
         return false;
 
@@ -203,8 +231,8 @@ bool VisiblePosition::is_start_of_paragraph() const
 bool VisiblePosition::is_end_of_paragraph() const
 {
     Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(m_boundary.node);
+    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
+    auto block = block_node_of_node(*m_boundary.node);
     if (!block)
         return false;
 
@@ -214,8 +242,8 @@ bool VisiblePosition::is_end_of_paragraph() const
 bool VisiblePosition::is_start_of_containing_block() const
 {
     Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(m_boundary.node);
+    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
+    auto block = block_node_of_node(*m_boundary.node);
     if (!block)
         return false;
 
@@ -225,8 +253,8 @@ bool VisiblePosition::is_start_of_containing_block() const
 bool VisiblePosition::is_end_of_containing_block() const
 {
     Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout_if_needed_for_node(m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
-    auto block = block_node_of_node(m_boundary.node);
+    m_document->update_layout_if_needed_for_node(*m_boundary.node, DOM::UpdateLayoutReason::CursorLineNavigation);
+    auto block = block_node_of_node(*m_boundary.node);
     if (!block)
         return false;
 
@@ -235,7 +263,7 @@ bool VisiblePosition::is_end_of_containing_block() const
 
 bool VisiblePosition::is_before_or_after_containing_block() const
 {
-    auto block = block_node_of_node(m_deep_equivalent.node);
+    auto block = block_node_of_node(*m_deep_equivalent.node);
     if (!block || m_deep_equivalent.node.ptr() != block.ptr())
         return false;
 

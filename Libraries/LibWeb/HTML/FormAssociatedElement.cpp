@@ -37,7 +37,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Selection/CaretNavigation.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
 
@@ -797,6 +796,18 @@ void FormAssociatedTextControlElement::move_cursor_to_physical_line_boundary(boo
     move_cursor_on_lines(left ? Layout::RustFFI::FfiTextCaretMovement::LineLeft : Layout::RustFFI::FfiTextCaretMovement::LineRight, collapse);
 }
 
+// One grapheme step in the text. At a soft wrap, the offset has a caret position at the end of the earlier line and at
+// the start of the next, and a step visits both.
+static Optional<DOM::RustFFI::CaretLocation> location_after_character_step(DOM::Text& text, size_t offset, TextAffinity affinity, DOM::RustFFI::SelectionDirection direction)
+{
+    auto& document = text.document();
+    Layout::ForcedReadScope read { document };
+    DOM::RustFFI::CaretLocation location {};
+    if (!DOM::RustFFI::rust_selection_location_after_character_step(&document, document.layout_node_arena().host(), read, &text, offset, affinity == TextAffinity::Downstream, direction, &location))
+        return {};
+    return location;
+}
+
 void FormAssociatedTextControlElement::increment_cursor_position_offset(CollapseSelection collapse)
 {
     auto const text_node = form_associated_element_to_text_node();
@@ -807,8 +818,8 @@ void FormAssociatedTextControlElement::increment_cursor_position_offset(Collapse
         collapse_selection_to_offset(max(m_text_control_core.selection_start, m_text_control_core.selection_end));
     }
     // Otherwise, move forward if possible
-    else if (auto new_position = Selection::location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), Selection::SelectionDirection::Forward); new_position.has_value()) {
-        move_selection_end_to(new_position->offset, new_position->affinity, collapse);
+    else if (auto new_position = location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), DOM::RustFFI::SelectionDirection::Forward); new_position.has_value()) {
+        move_selection_end_to(new_position->offset, new_position->downstream ? TextAffinity::Downstream : TextAffinity::Upstream, collapse);
     }
     selection_was_changed(SelectionSource::UI);
 }
@@ -823,8 +834,8 @@ void FormAssociatedTextControlElement::decrement_cursor_position_offset(Collapse
         collapse_selection_to_offset(min(m_text_control_core.selection_start, m_text_control_core.selection_end));
     }
     // Otherwise, move backward if possible
-    else if (auto new_position = Selection::location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), Selection::SelectionDirection::Backward); new_position.has_value()) {
-        move_selection_end_to(new_position->offset, new_position->affinity, collapse);
+    else if (auto new_position = location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), DOM::RustFFI::SelectionDirection::Backward); new_position.has_value()) {
+        move_selection_end_to(new_position->offset, new_position->downstream ? TextAffinity::Downstream : TextAffinity::Upstream, collapse);
     }
     selection_was_changed(SelectionSource::UI);
 }

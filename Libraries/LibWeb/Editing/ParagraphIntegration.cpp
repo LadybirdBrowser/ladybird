@@ -83,12 +83,12 @@ static bool can_merge_paragraphs(VisiblePosition const& source, VisiblePosition 
         && !destination.is_before_or_after_containing_block();
 }
 
-static Optional<VisiblePosition> adjacent_position(VisiblePosition const& position, Web::Selection::SelectionDirection direction)
+static Optional<VisiblePosition> adjacent_position(VisiblePosition const& position, DOM::RustFFI::SelectionDirection direction)
 {
     return position.move(
-        Web::Selection::SelectionAlteration::Move,
+        DOM::RustFFI::SelectionAlteration::Move,
         direction,
-        Web::Selection::SelectionGranularity::Character);
+        DOM::RustFFI::SelectionGranularity::Character);
 }
 
 bool ParagraphIntegration::should_merge_start() const
@@ -97,7 +97,7 @@ bool ParagraphIntegration::should_merge_start() const
         return false;
 
     auto start = VisiblePosition::create(m_document, m_inserted_content.start_boundary());
-    auto previous = adjacent_position(start, Web::Selection::SelectionDirection::Backward);
+    auto previous = adjacent_position(start, DOM::RustFFI::SelectionDirection::Backward);
     if (!previous.has_value() || !start.is_start_of_paragraph())
         return false;
     if (is<HTML::HTMLBRElement>(*start.deep_equivalent().node))
@@ -120,7 +120,7 @@ bool ParagraphIntegration::should_merge_end() const
         return false;
 
     auto end = VisiblePosition::create(m_document, m_inserted_content.end_boundary());
-    auto next = adjacent_position(end, Web::Selection::SelectionDirection::Forward);
+    auto next = adjacent_position(end, DOM::RustFFI::SelectionDirection::Forward);
     if (!next.has_value() || !end.is_end_of_paragraph())
         return false;
     if (is<HTML::HTMLBRElement>(*end.deep_equivalent().node))

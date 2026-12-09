@@ -33,7 +33,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/Selection/CaretNavigation.h>
 #include <LibWeb/Selection/SelectionModifier.h>
 
 namespace Web::Editing {
@@ -185,7 +184,7 @@ static GC::Ptr<DOM::Text> previous_text_in_inline_content(DOM::Text& text, DOM::
 //          the deletion only in one Text node, instead of canonicalizing the white-space sequence across nodes. See the
 //          INTEROP note at rebalance_whitespace_in_text_node(). This handles the deletions in collapsible white-space
 //          that do not leave an element empty. It returns false if it did not handle the deletion.
-static bool delete_character_in_text(DOM::Document& document, Selection& selection, Web::Selection::SelectionDirection direction)
+static bool delete_character_in_text(DOM::Document& document, Selection& selection, DOM::RustFFI::SelectionDirection direction)
 {
     auto range = selection.range();
     if (!range || !range->collapsed())
@@ -199,15 +198,17 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
         range = selection.range();
     }
 
-    Web::Selection::CaretNavigator navigator(document);
-    Web::Selection::CaretLocation caret { range->start_container(), range->start_offset(), selection.focus_affinity() };
-    auto destination = navigator.move(caret, Web::Selection::SelectionAlteration::Move, direction, Web::Selection::SelectionGranularity::Character);
-    if (!destination.has_value())
-        return false;
+    DOM::RustFFI::CaretLocation caret { range->start_container(), range->start_offset(), selection.focus_affinity() == TextAffinity::Downstream };
+    DOM::RustFFI::CaretLocation destination {};
+    {
+        Layout::ForcedReadScope read { document };
+        if (!DOM::RustFFI::rust_selection_move_caret(&document, document.layout_node_arena().host(), read, &caret, DOM::RustFFI::SelectionAlteration::Move, direction, DOM::RustFFI::SelectionGranularity::Character, false, 0, 0, &destination))
+            return false;
+    }
 
     DOM::BoundaryPoint start { range->start_container(), range->start_offset() };
-    DOM::BoundaryPoint end { destination->node, static_cast<WebIDL::UnsignedLong>(destination->offset) };
-    if (direction == Web::Selection::SelectionDirection::Backward)
+    DOM::BoundaryPoint end { *destination.node, static_cast<WebIDL::UnsignedLong>(destination.offset) };
+    if (direction == DOM::RustFFI::SelectionDirection::Backward)
         swap(start, end);
     if (DOM::position_of_boundary_point_relative_to_other_boundary_point(start, end) != DOM::RelativeBoundaryPointPosition::Before)
         return false;
@@ -349,7 +350,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
     }
 
     // NB: See the INTEROP note at delete_character_in_text().
-    if (delete_character_in_text(document, selection, Web::Selection::SelectionDirection::Backward))
+    if (delete_character_in_text(document, selection, DOM::RustFFI::SelectionDirection::Backward))
         return true;
 
     // 2. Canonicalize whitespace at the active range's start.
@@ -1134,7 +1135,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     }
 
     // NB: See the INTEROP note at delete_character_in_text().
-    if (delete_character_in_text(document, selection, Web::Selection::SelectionDirection::Forward))
+    if (delete_character_in_text(document, selection, DOM::RustFFI::SelectionDirection::Forward))
         return true;
 
     // 2. Canonicalize whitespace at the active range's start.

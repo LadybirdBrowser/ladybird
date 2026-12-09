@@ -180,11 +180,11 @@ void web_selection_modify(Selection* selection, bool move_selection, u8 directio
     VERIFY(focus);
 
     // 5. Let effectiveDirection be backwards.
-    auto effective_direction = SelectionDirection::Backward;
+    auto effective_direction = DOM::RustFFI::SelectionDirection::Backward;
 
     // 6. If direction is ASCII case-insensitive match with "forward", set effectiveDirection to forwards.
     if (direction == 0)
-        effective_direction = SelectionDirection::Forward;
+        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
 
     // Inline base direction of this selection's focus.
     auto focus_directionality = DOM::Element::Directionality::Ltr;
@@ -197,19 +197,19 @@ void web_selection_modify(Selection* selection, bool move_selection, u8 directio
 
     // 7. If direction is ASCII case-insensitive match with "right" and inline base direction of this selection's focus is ltr, set effectiveDirection to forwards.
     if (direction == 3 && focus_directionality == DOM::Element::Directionality::Ltr)
-        effective_direction = SelectionDirection::Forward;
+        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
 
     // 8. If direction is ASCII case-insensitive match with "left" and inline base direction of this selection's focus is rtl, set effectiveDirection to forwards.
     if (direction == 2 && focus_directionality == DOM::Element::Directionality::Rtl)
-        effective_direction = SelectionDirection::Forward;
+        effective_direction = DOM::RustFFI::SelectionDirection::Forward;
 
     // 9. Set this selection's direction to effectiveDirection.
     // NOTE: This is handled by calls to move_offset_to_* later on
 
     // 10. If alter is ASCII case-insensitive match with "extend", set this selection's focus to the location as if the user had requested to extend selection by granularity.
     // 11. Otherwise, set this selection's focus and anchor to the location as if the user had requested to move selection by granularity.
-    auto alteration = move_selection ? SelectionAlteration::Move : SelectionAlteration::Extend;
-    static constexpr Array granularities { SelectionGranularity::Character, SelectionGranularity::Word, SelectionGranularity::Line, SelectionGranularity::LineBoundary };
+    auto alteration = move_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend;
+    static constexpr Array granularities { DOM::RustFFI::SelectionGranularity::Character, DOM::RustFFI::SelectionGranularity::Word, DOM::RustFFI::SelectionGranularity::Line, DOM::RustFFI::SelectionGranularity::LineBoundary };
     SelectionModifier(*selection).modify(alteration, effective_direction, granularities[granularity]);
 }
 
@@ -299,32 +299,32 @@ GC::Ptr<DOM::Position> Selection::cursor_position() const
 
 void Selection::move_offset_to_next_character(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Forward, SelectionGranularity::Character);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Character);
 }
 
 void Selection::move_offset_to_previous_character(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Backward, SelectionGranularity::Character);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Character);
 }
 
 void Selection::move_offset_to_next_word(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Forward, SelectionGranularity::Word);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Word);
 }
 
 void Selection::move_offset_to_previous_word(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Backward, SelectionGranularity::Word);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Word);
 }
 
 void Selection::move_offset_to_next_line(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Forward, SelectionGranularity::Line);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Line);
 }
 
 void Selection::move_offset_to_previous_line(bool collapse_selection)
 {
-    SelectionModifier(*this).modify(collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend, SelectionDirection::Backward, SelectionGranularity::Line);
+    SelectionModifier(*this).modify(collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Line);
 }
 
 void Selection::scroll_focus_into_view()

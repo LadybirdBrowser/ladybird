@@ -7,7 +7,9 @@
 #pragma once
 
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/Selection/CaretNavigation.h>
+#include <LibWeb/DOM/RustFFI.h>
+#include <LibWeb/TextAffinity.h>
+#include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Editing {
 
@@ -19,15 +21,15 @@ class VisiblePosition {
 public:
     static VisiblePosition create(DOM::Document&, DOM::BoundaryPoint, TextAffinity = TextAffinity::Downstream);
 
-    DOM::BoundaryPoint boundary() const { return { m_boundary.node, static_cast<WebIDL::UnsignedLong>(m_boundary.offset) }; }
-    DOM::BoundaryPoint deep_equivalent() const { return { m_deep_equivalent.node, static_cast<WebIDL::UnsignedLong>(m_deep_equivalent.offset) }; }
-    TextAffinity affinity() const { return m_boundary.affinity; }
+    DOM::BoundaryPoint boundary() const { return { *m_boundary.node, static_cast<WebIDL::UnsignedLong>(m_boundary.offset) }; }
+    DOM::BoundaryPoint deep_equivalent() const { return { *m_deep_equivalent.node, static_cast<WebIDL::UnsignedLong>(m_deep_equivalent.offset) }; }
+    TextAffinity affinity() const { return m_boundary.downstream ? TextAffinity::Downstream : TextAffinity::Upstream; }
 
     Optional<VisiblePosition> next() const;
     Optional<VisiblePosition> previous() const;
-    Optional<VisiblePosition> move(Web::Selection::SelectionAlteration, Web::Selection::SelectionDirection, Web::Selection::SelectionGranularity, Optional<CSSPixels> preferred_inline_coordinate = {}) const;
+    Optional<VisiblePosition> move(DOM::RustFFI::SelectionAlteration, DOM::RustFFI::SelectionDirection, DOM::RustFFI::SelectionGranularity, Optional<CSSPixels> preferred_inline_coordinate = {}) const;
     Optional<CSSPixels> inline_coordinate() const;
-    Optional<DOM::BoundaryPoint> canonical_boundary_for_extension(Web::Selection::SelectionDirection) const;
+    Optional<DOM::BoundaryPoint> canonical_boundary_for_extension(DOM::RustFFI::SelectionDirection) const;
 
     bool is_start_of_paragraph() const;
     bool is_end_of_paragraph() const;
@@ -36,11 +38,11 @@ public:
     bool is_before_or_after_containing_block() const;
 
 private:
-    VisiblePosition(DOM::Document&, Web::Selection::CaretLocation boundary, Web::Selection::CaretLocation deep_equivalent);
+    VisiblePosition(DOM::Document&, DOM::RustFFI::CaretLocation boundary, DOM::RustFFI::CaretLocation deep_equivalent);
 
     GC::Ref<DOM::Document> m_document;
-    Web::Selection::CaretLocation m_boundary;
-    Web::Selection::CaretLocation m_deep_equivalent;
+    DOM::RustFFI::CaretLocation m_boundary;
+    DOM::RustFFI::CaretLocation m_deep_equivalent;
 };
 
 }

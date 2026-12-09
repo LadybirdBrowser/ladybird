@@ -10,10 +10,10 @@
 use std::collections::HashMap;
 
 use super::text_directive::{
-    BlockPosition, Collator, SearchableText, TextDirective, TextDirectiveSearchContext, WordSegmenter, code_point_at,
+    BlockPosition, Collator, SearchableText, Segmenter, TextDirective, TextDirectiveSearchContext, code_point_at,
     dom_range_of_match, find_a_range_from_a_text_directive, has_white_space_property, split_keeping_empty,
 };
-use crate::dom::hooks;
+use crate::dom::editability;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, boundary_points_intersect_node, position_of_boundary_point};
@@ -39,18 +39,8 @@ struct WordSpan {
 /// https://html.spec.whatwg.org/multipage/interaction.html#editing-host
 fn is_editable_or_editing_host(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     // NB: Only an element can be editable or an editing host here: a node that is not an element is editable only
-    //     where its parent is an editable element or an editing host, which the callers look at as well. An element is
-    //     editable only where its parent is in an editable subtree, and an editing host only where it is in one itself
-    //     or its parent is, which settles the question for nearly every element without asking C++.
-    if !node.is_element() {
-        return false;
-    }
-    let node_handle = node.read(main_thread);
-    let may_be_editable = node_handle.core().is_in_editable_subtree()
-        || node_handle
-            .parent()
-            .is_some_and(|parent| parent.core().is_in_editable_subtree());
-    may_be_editable && hooks::is_editable_or_editing_host(main_thread, node)
+    //     where its parent is an editable element or an editing host, which the callers look at as well.
+    node.is_element() && editability::is_editable_or_editing_host(main_thread, node)
 }
 
 fn is_form_associated_text_control_element(node: NodeRef) -> bool {
@@ -227,7 +217,7 @@ fn word_spans(text: &[u16], locale: &[u16]) -> Vec<WordSpan> {
     if text.is_empty() {
         return words;
     }
-    let mut segmenter = WordSegmenter::new(locale, text);
+    let mut segmenter = Segmenter::words(locale, text);
     let mut previous_boundary = 0;
     while let Some(boundary) = segmenter.next_boundary(previous_boundary, false) {
         if boundary > previous_boundary && segmenter.is_current_boundary_word_like() {
@@ -289,7 +279,7 @@ fn expand_to_word_boundaries(
     searchable_text: &SearchableText,
 ) {
     let start_text = &searchable_text.blocks[range.start.block_index].text;
-    let mut start_segmenter = WordSegmenter::new(
+    let mut start_segmenter = Segmenter::words(
         &locale_for_position(main_thread, searchable_text, range.start, false),
         start_text,
     );
@@ -298,7 +288,7 @@ fn expand_to_word_boundaries(
     }
 
     let end_text = &searchable_text.blocks[range.end.block_index].text;
-    let mut end_segmenter = WordSegmenter::new(
+    let mut end_segmenter = Segmenter::words(
         &locale_for_position(main_thread, searchable_text, range.end, true),
         end_text,
     );
@@ -380,7 +370,7 @@ struct MatchCounter<'s, 'm, 'n> {
     main_thread: &'m MainThread<'n>,
     searchable_text: &'s SearchableText,
     collator: Collator,
-    segmenters: HashMap<(usize, Vec<u16>), WordSegmenter>,
+    segmenters: HashMap<(usize, Vec<u16>), Segmenter>,
 }
 
 impl MatchCounter<'_, '_, '_> {
@@ -402,7 +392,7 @@ impl MatchCounter<'_, '_, '_> {
         let text = &self.searchable_text.blocks[block_index].text;
         self.segmenters
             .entry((block_index, locale))
-            .or_insert_with_key(|(_, locale)| WordSegmenter::new(locale, text))
+            .or_insert_with_key(|(_, locale)| Segmenter::words(locale, text))
             .is_boundary(offset)
     }
 

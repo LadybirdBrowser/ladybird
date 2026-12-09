@@ -769,20 +769,14 @@ pub extern "C" fn render_state_text_line_bounds(
 
 /// The caret position at the start of the first line of the DOM text whose layout node is `primary`, or at the end of
 /// its last line.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_edge(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    end: bool,
-) -> FfiInlineCaretPosition {
+pub(crate) fn render_state_text_edge(host: &DocumentHost, primary: NodeSlotId, end: bool) -> FfiInlineCaretPosition {
     read_arena(host, node_read(), (primary, end), |arena, (primary, end)| {
         FfiInlineCaretPosition::of(InlineCursor::new(&arena.paintable_rows()).text_edge(primary, end))
     })
 }
 
 /// The first line of the DOM text whose layout node is `primary`, or its last, where it holds rendered text of it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_rendered_edge_line(
+pub(crate) fn render_state_text_rendered_edge_line(
     host: &DocumentHost,
     primary: NodeSlotId,
     end: bool,
@@ -794,8 +788,7 @@ pub extern "C" fn render_state_text_rendered_edge_line(
 
 /// The caret position one grapheme right of (`forward`) or left of `offset` in the DOM text whose layout node is
 /// `primary`, where the grapheme boundary of the DOM text that way is `grapheme_boundary`, if `has_grapheme_boundary`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_character_step(
+pub(crate) fn render_state_text_character_step(
     host: &DocumentHost,
     primary: NodeSlotId,
     offset: usize,
@@ -994,8 +987,7 @@ fn navigation_candidates<'a, A: PaintRead>(
 }
 
 /// The line the caret at `position` is on, if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_line(host: &DocumentHost, position: FfiCaretPosition) -> FfiInlineLine {
+pub(crate) fn render_state_caret_line(host: &DocumentHost, position: FfiCaretPosition) -> FfiInlineLine {
     read_arena(host, node_read(), position, |arena, position| {
         let rows = arena.paintable_rows();
         let cursor = InlineCursor::new(&rows);
@@ -1006,8 +998,7 @@ pub extern "C" fn render_state_caret_line(host: &DocumentHost, position: FfiCare
 }
 
 /// The line that holds `line` outside the atomic inline boxes its line root is in.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_line_outside_atomic_inlines(
+pub(crate) fn render_state_caret_line_outside_atomic_inlines(
     host: &DocumentHost,
     line: FfiInlineLine,
 ) -> FfiInlineLine {
@@ -1021,8 +1012,7 @@ pub extern "C" fn render_state_caret_line_outside_atomic_inlines(
 }
 
 /// The next line after `line` (or the previous one) in its line root that holds a caret position, if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_adjacent_caret_line(
+pub(crate) fn render_state_adjacent_caret_line(
     host: &DocumentHost,
     line: FfiInlineLine,
     forward: bool,
@@ -1037,8 +1027,7 @@ pub extern "C" fn render_state_adjacent_caret_line(
 }
 
 /// The caret position on `line` nearest the inline coordinate `x`, which a move between lines kept.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_position_at_inline_coordinate(
+pub(crate) fn render_state_caret_position_at_inline_coordinate(
     host: &DocumentHost,
     line: FfiInlineLine,
     x: CssPixels,
@@ -1052,8 +1041,7 @@ pub extern "C" fn render_state_caret_position_at_inline_coordinate(
 }
 
 /// The caret position at `edge` of `line`, among its editable line content where `editable_only`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_position_at_line_edge(
+pub(crate) fn render_state_caret_position_at_line_edge(
     host: &DocumentHost,
     line: FfiInlineLine,
     edge: LineEdge,
@@ -1081,12 +1069,7 @@ pub extern "C" fn render_state_caret_position_at_line_edge(
 }
 
 /// The middle of `line` along the block axis.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_line_block_coordinate(
-    host: &DocumentHost,
-    line: FfiInlineLine,
-    out: &mut CssPixels,
-) {
+pub(crate) fn render_state_caret_line_block_coordinate(host: &DocumentHost, line: FfiInlineLine, out: &mut CssPixels) {
     *out = read_arena(host, node_read(), line, |arena, line| {
         let rows = arena.paintable_rows();
         line.line(&rows)
@@ -1096,8 +1079,7 @@ pub extern "C" fn render_state_caret_line_block_coordinate(
 }
 
 /// The inline coordinate of the caret at `position`, which a move to another line keeps.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_caret_inline_coordinate(
+pub(crate) fn render_state_caret_inline_coordinate(
     host: &DocumentHost,
     position: FfiCaretPosition,
     out: &mut FfiOptionalCssPixels,

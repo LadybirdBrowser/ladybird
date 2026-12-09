@@ -1,0 +1,1929 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Caret navigation: the caret positions a caret moves to by character, word, line, page, paragraph or to the edge of
+//! its editing host, worked out over the DOM and the facts the render state publishes about the document's layout,
+//! without changing the selection. Editing operations use it to share the same model of rendered text, atomic inline
+//! content, empty lines, and editing-host boundaries as keyboard navigation.
+//!
+//! INTEROP: The web editing specifications do not define caret navigation in enough detail to implement it directly.
+//!          This follows the architecture used by other engines: compute a visual caret destination without changing
+//!          the selection, then apply that result as a single selection mutation.
+//!
+//! NB: Nothing here runs script or changes the tree. Every node the navigation holds is in the tree of the node it
+//!     starts from, which its caller keeps alive, or is connected to the document, so the layout updates it asks for
+//!     on the way, which can allocate, keep every node it holds alive.
+
+use core::ffi::c_void;
+use core::marker::PhantomData;
+use core::ptr::NonNull;
+
+use ak::Utf16StringUnits;
+
+use crate::css::css_enums::white_space_collapse;
+use crate::css::css_pixels::CssPixels;
+use crate::dom::editability;
+use crate::dom::hooks::{self, TextSegmenterGranularity};
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeType;
+use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::strings::{units_equal_ascii, units_slice};
+use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_facts::kind_is_replaced_box;
+use crate::layout::query::inline_cursor::LineEdge;
+use crate::layout::script_entries::{
+    FfiCaretPosition, layout_script_forced_break_ends_empty_line, layout_script_paintable_absolute_padding_box_rect,
+};
+use crate::layout::shell_reads::layout_row_containing_block_if_live;
+use crate::painting::ffi::{
+    FfiInlineCaretPosition, FfiInlineCaretPositionKind, FfiInlineLine, FfiOptionalCssPixels,
+    render_state_adjacent_caret_line, render_state_caret_inline_coordinate, render_state_caret_line,
+    render_state_caret_line_block_coordinate, render_state_caret_line_outside_atomic_inlines,
+    render_state_caret_position_at_inline_coordinate, render_state_caret_position_at_line_edge,
+    render_state_has_paintable_row, render_state_text_character_step, render_state_text_edge,
+    render_state_text_has_rendered_text, render_state_text_rendered_edge_line,
+};
+use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!();
+
+unsafe extern "C" {
+    fn unicode_segmenter_previous_boundary(
+        segmenter: *mut c_void,
+        index: usize,
+        inclusive: bool,
+        boundary: *mut usize,
+    ) -> bool;
+    fn unicode_segmenter_next_boundary(
+        segmenter: *mut c_void,
+        index: usize,
+        inclusive: bool,
+        boundary: *mut usize,
+    ) -> bool;
+    safe fn unicode_code_point_has_punctuation_general_category(code_point: u32) -> bool;
+    safe fn unicode_code_point_has_separator_general_category(code_point: u32) -> bool;
+    safe fn unicode_code_point_has_symbol_general_category(code_point: u32) -> bool;
+    safe fn unicode_code_point_extends_grapheme_cluster(code_point: u32) -> bool;
+}
+
+/// Whether a selection modification moves the caret, collapsing the selection, or extends the selection.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionAlteration {
+    Move,
+    Extend,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionDirection {
+    Forward,
+    Backward,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionGranularity {
+    Character,
+    Word,
+    Line,
+    Page,
+    LineBoundary,
+    ParagraphBoundary,
+    PhysicalLineBoundary,
+    /// The boundary of the active editing host, which is the effective document for contenteditable navigation.
+    DocumentBoundary,
+}
+
+/// A caret location as C++ passes one, or as caret navigation answers one.
+///
+/// A DOM boundary is not sufficient to identify a visual caret position. At a soft wrap, the same node and offset can
+/// be painted at the end of one line or the start of the next, so affinity travels with every computed destination:
+/// `downstream` where the location leans to the edge of the text that follows it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CaretLocation {
+    pub node: NullableNodeRef,
+    pub offset: usize,
+    pub downstream: bool,
+}
+
+impl CaretLocation {
+    fn location(&self) -> Location {
+        let node: Option<NodeRef> = self.node.into();
+        Location {
+            node: node.expect("a caret location has a node"),
+            offset: self.offset,
+            downstream: self.downstream,
+        }
+    }
+
+    /// Writes `location` to `out`, and answers whether there is one.
+    fn write(location: Option<Location>, out: &mut CaretLocation) -> bool {
+        let Some(location) = location else {
+            return false;
+        };
+        *out = CaretLocation {
+            node: Some(location.node).into(),
+            offset: location.offset,
+            downstream: location.downstream,
+        };
+        true
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Location {
+    node: NodeRef,
+    offset: usize,
+    downstream: bool,
+}
+
+impl Location {
+    fn downstream(node: NodeRef, offset: usize) -> Self {
+        Self {
+            node,
+            offset,
+            downstream: true,
+        }
+    }
+}
+
+// Unicode word boundaries provide candidate stops, while browser editing behavior decides which candidates a command
+// crosses. Separators, punctuation, and word content therefore remain distinct through navigation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WordSegmentKind {
+    Word,
+    Punctuation,
+    Separator,
+}
+
+fn code_point_has_separator_general_category(code_point: u32) -> bool {
+    match code_point {
+        0x20 => true,
+        0..0x80 => false,
+        _ => unicode_code_point_has_separator_general_category(code_point),
+    }
+}
+
+fn code_point_has_punctuation_or_symbol_general_category(code_point: u32) -> bool {
+    if code_point < 0x80 {
+        // NB: The ASCII code points in the punctuation and symbol general categories.
+        return b"!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".contains(&(code_point as u8));
+    }
+    unicode_code_point_has_punctuation_general_category(code_point)
+        || unicode_code_point_has_symbol_general_category(code_point)
+}
+
+fn code_point_extends_grapheme_cluster(code_point: u32) -> bool {
+    code_point >= 0x80 && unicode_code_point_extends_grapheme_cluster(code_point)
+}
+
+fn word_segment_kind(segment: Utf16StringUnits<'_>) -> WordSegmentKind {
+    let code_points = || {
+        char::decode_utf16((0..segment.len()).map(|index| segment.code_unit_at(index)))
+            .map(|code_point| code_point.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from))
+    };
+    if code_points().all(code_point_has_separator_general_category) {
+        return WordSegmentKind::Separator;
+    }
+    // Symbols, such as ">", "+" or an emoji, stop word movement as punctuation does, and so does a symbol written with
+    // what attaches to it, such as the variation selector of an emoji.
+    let mut has_punctuation_or_symbol = false;
+    for code_point in code_points() {
+        if code_point_has_punctuation_or_symbol_general_category(code_point) {
+            has_punctuation_or_symbol = true;
+        } else if !code_point_extends_grapheme_cluster(code_point) {
+            return WordSegmentKind::Word;
+        }
+    }
+    if has_punctuation_or_symbol {
+        WordSegmentKind::Punctuation
+    } else {
+        WordSegmentKind::Word
+    }
+}
+
+fn code_unit_at(units: &Utf16StringUnits<'_>, index: usize) -> u16 {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
+        Utf16StringUnits::Utf16(units) => units[index],
+    }
+}
+
+fn units_len(units: &Utf16StringUnits<'_>) -> usize {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
+        Utf16StringUnits::Utf16(units) => units.len(),
+    }
+}
+
+fn is_ascii_space(code_unit: u16) -> bool {
+    matches!(code_unit, 0x09..=0x0d | 0x20)
+}
+
+/// A segmenter that a text node keeps of its data, see hooks::cached_text_segmenter(), which nothing can change while
+/// the main thread token is borrowed.
+struct CachedSegmenter<'a> {
+    segmenter: NonNull<c_void>,
+    _main_thread: PhantomData<&'a MainThread<'a>>,
+}
+
+impl<'a> CachedSegmenter<'a> {
+    /// # Safety
+    ///
+    /// `segmenter` must be a segmenter that hooks::cached_text_segmenter() gave for a node that is live for `'a`.
+    unsafe fn new(segmenter: NonNull<c_void>, _main_thread: &'a MainThread<'_>) -> Self {
+        Self {
+            segmenter,
+            _main_thread: PhantomData,
+        }
+    }
+
+    /// The boundary after `offset` (`forward`), or before it.
+    fn boundary(&self, offset: usize, forward: bool) -> Option<usize> {
+        let mut boundary = 0;
+        // SAFETY: The node keeps the segmenter, and segments its data with it, while it lives. Nothing changes the node
+        //         or its data while the main thread token is borrowed, and only the main thread uses the segmenter.
+        let found = unsafe {
+            if forward {
+                unicode_segmenter_next_boundary(self.segmenter.as_ptr(), offset, false, &raw mut boundary)
+            } else {
+                unicode_segmenter_previous_boundary(self.segmenter.as_ptr(), offset, false, &raw mut boundary)
+            }
+        };
+        found.then_some(boundary)
+    }
+}
+
+/// The grapheme cluster boundary after `offset` in `units` (`forward`), or before it, where it can be found without
+/// asking ICU, or an error where the text's grapheme segmenter has to find it.
+fn grapheme_boundary_without_segmenter(
+    units: &Utf16StringUnits<'_>,
+    offset: usize,
+    forward: bool,
+) -> Result<Option<usize>, ()> {
+    let length = units_len(units);
+    // OPTIMIZATION: A code point below U+0300 joins no grapheme cluster, but for CR LF, so text of such code points is
+    //               segmented without asking ICU, and so is the boundary next to such a code point in any text.
+    if forward {
+        if offset >= length {
+            return Ok(None);
+        }
+        let at = code_unit_at(units, offset);
+        let next = (offset + 1 < length).then(|| code_unit_at(units, offset + 1));
+        if at == 0x0d && next == Some(0x0a) {
+            return Ok(Some(offset + 2));
+        }
+        if at < 0x300 && next.is_none_or(|next| next < 0x300) {
+            return Ok(Some(offset + 1));
+        }
+    } else {
+        if offset == 0 || offset > length {
+            return Ok(None);
+        }
+        let before = code_unit_at(units, offset - 1);
+        let before_that = (offset >= 2).then(|| code_unit_at(units, offset - 2));
+        if before == 0x0a && before_that == Some(0x0d) {
+            return Ok(Some(offset - 2));
+        }
+        if before < 0x300 && before_that.is_none_or(|before_that| before_that < 0x300) {
+            return Ok(Some(offset - 1));
+        }
+    }
+    Err(())
+}
+
+fn is_text(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::Text)
+}
+
+fn is_br(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLBRElement)
+}
+
+fn child_at_index(node: NodeRef, index: usize) -> Option<NodeRef> {
+    core::iter::successors(node.first_child(), |child| child.next_sibling()).nth(index)
+}
+
+/// The node after `node` in tree order, within the inclusive descendants of `stay_within` where one is given.
+fn next_in_pre_order(node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
+    if let Some(first_child) = node.first_child() {
+        return Some(first_child);
+    }
+    let mut current = node;
+    loop {
+        if Some(current) == stay_within {
+            return None;
+        }
+        if let Some(next_sibling) = current.next_sibling() {
+            return Some(next_sibling);
+        }
+        current = current.parent()?;
+    }
+}
+
+/// The node before `node` in tree order.
+fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
+    let Some(mut current) = node.previous_sibling() else {
+        return node.parent();
+    };
+    while let Some(last_child) = current.last_child() {
+        current = last_child;
+    }
+    Some(current)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
+fn is_prohibited_paragraph_child(node: NodeRef) -> bool {
+    // A prohibited paragraph child is an HTML element whose local name is a prohibited paragraph child name.
+    if !node.class_id().is_a(NodeClassId::HTMLElement) {
+        return false;
+    }
+    let name = node
+        .element_core()
+        .expect("an HTML element is an element")
+        .qualified_name()
+        .parts();
+    let local_name = name.local_name().units();
+    // https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child-name
+    // A prohibited paragraph child name is "address", "article", "aside", "blockquote", "caption", "center", "col",
+    // "colgroup", "dd", "details", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
+    // "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "listing", "menu", "nav", "ol", "p",
+    // "plaintext", "pre", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul", or "xmp".
+    [
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "caption",
+        "center",
+        "col",
+        "colgroup",
+        "dd",
+        "details",
+        "dir",
+        "div",
+        "dl",
+        "dt",
+        "fieldset",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hgroup",
+        "hr",
+        "li",
+        "listing",
+        "menu",
+        "nav",
+        "ol",
+        "p",
+        "plaintext",
+        "pre",
+        "section",
+        "summary",
+        "table",
+        "tbody",
+        "td",
+        "tfoot",
+        "th",
+        "thead",
+        "tr",
+        "ul",
+        "xmp",
+    ]
+    .iter()
+    .any(|candidate| units_equal_ascii(local_name, candidate))
+}
+
+/// The state of one caret navigation over a document whose layout `host` holds, which reads the layout in `read`.
+struct Navigator<'a, 'm> {
+    main_thread: &'a mut MainThread<'m>,
+    document: NodeRef,
+    host: &'a DocumentHost,
+    read: &'a BegunRead,
+    /// The node whose layout the navigation last brought up to date, which brought that of its subtree up to date too.
+    layout_updated_for: Option<NodeRef>,
+}
+
+impl<'m> Navigator<'_, 'm> {
+    fn main_thread(&self) -> &MainThread<'m> {
+        self.main_thread
+    }
+
+    fn length(&self, node: NodeRef) -> usize {
+        node.read(self.main_thread()).length()
+    }
+
+    fn index(&self, node: NodeRef) -> usize {
+        node.read(self.main_thread()).index()
+    }
+
+    fn is_inclusive_ancestor_of(&self, ancestor: NodeRef, node: NodeRef) -> bool {
+        let main_thread = self.main_thread();
+        ancestor
+            .read(main_thread)
+            .is_inclusive_ancestor_of(node.read(main_thread))
+    }
+
+    fn is_editable(&self, node: NodeRef) -> bool {
+        editability::is_editable(self.main_thread(), node)
+    }
+
+    fn editing_host(&self, node: NodeRef) -> Option<NodeRef> {
+        editability::editing_host(self.main_thread(), node)
+    }
+
+    fn text_is_ascii_whitespace(&self, text: NodeRef) -> bool {
+        let units = text.read(self.main_thread()).data().units();
+        (0..units_len(&units)).all(|index| is_ascii_space(code_unit_at(&units, index)))
+    }
+
+    /// Brings the layout up to date for `node`, as DOM::Document::update_layout_if_needed_for_node() does.
+    fn update_layout_for(&mut self, node: NodeRef) {
+        // OPTIMIZATION: Nothing changes the tree or the style during the navigation, so the layout that is up to date
+        //               for a node stays up to date for its subtree.
+        if self
+            .layout_updated_for
+            .is_some_and(|updated| self.is_inclusive_ancestor_of(updated, node))
+        {
+            return;
+        }
+        hooks::update_layout_for_caret_navigation(self.main_thread, node);
+        self.layout_updated_for = Some(node);
+    }
+
+    /// The row of the layout node of `node`, if it has one.
+    fn layout_row(&self, node: NodeRef) -> Option<NodeSlotId> {
+        let identities = self.host.row_identities(self.read);
+        let row = if node.node_type() == NodeType::DOCUMENT_NODE {
+            identities.bound_viewport_row()
+        } else {
+            identities.bound_row(node.read(self.main_thread()).core().style_node_id()?)
+        };
+        row.filter(|&row| identities.shell_facts(row).is_some())
+    }
+
+    fn row_kind(&self, row: NodeSlotId) -> NodeKind {
+        self.host
+            .row_identities(self.read)
+            .shell_facts(row)
+            .map_or(NodeKind::Unset, |facts| facts.kind)
+    }
+
+    fn row_is_atomic_inline(&self, row: NodeSlotId) -> bool {
+        self.host.fresh_rows(self.read).is_atomic_inline(row)
+    }
+
+    fn row_is_replaced_box(&self, row: NodeSlotId) -> bool {
+        kind_is_replaced_box(self.row_kind(row))
+    }
+
+    /// Whether the row's layout node is painted with the lines it lays out, as Painting::is_paintable_with_lines()
+    /// works it out.
+    fn row_is_paintable_with_lines(&self, row: NodeSlotId) -> bool {
+        if !render_state_has_paintable_row(self.host, row) {
+            return false;
+        }
+        match self.row_kind(row) {
+            NodeKind::Viewport
+            | NodeKind::BlockContainer
+            | NodeKind::LegendBox
+            | NodeKind::TableWrapper
+            | NodeKind::TextAreaBox
+            | NodeKind::TextInputBox
+            | NodeKind::RangeInputBox
+            | NodeKind::ListItemMarkerBox
+            | NodeKind::SVGForeignObjectBox => true,
+            NodeKind::ListItemBox => !self.host.fresh_rows(self.read).is_fragmented_inline(row),
+            _ => false,
+        }
+    }
+
+    /// Whether the display of the row's box is inline-level.
+    fn row_is_inline_outside(&self, row: NodeSlotId) -> bool {
+        let rows = self.host.fresh_rows(self.read);
+        rows.node(row).and_then(|node| node.style).is_some_and(|style| {
+            // SAFETY: The rows keep the style of each row alive.
+            unsafe { style.view() }.display().is_inline_outside()
+        })
+    }
+
+    /// The DOM node the row stands for, which is `hint` where it stands for `hint`.
+    fn dom_node_of_row(&mut self, row: NodeSlotId, hint: Option<NodeRef>) -> Option<NodeRef> {
+        let identities = self.host.row_identities(self.read);
+        let facts = identities.shell_facts(row)?;
+        if identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0 {
+            return None;
+        }
+        // The document has no StyleNodeID; its row is the viewport.
+        if facts.kind == NodeKind::Viewport {
+            return Some(self.document);
+        }
+        let style_node = identities.style_node(row)?;
+        if let Some(hint) = hint
+            && hint.read(self.main_thread()).core().style_node_id() == Some(style_node)
+        {
+            return Some(hint);
+        }
+        hooks::node_for_style_node(self.main_thread, self.document, style_node.raw())
+    }
+
+    fn text_node_has_rendered_text(&self, text: NodeRef) -> bool {
+        self.layout_row(text)
+            .is_some_and(|row| render_state_text_has_rendered_text(self.host, row))
+    }
+
+    // A <br> that renders an empty line hosts a caret position on its parent, at its child index. This covers a leading
+    // <br> in a paragraph with text after it, and the lines between consecutive <br>s.
+    fn is_empty_line_break(&self, node: NodeRef) -> bool {
+        if !is_br(node) || !self.is_editable(node) {
+            return false;
+        }
+        // NB: Nothing else renders between the start of the line of such a <br> and the <br> itself.
+        let Some(row) = self.layout_row(node) else {
+            return false;
+        };
+        let containing_block = layout_row_containing_block_if_live(self.host, row);
+        if containing_block.is_invalid() {
+            return false;
+        }
+        layout_script_forced_break_ends_empty_line(self.host, containing_block, row)
+    }
+
+    // A block-level element that renders no text but hosts an empty line where the caret can sit, such as `<p><br></p>`.
+    fn is_empty_line_host(&self, node: NodeRef) -> bool {
+        if !node.is_element() || !self.is_editable(node) {
+            return false;
+        }
+        let Some(row) = self.layout_row(node) else {
+            return false;
+        };
+        if !self.row_is_paintable_with_lines(row) || self.row_is_inline_outside(row) {
+            return false;
+        }
+
+        let mut descendant = node.first_child();
+        while let Some(current) = descendant {
+            if is_text(current) && self.text_node_has_rendered_text(current) {
+                return false;
+            }
+            // An atomic inline with caret positions of its own, such as an image, is the line's content.
+            if self.is_atomic_inline_caret_host(current) {
+                return false;
+            }
+            descendant = next_in_pre_order(current, Some(node));
+        }
+        true
+    }
+
+    // The caret on an empty line sits before the line's <br> — past anything ahead of it that renders nothing, such as a
+    // comment, which would otherwise be a second caret position on the same line.
+    fn location_on_empty_line(&self, empty_line_host: NodeRef) -> Location {
+        let mut descendant = empty_line_host.first_child();
+        while let Some(current) = descendant {
+            if self.is_empty_line_break(current) {
+                let parent = current.parent().expect("a descendant has a parent");
+                return Location::downstream(parent, self.index(current));
+            }
+            descendant = next_in_pre_order(current, Some(empty_line_host));
+        }
+        Location::downstream(empty_line_host, 0)
+    }
+
+    // Atomic inline content, such as an image, has no caret positions inside it. Its two caret positions are represented
+    // as DOM boundaries in the parent, immediately before and after the atomic node.
+    fn is_atomic_inline_caret_host(&self, node: NodeRef) -> bool {
+        if is_br(node) {
+            return false;
+        }
+        let Some(parent) = node.parent() else {
+            return false;
+        };
+        let Some(row) = self.layout_row(node) else {
+            return false;
+        };
+        if !self.row_is_atomic_inline(row) {
+            return false;
+        }
+        // Replaced content in editable content, such as an image, has a caret position on each side of it, even where it
+        // isn't editable itself.
+        self.is_editable(node) || (self.is_editable(parent) && self.row_is_replaced_box(row))
+    }
+
+    // An atomic inline box with no content, such as an empty inline-block, holds a caret position inside it, on no line.
+    fn is_empty_inline_block(&self, node: NodeRef) -> bool {
+        self.is_atomic_inline_caret_host(node)
+            && node.first_child().is_none()
+            && self.layout_row(node).is_some_and(|row| !self.row_is_replaced_box(row))
+    }
+
+    // The line the rendered text of `text` starts on, or ends on, where that line holds rendered text of it.
+    fn rendered_text_edge_line(&self, text: NodeRef, end: bool) -> Option<FfiInlineLine> {
+        let row = self.layout_row(text)?;
+        let line = render_state_text_rendered_edge_line(self.host, row, end);
+        (!line.root.is_invalid()).then_some(line)
+    }
+
+    fn boundary_visual_lines_share_line(&self, before: NodeRef, after: NodeRef) -> bool {
+        let before_line = self.rendered_text_edge_line(before, true);
+        let after_line = self.rendered_text_edge_line(after, false);
+        match (before_line, after_line) {
+            (Some(before_line), Some(after_line)) => {
+                before_line.root == after_line.root && before_line.index == after_line.index
+            }
+            _ => false,
+        }
+    }
+
+    // The end of one text node and the start of a later one are a single caret position only when both are on the same
+    // line, and nothing between them renders or bounds the editable content: No rendered text, no non-editable element,
+    // even an empty one, and no replaced or atomic inline box.
+    fn text_boundaries_are_one_position(&self, before: NodeRef, after: NodeRef) -> bool {
+        if !self.boundary_visual_lines_share_line(before, after) {
+            return false;
+        }
+        let mut node = next_in_pre_order(before, None);
+        while let Some(current) = node
+            && current != after
+        {
+            node = next_in_pre_order(current, None);
+            if self.is_inclusive_ancestor_of(current, after) {
+                continue;
+            }
+            if is_text(current) {
+                if self.text_node_has_rendered_text(current) {
+                    return false;
+                }
+                continue;
+            }
+            if let Some(row) = self.layout_row(current)
+                && (!self.is_editable(current) || self.row_is_atomic_inline(row) || self.row_is_replaced_box(row))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn boundary_visual_lines_share_inline_context(&self, before: NodeRef, after: NodeRef) -> bool {
+        let before_line = self.rendered_text_edge_line(before, true);
+        let after_line = self.rendered_text_edge_line(after, false);
+        match (before_line, after_line) {
+            (Some(before_line), Some(after_line)) => before_line.root == after_line.root,
+            _ => false,
+        }
+    }
+
+    // INTEROP: A forward vertical extension that ends at the start of text in another block ends at the equivalent
+    //          boundary at the start of that block, which keeps the selected DOM range aligned with the rendered block
+    //          contents.
+    fn canonical_location_at_start_of_inline_content(&self, text: NodeRef, block: NodeRef) -> Location {
+        let mut node = text;
+        while let Some(parent) = node.parent() {
+            if parent == block {
+                return Location::downstream(parent, self.index(node));
+            }
+            node = parent;
+        }
+        Location::downstream(text, 0)
+    }
+
+    // Lines inside an atomic inline box are on the line that holds the box, as a move between lines in tree order sees
+    // them.
+    fn is_same_line(&self, a: FfiInlineLine, b: FfiInlineLine) -> bool {
+        let outer_a = render_state_caret_line_outside_atomic_inlines(self.host, a);
+        let outer_b = render_state_caret_line_outside_atomic_inlines(self.host, b);
+        outer_a.root == outer_b.root && outer_a.index == outer_b.index
+    }
+
+    /// The caret position the layout has for `offset` in `node`, as Painting::layout_caret_position() names it.
+    fn layout_caret_position(&self, node: NodeRef, offset: usize, downstream: bool) -> Option<FfiCaretPosition> {
+        let row = self.layout_row(node)?;
+        let row_of = |child: Option<NodeRef>| {
+            child
+                .and_then(|child| self.layout_row(child))
+                .unwrap_or(NodeSlotId::INVALID)
+        };
+        let child_before = offset.checked_sub(1).and_then(|index| child_at_index(node, index));
+        Some(FfiCaretPosition {
+            node: row,
+            offset,
+            downstream,
+            child_before: row_of(child_before),
+            child_before_length: child_before.map_or(0, |child| self.length(child)),
+            child_after: row_of(child_at_index(node, offset)),
+        })
+    }
+
+    // A boundary before an element with content is at the start of that content, which is what layout has a caret for.
+    fn layout_caret_position_of(&self, location: Location) -> Option<FfiCaretPosition> {
+        let mut node = location.node;
+        let mut offset = location.offset;
+        while !is_text(node) {
+            let Some(child) = child_at_index(node, offset) else {
+                break;
+            };
+            if child.first_child().is_none() || self.is_atomic_inline_caret_host(child) {
+                break;
+            }
+            node = child;
+            offset = 0;
+        }
+        self.layout_caret_position(node, offset, location.downstream)
+    }
+
+    fn caret_line(&self, location: Location) -> Option<FfiInlineLine> {
+        let position = self.layout_caret_position_of(location)?;
+        let line = render_state_caret_line(self.host, position);
+        (!line.root.is_invalid()).then_some(line)
+    }
+
+    /// The caret location of `position`, which is in `hint` where its node stands for `hint`.
+    fn caret_location_of(&mut self, position: FfiInlineCaretPosition, hint: Option<NodeRef>) -> Option<Location> {
+        if position.kind == FfiInlineCaretPositionKind::None {
+            return None;
+        }
+        let dom_node = self.dom_node_of_row(position.node, hint)?;
+        match position.kind {
+            FfiInlineCaretPositionKind::Text => Some(Location {
+                node: dom_node,
+                offset: position.offset,
+                downstream: position.downstream,
+            }),
+            FfiInlineCaretPositionKind::StartOfBox => Some(Location::downstream(dom_node, 0)),
+            FfiInlineCaretPositionKind::BesideAtomicInline | FfiInlineCaretPositionKind::BeforeForcedBreak => {
+                let parent = dom_node.parent()?;
+                Some(Location::downstream(
+                    parent,
+                    self.index(dom_node) + usize::from(position.after),
+                ))
+            }
+            FfiInlineCaretPositionKind::None => unreachable!(),
+        }
+    }
+
+    // The caret location at the start of the first line of `text`, or at the end of its last line.
+    fn text_edge_location(&mut self, text: NodeRef, end: bool) -> Option<Location> {
+        self.update_layout_for(text);
+        let row = self.layout_row(text)?;
+        let position = render_state_text_edge(self.host, row, end);
+        self.caret_location_of(position, Some(text))
+    }
+
+    // One grapheme step in the text. At a soft wrap, the offset has a caret position at the end of the earlier line and
+    // at the start of the next, and a step visits both.
+    fn location_after_character_step(
+        &mut self,
+        text: NodeRef,
+        offset: usize,
+        downstream: bool,
+        direction: SelectionDirection,
+    ) -> Option<Location> {
+        self.update_layout_for(text);
+        let forward = direction == SelectionDirection::Forward;
+        let boundary =
+            match grapheme_boundary_without_segmenter(&text.read(self.main_thread()).data().units(), offset, forward) {
+                Ok(boundary) => boundary,
+                Err(()) => {
+                    let segmenter =
+                        hooks::cached_text_segmenter(self.main_thread, text, TextSegmenterGranularity::Grapheme);
+                    // SAFETY: The segmenter is the one the text node keeps, which is live.
+                    unsafe { CachedSegmenter::new(segmenter, self.main_thread()) }.boundary(offset, forward)
+                }
+            };
+        let Some(row) = self.layout_row(text) else {
+            return boundary.map(|boundary| Location::downstream(text, boundary));
+        };
+        let position = render_state_text_character_step(
+            self.host,
+            row,
+            offset,
+            downstream,
+            forward,
+            boundary.is_some(),
+            boundary.unwrap_or(0),
+        );
+        self.caret_location_of(position, Some(text))
+    }
+
+    fn adjacent_caret_host(
+        &self,
+        from: NodeRef,
+        editing_host: NodeRef,
+        direction: SelectionDirection,
+    ) -> Option<NodeRef> {
+        let mut node = from;
+        loop {
+            node = match direction {
+                SelectionDirection::Forward => next_in_pre_order(node, Some(editing_host))?,
+                SelectionDirection::Backward => previous_in_pre_order(node)?,
+            };
+            if node == editing_host || !self.is_inclusive_ancestor_of(editing_host, node) {
+                return None;
+            }
+            // Walking backwards visits ancestors of the origin; the caret is already inside those.
+            if self.is_inclusive_ancestor_of(node, from) {
+                continue;
+            }
+            if is_text(node) && self.is_editable(node) && self.text_node_has_rendered_text(node) {
+                return Some(node);
+            }
+            if self.is_atomic_inline_caret_host(node) || self.is_empty_line_host(node) || self.is_empty_line_break(node)
+            {
+                return Some(node);
+            }
+        }
+    }
+
+    fn navigation_origin(location: Location, direction: SelectionDirection) -> NodeRef {
+        match direction {
+            SelectionDirection::Forward if location.offset > 0 => {
+                child_at_index(location.node, location.offset - 1).unwrap_or(location.node)
+            }
+            SelectionDirection::Forward => location.node,
+            SelectionDirection::Backward => child_at_index(location.node, location.offset).unwrap_or(location.node),
+        }
+    }
+
+    fn inline_coordinate(&mut self, location: Location) -> Option<CssPixels> {
+        self.update_layout_for(location.node);
+        // A parent boundary after an atomic inline keeps the coordinate of the end of the text before the atomic
+        // inline, so that a vertical round trip comes back in front of it.
+        let mut origin = location;
+        if let Some(child_before) = location
+            .offset
+            .checked_sub(1)
+            .and_then(|index| child_at_index(location.node, index))
+            && self.is_atomic_inline_caret_host(child_before)
+        {
+            let previous = self.editing_host(location.node).and_then(|editing_host| {
+                self.adjacent_caret_host(child_before, editing_host, SelectionDirection::Backward)
+            });
+            if let Some(previous_text) = previous.filter(|&previous| is_text(previous)) {
+                origin = Location::downstream(previous_text, self.length(previous_text));
+            }
+        }
+        let position = self.layout_caret_position_of(origin)?;
+        let mut coordinate = FfiOptionalCssPixels {
+            has_value: false,
+            value: CssPixels::from_raw(0),
+        };
+        render_state_caret_inline_coordinate(self.host, position, &mut coordinate);
+        coordinate.has_value.then_some(coordinate.value)
+    }
+
+    fn is_caret_host_child(&self, node: NodeRef) -> bool {
+        (is_text(node) && self.is_editable(node) && self.text_node_has_rendered_text(node))
+            || self.is_atomic_inline_caret_host(node)
+            || self.is_empty_line_host(node)
+            || self.is_empty_line_break(node)
+    }
+
+    fn move_to_adjacent_caret_host(&mut self, location: Location, direction: SelectionDirection) -> Option<Location> {
+        let editing_host = self.editing_host(location.node)?;
+
+        self.update_layout_for(editing_host);
+
+        let forward = direction == SelectionDirection::Forward;
+        let origin = Self::navigation_origin(location, direction);
+        let adjacent_child = if forward {
+            child_at_index(location.node, location.offset)
+        } else {
+            location
+                .offset
+                .checked_sub(1)
+                .and_then(|index| child_at_index(location.node, index))
+        };
+        let mut target = None;
+        let mut target_is_adjacent_child = false;
+        // INTEROP: An empty-line <br> contributes a single caret position at its parent boundary. Once the caret is
+        //          already at that boundary, forward movement must start after the <br> instead of rediscovering the
+        //          same position.
+        if let Some(adjacent_child) = adjacent_child {
+            if forward && self.is_empty_line_break(adjacent_child) {
+                target = self.adjacent_caret_host(adjacent_child, editing_host, direction);
+            } else if self.is_caret_host_child(adjacent_child) {
+                target = Some(adjacent_child);
+                target_is_adjacent_child = true;
+            }
+        }
+        let mut target = match target {
+            Some(target) => target,
+            None => self.adjacent_caret_host(origin, editing_host, direction)?,
+        };
+
+        let mut offset = 0;
+
+        if self.is_atomic_inline_caret_host(target)
+            && let Some(parent) = target.parent()
+        {
+            let target_is_in_origin_parent = Some(parent) == origin.parent();
+            if !forward
+                && target_is_in_origin_parent
+                && let Some(previous_target) = self.adjacent_caret_host(target, editing_host, direction)
+                && is_text(previous_target)
+            {
+                target = previous_target;
+            }
+            if self.is_atomic_inline_caret_host(target)
+                && let Some(parent) = target.parent()
+            {
+                // INTEROP: Enter an atomic-only line at its near edge, but cross an atomic child adjacent to the
+                //          current parent boundary. Other browsers expose both edges in the former case and one visual
+                //          step in the latter.
+                let use_boundary_after_target = if target_is_adjacent_child {
+                    forward
+                } else {
+                    forward == target_is_in_origin_parent
+                };
+                offset = self.index(target) + usize::from(use_boundary_after_target);
+                target = parent;
+            }
+        } else if is_br(target)
+            && let Some(parent) = target.parent()
+        {
+            offset = self.index(target);
+            target = parent;
+        } else if self.is_empty_line_host(target) {
+            return Some(self.location_on_empty_line(target));
+        }
+
+        if is_text(target) {
+            return self.text_edge_location(target, !forward);
+        }
+
+        Some(Location::downstream(target, offset))
+    }
+
+    fn is_formatting_whitespace(&self, candidate: NodeRef) -> bool {
+        if !is_text(candidate) || !self.text_is_ascii_whitespace(candidate) {
+            return false;
+        }
+        candidate.previous_sibling().is_some_and(is_prohibited_paragraph_child)
+            || candidate.next_sibling().is_some_and(is_prohibited_paragraph_child)
+    }
+
+    fn canonical_location_for_editing(&self, location: Location) -> Location {
+        let mut node = location.node;
+        let mut offset = location.offset;
+
+        let class = node.class_id();
+        if class.is_a(NodeClassId::Comment) || class.is_a(NodeClassId::ProcessingInstruction) {
+            // INTEROP: Comments and processing instructions cannot contain rendered carets, and DOM range insertion
+            //          rejects them. Normalize the caret to the parent boundary immediately before the node, matching
+            //          the insertParagraph command's comment handling and giving insertion commands a valid boundary.
+            let Some(parent) = node.parent() else {
+                return location;
+            };
+            offset = self.index(node);
+            node = parent;
+        } else if self.is_formatting_whitespace(node) {
+            // INTEROP: Source indentation between block children of an editing host is not a rendered caret position.
+            //          Other browsers associate it with the following paragraph, or the preceding paragraph when the
+            //          whitespace trails the final block.
+            if let Some(next_sibling) = node.next_sibling() {
+                node = next_sibling;
+                offset = 0;
+            } else if let Some(previous_sibling) = node.previous_sibling() {
+                node = previous_sibling;
+                offset = self.length(node);
+            }
+        } else if !node.is_element() {
+            return location;
+        }
+        let can_descend_into = |candidate: NodeRef| {
+            if !self.is_editable(candidate) {
+                return false;
+            }
+            if is_text(candidate) {
+                // INTEROP: Source formatting whitespace between blocks is not a rendered caret position. Other browsers
+                //          keep an adjacent editing-host boundary at the element level instead of descending into that
+                //          text.
+                return !self.is_formatting_whitespace(candidate);
+            }
+            candidate.is_element() && candidate.first_child().is_some()
+        };
+        let is_trailing_placeholder = |candidate: NodeRef| {
+            if !is_br(candidate) {
+                return false;
+            }
+            core::iter::successors(candidate.next_sibling(), |sibling| sibling.next_sibling())
+                .all(|sibling| is_text(sibling) && self.text_is_ascii_whitespace(sibling))
+        };
+
+        while node.is_element() {
+            // INTEROP: A trailing br is the block's caret placeholder. An element boundary after it canonicalizes to
+            //          the preceding editable content, rather than remaining after the placeholder itself.
+            let mut before = offset.checked_sub(1).and_then(|index| child_at_index(node, index));
+            while let Some(candidate) = before
+                && (is_trailing_placeholder(candidate) || self.is_formatting_whitespace(candidate))
+            {
+                offset -= 1;
+                before = candidate.previous_sibling();
+            }
+
+            let mut after = child_at_index(node, offset);
+            while let Some(candidate) = after
+                && self.is_formatting_whitespace(candidate)
+            {
+                after = candidate.next_sibling();
+            }
+
+            // INTEROP: A boundary between rendered blocks belongs to the following block. Descending backward would
+            //          cross a paragraph boundary and expose the end of the preceding block as the same caret.
+            if let Some(after) = after
+                && is_prohibited_paragraph_child(after)
+                && can_descend_into(after)
+            {
+                node = after;
+                offset = 0;
+            }
+            // INTEROP: A br that follows a block starts a line of its own. A boundary before it is on that line, and
+            //          not at the end of the preceding block.
+            else if let Some(before) = before
+                && can_descend_into(before)
+                && !(is_prohibited_paragraph_child(before) && after.is_some_and(is_br))
+            {
+                node = before;
+                offset = self.length(before);
+            } else if before.is_none_or(|before| self.is_formatting_whitespace(before) || is_br(before))
+                && let Some(after) = after
+                && can_descend_into(after)
+            {
+                node = after;
+                offset = 0;
+            } else {
+                break;
+            }
+        }
+        Location {
+            node,
+            offset,
+            downstream: location.downstream,
+        }
+    }
+
+    fn upstream_equivalent_location(&mut self, location: Location) -> Location {
+        // Other browsers represent a visible position by its most-upstream candidate when one exists. Keep this
+        // non-mutating: callers which need a stable snapshot can use the equivalent point without changing the DOM
+        // Selection that an editing algorithm will act on.
+        self.canonical_location_for_extension(location, SelectionDirection::Backward)
+            .unwrap_or(location)
+    }
+
+    fn canonical_location_for_extension(
+        &mut self,
+        location: Location,
+        direction: SelectionDirection,
+    ) -> Option<Location> {
+        // INTEROP: A rendered caret boundary can have several equivalent DOM representations, especially between styled
+        //          text nodes and beside atomic inline content. Other browsers canonicalize the anchor when selection
+        //          first extends so subsequent movement includes the same rendered content regardless of which
+        //          equivalent boundary held the caret.
+        let text = location.node;
+        if !is_text(text) {
+            return None;
+        }
+        let forward = direction == SelectionDirection::Forward;
+        if (forward && location.offset != self.length(text)) || (!forward && location.offset != 0) {
+            return None;
+        }
+
+        let editing_host = self.editing_host(text)?;
+        self.update_layout_for(editing_host);
+        let target = self.adjacent_caret_host(text, editing_host, direction)?;
+        if self.is_atomic_inline_caret_host(target)
+            && let Some(parent) = target.parent()
+        {
+            return Some(Location::downstream(parent, self.index(target) + usize::from(!forward)));
+        }
+        if !is_text(target) {
+            return None;
+        }
+        let is_one_position = if forward {
+            self.text_boundaries_are_one_position(text, target)
+        } else {
+            self.text_boundaries_are_one_position(target, text)
+        };
+        if !is_one_position {
+            return None;
+        }
+        Some(Location::downstream(
+            target,
+            if forward { 0 } else { self.length(target) },
+        ))
+    }
+
+    fn location_after_atomic_inline(&self, atomic_inline: NodeRef) -> Option<Location> {
+        let parent = atomic_inline.parent()?;
+        Some(Location::downstream(parent, self.index(atomic_inline) + 1))
+    }
+
+    fn location_before_atomic_inline(
+        &mut self,
+        atomic_inline: NodeRef,
+        alteration: SelectionAlteration,
+    ) -> Option<Location> {
+        let parent = atomic_inline.parent()?;
+        // INTEROP: Other browsers expose the parent boundary when extending a range, but canonicalize a collapsed
+        //          caret to the preceding text end when possible. This prevents Right from visiting two visually
+        //          identical positions before the atomic inline while retaining the range boundary needed to include
+        //          it during selection.
+        let before = Location::downstream(parent, self.index(atomic_inline));
+        if alteration == SelectionAlteration::Extend {
+            return Some(before);
+        }
+
+        // A non-editable atomic inline, such as an image, isn't inside its parent's editing host, but its caret
+        // positions are.
+        let editing_host = self.editing_host(atomic_inline).or_else(|| self.editing_host(parent))?;
+        let previous = self.adjacent_caret_host(atomic_inline, editing_host, SelectionDirection::Backward);
+        if let Some(previous_text) = previous.filter(|&previous| is_text(previous))
+            // Only the end of text on the atomic inline's own line is the same caret position as the boundary before
+            // it.
+            && let Some(position) = self.text_edge_location(previous_text, true)
+        {
+            let text_line = self.caret_line(position);
+            let atomic_line = self.caret_line(before);
+            match (text_line, atomic_line) {
+                (Some(text_line), Some(atomic_line)) if !self.is_same_line(text_line, atomic_line) => {}
+                _ => return Some(position),
+            }
+        }
+        Some(before)
+    }
+
+    fn canonicalize_backward_word_location(&self, location: Location, alteration: SelectionAlteration) -> Location {
+        // A backward word move can land at the start of a styled text node, which is visually identical to the end of
+        // the preceding node in the same inline context. Use that preceding end for a collapsed caret so another Left
+        // command advances instead of revisiting the same painted position.
+        if alteration == SelectionAlteration::Extend || location.offset != 0 {
+            return location;
+        }
+        let text = location.node;
+        if !is_text(text) {
+            return location;
+        }
+        let Some(editing_host) = self.editing_host(text) else {
+            return location;
+        };
+        let previous = self.adjacent_caret_host(text, editing_host, SelectionDirection::Backward);
+        let Some(previous_text) = previous.filter(|&previous| is_text(previous)) else {
+            return location;
+        };
+        if !self.boundary_visual_lines_share_inline_context(previous_text, text) {
+            return location;
+        }
+        Location::downstream(previous_text, self.length(previous_text))
+    }
+
+    fn word_stop(
+        &self,
+        location: Location,
+        alteration: SelectionAlteration,
+        direction: SelectionDirection,
+    ) -> Location {
+        match direction {
+            SelectionDirection::Backward => self.canonicalize_backward_word_location(location, alteration),
+            SelectionDirection::Forward => location,
+        }
+    }
+
+    fn move_by_word(
+        &mut self,
+        initial_location: Location,
+        alteration: SelectionAlteration,
+        direction: SelectionDirection,
+    ) -> Option<Location> {
+        // INTEROP: Other browsers' word movement skips separators and can continue through DOM-split text when the
+        //          fragments share a rendered inline context. Punctuation and atomic inline content remain observable
+        //          stops. This is editing behavior rather than a direct application of the Unicode segmentation
+        //          algorithm.
+        let editing_host = self.editing_host(initial_location.node);
+        self.update_layout_for(initial_location.node);
+
+        let forward = direction == SelectionDirection::Forward;
+        let mut location = initial_location;
+        let mut text = location.node;
+        if !is_text(text) {
+            let adjacent_child = if forward {
+                child_at_index(location.node, location.offset)
+            } else {
+                location
+                    .offset
+                    .checked_sub(1)
+                    .and_then(|index| child_at_index(location.node, index))
+            };
+            if let Some(adjacent_child) = adjacent_child
+                && self.is_atomic_inline_caret_host(adjacent_child)
+            {
+                return if forward {
+                    self.location_after_atomic_inline(adjacent_child)
+                } else {
+                    self.location_before_atomic_inline(adjacent_child, alteration)
+                };
+            }
+            let Some(adjacent_text) = adjacent_child.filter(|&child| is_text(child)) else {
+                return self.move_to_adjacent_caret_host(location, direction);
+            };
+            text = adjacent_text;
+            location = Location::downstream(text, if forward { 0 } else { self.length(text) });
+        }
+
+        let mut moved = false;
+        let mut punctuation_end: Option<Location> = None;
+        loop {
+            let segmenter = hooks::cached_text_segmenter(self.main_thread, text, TextSegmenterGranularity::Word);
+            // SAFETY: The segmenter is the one the text node keeps, which is live.
+            let segmenter = unsafe { CachedSegmenter::new(segmenter, self.main_thread()) };
+            let units = text.read(self.main_thread()).data().units();
+            while let Some(next_offset) = segmenter.boundary(location.offset, forward) {
+                let segment = if forward {
+                    units_slice(units, location.offset, next_offset)
+                } else {
+                    units_slice(units, next_offset, location.offset)
+                };
+                location.offset = next_offset;
+                let kind = word_segment_kind(segment);
+                if let Some(punctuation_end) = punctuation_end
+                    && kind != WordSegmentKind::Punctuation
+                {
+                    return Some(self.word_stop(punctuation_end, alteration, direction));
+                }
+                moved = true;
+                match kind {
+                    WordSegmentKind::Separator => continue,
+                    WordSegmentKind::Word => return Some(self.word_stop(location, alteration, direction)),
+                    // A run of punctuation, such as ">>>", is one stop, which ends where the run does.
+                    WordSegmentKind::Punctuation => punctuation_end = Some(location),
+                }
+            }
+
+            let moved_location = moved.then_some(location);
+            let Some(editing_host) = editing_host else {
+                return moved_location;
+            };
+            let Some(adjacent) = self.adjacent_caret_host(text, editing_host, direction) else {
+                return moved_location;
+            };
+            if self.is_atomic_inline_caret_host(adjacent) {
+                if let Some(punctuation_end) = punctuation_end {
+                    return Some(self.word_stop(punctuation_end, alteration, direction));
+                }
+                return if forward {
+                    self.location_after_atomic_inline(adjacent)
+                } else {
+                    self.location_before_atomic_inline(adjacent, alteration)
+                };
+            }
+
+            let shares_inline_context = is_text(adjacent)
+                && if forward {
+                    self.boundary_visual_lines_share_inline_context(text, adjacent)
+                } else {
+                    self.boundary_visual_lines_share_inline_context(adjacent, text)
+                };
+            if !shares_inline_context {
+                if moved {
+                    return moved_location;
+                }
+                return self.move_to_adjacent_caret_host(location, direction);
+            }
+
+            text = adjacent;
+            location = Location::downstream(text, if forward { 0 } else { self.length(text) });
+        }
+    }
+
+    fn move_to_editing_host_boundary(&mut self, location: Location, direction: SelectionDirection) -> Option<Location> {
+        // INTEROP: Other browsers constrain "start/end of document" commands to the active editing host. Letting the
+        //          traversal escape the host can create a caret before the first editable position or in unrelated
+        //          page content.
+        let editing_host = self.editing_host(location.node)?;
+
+        self.update_layout_for(editing_host);
+
+        let forward = direction == SelectionDirection::Forward;
+        let mut target = self.adjacent_caret_host(editing_host, editing_host, SelectionDirection::Forward)?;
+        if forward {
+            while let Some(next_target) = self.adjacent_caret_host(target, editing_host, SelectionDirection::Forward) {
+                target = next_target;
+            }
+        }
+
+        if is_text(target) {
+            return self.text_edge_location(target, forward);
+        }
+
+        if self.is_atomic_inline_caret_host(target)
+            && let Some(parent) = target.parent()
+        {
+            return Some(Location::downstream(parent, self.index(target) + usize::from(forward)));
+        }
+        if is_br(target)
+            && let Some(parent) = target.parent()
+        {
+            return Some(Location::downstream(parent, self.index(target)));
+        }
+        Some(Location::downstream(target, 0))
+    }
+
+    fn first_position_on_another_line(
+        &mut self,
+        location: Location,
+        editing_host: NodeRef,
+        direction: SelectionDirection,
+        line: Option<FfiInlineLine>,
+    ) -> Option<Location> {
+        let backward = direction == SelectionDirection::Backward;
+        let mut host = self.adjacent_caret_host(Self::navigation_origin(location, direction), editing_host, direction);
+        while let Some(current) = host {
+            let candidate = if is_text(current) {
+                self.text_edge_location(current, backward)
+            } else if self.is_empty_inline_block(current) {
+                Some(Location::downstream(current, 0))
+            } else if self.is_atomic_inline_caret_host(current) {
+                let parent = current.parent().expect("an atomic inline caret host has a parent");
+                Some(Location::downstream(
+                    parent,
+                    self.index(current) + usize::from(backward),
+                ))
+            } else if is_br(current)
+                && let Some(parent) = current.parent()
+            {
+                Some(Location::downstream(parent, self.index(current)))
+            } else {
+                Some(self.location_on_empty_line(current))
+            };
+            if let Some(candidate) = candidate {
+                let is_on_line = line.is_some_and(|line| {
+                    self.caret_line(candidate)
+                        .is_some_and(|candidate_line| self.is_same_line(candidate_line, line))
+                });
+                if !is_on_line {
+                    return Some(candidate);
+                }
+            }
+            host = self.adjacent_caret_host(current, editing_host, direction);
+        }
+        None
+    }
+
+    fn position_on_adjacent_line(
+        &mut self,
+        location: Location,
+        direction: SelectionDirection,
+        inline_coordinate: CssPixels,
+    ) -> Option<Location> {
+        let editing_host = self.editing_host(location.node)?;
+        self.update_layout_for(editing_host);
+
+        // The next line in the line root of the caret's line, which runs on through the fragmentainers the root spans,
+        // or else the line of the next caret position in tree order, as editing navigates lines.
+        let line = self.caret_line(location);
+        let mut target_line = line
+            .map(|line| render_state_adjacent_caret_line(self.host, line, direction == SelectionDirection::Forward))
+            .filter(|adjacent_line| !adjacent_line.root.is_invalid());
+        if target_line.is_none() {
+            let candidate = self.first_position_on_another_line(location, editing_host, direction, line)?;
+            target_line = self.caret_line(candidate);
+            if target_line.is_none() {
+                return Some(candidate);
+            }
+        }
+        let target_line = target_line.expect("a target line was found");
+        let position = render_state_caret_position_at_inline_coordinate(self.host, target_line, inline_coordinate);
+        let position = self.caret_location_of(position, None)?;
+        if !self.is_inclusive_ancestor_of(editing_host, position.node) {
+            return None;
+        }
+        Some(position)
+    }
+
+    fn caret_line_block_coordinate(&self, line: FfiInlineLine) -> CssPixels {
+        let mut coordinate = CssPixels::from_raw(0);
+        render_state_caret_line_block_coordinate(self.host, line, &mut coordinate);
+        coordinate
+    }
+
+    fn move_by_page(
+        &mut self,
+        location: Location,
+        direction: SelectionDirection,
+        inline_coordinate: CssPixels,
+        viewport_height: i32,
+    ) -> Option<Location> {
+        let editing_host = self.editing_host(location.node)?;
+
+        self.update_layout_for(editing_host);
+        let editing_host_row = self.layout_row(editing_host)?;
+        if !render_state_has_paintable_row(self.host, editing_host_row) {
+            return None;
+        }
+
+        // INTEROP: A page is the smaller of the editing host and viewport heights, less 12.5% (or on macOS, at least 40
+        //          CSS pixels) of overlap. A page move walks lines until the next one would be farther away than that.
+        let mut padding_box_rect = Default::default();
+        layout_script_paintable_absolute_padding_box_rect(self.host, editing_host_row, &mut padding_box_rect);
+        let page_height = padding_box_rect.height.to_int().min(viewport_height);
+        if page_height <= 0 {
+            return None;
+        }
+        let mut page_distance = (f64::from(page_height) * 0.875) as i32;
+        if cfg!(target_os = "macos") {
+            page_distance = page_distance.max(page_height - 40);
+        }
+        page_distance = page_distance.max(1);
+
+        let start_line = self.caret_line(location)?;
+        let start_block_coordinate = self.caret_line_block_coordinate(start_line);
+
+        let mut current = location;
+        let mut result = None;
+        for _ in 0..1024 {
+            let mut next = self.position_on_adjacent_line(current, direction, inline_coordinate);
+            if next.is_none() {
+                next = self.move_to_editing_host_boundary(current, direction);
+            }
+            let Some(next) = next else {
+                break;
+            };
+            if next.node == current.node && next.offset == current.offset {
+                break;
+            }
+            let Some(next_line) = self.caret_line(next) else {
+                break;
+            };
+            let next_block_coordinate = self.caret_line_block_coordinate(next_line);
+            let block_distance = if next_block_coordinate > start_block_coordinate {
+                next_block_coordinate - start_block_coordinate
+            } else {
+                start_block_coordinate - next_block_coordinate
+            };
+            if block_distance > CssPixels::from_integer(i64::from(page_distance)) {
+                break;
+            }
+            current = next;
+            result = Some(next);
+        }
+        result
+    }
+
+    /// Whether the nearest inclusive ancestor of `node` that is an element preserves newlines, as its resolved
+    /// 'white-space-collapse' says.
+    fn preserves_newlines(&self, node: NodeRef) -> bool {
+        let main_thread = self.main_thread();
+        let Some(element) = node
+            .read(main_thread)
+            .inclusive_ancestors()
+            .find_map(|ancestor| ancestor.as_element())
+        else {
+            return false;
+        };
+        element.installed_style().is_some_and(|style| {
+            matches!(
+                style.computed_values().white_space_collapse(),
+                white_space_collapse::PRESERVE
+                    | white_space_collapse::PRESERVE_BREAKS
+                    | white_space_collapse::BREAK_SPACES
+            )
+        })
+    }
+
+    fn move_to_paragraph_boundary(&mut self, location: Location, direction: SelectionDirection) -> Option<Location> {
+        let editing_host = self.editing_host(location.node)?;
+        self.update_layout_for(editing_host);
+        let forward = direction == SelectionDirection::Forward;
+        let mut current = self.canonical_location_for_editing(location);
+        loop {
+            let text = current.node;
+            if !is_text(text) {
+                return Some(current);
+            }
+            let preserves_newlines = self.preserves_newlines(text);
+            let (offset, length) = {
+                let units = text.read(self.main_thread()).data().units();
+                let length = units_len(&units);
+                let mut offset = current.offset.min(length);
+                if forward {
+                    while offset < length && (!preserves_newlines || code_unit_at(&units, offset) != u16::from(b'\n')) {
+                        offset += 1;
+                    }
+                } else {
+                    while offset > 0 && (!preserves_newlines || code_unit_at(&units, offset - 1) != u16::from(b'\n')) {
+                        offset -= 1;
+                    }
+                }
+                (offset, length)
+            };
+            current = Location::downstream(text, offset);
+            if (!forward && offset > 0) || (forward && offset < length) {
+                return Some(current);
+            }
+
+            let mut node = text;
+            let next_text = loop {
+                let next = if forward {
+                    next_in_pre_order(node, Some(editing_host))
+                } else {
+                    previous_in_pre_order(node)
+                };
+                let Some(next) = next else {
+                    return Some(current);
+                };
+                node = next;
+                if node == editing_host || !self.is_inclusive_ancestor_of(editing_host, node) {
+                    return Some(current);
+                }
+                if self.is_inclusive_ancestor_of(node, text) {
+                    continue;
+                }
+                if is_br(node) && self.layout_row(node).is_some() {
+                    return Some(current);
+                }
+                if self.is_empty_line_host(node) {
+                    return Some(current);
+                }
+                if !is_text(node)
+                    || !self.is_editable(node)
+                    || self.editing_host(node) != Some(editing_host)
+                    || !self.text_node_has_rendered_text(node)
+                {
+                    continue;
+                }
+                if !self.boundary_visual_lines_share_inline_context(text, node) {
+                    return Some(current);
+                }
+                break node;
+            };
+            current = Location::downstream(next_text, if forward { 0 } else { self.length(next_text) });
+        }
+    }
+
+    /// https://w3c.github.io/editing/docs/execCommand/#block-node
+    fn is_block_node(&self, node: NodeRef) -> bool {
+        // A block node is either an Element whose "display" property does not have resolved value "inline" or
+        // "inline-block" or "inline-table" or "none", or a document, or a DocumentFragment.
+        if matches!(
+            node.node_type(),
+            NodeType::DOCUMENT_NODE | NodeType::DOCUMENT_FRAGMENT_NODE
+        ) {
+            return true;
+        }
+        let Some(element) = node.read(self.main_thread()).as_element() else {
+            return false;
+        };
+        // NB: The resolved value of 'display' is its computed value.
+        element.installed_style().is_none_or(|style| {
+            let display = style.computed_values().display();
+            !(display.is_inline_outside()
+                && (display.is_flow_inside() || display.is_flow_root_inside() || display.is_table_inside()))
+                && !display.is_none()
+        })
+    }
+
+    /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
+    fn block_node_of_node(&self, input_node: NodeRef) -> Option<NodeRef> {
+        // 1. While node is an inline node, set node to its parent.
+        // https://w3c.github.io/editing/docs/execCommand/#inline-node
+        // An inline node is a node that is not a block node.
+        let mut node = Some(input_node);
+        while let Some(current) = node
+            && !self.is_block_node(current)
+        {
+            node = current.parent();
+        }
+
+        // 2. Return node.
+        node
+    }
+
+    fn move_caret(
+        &mut self,
+        location: Location,
+        alteration: SelectionAlteration,
+        direction: SelectionDirection,
+        granularity: SelectionGranularity,
+        preferred_inline_coordinate: Option<CssPixels>,
+        viewport_height: i32,
+    ) -> Option<Location> {
+        let forward = direction == SelectionDirection::Forward;
+        let text = is_text(location.node).then_some(location.node);
+
+        match granularity {
+            SelectionGranularity::DocumentBoundary => self.move_to_editing_host_boundary(location, direction),
+            SelectionGranularity::ParagraphBoundary => self.move_to_paragraph_boundary(location, direction),
+            SelectionGranularity::Page => {
+                self.move_by_page(location, direction, preferred_inline_coordinate?, viewport_height)
+            }
+            SelectionGranularity::Character => {
+                if let Some(text) = text
+                    && let Some(position) =
+                        self.location_after_character_step(text, location.offset, location.downstream, direction)
+                {
+                    return Some(position);
+                }
+                let adjacent = self.move_to_adjacent_caret_host(location, direction)?;
+                let adjacent_text = is_text(adjacent.node).then_some(adjacent.node);
+                // INTEROP: The parent boundary after an image is already the start of its following text. Advancing
+                //          into that text must cross a character instead of stopping again at the same rendered
+                //          position.
+                if text.is_none()
+                    && let Some(adjacent_text) = adjacent_text
+                    && forward
+                    && location.offset > 0
+                    && child_at_index(location.node, location.offset) == Some(adjacent_text)
+                    && child_at_index(location.node, location.offset - 1)
+                        .is_some_and(|previous| self.is_atomic_inline_caret_host(previous))
+                    && let Some(position) = self.location_after_character_step(
+                        adjacent_text,
+                        adjacent.offset,
+                        adjacent.downstream,
+                        direction,
+                    )
+                {
+                    return Some(position);
+                }
+                if let (Some(text), Some(adjacent_text)) = (text, adjacent_text) {
+                    let is_one_position = if forward {
+                        self.text_boundaries_are_one_position(text, adjacent_text)
+                    } else {
+                        self.text_boundaries_are_one_position(adjacent_text, text)
+                    };
+                    if is_one_position
+                        && let Some(position) = self.location_after_character_step(
+                            adjacent_text,
+                            adjacent.offset,
+                            adjacent.downstream,
+                            direction,
+                        )
+                    {
+                        return Some(position);
+                    }
+                }
+                Some(adjacent)
+            }
+            SelectionGranularity::Word => self.move_by_word(location, alteration, direction),
+            SelectionGranularity::LineBoundary | SelectionGranularity::PhysicalLineBoundary => {
+                self.update_layout_for(location.node);
+                let line = self.caret_line(location)?;
+                let edge = match (granularity, forward) {
+                    (SelectionGranularity::PhysicalLineBoundary, true) => LineEdge::Right,
+                    (SelectionGranularity::PhysicalLineBoundary, false) => LineEdge::Left,
+                    (_, true) => LineEdge::End,
+                    (_, false) => LineEdge::Start,
+                };
+                let editable_only = editability::is_editable_or_editing_host(self.main_thread(), location.node);
+                let position = render_state_caret_position_at_line_edge(self.host, line, edge, editable_only);
+                self.caret_location_of(position, None)
+            }
+            SelectionGranularity::Line => {
+                let editing_host = self.editing_host(location.node)?;
+                let preferred_inline_coordinate = preferred_inline_coordinate?;
+                // INTEROP: With no line in the requested direction, the caret moves to the start or end of the editing
+                //          host.
+                let mut position = self.position_on_adjacent_line(location, direction, preferred_inline_coordinate);
+                if position.is_none() {
+                    position = self.move_to_editing_host_boundary(location, direction);
+                }
+                let mut destination = position?;
+                // Point-to-caret resolution naturally returns the parent boundary before an atomic inline. For a
+                // collapsed caret, prefer the visually equivalent preceding text edge so horizontal movement does not
+                // revisit the same position. Only text on the atomic inline's own line is equivalent: The end of text
+                // on the line before it is another line.
+                if alteration == SelectionAlteration::Move
+                    && !is_text(destination.node)
+                    && let Some(child_after) = child_at_index(destination.node, destination.offset)
+                    && self.is_atomic_inline_caret_host(child_after)
+                    && let Some(previous_text) = self
+                        .adjacent_caret_host(child_after, editing_host, SelectionDirection::Backward)
+                        .filter(|&previous| is_text(previous))
+                {
+                    let previous_end = Location::downstream(previous_text, self.length(previous_text));
+                    if let (Some(previous_line), Some(destination_line)) =
+                        (self.caret_line(previous_end), self.caret_line(destination))
+                        && self.is_same_line(previous_line, destination_line)
+                    {
+                        destination = previous_end;
+                    }
+                }
+                if alteration == SelectionAlteration::Extend
+                    && is_text(destination.node)
+                    && forward
+                    && destination.offset == 0
+                    && let Some(origin_block) = self.block_node_of_node(location.node)
+                    && let Some(destination_block) = self.block_node_of_node(destination.node)
+                    && origin_block != destination_block
+                {
+                    destination =
+                        self.canonical_location_at_start_of_inline_content(destination.node, destination_block);
+                }
+                Some(destination)
+            }
+        }
+    }
+}
+
+/// Runs `steps` with a navigation over `document`, whose layout `host` holds, reading it in `read`.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread from an FFI entry point.
+unsafe fn navigate<R>(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    steps: impl FnOnce(&mut Navigator<'_, '_>) -> R,
+) -> R {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let mut navigator = Navigator {
+        main_thread: &mut main_thread,
+        document,
+        host,
+        read,
+        layout_updated_for: None,
+    };
+    steps(&mut navigator)
+}
+
+/// Writes where a caret at `location` in `document` moves to, as `alteration`, `direction` and `granularity` say, to
+/// `out`, and answers whether it moves anywhere. A move by line or page keeps to `preferred_inline_coordinate` (a raw
+/// CSSPixels value), if `has_preferred_inline_coordinate`, and a page is no taller than `viewport_height`. The layout
+/// of the document `host` holds is read in `read`, which the navigation brings up to date as it goes. Runs no script.
+///
+/// # Safety
+///
+/// The document and the node of `location` must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the export takes the arguments of a caret movement"
+)]
+pub unsafe extern "C" fn rust_selection_move_caret(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    alteration: SelectionAlteration,
+    direction: SelectionDirection,
+    granularity: SelectionGranularity,
+    has_preferred_inline_coordinate: bool,
+    preferred_inline_coordinate: i32,
+    viewport_height: i32,
+    out: &mut CaretLocation,
+) -> bool {
+    let preferred_inline_coordinate =
+        has_preferred_inline_coordinate.then(|| CssPixels::from_raw(preferred_inline_coordinate));
+    let steps = |navigator: &mut Navigator<'_, '_>| {
+        navigator.move_caret(
+            location.location(),
+            alteration,
+            direction,
+            granularity,
+            preferred_inline_coordinate,
+            viewport_height,
+        )
+    };
+    // SAFETY: Guaranteed by the caller.
+    let destination = unsafe { navigate(document, host, read, steps) };
+    CaretLocation::write(destination, out)
+}
+
+/// The caret location editing uses for `location` in `document`: the location in editable leaf content that is the
+/// same caret position. Runs no script, and reads no layout.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_canonical_location_for_editing(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    out: &mut CaretLocation,
+) {
+    let steps = |navigator: &mut Navigator<'_, '_>| navigator.canonical_location_for_editing(location.location());
+    // SAFETY: Guaranteed by the caller.
+    let canonical = unsafe { navigate(document, host, read, steps) };
+    CaretLocation::write(Some(canonical), out);
+}
+
+/// The deep equivalent of a visible position at `location` in `document`: the most upstream of the locations that are
+/// the same caret position as the location editing uses for it. Runs no script.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_deep_equivalent_location(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    out: &mut CaretLocation,
+) {
+    let steps = |navigator: &mut Navigator<'_, '_>| {
+        let canonical = navigator.canonical_location_for_editing(location.location());
+        navigator.upstream_equivalent_location(canonical)
+    };
+    // SAFETY: Guaranteed by the caller.
+    let deep_equivalent = unsafe { navigate(document, host, read, steps) };
+    CaretLocation::write(Some(deep_equivalent), out);
+}
+
+/// Writes the location at the far end of the run of locations that are the same caret position as `location` in
+/// `document`, in `direction`, to `out`, as a selection that starts extending from `location` takes it, and answers
+/// whether there is one. Runs no script.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_canonical_location_for_extension(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    direction: SelectionDirection,
+    out: &mut CaretLocation,
+) -> bool {
+    let steps =
+        |navigator: &mut Navigator<'_, '_>| navigator.canonical_location_for_extension(location.location(), direction);
+    // SAFETY: Guaranteed by the caller.
+    let canonical = unsafe { navigate(document, host, read, steps) };
+    CaretLocation::write(canonical, out)
+}
+
+/// Writes the inline-axis coordinate of the caret at `location` in `document`, as a raw CSSPixels value, to `out`, and
+/// answers whether it has one. Runs no script.
+///
+/// # Safety
+///
+/// As for [`rust_selection_move_caret`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_caret_inline_coordinate(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    location: &CaretLocation,
+    out: &mut i32,
+) -> bool {
+    let steps = |navigator: &mut Navigator<'_, '_>| navigator.inline_coordinate(location.location());
+    // SAFETY: Guaranteed by the caller.
+    let coordinate = unsafe { navigate(document, host, read, steps) };
+    let Some(coordinate) = coordinate else {
+        return false;
+    };
+    *out = coordinate.raw_value();
+    true
+}
+
+/// Writes the caret location one grapheme step from `offset` in `text`, a Text node of `document`, in `direction`, to
+/// `out`, and answers whether there is one. At a soft wrap, the offset has a caret position at the end of the earlier
+/// line (where not `downstream`) and at the start of the next, and a step visits both. Runs no script.
+///
+/// # Safety
+///
+/// The document and the text must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the export takes the arguments of a character step"
+)]
+pub unsafe extern "C" fn rust_selection_location_after_character_step(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    text: &NodeCell,
+    offset: usize,
+    downstream: bool,
+    direction: SelectionDirection,
+    out: &mut CaretLocation,
+) -> bool {
+    let steps = |navigator: &mut Navigator<'_, '_>| {
+        // SAFETY: The text is live.
+        let text = unsafe { NodeRef::from_cell(text, navigator.main_thread()) };
+        navigator.location_after_character_step(text, offset, downstream, direction)
+    };
+    // SAFETY: Guaranteed by the caller.
+    let location = unsafe { navigate(document, host, read, steps) };
+    CaretLocation::write(location, out)
+}

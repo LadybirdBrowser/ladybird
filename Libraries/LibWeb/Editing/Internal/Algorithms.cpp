@@ -54,7 +54,6 @@
 #include <LibWeb/HTML/HTMLUListElement.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/Selection/CaretNavigation.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 
 namespace Web::Editing {
@@ -406,15 +405,19 @@ void canonicalize_collapsed_selection_for_editing(Selection& selection)
     if (!range || !selection.is_collapsed())
         return;
 
-    Web::Selection::CaretNavigator navigator(selection.document());
-    auto canonical_location = navigator.canonical_location_for_editing({ range->start_container(), range->start_offset(), selection.focus_affinity() });
+    auto& document = *selection.document();
+    DOM::RustFFI::CaretLocation canonical_location {};
+    {
+        Layout::ForcedReadScope read { document };
+        DOM::RustFFI::CaretLocation const location { range->start_container(), range->start_offset(), selection.focus_affinity() == TextAffinity::Downstream };
+        DOM::RustFFI::rust_selection_canonical_location_for_editing(&document, document.layout_node_arena().host(), read, &location, &canonical_location);
+    }
     if (canonical_location.node == range->start_container() && canonical_location.offset == range->start_offset())
         return;
 
     // NB: Moving the caret unsets the overrides, but the canonical point is equivalent to the old one. Keep the
     //     overrides that add formatting, such as the ones that deleting the selection set to keep the formatting of
     //     deleted content.
-    auto& document = *selection.document();
     auto overrides = record_current_overrides(document);
     MUST(selection.collapse(canonical_location.node, canonical_location.offset));
     restore_overrides_that_add_formatting(document, overrides);

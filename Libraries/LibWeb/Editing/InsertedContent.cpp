@@ -5,6 +5,7 @@
  */
 
 #include <AK/CharacterTypes.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
@@ -16,7 +17,8 @@
 #include <LibWeb/Editing/MutationTrackedRange.h>
 #include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
-#include <LibWeb/Selection/CaretNavigation.h>
+#include <LibWeb/Layout/NodeArena.h>
+#include <LibWeb/Layout/RenderDocument.h>
 
 namespace Web::Editing {
 
@@ -200,13 +202,18 @@ void InsertedContent::did_move_start_paragraph(DOM::BoundaryPoint start)
 {
     VERIFY(m_endpoints);
     m_start_paragraph_was_integrated = true;
-    Web::Selection::CaretNavigator navigator(start.node->document());
-    auto location = navigator.canonical_location_for_editing({ start.node, start.offset });
+    auto& document = start.node->document();
+    Layout::ForcedReadScope read { document };
+    DOM::RustFFI::CaretLocation location {};
+    DOM::RustFFI::CaretLocation const start_location { start.node, start.offset, true };
+    DOM::RustFFI::rust_selection_canonical_location_for_editing(&document, document.layout_node_arena().host(), read, &start_location, &location);
 
     // INTEROP: Blink re-establishes the start of inserted content at the most-forward equivalent caret after moving
     //          its first paragraph. The move can unwrap the original boundary container without orphaning its text.
-    location = navigator.canonical_location_for_extension(location, Web::Selection::SelectionDirection::Forward).value_or(location);
-    m_endpoints->set_start({ location.node, static_cast<WebIDL::UnsignedLong>(location.offset) });
+    DOM::RustFFI::CaretLocation canonical_location {};
+    if (DOM::RustFFI::rust_selection_canonical_location_for_extension(&document, document.layout_node_arena().host(), read, &location, DOM::RustFFI::SelectionDirection::Forward, &canonical_location))
+        location = canonical_location;
+    m_endpoints->set_start({ *location.node, static_cast<WebIDL::UnsignedLong>(location.offset) });
 }
 
 void InsertedContent::will_integrate_end_paragraph(DOM::Node& paragraph)

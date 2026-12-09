@@ -3426,6 +3426,18 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static void* cached_text_segmenter(Node* text, RustFFI::TextSegmenterGranularity granularity)
+    {
+        auto& character_data = as<CharacterData>(*text);
+        switch (granularity) {
+        case RustFFI::TextSegmenterGranularity::Grapheme:
+            return &character_data.grapheme_segmenter();
+        case RustFFI::TextSegmenterGranularity::Word:
+            return &character_data.word_segmenter();
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static u8 directionality_step(Node* node, RustFFI::DirectionalityStep step)
     {
         auto raw = [](Optional<Element::Directionality> directionality) -> u8 {
@@ -4001,9 +4013,14 @@ public:
         return dialog->dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = cancelable }, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*dialog))));
     }
 
-    static bool is_editable_or_editing_host(Node* element)
+    static void update_layout_for_caret_navigation(Node* node)
     {
-        return as<Element>(*element).is_editable_or_editing_host();
+        node->document().update_layout_if_needed_for_node(*node, UpdateLayoutReason::CursorLineNavigation);
+    }
+
+    static Node* node_for_style_node(Node* document, u32 style_node)
+    {
+        return as<Document>(*document).style_computer().node_for_style_node(CSS::StyleNodeID { style_node }).ptr();
     }
 
     static void fire_an_untrusted_synthetic_click_event(Node* element)
@@ -4873,7 +4890,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
-        .is_editable_or_editing_host = RustDOMHooks::is_editable_or_editing_host,
+        .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
+        .node_for_style_node = RustDOMHooks::node_for_style_node,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
@@ -4907,6 +4925,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .accessible_name_step = RustDOMHooks::accessible_name_step,
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,
+        .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
     },
 };
 
