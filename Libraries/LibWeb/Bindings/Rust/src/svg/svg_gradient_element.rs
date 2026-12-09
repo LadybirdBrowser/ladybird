@@ -11,6 +11,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
+use crate::svg::svg_animated_transform_list::SVGAnimatedTransformList;
 use crate::svg::svg_unit_types::{SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX};
 
 pub(crate) use crate::svg::svg_uri_reference::href;
@@ -43,4 +44,12 @@ pub(crate) fn spread_method(this: &DomNode, _: &mut CallContext) -> WebIdlResult
         &SPREAD_METHOD_KEYWORDS,
         SVG_SPREADMETHOD_PAD,
     ))
+}
+
+/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientTransform
+pub(crate) fn gradient_transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+    // The gradientTransform IDL attribute reflects the computed value of the transform property and the
+    // 'gradientTransform' presentation attribute for ‘linearGradient’ and ‘radialGradient’ elements.
+    // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.
+    Ok(SVGAnimatedTransformList::reflect(this, "gradientTransform"))
 }

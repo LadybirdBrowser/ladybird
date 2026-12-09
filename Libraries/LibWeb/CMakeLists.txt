@@ -557,7 +557,6 @@ set(SOURCES
     SVG/SVGAnimatedNumberList.cpp
     SVG/SVGAnimatedPreserveAspectRatio.cpp
     SVG/SVGAnimatedRect.cpp
-    SVG/SVGAnimatedTransformList.cpp
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp

@@ -18,8 +18,6 @@
 
 namespace Web::SVG {
 
-class SVGAnimatedTransformList;
-
 class SVGPatternElement
     : public SVGElement
     , public SVGFitToViewBox {
@@ -47,8 +45,6 @@ public:
     NumberPercentage pattern_y() const;
     NumberPercentage pattern_width() const;
     NumberPercentage pattern_height() const;
-
-    GC::Ref<SVGAnimatedTransformList> pattern_transform_for_bindings();
 
     GC::Ptr<SVGPatternElement const> pattern_content_element() const;
 
@@ -79,7 +75,6 @@ private:
     Optional<SVGUnits> m_pattern_units;
     Optional<SVGUnits> m_pattern_content_units;
     Optional<Gfx::AffineTransform> m_pattern_transform;
-    GC::Ptr<SVGAnimatedTransformList> m_pattern_transform_for_bindings;
     Optional<NumberPercentage> m_x;
     Optional<NumberPercentage> m_y;
     Optional<NumberPercentage> m_width;
