@@ -1293,21 +1293,17 @@ impl Generator<'_> {
         }
         let finally = &mut self.context.stream.finallies[index];
         let (completion_type, completion_value) = (finally.completion_type, finally.completion_value);
-        let mut arms = Vec::with_capacity(finally.exits.len() + 1);
-        if finally.has_normal_completion {
-            arms.push((Finally::NORMAL, None));
-        }
-        arms.extend(
-            std::mem::take(&mut finally.exits)
-                .into_iter()
-                .enumerate()
-                .map(|(position, exit)| {
-                    let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
-                    (kind, Some(exit))
-                }),
-        );
+        let normal = finally.has_normal_completion.then_some((Finally::NORMAL, None));
+        let exits = std::mem::take(&mut finally.exits)
+            .into_iter()
+            .enumerate()
+            .map(|(position, exit)| {
+                let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
+                (kind, Some(exit))
+            });
+        let mut arms = normal.into_iter().chain(exits);
         // NB: Without a throw, the last completion is whichever is left, so it needs no comparison.
-        let last = if may_be_throw { None } else { arms.pop() };
+        let last = if may_be_throw { None } else { arms.next_back() };
 
         for (kind, exit) in arms {
             let target = if exit.is_some() { self.new_label() } else { end_label };
