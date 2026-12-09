@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The promise jobs of a promise of a world other than the main one run in the realm of that world: what the engine
+    // creates in them, as the TypeError of reading "then" of a revoked Proxy that a callback of the world returns, is
+    // of that world.
+    asyncTest(async done => {
+        window.marker = "main";
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            globalThis.marker = "extension";
+            const describe = async promise => {
+                try {
+                    await promise;
+                    return "fulfilled";
+                } catch (error) {
+                    return "rejected: a TypeError of this world: " + (error instanceof TypeError)
+                        + ", of the world of " + error.constructor.constructor("return this")().marker;
+                }
+            };
+            const lines = [];
+            const { proxy, revoke } = Proxy.revocable({}, {});
+            revoke();
+            lines.push("LockManager.request() with a revoked Proxy: " + await describe(navigator.locks.request("realm-check", () => proxy)));
+            lines.push("Promise.resolve() with a revoked Proxy: " + await describe(Promise.resolve().then(() => proxy)));
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
