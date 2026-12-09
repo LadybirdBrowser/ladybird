@@ -346,6 +346,8 @@ pub(crate) mod scripts;
 #[cfg(not(test))]
 pub(crate) mod session_history_entry;
 #[cfg(not(test))]
+pub(crate) mod shared_resource_request;
+#[cfg(not(test))]
 pub(crate) mod shared_worker;
 #[cfg(not(test))]
 pub(crate) mod shared_worker_global_scope;
