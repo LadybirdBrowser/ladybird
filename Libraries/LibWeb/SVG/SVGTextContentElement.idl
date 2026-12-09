@@ -7,8 +7,8 @@ interface SVGTextContentElement : SVGGraphicsElement {
     const unsigned short LENGTHADJUST_SPACING = 1;
     const unsigned short LENGTHADJUST_SPACINGANDGLYPHS = 2;
 
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength textLength;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration lengthAdjust;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength textLength;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration lengthAdjust;
 
     long getNumberOfChars();
     float getComputedTextLength();

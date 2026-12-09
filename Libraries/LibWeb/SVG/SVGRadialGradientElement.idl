@@ -1,10 +1,10 @@
 // https://svgwg.org/svg2-draft/single-page.html#pservers-InterfaceSVGRadialGradientElement
 [Exposed=Window]
 interface SVGRadialGradientElement : SVGGradientElement {
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength cx;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength cy;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength r;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength fx;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength fy;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength fr;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength cx;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength cy;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength r;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength fx;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength fy;
+    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength fr;
 };

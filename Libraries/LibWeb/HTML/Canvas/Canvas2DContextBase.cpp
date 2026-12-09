@@ -42,7 +42,6 @@
 #include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
-#include <LibWeb/SVG/SVGAnimatedLength.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGFEImageElement.h>
 #include <LibWeb/SVG/SVGFilterElement.h>

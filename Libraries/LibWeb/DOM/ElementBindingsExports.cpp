@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/MathML/MathMLElement.h>
-#include <LibWeb/SVG/SVGAnimatedString.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -80,7 +79,6 @@ enum class HTMLOrSVGObject : u8 {
     Dataset,
     Style,
     AttributeStyleMap,
-    SVGClassName,
     OwnerSVGElement,
     ViewportElement,
 };
@@ -334,8 +332,6 @@ void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
         return &element->style()->ensure_owner();
     case HTMLOrSVGObject::AttributeStyleMap:
         return element->attribute_style_map().ptr();
-    case HTMLOrSVGObject::SVGClassName:
-        return as<SVG::SVGElement>(*element).class_name().ptr();
     case HTMLOrSVGObject::OwnerSVGElement:
         return static_cast<Element*>(as<SVG::SVGElement>(*element).owner_svg_element().ptr());
     case HTMLOrSVGObject::ViewportElement:

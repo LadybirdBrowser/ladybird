@@ -91,7 +91,8 @@ impl LengthValue {
         Self::new(LengthKind::Percentage, length_unit("px"), value)
     }
 
-    fn number(value: f64) -> Self {
+    /// The number `value`, as SVG::SVGLengthValue::number() makes it.
+    pub(crate) fn number(value: f64) -> Self {
         Self::new(LengthKind::Number, 0, value)
     }
 

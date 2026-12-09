@@ -31,7 +31,6 @@ SVGGeometryElement::SVGGeometryElement(DOM::RustMadePrefix prefix)
 void SVGGeometryElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_path_length);
 }
 
 // The style of an element outside the document, where no rule reaches it: the style engine cascades its own
@@ -258,13 +257,6 @@ void SVGGeometryElement::attribute_changed(Utf16FlyString const& name, Optional<
 Optional<float> SVGGeometryElement::author_path_length() const
 {
     return parse_number(get_attribute_value(AttributeNames::pathLength));
-}
-
-GC::Ref<SVGAnimatedNumber> SVGGeometryElement::path_length()
-{
-    if (!m_path_length)
-        m_path_length = SVGAnimatedNumber::create(*this, AttributeNames::pathLength, 0.f);
-    return *m_path_length;
 }
 
 }

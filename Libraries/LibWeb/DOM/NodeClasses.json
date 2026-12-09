@@ -145,13 +145,13 @@
                         "SVG::SVGForeignObjectElement": {},
                         "SVG::SVGGElement": "shell",
                         "SVG::SVGGeometryElement": {
-                            "SVG::SVGCircleElement": {},
-                            "SVG::SVGEllipseElement": {},
+                            "SVG::SVGCircleElement": "shell",
+                            "SVG::SVGEllipseElement": "shell",
                             "SVG::SVGLineElement": {},
                             "SVG::SVGPathElement": "shell",
                             "SVG::SVGPolygonElement": {},
                             "SVG::SVGPolylineElement": {},
-                            "SVG::SVGRectElement": {}
+                            "SVG::SVGRectElement": "shell"
                         },
                         "SVG::SVGImageElement": {},
                         "SVG::SVGMaskElement": {},

@@ -24,18 +24,6 @@ public:
     NumberPercentage x2_value() const { return m_x2.value_or({ 0, false }); }
     NumberPercentage y2_value() const { return m_y2.value_or({ 0, false }); }
 
-    // https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGLineElement__x1
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(x1, Horizontal, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGLineElement__y1
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(y1, Vertical, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGLineElement__x2
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(x2, Horizontal, SVGLengthValue::number(0));
-
-    // https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGLineElement__y2
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE(y2, Vertical, SVGLengthValue::number(0));
-
 private:
     explicit SVGLineElement(DOM::RustMadePrefix);
 

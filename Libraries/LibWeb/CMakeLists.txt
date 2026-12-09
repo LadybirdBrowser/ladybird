@@ -552,23 +552,18 @@ set(SOURCES
     SVG/SMILTimeContainer.cpp
     SVG/SVGAElement.cpp
     SVG/SVGAngle.cpp
-    SVG/SVGAnimatedEnumeration.cpp
-    SVG/SVGAnimatedLength.cpp
     SVG/SVGAnimatedLengthList.cpp
     SVG/SVGAnimatedNumber.cpp
     SVG/SVGAnimatedNumberList.cpp
     SVG/SVGAnimatedPreserveAspectRatio.cpp
     SVG/SVGAnimatedRect.cpp
-    SVG/SVGAnimatedString.cpp
     SVG/SVGAnimatedTransformList.cpp
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp
-    SVG/SVGCircleElement.cpp
     SVG/SVGClipPathElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
-    SVG/SVGEllipseElement.cpp
     SVG/SVGFEImageElement.cpp
     SVG/SVGFitToViewBox.cpp
     SVG/SVGForeignObjectElement.cpp
@@ -588,7 +583,6 @@ set(SOURCES
     SVG/SVGPolygonElement.cpp
     SVG/SVGPolylineElement.cpp
     SVG/SVGRadialGradientElement.cpp
-    SVG/SVGRectElement.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGScriptElement.cpp
     SVG/SVGSetElement.cpp
@@ -826,7 +820,9 @@ sync_rust_crate_ffi_headers(
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
         SVG/SVGDefsElement.h
+        SVG/SVGCircleElement.h
         SVG/SVGDescElement.h
+        SVG/SVGEllipseElement.h
         SVG/SVGFEBlendElement.h
         SVG/SVGFEColorMatrixElement.h
         SVG/SVGFEComponentTransferElement.h
@@ -854,6 +850,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGGElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h
+        SVG/SVGRectElement.h
         SVG/SVGSwitchElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)

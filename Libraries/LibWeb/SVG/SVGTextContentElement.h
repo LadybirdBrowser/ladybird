@@ -22,12 +22,6 @@ class SVGTextContentElement : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGTextContentElement, SVGGraphicsElement);
 
 public:
-    static constexpr u16 LENGTHADJUST_UNKNOWN = 0;
-    static constexpr u16 LENGTHADJUST_SPACING = 1;
-    static constexpr u16 LENGTHADJUST_SPACINGANDGLYPHS = 2;
-
-    GC::Ref<SVGAnimatedEnumeration> length_adjust();
-
     // What the textLength and lengthAdjust attributes ask of layout: The length to fit the text to, where the element
     // gives a valid one, and whether the glyphs stretch along with the spacing between them.
     struct ParsedTextLength {
@@ -35,12 +29,6 @@ public:
         bool adjusts_glyphs { false };
     };
     ParsedTextLength parsed_text_length() const;
-
-    // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__textLength
-    // The initial value of the ‘textLength’ content attribute is defined to equal the user-agent's calculated length
-    // for the element.
-    // FIXME: Use the calculated length of the element as the initial value, rather than 0.
-    REFLECT_ANIMATED_LENGTH_ATTRIBUTE_WITH_GETTER(textLength, text_length, Horizontal, SVGLengthValue::number(0));
 
     WebIDL::ExceptionOr<WebIDL::Long> get_number_of_chars();
     WebIDL::ExceptionOr<float> get_computed_text_length();

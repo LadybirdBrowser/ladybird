@@ -29,10 +29,4 @@ void SVGClipPathElement::attribute_changed(Utf16FlyString const& name, Optional<
     }
 }
 
-// https://drafts.fxtf.org/css-masking/#dom-svgclippathelement-clippathunits
-GC::Ref<SVGAnimatedEnumeration> SVGClipPathElement::clip_path_units_for_bindings()
-{
-    return svg_animated_enumeration_for_attribute(AttributeNames::clipPathUnits, svg_unit_type_keywords, to_underlying(SVGUnitType::UserSpaceOnUse));
-}
-
 }

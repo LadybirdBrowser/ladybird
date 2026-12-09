@@ -6,8 +6,7 @@
 
 #pragma once
 
-#include <AK/Array.h>
-#include <LibWeb/SVG/SVGAnimatedEnumeration.h>
+#include <AK/Types.h>
 
 namespace Web::SVG {
 
@@ -16,11 +15,6 @@ enum class SVGUnitType : u16 {
     Unknown = 0,
     UserSpaceOnUse = 1,
     ObjectBoundingBox = 2,
-};
-
-inline constexpr Array svg_unit_type_keywords {
-    SVGAnimatedEnumeration::Keyword { "userSpaceOnUse"sv, to_underlying(SVGUnitType::UserSpaceOnUse) },
-    SVGAnimatedEnumeration::Keyword { "objectBoundingBox"sv, to_underlying(SVGUnitType::ObjectBoundingBox) },
 };
 
 }
