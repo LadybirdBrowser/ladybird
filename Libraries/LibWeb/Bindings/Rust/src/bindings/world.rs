@@ -580,7 +580,7 @@ impl<T: ToWorldValue> ToWorldValue for IteratorResult<T> {
 }
 
 /// The value converted for the world of the realm, for the bindings' own promise steps, which keep values of the
-/// promises they wait for in a promise of the realm.
+/// promises they wait for in a promise of the realm, and for the values that exceptions throw into the realm.
 pub(in crate::bindings) fn value_for_world_of_realm(vm: &Vm, realm: Gc<raw::Realm>, value: raw::Value) -> raw::Value {
     CallContext::new(vm, realm).with_brand(|cx| value.to_world_value(cx).value)
 }

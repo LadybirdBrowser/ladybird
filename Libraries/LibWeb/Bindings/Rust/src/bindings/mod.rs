@@ -150,10 +150,12 @@ impl Exception {
         self.throw(&CallContext::new(vm, realm))
     }
 
+    /// The exception as a completion of the realm of the context. A value that script of another wrapper world threw is
+    /// converted for the world of the realm, as StoredValue::load() converts a value.
     pub(crate) fn throw(self, cx: &CallContext) -> Throw {
         let vm = cx.vm();
         match self {
-            Self::Thrown(throw) => throw,
+            Self::Thrown(throw) => Throw::new(world::value_for_world_of_realm(vm, cx.realm(), throw.value())),
             Self::TypeError(message) => thrown(vm.throw_completion_with_utf16_message(ErrorKind::TypeError, message)),
             Self::RangeError(message) => thrown(vm.throw_completion_with_utf16_message(ErrorKind::RangeError, message)),
             Self::Dom(name, message) => {

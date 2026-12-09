@@ -4,5 +4,5 @@ another world does not: undefined
 the main world does not: undefined
 the world sees the document: true
 the world has its own wrappers: true
-thrown: thrown in the world, an error of the main world: false
+thrown: thrown in the world, an error of the main world: true
 syntax error: SyntaxError
