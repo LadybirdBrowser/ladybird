@@ -1,4 +1,4 @@
-$1895f79a construct-spread.js:1:1
+$c869b889 construct-spread.js:1:1
   Registers: 9
   Blocks:    1
   Constants:
@@ -20,19 +20,19 @@ block0:
   [  53] NewArray dst:reg7
   [  56] GetGlobal value_feedback:1, dst:reg8, `a`
   [  5e] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  62] CallConstructWithArgumentArray call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:reg7
-  [  69] GetGlobal value_feedback:2, dst:reg6, `C`
-  [  71] NewArray dst:reg7, elements:[Int32(0)]
-  [  75] GetGlobal value_feedback:3, dst:reg8, `a`
-  [  7d] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  81] CallConstructWithArgumentArray call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:reg7
-  [  88] GetGlobal value_feedback:4, dst:reg6, `f`
-  [  90] Call call_feedback:2, dst:reg6, callee:reg6, this_value:Undefined
-  [  97] NewArray dst:reg7
-  [  9a] GetGlobal value_feedback:5, dst:reg8, `a`
-  [  a2] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  a6] CallConstructWithArgumentArray call_feedback:3, dst:reg5, callee:reg6, this_value:Undefined, arguments:reg7
-  [  ad] End value:reg5
+  [  62] CallConstructWithArgumentArray call_feedback:0, dst:reg5, callee:reg6, arguments:reg7
+  [  68] GetGlobal value_feedback:2, dst:reg6, `C`
+  [  70] NewArray dst:reg7, elements:[Int32(0)]
+  [  74] GetGlobal value_feedback:3, dst:reg8, `a`
+  [  7c] ArrayAppend dst:reg7, src:reg8, is_spread:true
+  [  80] CallConstructWithArgumentArray call_feedback:1, dst:reg5, callee:reg6, arguments:reg7
+  [  86] GetGlobal value_feedback:4, dst:reg6, `f`
+  [  8e] Call call_feedback:2, dst:reg6, callee:reg6, this_value:Undefined
+  [  95] NewArray dst:reg7
+  [  98] GetGlobal value_feedback:5, dst:reg8, `a`
+  [  a0] ArrayAppend dst:reg7, src:reg8, is_spread:true
+  [  a4] CallConstructWithArgumentArray call_feedback:3, dst:reg5, callee:reg6, arguments:reg7
+  [  aa] End value:reg5
 
 
 C$16234245

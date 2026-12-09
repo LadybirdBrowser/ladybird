@@ -16300,33 +16300,29 @@ asm_handler_CallConstructWithArgumentArray:
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_CallConstructWithArgumentArray.scalar_value_ready_1:
     mov r8, rax
-    movzx r10d, BYTE PTR [r11 + 6]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CallConstructWithArgumentArray.scalar_value_ready_2:
-    mov r9, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_call_construct_with_argument_array)
     test rax, rax
-    js .Lasm_CallConstructWithArgumentArray.scalar_result_done_3
+    js .Lasm_CallConstructWithArgumentArray.scalar_result_done_2
     bt rax, 32
-    jnc .Lasm_CallConstructWithArgumentArray.scalar_result_done_3
+    jnc .Lasm_CallConstructWithArgumentArray.scalar_result_done_2
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 3]
     mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CallConstructWithArgumentArray.scalar_result_done_3:
+.Lasm_CallConstructWithArgumentArray.scalar_result_done_2:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_CallConstructWithArgumentArray.slow_path_transfer_4
+    jnc .Lasm_CallConstructWithArgumentArray.slow_path_transfer_3
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CallConstructWithArgumentArray.slow_path_transfer_4:
+.Lasm_CallConstructWithArgumentArray.slow_path_transfer_3:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136

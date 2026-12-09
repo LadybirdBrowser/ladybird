@@ -810,7 +810,6 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             let mut values = op::CallConstructWithArgumentArrayValues {
                 dst: Value::EMPTY,
                 callee: load(call.callee),
-                this_value: load(call.this_value),
                 arguments: load(call.arguments),
             };
             let control = Runtime::call_construct_with_argument_array(vm, pc, call, &mut values);
