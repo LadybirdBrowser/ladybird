@@ -2118,22 +2118,6 @@ impl<'a> Scope<'a> {
             row.annexb_function_names.of(self.tree.scopes.annexb_function_names)
         })
     }
-
-    pub fn uses_this(&self) -> bool {
-        self.row.is_some_and(|row| row.uses_this)
-    }
-
-    pub fn uses_this_from_environment(&self) -> bool {
-        self.row.is_some_and(|row| row.uses_this_from_environment)
-    }
-
-    pub fn contains_direct_call_to_eval(&self) -> bool {
-        self.row.is_some_and(|row| row.contains_direct_call_to_eval)
-    }
-
-    pub fn contains_access_to_arguments_object(&self) -> bool {
-        self.row.is_some_and(|row| row.contains_access_to_arguments_object)
-    }
 }
 
 // =============================================================================

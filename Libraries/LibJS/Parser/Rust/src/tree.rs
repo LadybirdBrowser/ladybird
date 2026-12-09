@@ -207,16 +207,6 @@ impl ColumnRange {
 pub struct ScopeRow {
     pub local_variables: ColumnRange,
     pub annexb_function_names: ColumnRange,
-    pub non_local_var_count: u32,
-    pub non_local_var_count_for_parameter_expressions: u32,
-    pub has_function_scope_data: bool,
-    pub has_function_named_arguments: bool,
-    pub has_argument_parameter: bool,
-    pub has_lexically_declared_arguments: bool,
-    pub uses_this: bool,
-    pub uses_this_from_environment: bool,
-    pub contains_direct_call_to_eval: bool,
-    pub contains_access_to_arguments_object: bool,
     /// Whether the code of the scope, which is everything but what its declaration instantiation does, can change the
     /// running environment. The code of nested functions has its own.
     pub creates_environment: bool,

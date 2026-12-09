@@ -165,13 +165,8 @@ struct ScopedName {
     group: u32,
     /// The position of the parameter of this name, where the last one of a name counts, or NONE.
     parameter_position: u32,
-    /// The position among the statements of a function of the last function declaration of this name, or NONE.
-    last_function_position: u32,
     local: Option<LocalBinding>,
-    /// Whether the name has its place in the scope's order of variables.
-    is_in_variable_order: bool,
     is_in_annexb_function_names: bool,
-    is_bound_by_parameter_list: bool,
 }
 
 /// What the open scopes know of each name. A scope that knows a name has an entry for it, and the entries of a name form
@@ -237,11 +232,8 @@ impl ScopedNames<'_> {
             binding_flags: 0,
             group: NONE,
             parameter_position: NONE,
-            last_function_position: NONE,
             local: None,
-            is_in_variable_order: false,
             is_in_annexb_function_names: false,
-            is_bound_by_parameter_list: false,
         });
         frame.first_name = new_id;
         if inner == ScopedNameId::NONE {
@@ -259,15 +251,6 @@ impl ScopedNames<'_> {
             let entry = *self.get(id);
             self.innermost[entry.name.0 as usize] = entry.outer;
             id = entry.next_in_scope;
-        }
-    }
-
-    fn touch_variable(&mut self, name: Name, frame: &mut Frame<'_>) {
-        let id = self.find_or_add(name, frame);
-        let entry = self.get_mut(id);
-        if !entry.is_in_variable_order {
-            entry.is_in_variable_order = true;
-            frame.variable_order.push(name);
         }
     }
 
@@ -306,8 +289,6 @@ struct Frame<'z> {
     functions_to_hoist: ZoneVec<'z, Name>,
     /// What nested scopes passed on, which goes behind the scope's own functions.
     functions_hoisted_from_nested_scopes: ZoneVec<'z, Name>,
-    /// The names of the scope in the order the code declares them, with repeats left out.
-    variable_order: ZoneVec<'z, Name>,
     local_variables: ZoneVec<'z, LocalVariable>,
     annexb_function_names: ZoneVec<'z, Name>,
     /// Where the block of this scope starts and ends, if the scope is a block.
@@ -334,7 +315,6 @@ impl<'z> Frame<'z> {
             groups_from_nested_scopes: ZoneVec::new_in(zone),
             functions_to_hoist: ZoneVec::new_in(zone),
             functions_hoisted_from_nested_scopes: ZoneVec::new_in(zone),
-            variable_order: ZoneVec::new_in(zone),
             local_variables: ZoneVec::new_in(zone),
             annexb_function_names: ZoneVec::new_in(zone),
             block_offsets: None,
@@ -357,7 +337,6 @@ impl<'z> Frame<'z> {
         self.groups_from_nested_scopes.clear();
         self.functions_to_hoist.clear();
         self.functions_hoisted_from_nested_scopes.clear();
-        self.variable_order.clear();
         self.local_variables.clear();
         self.annexb_function_names.clear();
         self.block_offsets = None;
@@ -664,17 +643,8 @@ impl<'t, 'z> Resolver<'t, 'z> {
         }
     }
 
-    /// Notes that a name is declared with `var` in the scope that the declaration hoists to.
-    fn touch_var(&mut self, name: Name) {
-        if let Some(frame) = self.frames.iter_mut().rev().find(|frame| frame.is_top_level()) {
-            self.names.touch_variable(name, frame);
-        }
-    }
-
     /// Closes the innermost scope: resolves what can be resolved in it and passes the rest on to the scope around it.
-    /// A scope that holds locals or is the program gets a row in the scope table, which `children` are the statements
-    /// of.
-    fn close_frame(&mut self, children: &[u32]) -> ScopeRow {
+    fn close_frame(&mut self) -> ScopeRow {
         let mut frame = self.frames.pop().expect("there is an open scope");
 
         let mut nested_groups = frame.groups_from_nested_scopes.take();
@@ -741,9 +711,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
             row.local_variables = append_to_column(&mut scopes.local_variables, &frame.local_variables);
             row.annexb_function_names =
                 append_to_column(&mut scopes.annexb_function_names, &frame.annexb_function_names);
-        }
-        if frame.holds_locals() {
-            self.build_function_scope_data(&mut frame, children, &mut row);
         }
         self.names.remove_scope(&frame);
         self.spare_frames.push(frame);
@@ -998,58 +965,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         frame.functions_to_hoist = functions;
     }
 
-    /// The name of the function that a statement declares, labelled or not.
-    fn declared_function_name(&self, mut statement: u32) -> Option<Name> {
-        loop {
-            match self.tag(statement) {
-                tag::FUNCTION_DECL => return Some(Name(self.b(statement))),
-                tag::LABELED => statement = self.b(statement),
-                _ => return None,
-            }
-        }
-    }
-
-    // https://tc39.es/ecma262/#sec-functiondeclarationinstantiation
-    fn build_function_scope_data(&mut self, frame: &mut Frame<'z>, children: &[u32], row: &mut ScopeRow) {
-        for (index, &child) in children.iter().enumerate() {
-            if let Some(name) = self.declared_function_name(child) {
-                let id = self.names.find_or_add(name, frame);
-                self.names.get_mut(id).last_function_position = u32_from_usize(index);
-            }
-        }
-
-        for &name in &frame.variable_order {
-            let entry = self
-                .names
-                .find(name, frame.depth)
-                .expect("the scope knows its variables");
-            let flags = entry.binding_flags;
-            if flags & decl::VAR == 0 {
-                continue;
-            }
-            let is_parameter = flags & decl::PARAMETER != 0;
-            if entry.local.is_none() {
-                row.non_local_var_count_for_parameter_expressions += 1;
-                if !is_parameter {
-                    row.non_local_var_count += 1;
-                }
-            }
-        }
-
-        let arguments_name = Name(N_ARGUMENTS);
-        let arguments_entry = self.names.find(arguments_name, frame.depth);
-        let arguments_flags = arguments_entry.map_or(0, |entry| entry.binding_flags);
-        row.has_function_scope_data = true;
-        row.has_function_named_arguments = arguments_entry.is_some_and(|entry| entry.last_function_position != NONE);
-        row.has_argument_parameter = arguments_flags & decl::PARAMETER != 0;
-        row.has_lexically_declared_arguments = arguments_flags & decl::LEXICAL != 0;
-        let flags = frame.function_flags;
-        row.uses_this = flags & function_flag::SCOPE_USES_THIS != 0;
-        row.uses_this_from_environment = flags & function_flag::SCOPE_THIS_FROM_ENVIRONMENT != 0;
-        row.contains_direct_call_to_eval = frame.row_flags & SCOPE_ROW_POISONED != 0;
-        row.contains_access_to_arguments_object = flags & function_flag::ARGUMENTS_ACCESS != 0;
-    }
-
     // === Programs ===
 
     /// Whether the stack has no room for what nests in `node`, noting where it first ran out. The parser nests less
@@ -1069,7 +984,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::Program, self.b(root));
         let list = self.list(self.a(root));
         self.statements(list);
-        let row = self.close_frame(list);
+        let row = self.close_frame();
         self.scopes.rows.push(row);
     }
 
@@ -1086,7 +1001,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::Block, row);
         self.top().block_offsets = Some((start, self.block_end(list)));
         self.statements(self.list(list));
-        self.close_frame(&[]);
+        self.close_frame();
     }
 
     fn statement(&mut self, node: u32) {
@@ -1104,7 +1019,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
             tag::IF_FUNCTION_BLOCK => {
                 self.push_frame(FrameKind::Block, b);
                 self.statement(a);
-                self.close_frame(&[]);
+                self.close_frame();
             }
             tag::BLOCK => self.block(node),
             tag::IF => {
@@ -1130,7 +1045,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 self.note_creates_environment();
                 self.push_frame(FrameKind::With, row);
                 self.statement(body);
-                self.close_frame(&[]);
+                self.close_frame();
             }
             tag::LABELED => self.statement(b),
             tag::RETURN => {
@@ -1223,7 +1138,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 self.give_back_bound_names(bound);
             }
         }
-        self.close_frame(&[]);
+        self.close_frame();
     }
 
     fn is_declaration(&self, node: u32) -> bool {
@@ -1245,7 +1160,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
             }
             self.statements(statements);
         }
-        self.close_frame(&[]);
+        self.close_frame();
     }
 
     fn try_statement(&mut self, node: u32) {
@@ -1268,7 +1183,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 }
             }
             self.block(handler);
-            self.close_frame(&[]);
+            self.close_frame();
         }
         if finalizer != 0 {
             self.statement(finalizer);
@@ -1281,23 +1196,16 @@ impl<'t, 'z> Resolver<'t, 'z> {
             tag::LET => DeclarationKind::Let,
             _ => DeclarationKind::Const,
         };
-        let is_var = kind == DeclarationKind::Var;
         for &declarator in self.list(self.a(node)) {
             let (target, init) = (self.a(declarator), self.b(declarator));
             if self.tag(target) == tag::IDENT {
                 let name = Name(self.a(target));
                 self.register(target, name, Some(kind));
-                if is_var {
-                    self.touch_var(name);
-                }
             } else {
                 let mut bound = self.take_bound_names();
                 self.pattern(target, PatternMode::Binding, &mut bound);
                 for &name in &bound {
                     self.register(name.node, name.name, Some(kind));
-                    if is_var {
-                        self.touch_var(name.name);
-                    }
                 }
                 self.give_back_bound_names(bound);
             }
@@ -1315,34 +1223,28 @@ impl<'t, 'z> Resolver<'t, 'z> {
         };
         self.register(function, name, None);
         self.resolution(function).set_is_declared_function();
-        let is_module_top_level = self.is_module && self.top().kind == FrameKind::Program;
         if !self.top().is_top_level() {
             self.note_creates_environment();
-        }
-        let frame = self.frames.last_mut().expect("there is an open scope");
-        if frame.is_top_level() {
-            if !is_module_top_level {
-                self.names.touch_variable(name, frame);
+            let frame = self.frames.last_mut().expect("there is an open scope");
+            if self.names.binding(name, frame.depth) & decl::HOISTABLE != 0 {
+                frame.functions_to_hoist.push(name);
             }
-        } else if self.names.binding(name, frame.depth) & decl::HOISTABLE != 0 {
-            frame.functions_to_hoist.push(name);
         }
-        self.function(function, Some(name));
+        self.function(function);
     }
 
     // === Functions ===
 
-    /// The function at `node`, whose name is `name` if it binds one for itself or a declaration binds one for it.
-    fn function(&mut self, node: u32, name: Option<Name>) {
+    fn function(&mut self, node: u32) {
         let row = self.b(node);
         if self.a(node) != 0 {
-            self.function_code(node, name);
+            self.function_code(node);
         }
         self.note_free_names_of_function(row);
     }
 
     /// The function at `node`, whose code is in the tree.
-    fn function_code(&mut self, node: u32, name: Option<Name>) {
+    fn function_code(&mut self, node: u32) {
         let tree = self.a(node);
         let row = self.b(node);
         let flags = self.script.index.flags[row as usize];
@@ -1371,21 +1273,16 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 }
             }
         }
-        if let Some(name) = name {
-            self.names.touch_variable(name, &mut frame);
-        }
         self.frames.push(frame);
 
         self.parameters(parameters);
 
-        let scope = if is_expression {
+        if is_expression {
             self.expression(body);
-            self.close_frame(&[])
         } else {
-            let statements = self.list(body);
-            self.statements(statements);
-            self.close_frame(statements)
-        };
+            self.statements(self.list(body));
+        }
+        let scope = self.close_frame();
         self.function_scope_rows
             .push((node, u32_from_usize(self.scopes.rows.len())));
         self.scopes.rows.push(scope);
@@ -1395,7 +1292,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
     /// function refers to.
     fn parameters(&mut self, parameters: &[u32]) {
         let mut bound = self.take_bound_names();
-        let mut has_parameter_expressions = false;
         for &parameter in parameters {
             let (target, default) = match self.tag(parameter) {
                 tag::REST => (self.a(parameter), 0),
@@ -1409,30 +1305,15 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 });
             } else {
                 self.pattern(target, PatternMode::Binding, &mut bound);
-                if self.too_deep.is_none() {
-                    has_parameter_expressions |= self.tree.pattern_contains_expression(target);
-                }
             }
             if default != 0 {
                 self.expression(default);
-                has_parameter_expressions = true;
             }
         }
         let frame = self.frames.last_mut().expect("there is an open scope");
         for name in &bound {
             let group = self.names.group_for(name.name, frame);
             group.add_node(&mut self.links, name.node);
-            self.names.touch_variable(name.name, frame);
-            let id = self.names.find_or_add(name.name, frame);
-            self.names.get_mut(id).is_bound_by_parameter_list = true;
-        }
-        if has_parameter_expressions {
-            for index in 0..frame.groups.len() {
-                let group = frame.groups[index];
-                if !self.names.get(group.scoped_name).is_bound_by_parameter_list {
-                    self.names.touch_variable(group.name, frame);
-                }
-            }
         }
         self.give_back_bound_names(bound);
     }
@@ -1458,7 +1339,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
             }
             self.class_element(element);
         }
-        self.close_frame(&[]);
+        self.close_frame();
     }
 
     fn class_element(&mut self, element: u32) {
@@ -1496,7 +1377,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::ClassField, self.extra(extra));
         self.top().code_of_class_row = Some(self.extra(extra + 1));
         self.expression(value);
-        let row = self.close_frame(&[]);
+        let row = self.close_frame();
         *self.resolution(initializer) = Resolution(u32::from(row.creates_environment));
     }
 
@@ -1504,9 +1385,8 @@ impl<'t, 'z> Resolver<'t, 'z> {
         let (a, b) = (self.a(block), self.b(block));
         self.push_frame(FrameKind::ClassStaticInitializer, self.extra(b));
         self.top().code_of_class_row = Some(self.extra(b + 1));
-        let statements = self.list(a);
-        self.statements(statements);
-        let row = self.close_frame(statements);
+        self.statements(self.list(a));
+        let row = self.close_frame();
         *self.resolution(block) = Resolution(u32_from_usize(self.scopes.rows.len()));
         self.scopes.rows.push(row);
     }
@@ -1747,7 +1627,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 if !is_method && name != NONE && flags & function_flag::NAME_UNUSED == 0 {
                     self.note_creates_environment();
                 }
-                self.function(node, (!is_method && name != NONE).then_some(Name(name)));
+                self.function(node);
             }
             tag::PAREN | tag::SPREAD | tag::AWAIT | tag::UNARY | tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE => {
                 self.expression(a);
