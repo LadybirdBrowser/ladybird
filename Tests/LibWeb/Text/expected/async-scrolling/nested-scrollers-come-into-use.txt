@@ -1,0 +1,7 @@
+in use at first: 0 of 5
+a scroller that a script scrolled is in use: true
+a box that hides its overflow and that a script scrolled is in use: true
+a scroller that a wheel scrolled is in use: true
+a scroller the pointer has yet to rest over is in use: false
+a scroller the pointer rests over is in use: true
+a scroller that was left alone is in use: false

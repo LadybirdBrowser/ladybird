@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    .box { width: 200px; height: 80px; scrollbar-width: none; }
+    .box > div { height: 400px; }
+    .scrolls { overflow: auto; }
+    .clips { overflow: hidden; }
+</style>
+<div class="box scrolls" id="scrolled-by-a-script"><div></div></div>
+<div class="box clips" id="clipping-box-scrolled-by-a-script"><div></div></div>
+<div class="box scrolls" id="scrolled-by-a-wheel"><div></div></div>
+<div class="box scrolls" id="under-the-pointer"><div></div></div>
+<div class="box scrolls" id="left-alone"><div></div></div>
+<script>
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+        // The compositor plans layers that follow a nested scroller only while the scroller is in use: something
+        // scrolled it a short while ago, or the pointer rests over it, where a wheel would scroll it next.
+        const isInUse = box => internals.compositorScrollState(box).scrollerIsInUse;
+        const centerOf = box => {
+            const rect = box.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        };
+        const boxes = [...document.querySelectorAll(".box")];
+        const [scrolledByScript, clippingBoxScrolledByScript, scrolledByWheel, underPointer, leftAlone] = boxes;
+        println(`in use at first: ${boxes.filter(isInUse).length} of ${boxes.length}`);
+
+        scrolledByScript.scrollTop = 50;
+        await waitForCondition(() => isInUse(scrolledByScript));
+        println(`a scroller that a script scrolled is in use: ${isInUse(scrolledByScript)}`);
+
+        clippingBoxScrolledByScript.scrollTop = 50;
+        await waitForCondition(() => isInUse(clippingBoxScrolledByScript));
+        println(`a box that hides its overflow and that a script scrolled is in use: ${isInUse(clippingBoxScrolledByScript)}`);
+
+        await internals.wheel(...centerOf(scrolledByWheel), 0, 30, true, "ongoing");
+        await internals.wheel(...centerOf(scrolledByWheel), 0, 0, true, "ended");
+        await waitForCondition(() => isInUse(scrolledByWheel));
+        println(`a scroller that a wheel scrolled is in use: ${isInUse(scrolledByWheel)}`);
+
+        println(`a scroller the pointer has yet to rest over is in use: ${isInUse(underPointer)}`);
+        await internals.mouseEventThroughUIProcess("mousemove", ...centerOf(underPointer));
+        await waitForCondition(() => isInUse(underPointer));
+        println(`a scroller the pointer rests over is in use: ${isInUse(underPointer)}`);
+        await internals.mouseEventThroughUIProcess("mouseleave", ...centerOf(underPointer));
+
+        println(`a scroller that was left alone is in use: ${isInUse(leftAlone)}`);
+    });
+</script>

@@ -161,6 +161,10 @@ impl ContextState {
         };
         let step_delta = delta.scaled(1.0 / magnification);
         let latched_node = self.async_scroll_tree.scroll_node_for_index(scroll_node_index).copied();
+        // A step that finds the scroller at the end of its scroll range stretches it without scrolling it.
+        if let Some(latched_node) = &latched_node {
+            self.note_use_of_scroller(latched_node);
+        }
         let step_can_stretch_elastically =
             self.wheel_step_can_stretch_elastically(wheel_delta_precision, scroll_gesture_phase);
         let fingers_can_stretch_latched_scroller = step_can_stretch_elastically

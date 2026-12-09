@@ -1194,16 +1194,9 @@ impl ContextPresenting {
             // A plan places spaces that scroll at whole device pixels of the viewport it was made within, which a raster
             // that scales them or shifts them by a fraction lacks, as does a viewport of another size. So only a stack of
             // one layer, in the viewport's space, is drawn under a raster transform other than identity, and what
-            // composites the spaces and effects of a plan does not apply the raster transform. A plan also takes a scroll
-            // node that does not count as a scroller to be unscrolled, so a frame that finds such a node scrolled, before
-            // the tree that counts it as one arrives, is drawn as one layer too.
-            let scroll_offsets = frame.frame_inputs.presented_scroll_state_snapshot.device_offsets();
+            // composites the spaces and effects of a plan does not apply the raster transform.
             let plan_drawn_as_made_for = frame.frame_inputs.layer_plan.held().filter(|layer_plan| {
-                raster_transform == FloatMatrix4x4::identity()
-                    && layer_plan.inputs.viewport_rect() == viewport_rect
-                    && tree
-                        .compositor_scroll_table()
-                        .only_scrollers_are_scrolled_among(scroll_offsets)
+                raster_transform == FloatMatrix4x4::identity() && layer_plan.inputs.viewport_rect() == viewport_rect
             });
             let raster_scale = frame.frame_inputs.raster_scale;
             let layer_plan = plan_drawn_as_made_for
@@ -2487,6 +2480,7 @@ mod tests {
                 libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan::new(
                     display_list.storage().clone(),
                     tree.clone(),
+                    Arc::default(),
                     &[],
                     VIEWPORT,
                 ),

@@ -301,7 +301,11 @@ impl ContextState {
     /// Where the pointer is in this context's device pixels, as the mouse event the context takes or hands on says, or
     /// nowhere, as the pointer leaves it.
     pub fn note_pointer_position(&mut self, position: Option<FloatPoint>) {
+        if self.pointer_position == position {
+            return;
+        }
         self.pointer_position = position;
+        self.wait_for_pointer_to_rest();
     }
 
     // A frame that shows how the scrollbars grow, which it finds in the content hashes of their records.

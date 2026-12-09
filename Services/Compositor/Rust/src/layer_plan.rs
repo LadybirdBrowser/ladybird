@@ -51,6 +51,7 @@ pub(crate) struct WantedLayerPlan<'a> {
     pub tree: Arc<VisualContextTree>,
     pub scroll_offsets: Cow<'a, [FloatPoint]>,
     pub viewport_rect: IntRect,
+    pub scrollers_in_use: Arc<[SpatialNodeIndex]>,
     pub still_canvases: Arc<[CanvasId]>,
     pub earlier: Option<Arc<InputsOfLayerPlan>>,
 }
@@ -62,6 +63,7 @@ impl WantedLayerPlan<'_> {
             tree: self.tree,
             scroll_offsets: Cow::Owned(self.scroll_offsets.into_owned()),
             viewport_rect: self.viewport_rect,
+            scrollers_in_use: self.scrollers_in_use,
             still_canvases: self.still_canvases,
             earlier: self.earlier,
         }
@@ -72,6 +74,7 @@ impl WantedLayerPlan<'_> {
             self.earlier.as_deref(),
             self.list.clone(),
             self.tree.clone(),
+            self.scrollers_in_use.clone(),
             &self.scroll_offsets,
             self.viewport_rect,
         )
@@ -79,11 +82,13 @@ impl WantedLayerPlan<'_> {
     }
 
     pub fn matches(&self, inputs: &InputsOfLayerPlan) -> bool {
-        // With identical list and tree objects only the viewport, the still canvases and the offsets the plan reads
-        // can differ.
+        // With identical list and tree objects only the viewport, the scrollers in use, the still canvases and the
+        // offsets the plan reads can differ.
         Arc::ptr_eq(&self.list, inputs.list())
             && Arc::ptr_eq(&self.tree, inputs.tree())
             && self.viewport_rect == inputs.viewport_rect()
+            && (Arc::ptr_eq(&self.scrollers_in_use, inputs.scrollers_in_use())
+                || self.scrollers_in_use == *inputs.scrollers_in_use())
             && (Arc::ptr_eq(&self.still_canvases, inputs.still_canvases())
                 || self.still_canvases == *inputs.still_canvases())
             && inputs.reads_same_offsets(&self.scroll_offsets)
@@ -126,7 +131,8 @@ impl PreparedLayerPlan {
         let stack = Arc::new(planned.stack);
         // The extra spaces are at the anchors the planner chose for the tree. Frames of one layer do not use
         // this shortcut for keeping geometries.
-        let nodes_whose_scroll_offset_plan_reads = nodes_read_by_stack(&stack, inputs.tree()).into();
+        let nodes_whose_scroll_offset_plan_reads =
+            nodes_read_by_stack(&stack, inputs.tree(), inputs.scrollers_in_use()).into();
         let duration = started_at.elapsed();
         let timing = display_list_timing_enabled().then(|| LayerPlanTiming {
             inputs: inputs.clone(),
@@ -154,12 +160,16 @@ impl PreparedLayerPlan {
     }
 }
 
-fn nodes_read_by_stack(stack: &LayerStack, tree: &VisualContextTree) -> Vec<u32> {
+fn nodes_read_by_stack(
+    stack: &LayerStack,
+    tree: &VisualContextTree,
+    scrollers_in_use: &[SpatialNodeIndex],
+) -> Vec<u32> {
     if stack.replays_whole_list() {
         return Vec::new();
     }
     let anchors: Vec<SpatialNodeIndex> = stack.spaces.iter().skip(1).map(|space| space.anchor).collect();
-    spatial_nodes_whose_scroll_offset_placement_leaves_out(tree, &anchors)
+    spatial_nodes_whose_scroll_offset_placement_leaves_out(tree, scrollers_in_use, &anchors)
         .into_iter()
         .enumerate()
         .filter(|&(_, leaves_out)| !leaves_out)

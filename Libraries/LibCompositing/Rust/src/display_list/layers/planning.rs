@@ -10,7 +10,7 @@
 //! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
 use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer};
-use crate::display_list::commands::CanvasId;
+use crate::display_list::commands::{CanvasId, SpatialNodeIndex};
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::queries::NestingOfLiveEffects;
@@ -43,8 +43,8 @@ pub struct PlannedLayers {
     pub placement: ListPlacement,
 }
 
-/// What a plan of the layers of a list reads. WebContent publishes all of it but the still canvases, which only the
-/// compositor knows.
+/// What a plan of the layers of a list reads. WebContent publishes all of it but the scrollers in use and the still
+/// canvases, which only the compositor knows.
 pub struct LayerStackInputs<'a> {
     pub list: &'a DisplayListStorage,
     /// The tree as WebContent published it, without the samples of the compositor's animations, with its visual
@@ -56,6 +56,9 @@ pub struct LayerStackInputs<'a> {
     pub scroll_offsets: &'a [FloatPoint],
     /// The viewport in device pixels.
     pub viewport_rect: IntRect,
+    /// The scroll nodes besides the document's that are being scrolled or are about to be, in the order of their
+    /// indices. The content of each gets layers that follow it, and the plan holds wherever they are scrolled to.
+    pub scrollers_in_use: &'a [SpatialNodeIndex],
     /// The canvases that get no layers of their own, as they have shown the same content for a while, in the order of
     /// their IDs.
     pub still_canvases: &'a [CanvasId],
@@ -176,10 +179,10 @@ fn scroll_offset_a_plan_reads(offset: FloatPoint, leaves_out: &[bool], node_inde
 }
 
 /// Plans the layers of a list, and gives the stack with where it placed the parts of the list. The plan holds for every
-/// sample of the compositor's animations and wherever the compositor scrolls the nodes it scrolls. Where the window
-/// server can show the media of the stack is left to be worked out for each frame.
+/// sample of the compositor's animations and wherever the document and the scrollers in use are scrolled to. Where the
+/// window server can show the media of the stack is left to be worked out for each frame.
 pub fn plan_layer_stack(inputs: &LayerStackInputs<'_>) -> PlannedLayers {
-    let anchors_of_tree = RasterSpaceAnchorsOfTree::of(inputs.tree);
+    let anchors_of_tree = RasterSpaceAnchorsOfTree::of(inputs.tree, inputs.scrollers_in_use.into());
     let scroll_offsets_read =
         scroll_offsets_layer_plans_read(inputs.scroll_offsets, &anchors_of_tree.leaves_out_scroll_offset_of_node);
     plan_layer_stack_at_anchors(
@@ -191,7 +194,7 @@ pub fn plan_layer_stack(inputs: &LayerStackInputs<'_>) -> PlannedLayers {
     )
 }
 
-// `anchors_of_tree` are those of `inputs.tree`, and `inputs.scroll_offsets` hold zero for each node whose offset
+// `anchors_of_tree` are those of `inputs.tree` with `inputs.scrollers_in_use`, and `inputs.scroll_offsets` hold zero for each node whose offset
 // `RasterSpaceAnchorsOfTree::leaves_out_scroll_offset_of_node` names.
 fn plan_layer_stack_at_anchors(
     inputs: &LayerStackInputs<'_>,
@@ -221,8 +224,8 @@ fn plan_layer_stack_at_anchors(
 }
 
 /// What a plan of the layers of a list is made from: the list, the tree, the viewport rect, and of the scroll offsets,
-/// those the plan reads, all of which WebContent publishes, and the canvases of the list that are still, which the
-/// compositor tells. A plan made from inputs holds for others that plan alike.
+/// those the plan reads, all of which WebContent publishes, and the scrollers in use and the canvases of the list that
+/// are still, which the compositor tells. A plan made from inputs holds for others that plan alike.
 pub struct InputsOfLayerPlan {
     list: Arc<DisplayListStorage>,
     tree: Arc<VisualContextTree>,
@@ -233,28 +236,33 @@ pub struct InputsOfLayerPlan {
 }
 
 impl InputsOfLayerPlan {
+    /// `scrollers_in_use` are in the order of their indices.
     pub fn new(
         list: Arc<DisplayListStorage>,
         tree: Arc<VisualContextTree>,
+        scrollers_in_use: Arc<[SpatialNodeIndex]>,
         scroll_offsets: &[FloatPoint],
         viewport_rect: IntRect,
     ) -> Self {
-        Self::new_after(None, list, tree, scroll_offsets, viewport_rect)
+        Self::new_after(None, list, tree, scrollers_in_use, scroll_offsets, viewport_rect)
     }
 
-    /// As `new`, but where `earlier` inputs were made for the same tree, what plans work out of the tree alone comes
-    /// from them.
+    /// As `new`, but where `earlier` inputs were made for the same tree with the same scrollers in use, what plans
+    /// work out of those alone comes from them.
     pub fn new_after(
         earlier: Option<&Self>,
         list: Arc<DisplayListStorage>,
         tree: Arc<VisualContextTree>,
+        scrollers_in_use: Arc<[SpatialNodeIndex]>,
         scroll_offsets: &[FloatPoint],
         viewport_rect: IntRect,
     ) -> Self {
         let tree = VisualContextTree::tree_of_layer_plans_for(&tree, earlier.map(|earlier| &earlier.tree));
         let anchors_of_tree = match earlier {
-            Some(earlier) if Arc::ptr_eq(&earlier.tree, &tree) => earlier.anchors_of_tree.clone(),
-            _ => Arc::new(RasterSpaceAnchorsOfTree::of(&tree)),
+            Some(earlier) if Arc::ptr_eq(&earlier.tree, &tree) && *earlier.scrollers_in_use() == scrollers_in_use => {
+                earlier.anchors_of_tree.clone()
+            }
+            _ => Arc::new(RasterSpaceAnchorsOfTree::of(&tree, scrollers_in_use)),
         };
         Self {
             scroll_offsets_plan_reads: scroll_offsets_layer_plans_read(
@@ -280,6 +288,10 @@ impl InputsOfLayerPlan {
 
     pub fn still_canvases(&self) -> &Arc<[CanvasId]> {
         &self.still_canvases
+    }
+
+    pub fn scrollers_in_use(&self) -> &Arc<[SpatialNodeIndex]> {
+        &self.anchors_of_tree.scrollers_in_use
     }
 
     pub fn viewport_rect(&self) -> IntRect {
@@ -308,8 +320,8 @@ impl InputsOfLayerPlan {
     }
 
     /// Whether a plan made from these inputs is the plan of `other`: the lists hold the same chunks in the same order,
-    /// the trees have the same content, the viewport rects are the same, the plan reads the same scroll offsets, and
-    /// the same canvases are still.
+    /// the trees have the same content, the viewport rects are the same, the plan reads the same scroll offsets, the
+    /// same scrollers are in use, and the same canvases are still.
     pub fn plan_alike_as(&self, other: &Self) -> bool {
         // A list of scroll offsets leaves out the zero offsets of the nodes past its end.
         let offset_at =
@@ -320,6 +332,7 @@ impl InputsOfLayerPlan {
             .max(other.scroll_offsets_plan_reads.len());
         self.viewport_rect == other.viewport_rect
             && (Arc::ptr_eq(&self.still_canvases, &other.still_canvases) || self.still_canvases == other.still_canvases)
+            && self.scrollers_in_use() == other.scrollers_in_use()
             && (0..node_count).all(|node_index| {
                 offset_at(&self.scroll_offsets_plan_reads, node_index)
                     == offset_at(&other.scroll_offsets_plan_reads, node_index)
@@ -336,6 +349,7 @@ impl InputsOfLayerPlan {
                 tree: &self.tree,
                 scroll_offsets: &self.scroll_offsets_plan_reads,
                 viewport_rect: self.viewport_rect,
+                scrollers_in_use: self.scrollers_in_use(),
                 still_canvases: &self.still_canvases,
             },
             &self.anchors_of_tree,

@@ -259,6 +259,7 @@ impl ContextState {
         // reach: one that moves the pointer in the page alone would have frames of its animations report content under
         // a pointer that is not there.
         self.note_pointer_position(None);
+        self.forget_scrollers_in_use();
         self.animated_content_was_under_pointer = false;
         self.last_reported_scroll_momentum_step = None;
         self.reported_scroll_momentum_was_interrupted = false;

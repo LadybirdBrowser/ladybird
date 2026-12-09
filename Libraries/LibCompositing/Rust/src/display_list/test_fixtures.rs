@@ -311,6 +311,7 @@ impl ListOfOneChunk {
             tree,
             scroll_offsets,
             viewport_rect: VIEWPORT,
+            scrollers_in_use: &tree.compositor_scroll_table().scrollers_a_wheel_can_scroll(),
             still_canvases: &[],
         })
     }
