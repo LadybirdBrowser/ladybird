@@ -1,0 +1,12 @@
+Ladybird no longer blocks a worker whose CSP list holds a sandbox
+directive that sandboxes scripts or the origin, whether the worker
+inherited the policy (a data: worker in a frame served with “sandbox
+allow-scripts”) or got it from its own script’s response. Run with
+engine-compare, Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5
+all run such a worker. Chrome gives a worker under its own sandbox
+policy an opaque origin, in Blink’s WorkerOrWorkletGlobalScope::
+SetSandboxFlags(), which derives a new opaque origin when the flags
+sandbox the origin. Firefox and WebKit leave the worker’s origin as it
+is, and neither has a code path that blocks a worker over the
+directive. Ladybird matches Firefox and WebKit, as the WPT test
+content-security-policy/sandbox/shared-worker-sandbox.html expects.
