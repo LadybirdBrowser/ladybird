@@ -123,6 +123,12 @@ void PageBackingStores::retire(ReadonlySpan<i32> bitmap_ids)
     m_other_bitmaps.remove_all_matching([&](auto const& bitmap) {
         return bitmap_ids.contains_slow(bitmap.id);
     });
+    // The Compositor retires the front backing store of a page hidden for long, which then has no frame to show until
+    // it presents one from the backing stores installed next.
+    if (bitmap_ids.contains_slow(m_front_bitmap.id)) {
+        m_front_bitmap = {};
+        m_has_usable_front_bitmap = false;
+    }
 }
 
 PageBackingStores::PresentationResult PageBackingStores::present(i32 bitmap_id, Gfx::IntSize size, double device_pixel_ratio)
