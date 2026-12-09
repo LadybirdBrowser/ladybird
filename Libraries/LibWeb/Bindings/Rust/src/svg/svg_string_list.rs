@@ -6,19 +6,15 @@
 
 //! SVGStringList, https://svgwg.org/svg2-draft/types.html#InterfaceSVGStringList
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::element::CppElement;
 use crate::svg::svg_list::{SVGList, SVGListInterface, svg_list_members};
 
 /// How the reflected attribute separates its strings.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub(crate) enum Separator {
     Comma,
     Whitespace,
@@ -146,24 +142,5 @@ impl SVGStringList {
         //    1. Replace the list with a new list consisting of the values in value.
         let items = value.map_or_else(Vec::new, |value| parse(&value, self.separator));
         self.list.replace_items(vm, items);
-    }
-}
-
-/// Calls `callback` with each string of the value, an attribute value whose strings are separated as `separator` says,
-/// as a raw AK::Utf16String that the callback adopts.
-///
-/// # Safety
-///
-/// `context` must be valid for `callback`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_string_list_parse(
-    value: LentUtf16String<'_>,
-    separator: Separator,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, usize),
-) {
-    for string in parse(&value.to_utf16_string(), separator) {
-        // SAFETY: The caller passes a context that is valid for the callback.
-        unsafe { callback(context, string.into_raw()) };
     }
 }
