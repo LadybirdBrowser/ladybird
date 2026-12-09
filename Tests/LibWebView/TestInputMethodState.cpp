@@ -45,19 +45,23 @@ TEST_CASE(input_method_state)
     // Runs synchronously inside WebContent's handler, so it is ordered before the commits below.
     view->run_javascript("document.querySelector('input').focus()"_string);
 
-    size_t state_changes = 0;
     WebView::ViewImplementation::InputMethodState observed_state;
     view->on_input_method_state_change = [&]() {
-        ++state_changes;
         // The new state must already be stored when the notification fires: The notified view re-queries the state from
         // inside the callback. Qt's updateMicroFocus() makes the platform IME call inputMethodQuery(), which answers
         // from input_method_state().
         observed_state = view->input_method_state();
     };
 
+    // NB: Focus changes push state from a deferred task as well, so the number of pushes per step is not fixed. Each
+    //     step waits for a notification that carries the state it expects.
+    auto wait_for_state = [&](auto predicate) {
+        Core::EventLoop::current().spin_until([&]() { return predicate(observed_state); });
+    };
+
     // Each committed character round-trips through WebContent, which pushes a fresh input-method state.
     view->commit_text_from_input_method("あ"_utf16);
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 1; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 1 && state.text_before_cursor == "あ"_utf16 && state.text_after_cursor.is_empty(); });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 1);
     VERIFY(observed_state.text_before_cursor == "あ"_utf16);
@@ -65,14 +69,14 @@ TEST_CASE(input_method_state)
 
     // Composing past the first character depends on the UI being notified for the SECOND push as well (#9712).
     view->commit_text_from_input_method("い"_utf16);
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 2; });
+    wait_for_state([&](auto const& state) { return state.cursor_position == 2 && state.text_before_cursor == "あい"_utf16; });
     VERIFY(observed_state.cursor_position == 2);
     VERIFY(observed_state.text_before_cursor == "あい"_utf16);
 
     // The disabled transition must be pushed and notified too, so the platform IME is turned off for the view.
     view->run_javascript("document.querySelector('input').blur()"_string);
     view->commit_text_from_input_method("x"_utf16);
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 3; });
+    wait_for_state([&](auto const& state) { return !state.is_enabled && state.text_before_cursor.is_empty(); });
     VERIFY(!observed_state.is_enabled);
     VERIFY(observed_state.text_before_cursor.is_empty());
 
@@ -86,7 +90,7 @@ TEST_CASE(input_method_state)
 
     // Unmarking with no composition in progress leaves the page alone, but still pushes fresh IME state.
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 4; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 2 && state.anchor_position == 2 && state.text_before_cursor == "ab"_utf16 && state.text_after_cursor == "c"_utf16; });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 2);
     VERIFY(observed_state.anchor_position == 2);
@@ -95,7 +99,7 @@ TEST_CASE(input_method_state)
 
     // Committing composes into the editing host; the pushed state reflects the mutated Text node.
     view->commit_text_from_input_method("ü"_utf16);
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 5; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 3 && state.text_before_cursor == "abü"_utf16 && state.text_after_cursor == "c"_utf16; });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 3);
     VERIFY(observed_state.text_before_cursor == "abü"_utf16);
@@ -104,7 +108,7 @@ TEST_CASE(input_method_state)
     // A range selection within one Text node reports the focus as the cursor and the anchor separately.
     view->run_javascript("getSelection().setBaseAndExtent(document.querySelector('div').firstChild, 1, document.querySelector('div').firstChild, 3)"_string);
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 6; });
+    wait_for_state([&](auto const& state) { return state.cursor_position == 3 && state.anchor_position == 1 && state.text_before_cursor == "abü"_utf16 && state.text_after_cursor == "c"_utf16; });
     VERIFY(observed_state.cursor_position == 3);
     VERIFY(observed_state.anchor_position == 1);
     VERIFY(observed_state.text_before_cursor == "abü"_utf16);
@@ -115,7 +119,7 @@ TEST_CASE(input_method_state)
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 4; });
     view->run_javascript("document.querySelector('div').focus(); getSelection().setBaseAndExtent(document.querySelector('b').firstChild, 1, document.querySelector('div').lastChild, 1)"_string);
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 7; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 1 && state.anchor_position == 1 && state.text_before_cursor == "z"_utf16 && state.text_after_cursor == "w"_utf16; });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 1);
     VERIFY(observed_state.anchor_position == 1);
@@ -127,7 +131,7 @@ TEST_CASE(input_method_state)
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 5; });
     view->run_javascript("document.querySelector('div').focus()"_string);
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 8; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 0 && state.anchor_position == 0 && state.text_before_cursor.is_empty() && state.text_after_cursor.is_empty(); });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 0);
     VERIFY(observed_state.anchor_position == 0);
@@ -136,7 +140,7 @@ TEST_CASE(input_method_state)
 
     // Composing into it creates the Text node; the pushed state reflects it.
     view->commit_text_from_input_method("あ"_utf16);
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 9; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 1 && state.text_before_cursor == "あ"_utf16; });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 1);
     VERIFY(observed_state.text_before_cursor == "あ"_utf16);
@@ -146,7 +150,7 @@ TEST_CASE(input_method_state)
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 6; });
     view->run_javascript("document.designMode = 'on'; getSelection().collapse(document.querySelector('p').firstChild, 2)"_string);
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 10; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.cursor_position == 2 && state.text_before_cursor == "hi"_utf16 && state.text_after_cursor.is_empty(); });
     VERIFY(observed_state.is_enabled);
     VERIFY(observed_state.cursor_position == 2);
     VERIFY(observed_state.text_before_cursor == "hi"_utf16);
@@ -157,9 +161,41 @@ TEST_CASE(input_method_state)
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 7; });
     view->run_javascript("document.querySelector('div').focus()"_string);
     view->unmark_text_from_input_method();
-    Core::EventLoop::current().spin_until([&]() { return state_changes >= 11; });
+    wait_for_state([&](auto const& state) { return !state.is_enabled && state.text_before_cursor.is_empty(); });
     VERIFY(!observed_state.is_enabled);
     VERIFY(observed_state.text_before_cursor.is_empty());
+
+    // A password field is IME-enabled and marked as sensitive, with no surrounding text.
+    view->load_html("<!DOCTYPE html><input type=\"password\" value=\"hunter2\">"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 8; });
+    view->run_javascript("let i = document.querySelector('input'); i.focus(); i.setSelectionRange(3, 3)"_string);
+    view->commit_text_from_input_method("x"_utf16);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.is_sensitive && state.cursor_position == 0 && state.anchor_position == 0 && state.text_before_cursor.is_empty() && state.text_after_cursor.is_empty(); });
+    VERIFY(observed_state.is_enabled);
+    VERIFY(observed_state.is_sensitive);
+    VERIFY(observed_state.cursor_position == 0);
+    VERIFY(observed_state.anchor_position == 0);
+    VERIFY(observed_state.text_before_cursor.is_empty());
+    VERIFY(observed_state.text_after_cursor.is_empty());
+
+    // Other text fields are not sensitive.
+    view->load_html("<!DOCTYPE html><input value=\"plain\">"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 9; });
+    view->run_javascript("let i = document.querySelector('input'); i.focus(); i.setSelectionRange(5, 5)"_string);
+    view->unmark_text_from_input_method();
+    wait_for_state([&](auto const& state) { return !state.is_sensitive && state.text_before_cursor == "plain"_utf16; });
+    VERIFY(!observed_state.is_sensitive);
+    VERIFY(observed_state.text_before_cursor == "plain"_utf16);
+
+    // Script-driven focus and type changes push fresh state with no input event.
+    view->load_html("<!DOCTYPE html><input value=\"abc\"><input type=\"password\">"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 10; });
+    view->run_javascript("document.querySelectorAll('input')[1].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.is_sensitive; });
+    view->run_javascript("let i = document.querySelector('input'); i.focus(); i.setSelectionRange(3, 3)"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && !state.is_sensitive && state.text_before_cursor == "abc"_utf16; });
+    view->run_javascript("document.querySelector('input').type = 'password'"_string);
+    wait_for_state([&](auto const& state) { return state.is_sensitive && state.text_before_cursor.is_empty(); });
 
     outln("PASS: every input-method state change notified the view");
 }
