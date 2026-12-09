@@ -30,9 +30,9 @@ Exception handlers:
   [   7 ..   1a] => handler block2
 
 
-$1cfceb24 using-declaration-non-local-env.js:1:19
+$ba917836 using-declaration-non-local-env.js:1:19
   Registers: 10
-  Blocks:    6
+  Blocks:    4
   Constants:
     [0] = Undefined
     [1] = Int32(0)
@@ -61,14 +61,8 @@ block2:
 
 block3:
   [  49] DisposeResources stack:reg6, completion_type:reg7, completion_value:reg8
-  [  4d] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg7, rhs:0, true_target:block5, false_target:block4
-
-block4:
-  [  5d] Throw src:reg8
-
-block5:
-  [  5f] SetLexicalEnvironment environment:reg4
-  [  61] End value:Undefined
+  [  4d] SetLexicalEnvironment environment:reg4
+  [  4f] End value:Undefined
 
 Exception handlers:
   [  18 ..   40] => handler block2

@@ -1281,44 +1281,55 @@ impl Generator<'_> {
         body
     }
 
-    /// Goes on from the end of a `finally` clause with whatever got to it.
-    pub(super) fn finally_dispatch(&mut self, index: usize, end_label: Label) {
+    /// Goes on from the end of a `finally` clause with whatever got to it. `may_be_throw` is false where a throw has
+    /// already gone to the exception handler, so the completion is one of the others.
+    pub(super) fn finally_dispatch(&mut self, index: usize, end_label: Label, may_be_throw: bool) {
         if self.is_stream_dead() {
             return;
         }
         let finally = &mut self.context.stream.finallies[index];
         let (completion_type, completion_value) = (finally.completion_type, finally.completion_value);
-        let exits = std::mem::take(&mut finally.exits);
+        let mut arms = Vec::with_capacity(finally.exits.len() + 1);
+        if finally.has_normal_completion {
+            arms.push((Finally::NORMAL, None));
+        }
+        arms.extend(
+            std::mem::take(&mut finally.exits)
+                .into_iter()
+                .enumerate()
+                .map(|(position, exit)| {
+                    let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
+                    (kind, Some(exit))
+                }),
+        );
+        // NB: Without a throw, the last completion is whichever is left, so it needs no comparison.
+        let last = if may_be_throw { None } else { arms.pop() };
 
-        let compare_and_branch = |generator: &mut Self, kind: i32, target: Label, next: Label| {
-            let kind = generator.add_constant_i32(kind);
-            let arith_feedback = generator.next_arith_feedback();
-            generator.reference_label(target);
-            generator.reference_label(next);
-            generator.put(op::JumpStrictlyEquals {
+        for (kind, exit) in arms {
+            let target = if exit.is_some() { self.new_label() } else { end_label };
+            let next = self.new_label();
+            let kind = self.add_constant_i32(kind);
+            let arith_feedback = self.next_arith_feedback();
+            self.reference_label(target);
+            self.reference_label(next);
+            self.put(op::JumpStrictlyEquals {
                 arith_feedback,
                 lhs: completion_type,
                 rhs: kind,
                 true_target: target,
                 false_target: next,
             });
-        };
-
-        if finally.has_normal_completion {
-            let next = self.new_label();
-            compare_and_branch(self, Finally::NORMAL, end_label, next);
+            if let Some(exit) = exit {
+                self.bind_label(target);
+                self.emit_exit(exit, completion_value);
+            }
             self.bind_label(next);
         }
-        for (position, &exit) in exits.iter().enumerate() {
-            let this_exit = self.new_label();
-            let next = self.new_label();
-            let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
-            compare_and_branch(self, kind, this_exit, next);
-            self.bind_label(this_exit);
-            self.emit_exit(exit, completion_value);
-            self.bind_label(next);
+        match last {
+            Some((_, Some(exit))) => self.emit_exit(exit, completion_value),
+            Some((_, None)) => self.jump(end_label),
+            None => self.put(op::Throw { src: completion_value }),
         }
-        self.put(op::Throw { src: completion_value });
     }
 
     /// A `using` or `await using` declaration comes up, whose resource goes when control leaves the code it is directly
@@ -1403,7 +1414,8 @@ impl Generator<'_> {
         );
         self.release_held_registers(disposal_registers);
         let end_label = self.new_label();
-        self.finally_dispatch(finally as usize, end_label);
+        // NB: Disposing of the resources throws a pending throw itself, and only goes on once it is done.
+        self.finally_dispatch(finally as usize, end_label, false);
         self.bind_label(end_label);
         self.release_held_registers(disposal.held);
     }

@@ -928,7 +928,7 @@ impl Generator<'_> {
             let saved_completion = self.save_completion();
             self.sweep_rows(row, finalizer.index() + 1)?;
             self.restore_completion(saved_completion);
-            self.finally_dispatch(finally, end_label);
+            self.finally_dispatch(finally, end_label, true);
         } else {
             self.set_handler(outer_handler);
         }
