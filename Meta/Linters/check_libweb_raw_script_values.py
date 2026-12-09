@@ -10,14 +10,17 @@ enum, which would let it return the value to script of another world than the on
 StoredValue and a promise as StoredPromise instead. No file but the module of the brand converts values between
 worlds by hand or brands a raw value. No file loads a stored value while it holds a borrow of a cell: the load may
 run script, which can borrow the cell mutably. A stored value that a struct keeps on its own goes in a Cell rather
-than a GcRefCell.
+than a GcRefCell. A file that is not on the list declares no type alias of a raw script value type either, as a
+struct that kept a value of the alias would keep the raw type without naming it.
 
 The list only shrinks: a file on it that no longer names a raw script value type must leave it.
 
 The check reads the text of the files, without parsing them: it does not see a raw value that a struct keeps
-through a type alias or a type of another file, nor one in a `static`, and it does not see a borrow that the scrutinee
-of a `match` or an `if let` holds across a load in one of its arms. Each run checks the check on the sources
-of SELF_TEST_FIELDS, SELF_TEST_LOADS and SELF_TEST_CELLS first; --self-test runs only that.
+through a type alias of a file on the list or a type of another file, nor one in a `static`. Of the borrows that a
+`let` binds, it sees only those whose initializer ends in the borrow call, not `Some(cell.borrow())`, and it does not
+see a borrow that the scrutinee of a `match` or an `if let` holds across a load in one of its arms. Each run checks
+the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS and SELF_TEST_CELLS first;
+--self-test runs only that.
 """
 
 import pathlib
@@ -74,6 +77,10 @@ BORROW = re.compile(r"\.borrow(?:_mut)?\(")
 LOAD = re.compile(r"\.load(?:_mirroring_a_promise)?\(")
 LET_GUARD = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=]*)?=\s*([^*\s][^;]*)$")
 DROP = r"\bdrop\(\s*{}\s*\)"
+
+# The start of a type alias, before its generic parameters, whose defaults can hold a `=`, and the type that it names.
+TYPE_ALIAS_START = re.compile(r"\btype\s+\w+\s*")
+TYPE_ALIAS_TYPE = re.compile(r"\s*=\s*([^;]*);")
 
 # A stored value that a struct keeps on its own in a GcRefCell, which a Cell keeps without a borrow to hold.
 STORED_VALUE_IN_GC_REF_CELL = re.compile(r"\bGcRefCell<\s*(?:Option<\s*)?Stored(?:Value|Promise)\s*>?\s*>")
@@ -205,6 +212,10 @@ def payloads_of_variants(body):
     index = 0
     while index < len(body):
         character = body[index]
+        if body.startswith("#[", index):
+            # NB: The attribute of a variant, whose arguments can hold a `=` and parentheses.
+            index = skip_balanced(body, index + 1, "[", "]") + 1
+            continue
         if character in "({":
             closing = ")" if character == "(" else "}"
             end = skip_balanced(body, index, character, closing)
@@ -225,6 +236,36 @@ def raw_script_value_fields(text):
         for offset, part in parts:
             for match in RAW_SCRIPT_VALUE_TYPE.finditer(part):
                 yield start_line + body.count("\n", 0, offset + match.start()), match.group(0)
+
+
+def raw_script_value_aliases(text):
+    """The raw script value types that the type aliases of the text name, with their lines: a struct that keeps a
+    value of such an alias keeps the raw type without naming it."""
+    text = without_comments_and_strings(text)
+    for alias in TYPE_ALIAS_START.finditer(text):
+        index = alias.end()
+        if text.startswith("<", index):
+            index = skip_balanced_angle_brackets(text, index) + 1
+        aliased = TYPE_ALIAS_TYPE.match(text, index)
+        if not aliased:
+            continue
+        match = RAW_SCRIPT_VALUE_TYPE.search(aliased.group(1))
+        if match:
+            yield text.count("\n", 0, alias.start()) + 1, match.group(0)
+
+
+def skip_balanced_angle_brackets(text, index):
+    """The index of the angle bracket that closes the one at the index, past the `>` of any `->` in between."""
+    depth = 0
+    while index < len(text):
+        if text[index] == "<":
+            depth += 1
+        elif text[index] == ">" and text[index - 1] != "-":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return index
 
 
 def statements(text):
@@ -327,6 +368,19 @@ SELF_TEST_FIELDS = (
     ("enum Kind { Item(Value) }", ["Value"]),
     ("enum Kind { Item { detail: Value } }", ["Value"]),
     ("enum Kind { Value, Item(Gc<Object>), Other }", ["Gc<Object>"]),
+    ('enum Holder { #[doc = "payload"] Item(Value), Other }', ["Value"]),
+    ("enum Holder { #[cfg(all(test, unix))] Item(Value), Other }", ["Value"]),
+    ("enum Kind { #[default] Value = 1, Other }", []),
+)
+
+# Sources with the raw script value types that the check finds their type aliases naming.
+SELF_TEST_ALIASES = (
+    ("type MyValue = libjs::Value;\nstruct Foo { value: MyValue }", ["Value"]),
+    ("type Steps<C> = fn(&Vm, C) -> Gc<Object>;", ["Gc<Object>"]),
+    ("type Branded<'w> = Value<'w>;", []),
+    ("type Raw<T = ()> = (T, libjs::Value);", ["Value"]),
+    ("type Steps<F = fn(u32) -> u32> = (F, Gc<Object>);", ["Gc<Object>"]),
+    ("type Count = u32;", []),
 )
 
 # Sources with the number of loads within a borrow that the check finds in them.
@@ -365,12 +419,17 @@ SELF_TEST_CELLS = (
 
 
 def self_test():
-    """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_LOADS and SELF_TEST_CELLS."""
+    """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS and
+    SELF_TEST_CELLS."""
     failures = []
     for source, expected in SELF_TEST_FIELDS:
         found = [field for _, field in raw_script_value_fields(source)]
         if found != expected:
             failures.append(f"self-test: {source!r} keeps {found}, not {expected}")
+    for source, expected in SELF_TEST_ALIASES:
+        found = [aliased for _, aliased in raw_script_value_aliases(source)]
+        if found != expected:
+            failures.append(f"self-test: {source!r} aliases {found}, not {expected}")
     for source, expected in SELF_TEST_LOADS:
         found = len(list(loads_in_borrows(source)))
         if found != expected:
@@ -442,6 +501,11 @@ def main():
                 "the file could return to script of another wrapper world. Keep a value as StoredValue and a "
                 "promise as StoredPromise, from crate::bindings::world, and load() it with the context of the "
                 "call that returns it."
+            )
+        for line, aliased in raw_script_value_aliases(source):
+            failures.append(
+                f"{path}:{line}: a type alias names the raw script value type `{aliased}`, which hides it from this "
+                "check in the structs and the enums that use the alias. Name StoredValue or StoredPromise instead."
             )
 
     if failures:

@@ -170,7 +170,9 @@ Two lists track the code that does not use the brand yet. Both only shrink:
   `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
   does, when a file on the list no longer names a raw value type, and when a file
   outside `world.rs` uses the conversions of `world_value.rs` or brands a raw
-  value.
+  value. It also rejects a type alias of a raw value type in a file that is not
+  on the list. It reads text only, so it does not see a raw value that a struct
+  keeps through an alias declared in a file on the list or in another crate.
 
 To convert an interface: remove it and its dictionaries from the first list, and
 its files from the second. Then let the compiler list the members whose
@@ -192,7 +194,9 @@ copies it out; where it shares a `GcRefCell` with other state, copy it out and
 end the borrow before the load. The lint rejects a `GcRefCell<StoredValue>`, a
 load after a borrow in the same statement, and a load while a guard that a
 `let` binds is alive. It reads text only, so it misses a borrow that the
-scrutinee of a `match` or an `if let` holds across a load in an arm.
+scrutinee of a `match` or an `if let` holds across a load in an arm, and a
+guard of a `let` whose initializer does not end in the borrow call, such as
+`Some(cell.borrow())`.
 
 ### How to read these errors
 
