@@ -15903,64 +15903,42 @@ asm_handler_IteratorNextUnpack_cold_end:
 .p2align 4
 asm_handler_IteratorToArray:
     mov DWORD PTR [rbx + -72], r13d
-    lea rcx, [r14 + r13]
-    sub rsp, 48
-    movzx r10d, BYTE PTR [rcx + 2]
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_IteratorToArray.value_ready_1:
+.Lasm_IteratorToArray.scalar_value_ready_0:
+    mov rcx, rax
+    movzx r10d, BYTE PTR [r11 + 3]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_IteratorToArray.scalar_value_ready_1:
     mov r8, rax
-    movzx r10d, BYTE PTR [rcx + 3]
+    movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_IteratorToArray.value_ready_2:
+.Lasm_IteratorToArray.scalar_value_ready_2:
     mov r9, rax
-    movzx r10d, BYTE PTR [rcx + 4]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_IteratorToArray.value_ready_3:
-    mov QWORD PTR [rsp], rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
-    lea rcx, [rsp + 16]
     call CSYM(asm_slow_path_iterator_to_array)
     test rax, rax
-    js .Lasm_IteratorToArray.values_exceptional_outputs_5
+    js .Lasm_IteratorToArray.scalar_result_done_3
     bt rax, 32
-    jnc .Lasm_IteratorToArray.values_exceptional_outputs_5
+    jnc .Lasm_IteratorToArray.scalar_result_done_3
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 1]
-    mov r11, QWORD PTR [rsp + 16]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorToArray.skip_output_value_6:
-    movzx r10d, BYTE PTR [rcx + 4]
-    mov r11, QWORD PTR [rsp + 40]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorToArray.skip_output_value_7:
-    add rsp, 48
+    mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_IteratorToArray.values_exceptional_outputs_5:
-    mov r10, QWORD PTR [rbp - 48]
-    mov r10, QWORD PTR [r10]
-    add r10, 136
-    cmp r10, rbx
-    jne .Lasm_IteratorToArray.values_restore_stack_4
-    lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 4]
-    mov r11, QWORD PTR [rsp + 40]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorToArray.skip_exceptional_output_8:
-.Lasm_IteratorToArray.values_restore_stack_4:
-    add rsp, 48
-.Lasm_IteratorToArray.values_call_done_0:
+.Lasm_IteratorToArray.scalar_result_done_3:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorToArray.slow_path_transfer_9
+    jnc .Lasm_IteratorToArray.slow_path_transfer_4
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_IteratorToArray.slow_path_transfer_9:
+.Lasm_IteratorToArray.slow_path_transfer_4:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136

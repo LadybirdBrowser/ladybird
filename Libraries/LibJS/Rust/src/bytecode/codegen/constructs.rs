@@ -1891,11 +1891,6 @@ impl Generator<'_> {
             self.prepare_pattern_target(element, row, mode)?;
             let element_value = self.temporary();
             if is_rest {
-                let exhausted = self.new_label();
-                let end = self.new_label();
-                if index != 0 {
-                    self.jump_if(done, exhausted);
-                }
                 self.set_handler(outer_handler);
                 self.put(op::IteratorToArray {
                     dst: element_value,
@@ -1904,16 +1899,6 @@ impl Generator<'_> {
                     iterator_done_property: done,
                 });
                 self.pop_control();
-                if index != 0 {
-                    self.jump(end);
-                    self.bind_label(exhausted);
-                    self.put(op::NewArray {
-                        dst: element_value,
-                        element_count: 0,
-                        elements: &[],
-                    });
-                    self.bind_label(end);
-                }
                 self.bind_target(NodeId(tree.node_a(item)), row, element_value, mode)?;
                 break;
             }

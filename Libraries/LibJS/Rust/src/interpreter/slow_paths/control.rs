@@ -575,14 +575,16 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
     let array = Array::create(vm, current_realm(vm), 0, None).must();
     let mut index: u64 = 0;
 
+    // NB: The elements of a pattern before its rest element can run out the iterator, which then has nothing left.
+    if values.iterator_done_property.as_bool() {
+        values.dst = Value::from_object(array);
+        return SlowPathControl::continue_at(pc + op::IteratorToArray::LENGTH);
+    }
+
     if let Some(mut iterated_index) = fast_array_mode_index(values.iterator_object) {
-        let was_done = values.iterator_done_property.as_bool();
-        // NB: Every step either throws or reaches the end, which both make the iteration done.
-        values.iterator_done_property = Value::TRUE;
         let iterated_array = values.iterator_next_method.as_object();
-        while !was_done
-            && let Some((element, next_index)) =
-                asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
+        while let Some((element, next_index)) =
+            asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
         {
             array
                 .create_data_property_or_throw(vm, &PropertyKey::from_number(index), element)
@@ -601,12 +603,7 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
     );
 
     loop {
-        let value_or_error = iterator_step_value(vm, &iterator_record);
-        if iterator_record.done() {
-            values.iterator_done_property = Value::TRUE;
-        }
-        let value = asm_try!(vm, pc, value_or_error);
-        let Some(value) = value else {
+        let Some(value) = asm_try!(vm, pc, iterator_step_value(vm, &iterator_record)) else {
             values.dst = Value::from_object(array);
             return SlowPathControl::continue_at(pc + op::IteratorToArray::LENGTH);
         };

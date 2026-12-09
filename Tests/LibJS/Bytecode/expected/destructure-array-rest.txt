@@ -15,9 +15,9 @@ block0:
   [  39] End value:reg5
 
 
-f$9c4d1efb destructure-array-rest.js:2:5
+f$c38f77c5 destructure-array-rest.js:2:5
   Registers: 11
-  Blocks:    9
+  Blocks:    7
   Locals:    a~0, b~1
   Constants:
     [0] = <Empty>
@@ -32,34 +32,27 @@ block0:
 
 block1:
   [  33] Mov dst:a~0, src:reg9
-  [  36] JumpTrue condition:reg8, target:block3
 
 block2:
-  [  3c] IteratorToArray dst:reg9, iterator_object:reg6, iterator_next_method:reg7, iterator_done_property:reg8
-  [  41] Jump target:block4
+  [  36] IteratorToArray dst:reg9, iterator_object:reg6, iterator_next_method:reg7, iterator_done_property:reg8
+  [  3b] Mov dst:b~1, src:reg9
+  [  3e] Jump target:block6
 
 block3:
-  [  46] NewArray dst:reg9
+  [  43] Catch value_feedback:0, dst:reg10
+  [  47] JumpTrue condition:reg8, target:block5
 
 block4:
-  [  49] Mov dst:b~1, src:reg9
-  [  4c] Jump target:block8
+  [  4d] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg10
 
 block5:
-  [  51] Catch value_feedback:0, dst:reg10
-  [  55] JumpTrue condition:reg8, target:block7
+  [  55] Throw src:reg10
 
 block6:
-  [  5b] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg10
-
-block7:
-  [  63] Throw src:reg10
-
-block8:
-  [  65] Return value:b~1
+  [  57] Return value:b~1
 
 Exception handlers:
-  [  33 ..   3c] => handler block5
+  [  33 ..   36] => handler block3
 
 
 restOnly$7eae2ecb destructure-array-rest.js:8:5
