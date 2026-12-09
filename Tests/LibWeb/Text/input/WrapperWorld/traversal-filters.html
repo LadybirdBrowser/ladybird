@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one that reaches a TreeWalker or a NodeIterator of the main world does not
+    // get its filter function, which would give it the main world's global through
+    // filter.constructor.constructor("return this")(). Its listeners get the event target in their own world.
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        window.marker = "main";
+        inWorld(`
+            globalThis.marker = "extension";
+            var describe = value => {
+                if (value === null)
+                    return "null";
+                if (value instanceof Function)
+                    return "a function of this world";
+                return "a function of the world of " + value.constructor.constructor("return this")().marker;
+            };
+            var lines = [];
+            document.body.addEventListener("walker", event => {
+                lines.push("currentTarget is the body of this world: " + (event.currentTarget === document.body && event.currentTarget instanceof HTMLBodyElement));
+                lines.push("TreeWalker.filter: " + describe(event.detail.filter));
+                lines.push("the main walker still walks: " + (event.detail.firstChild() !== null));
+                const ownWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_ALL, () => NodeFilter.FILTER_ACCEPT);
+                lines.push("TreeWalker.filter of this world: " + describe(ownWalker.filter));
+            });
+            document.body.addEventListener("iterator", event => lines.push("NodeIterator.filter: " + describe(event.detail.filter)));
+        `);
+        const filter = () => NodeFilter.FILTER_ACCEPT;
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ALL, filter);
+        const iterator = document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, filter);
+        document.body.addEventListener("walker", event => println(`main currentTarget is the body: ${event.currentTarget === document.body}`));
+        document.body.dispatchEvent(new CustomEvent("walker", { detail: walker }));
+        document.body.dispatchEvent(new CustomEvent("iterator", { detail: iterator }));
+        println(inWorld(`lines.join("\\n")`));
+        println(`main TreeWalker.filter is its own: ${walker.filter === filter}`);
+    });
+</script>
