@@ -260,6 +260,12 @@ void HTMLImageElement::inserted()
     //          picture is inserted somewhere else.
     if (is<HTMLPictureElement>(parent()) && !exchange(m_is_child_of_picture, true))
         update_the_image_data();
+
+    // AD-HOC: Paint timing only records an image that finished loading while it was in a document, so one that loaded
+    //         while it was not is recorded once it is inserted into one. Other engines note an image's load once it
+    //         is first painted, so its load time is no earlier than its insertion.
+    if (is<DOM::Document>(root()) && current_request_state() == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE)
+        PaintTiming::process_an_image_that_finished_loading(*this, PaintTiming::image_request_info(current_src(), decoded_image_data()));
 }
 
 static ReferrerPolicy::ReferrerPolicy referrer_policy_attribute_state(Optional<Utf16String> const& value)
