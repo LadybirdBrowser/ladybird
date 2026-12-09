@@ -41,7 +41,7 @@ pub fn breakpoint_positions_for_source(
             let script = compiled.into_script();
             add_positions_of_executable(&script.executable, &mut positions);
             for function in &script.declarations.functions_to_initialize {
-                add_positions_of_function(&function.shared_function_data, &mut positions);
+                add_positions_of_function(function, &mut positions);
             }
         }
         ProgramType::Module => {

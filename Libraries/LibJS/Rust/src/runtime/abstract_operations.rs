@@ -1307,19 +1307,11 @@ pub fn perform_eval(vm: &Vm, x: Value, strict_caller: CallerMode, direct: EvalMo
     Ok(result)
 }
 
-/// EvalDeclarationData::FunctionToInitialize, without its shared data, which the declaration data keeps rooted on its
-/// own.
-pub struct EvalFunctionToInitialize {
-    pub name: Utf16FlyString,
-}
-
 /// What EvalDeclarationInstantiation needs from the body of an eval, which the frontend extracts as it compiles it.
 pub struct EvalDeclarationData<'vm> {
     pub var_names: Vec<Utf16FlyString>,
 
-    pub functions_to_initialize: Vec<EvalFunctionToInitialize>,
-    /// The shared data of each function to initialize, in the same order.
-    pub functions_to_initialize_shared_data: MarkedVec<'vm, Gc<SharedFunctionInstanceData>>,
+    pub functions_to_initialize: MarkedVec<'vm, Gc<SharedFunctionInstanceData>>,
     pub declared_function_names: HashSet<Utf16FlyString>,
 
     pub var_scoped_names: Vec<Utf16FlyString>,
@@ -1384,25 +1376,22 @@ fn compile_eval(
     let executable = Executable::create_with_source_code(vm, executable, Some(&source_code));
     executable.set_name(Utf16FlyString::from_utf8("eval"));
 
-    let functions_to_initialize_shared_data = MarkedVec::with_capacity(vm, declarations.functions_to_initialize.len());
-    let mut functions_to_initialize = Vec::with_capacity(declarations.functions_to_initialize.len());
+    let functions_to_initialize = MarkedVec::with_capacity(vm, declarations.functions_to_initialize.len());
     let mut declared_function_names = HashSet::new();
-    for function in &declarations.functions_to_initialize {
-        functions_to_initialize_shared_data.push(SharedFunctionInstanceData::create_from_pending_shared_function_data(
+    for function in declarations.functions_to_initialize {
+        let shared_data = SharedFunctionInstanceData::create_from_owned_pending_shared_function_data(
             vm,
-            &function.shared_function_data,
+            function,
             is_strict,
             Some(&source_code),
-        ));
-        let name = fly_string_of(&function.name);
-        declared_function_names.insert(name.clone());
-        functions_to_initialize.push(EvalFunctionToInitialize { name });
+        );
+        declared_function_names.insert(shared_data.name());
+        functions_to_initialize.push(shared_data);
     }
 
     let declaration_data = EvalDeclarationData {
         var_names: fly_strings_of(&declarations.var_names),
         functions_to_initialize,
-        functions_to_initialize_shared_data,
         declared_function_names,
         var_scoped_names: fly_strings_of(&declarations.var_scoped_names),
         annex_b_candidate_names: fly_strings_of(&declarations.annex_b_candidate_names),
@@ -1519,19 +1508,16 @@ pub fn eval_declaration_instantiation(
     //         iii. Let funcName be the sole element of the BoundNames of variableDecl.
     //         iv. If declaredFuncNames does not contain funcName, then
     // NB: funcsToInitialize and declaredFuncNames are worked out when the eval is compiled.
-    for function in &data.functions_to_initialize {
+    for function in data.functions_to_initialize.values().iter() {
         // 1. If variableEnv is a Global Environment Record, then
         if let Some(global_var_environment) = global_var_environment {
             // a. Let funcDefinable be ? CanDeclareGlobalFunction(variableEnv, funcName).
-            let function_definable = global_var_environment.can_declare_global_function(vm, &function.name)?;
+            let name = function.name();
+            let function_definable = global_var_environment.can_declare_global_function(vm, &name)?;
 
             // b. If funcDefinable is false, throw a TypeError exception.
             if !function_definable {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::CannotDeclareGlobalFunction,
-                    &[&function.name],
-                );
+                return vm.throw_completion(ErrorKind::TypeError, ErrorType::CannotDeclareGlobalFunction, &[&name]);
             }
         }
         // 2. Append funcName to declaredFuncNames.
@@ -1692,13 +1678,10 @@ pub fn eval_declaration_instantiation(
     }
 
     // 17. For each Parse Node funcDecl of funcsToInitialize, do
-    for (function_index, function_to_initialize) in data.functions_to_initialize.iter().enumerate() {
+    for &shared_data in data.functions_to_initialize.values().iter() {
         // a. Let funcName be the sole element of the BoundNames of funcDecl.
+        let name = shared_data.name();
         // b. Let funcObj be InstantiateFunctionDeclaration of funcDecl with arguments lexicalEnv and privateEnv.
-        let shared_data = data
-            .functions_to_initialize_shared_data
-            .get(function_index)
-            .expect("each function to initialize has its shared data");
         let function = EcmascriptFunctionObject::create_from_function_data(
             vm,
             realm,
@@ -1710,43 +1693,29 @@ pub fn eval_declaration_instantiation(
         // c. If variableEnv is a Global Environment Record, then
         if let Some(global_var_environment) = global_var_environment {
             // i. Perform ? CreateGlobalFunctionBinding(variableEnv, funcName, funcObj, true).
-            global_var_environment.create_global_function_binding(
-                vm,
-                &function_to_initialize.name,
-                Value::from_object(function),
-                true,
-            )?;
+            global_var_environment.create_global_function_binding(vm, &name, Value::from_object(function), true)?;
         }
         // d. Else,
         else {
             // i. Let bindingExists be ! variableEnv.HasBinding(funcName).
-            let binding_exists = variable_environment
-                .has_binding(vm, &function_to_initialize.name, None)
-                .must();
+            let binding_exists = variable_environment.has_binding(vm, &name, None).must();
 
             // ii. If bindingExists is false, then
             if !binding_exists {
                 // 1. NOTE: The following invocation cannot return an abrupt completion because of the validation preceding step 14.
                 // 2. Perform ! variableEnv.CreateMutableBinding(funcName, true).
-                variable_environment
-                    .create_mutable_binding(vm, &function_to_initialize.name, true)
-                    .must();
+                variable_environment.create_mutable_binding(vm, &name, true).must();
 
                 // 3. Perform ! variableEnv.InitializeBinding(funcName, funcObj).
                 variable_environment
-                    .initialize_binding(
-                        vm,
-                        &function_to_initialize.name,
-                        Value::from_object(function),
-                        InitializeBindingHint::Normal,
-                    )
+                    .initialize_binding(vm, &name, Value::from_object(function), InitializeBindingHint::Normal)
                     .must();
             }
             // iii. Else,
             else {
                 // 1. Perform ! variableEnv.SetMutableBinding(funcName, funcObj, false).
                 variable_environment
-                    .set_mutable_binding(vm, &function_to_initialize.name, Value::from_object(function), false)
+                    .set_mutable_binding(vm, &name, Value::from_object(function), false)
                     .must();
             }
         }

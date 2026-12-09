@@ -1204,12 +1204,6 @@ pub fn compile_function(
 // Declaration instantiation data
 // =============================================================================
 
-/// A function declaration that declaration instantiation creates a function object for.
-pub struct FunctionToInitialize {
-    pub name: Utf16String,
-    pub shared_function_data: PendingSharedFunctionData,
-}
-
 /// A `let`, `const`, `using` or `class` binding that declaration instantiation creates.
 pub struct LexicalBinding {
     pub name: Utf16String,
@@ -1222,7 +1216,7 @@ pub struct LexicalBinding {
 pub struct ScriptDeclarations {
     pub var_names: Vec<Utf16String>,
     /// The last declaration of each function name, in source order.
-    pub functions_to_initialize: Vec<FunctionToInitialize>,
+    pub functions_to_initialize: Vec<PendingSharedFunctionData>,
     pub var_scoped_names: Vec<Utf16String>,
     pub annex_b_candidate_names: Vec<Utf16String>,
     pub lexical_bindings: Vec<LexicalBinding>,
@@ -1230,11 +1224,10 @@ pub struct ScriptDeclarations {
 
 impl ScriptDeclarations {
     fn memory_size(&self) -> usize {
-        let functions_size = self.functions_to_initialize.iter().map(|function| {
-            size_of::<FunctionToInitialize>() - size_of::<PendingSharedFunctionData>()
-                + function.shared_function_data.memory_size()
-                + utf16_string_memory_size(&function.name)
-        });
+        let functions_size = self
+            .functions_to_initialize
+            .iter()
+            .map(PendingSharedFunctionData::memory_size);
         let lexical_bindings_size = self
             .lexical_bindings
             .iter()
@@ -1287,16 +1280,13 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
             && let Some(name) = function.name
             && last_position.get(&name.name).copied() == Some(index)
         {
-            functions_to_initialize.push(FunctionToInitialize {
-                name: name.text().into(),
-                shared_function_data: PendingSharedFunctionData::new(SharedFunctionDescription::new(
-                    &tree.script,
-                    tree.function_row(function.function_id),
-                    name.text().to_utf16_fly_string(),
-                    None,
-                    &enclosing_code,
-                )),
-            });
+            functions_to_initialize.push(PendingSharedFunctionData::new(SharedFunctionDescription::new(
+                &tree.script,
+                tree.function_row(function.function_id),
+                name.text().to_utf16_fly_string(),
+                None,
+                &enclosing_code,
+            )));
         }
     }
 
@@ -1413,7 +1403,6 @@ mod tests {
     fn first_payload(program: &CompiledProgram) -> Arc<FunctionPayload> {
         let script = program.clone().into_script();
         script.declarations.functions_to_initialize[0]
-            .shared_function_data
             .description
             .payload
             .clone()
