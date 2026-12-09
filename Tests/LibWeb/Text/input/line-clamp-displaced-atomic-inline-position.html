@@ -11,14 +11,17 @@
     .webkit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     span { display: inline-block; width: 100%; }
     #narrow { width: 250px; }
+    .short { height: 5px; overflow: hidden; }
 </style>
 <div id="standard" class="standard"><span>a</span><span>b</span><span>c</span></div>
 <div id="webkit" class="webkit"><span>a</span><span>b</span><span>c</span></div>
 <div id="webkit-after-text" class="webkit">x<br>y <span id="narrow">b</span> c</div>
+<div id="webkit-top" class="webkit"><span>a</span><span class="short" style="vertical-align: top">b</span><span>c</span></div>
+<div id="webkit-bottom" class="webkit"><span>a</span><span class="short" style="vertical-align: bottom">b</span><span>c</span></div>
 <script>
     asyncTest(async done => {
         await document.fonts.load("20px Ahem");
-        for (const id of ["standard", "webkit", "webkit-after-text"]) {
+        for (const id of ["standard", "webkit", "webkit-after-text", "webkit-top", "webkit-bottom"]) {
             const container = document.getElementById(id);
             const containerRect = container.getBoundingClientRect();
             const span = container.querySelector("#narrow") ?? container.querySelectorAll("span")[1];
