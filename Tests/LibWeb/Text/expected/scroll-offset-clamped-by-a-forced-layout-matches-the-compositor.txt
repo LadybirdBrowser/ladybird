@@ -1,0 +1,4 @@
+viewport, range grows back: matches the compositor, at its offset before the layout
+viewport, range stays smaller: matches the compositor, moved by -50
+scroller, range grows back: matches the compositor, at its offset before the layout
+scroller, range stays smaller: matches the compositor, moved by -50

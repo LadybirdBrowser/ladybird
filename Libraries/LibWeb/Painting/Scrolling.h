@@ -39,6 +39,8 @@ enum class ScrollBlockDirection {
 
 enum class CompositorScrollRequest : u8 {
     None,
+    // The compositor reports where it keeps the box, without moving it.
+    OffsetReport,
     ProgrammaticJump,
     UserInputJump,
 };

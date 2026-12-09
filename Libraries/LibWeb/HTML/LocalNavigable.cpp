@@ -3355,15 +3355,20 @@ void LocalNavigable::resolve_async_scroll_operation(Compositing::AsyncScrollOper
     // Notifying a scroll's completion can start the next scroll of the same scrolling box, so the finished scroll
     // leaves the list of scrolls in progress before it is reported.
     Optional<FinishedScroll> finished;
+    Optional<Web::AsyncScrollNodeStableID> box_clamped_by_layout;
     m_pending_async_scroll_operations.remove_first_matching([&](auto const& pending) {
         if (pending.operation_id != operation_id)
             return false;
         finished = finished_scroll(pending);
+        if (pending.box_clamped_by_layout)
+            box_clamped_by_layout = pending.stable_node_id;
         return true;
     });
     if (!finished.has_value())
         return;
 
+    if (box_clamped_by_layout.has_value())
+        request_offset_report(*box_clamped_by_layout);
     resolve_promises_of_finished_scroll(finished->promises);
     note_scroll_sequences_may_have_completed();
 }
@@ -5725,6 +5730,25 @@ void LocalNavigable::drop_unsent_smooth_scroll(Compositing::ScrollRequest& scrol
     note_scroll_sequences_may_have_completed();
 }
 
+// NB: The compositor answers every request with where it keeps the box, even one that asks for nothing. So, a request
+//     waiting for the next frame answers this too, and keeps its place among wheel steps. And a request would abort a
+//     smooth scroll of this thread's, so the request waits for the scroll's end instead.
+void LocalNavigable::request_offset_report(Web::AsyncScrollNodeStableID stable_node_id)
+{
+    auto state = m_scroll_request_states.get(stable_node_id);
+    if (state.has_value() && state->unsent_request.has_value())
+        return;
+    bool runs_a_smooth_scroll_of_this_thread = false;
+    for (auto& pending : m_pending_async_scroll_operations) {
+        if (pending.stable_node_id == stable_node_id && pending.operation_id >= Compositing::first_operation_id_the_main_thread_requests) {
+            pending.box_clamped_by_layout = true;
+            runs_a_smooth_scroll_of_this_thread = true;
+        }
+    }
+    if (!runs_a_smooth_scroll_of_this_thread)
+        (void)unsent_scroll_request_for(stable_node_id);
+}
+
 void LocalNavigable::request_scroll_jump(Web::AsyncScrollNodeStableID stable_node_id, ScrollTrigger trigger)
 {
     auto scroll_offset = scroll_offset_for(stable_node_id);
@@ -5824,6 +5848,10 @@ void LocalNavigable::did_store_scroll_offset(Web::AsyncScrollNodeStableID stable
     note_scroll_sequence_moved(stable_node_id);
     if (compositor_scroll_request == Painting::CompositorScrollRequest::None || !has_compositor_context())
         return;
+    if (compositor_scroll_request == Painting::CompositorScrollRequest::OffsetReport) {
+        request_offset_report(stable_node_id);
+        return;
+    }
     request_scroll_jump(stable_node_id, compositor_scroll_request == Painting::CompositorScrollRequest::UserInputJump ? ScrollTrigger::UserInput : ScrollTrigger::Programmatic);
 }
 

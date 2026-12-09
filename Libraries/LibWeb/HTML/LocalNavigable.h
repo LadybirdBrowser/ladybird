@@ -701,6 +701,8 @@ private:
         Optional<CSSPixelPoint> destination_scroll_offset;
         ScrollTrigger trigger { ScrollTrigger::Programmatic };
         Compositing::ScrollAnimationKind animation_kind { Compositing::ScrollAnimationKind::SmoothScroll };
+        // A layout clamped the box while the scroll ran, which the box's offset learns from the compositor once it ends.
+        bool box_clamped_by_layout { false };
     };
     Vector<PendingAsyncScrollOperation> m_pending_async_scroll_operations;
     // The operations whose wait is expected to begin, and whether each has ended already.
@@ -734,6 +736,7 @@ private:
     // which it asks for nothing about.
     Compositing::ScrollRequest& unsent_scroll_request_for(Web::AsyncScrollNodeStableID);
     u64 last_scroll_request_id_for(Web::AsyncScrollNodeStableID) const;
+    void request_offset_report(Web::AsyncScrollNodeStableID);
     void request_scroll_jump(Web::AsyncScrollNodeStableID, ScrollTrigger);
     void request_relative_scroll(Web::AsyncScrollNodeStableID, CSSPixelPoint displacement, ScrollTrigger);
     void request_viewport_scroll_by_a_distance(CSSPixelPoint displacement, double visual_viewport_max_x, double visual_viewport_max_y, ScrollTrigger);
