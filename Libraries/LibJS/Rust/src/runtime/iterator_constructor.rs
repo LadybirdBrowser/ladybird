@@ -152,7 +152,7 @@ impl IteratorConstructor {
 
         // 4. Let gen be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 5. Set gen.[[UnderlyingIterators]] to a new empty List.
-        let gen_ = IteratorHelper::create(vm, realm, &MarkedVec::new(vm), closure);
+        let gen_ = IteratorHelper::create(vm, realm, closure);
 
         // 6. Return gen.
         Ok(Value::from_object(gen_))
@@ -676,7 +676,7 @@ impl ZipIterator {
                     match step_value {
                         Some(step_value) => result = step_value,
                         None => {
-                            // i. Remove iter from openIters. In longest mode this also sets iters[i] to null (iv.3).
+                            // i. Remove iter from openIters.
                             self.finish_iterator(vm, i);
 
                             match self.mode {
@@ -750,6 +750,8 @@ impl ZipIterator {
                                         return Ok(HelperIterationResult::new(Value::UNDEFINED, true));
                                     }
 
+                                    // 3. Set iters[i] to null.
+                                    // OPTIMIZATION: Clearing the slot in step i also removes it from openIters.
                                     // 4. Set result to padding[i].
                                     result = self.padding.borrow()[i];
                                 }
@@ -767,12 +769,9 @@ impl ZipIterator {
         let results_array = self.finish_results(vm, &results);
 
         // v. Let completion be Completion(Yield(results)).
-        Ok(HelperIterationResult::new(results_array, false))
-    }
-
-    pub fn on_abrupt_completion(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<Value> {
         // vi. IfAbruptCloseIterators(completion, openIters).
-        iterator_close_all(vm, &self.open_iterators(vm), completion).into_throw_completion_or()
+        // NB: IteratorHelper handles the abrupt completion when it resumes the closure.
+        Ok(HelperIterationResult::new(results_array, false))
     }
 
     /// A copy of openIters, which stays alive while iterators are closed.
@@ -860,7 +859,7 @@ fn iterator_zip(vm: &Vm, realm: Gc<Realm>, zip_iterator: Gc<ZipIterator>) -> Gc<
     // 4. Let gen be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
     // 5. Set gen.[[UnderlyingIterators]] to openIters.
     // 6. Return gen.
-    IteratorHelper::create(vm, realm, &zip_iterator.open_iterators(vm), closure)
+    IteratorHelper::create(vm, realm, closure)
 }
 
 fn get_zip_mode(vm: &Vm, options: Gc<Object>) -> ThrowCompletionOr<ZipMode> {

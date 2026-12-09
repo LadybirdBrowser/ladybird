@@ -57,13 +57,6 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
         .expect("a built-in function runs in an execution context with a realm")
 }
 
-/// « iterated », the [[UnderlyingIterators]] of the helpers that read one iterator.
-fn underlying_iterators_of_one(vm: &Vm, iterated: Gc<IteratorRecord>) -> MarkedVec<'_, Gc<IteratorRecord>> {
-    let underlying_iterators = MarkedVec::new(vm);
-    underlying_iterators.push(iterated);
-    underlying_iterators
-}
-
 /// Iterator::IterationResult { value, false }: what an iterator helper yields.
 fn yield_value(value: Value) -> HelperIterationResult {
     HelperIterationResult::new(value, false)
@@ -191,7 +184,7 @@ impl IteratorPrototype {
 
         // 8. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 9. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 10. Return result.
         Ok(Value::from_object(result))
@@ -286,7 +279,7 @@ impl IteratorPrototype {
 
         // 12. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 13. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 14. Return result.
         Ok(Value::from_object(result))
@@ -385,7 +378,7 @@ impl IteratorPrototype {
 
         // 7. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 8. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 9. Return result.
         Ok(Value::from_object(result))
@@ -487,7 +480,7 @@ impl IteratorPrototype {
 
         // 7. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 8. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 9. Return result.
         Ok(Value::from_object(result))
@@ -742,7 +735,7 @@ impl IteratorPrototype {
 
         // 7. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 8. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 9. Return result.
         Ok(Value::from_object(result))
@@ -951,7 +944,7 @@ impl IteratorPrototype {
 
         // 12. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 13. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 14. Return result.
         Ok(Value::from_object(result))
@@ -1059,7 +1052,7 @@ impl IteratorPrototype {
 
         // 10. Let result be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).
         // 11. Set result.[[UnderlyingIterators]] to « iterated ».
-        let result = IteratorHelper::create(vm, realm, &underlying_iterators_of_one(vm, iterated), closure);
+        let result = IteratorHelper::create(vm, realm, closure);
 
         // 12. Return result.
         Ok(Value::from_object(result))
