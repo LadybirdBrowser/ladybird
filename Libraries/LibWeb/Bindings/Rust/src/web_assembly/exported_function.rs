@@ -266,9 +266,12 @@ impl HostFunction for HostFunctionSteps {
             // SAFETY: The caller gives a slot for each parameter, and each of these types has one slot.
             let slot = unsafe { arguments.add(parameters.len() - i - 1).read() };
             // 1. Append ToJSValue(arg) to jsArguments.
-            js_arguments[i] = match to_js_value(vm, WasmValue::from_slots(parameter, &[slot]), parameter) {
-                Ok(value) => value,
-                Err(throw) => return Err(trap_of_throw(vm, throw)),
+            // NB: The slot of an i32 or f32 value has the value in its low 32 bits.
+            js_arguments[i] = match parameter {
+                ValType::I32 => Value::from_i32(slot as i32),
+                ValType::F32 => Value::from_f64(f64::from(f32::from_bits(slot as u32))),
+                ValType::F64 => Value::from_f64(f64::from_bits(slot)),
+                _ => unreachable!("only functions whose values are all numbers use slots"),
             };
         }
 

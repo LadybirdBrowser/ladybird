@@ -480,7 +480,9 @@ pub struct CallShape {
 }
 
 /// Where compiled code passes one value: its type, its place, the slot of its home (or of its place among the
-/// results), the slots it takes, and for a register, its position among the registers of its class.
+/// results), the slots it takes, and for a register, its position among the registers of its class. For the runtime
+/// adapter (see `call_from_native()`), also whether the value is in the adapter's save area, the slot it is at there
+/// or in the memory it is in otherwise, and the bits of a slot that are the value's (see `slot_bits()`).
 #[derive(Clone, Copy)]
 struct ValueShape {
     ty: libwasm_jit::ir::Type,
@@ -488,6 +490,9 @@ struct ValueShape {
     home: usize,
     slots: usize,
     register: usize,
+    in_save_area: bool,
+    adapter_slot: usize,
+    slot_mask: u64,
 }
 
 impl CallShape {
@@ -505,12 +510,22 @@ impl CallShape {
                     if let convention::Place::Register(_) = place {
                         *counter += 1;
                     }
+                    let adapter_slot = match place {
+                        convention::Place::Register(_) if ty.uses_xmm() => {
+                            convention::GPR_ARGUMENTS.len() + 2 * register
+                        }
+                        convention::Place::Register(_) => register,
+                        convention::Place::Memory(slot) => slot as usize,
+                    };
                     ValueShape {
                         ty,
                         place,
                         home: convention::home_slot(types, index) as usize,
                         slots: ty.slots() as usize,
                         register,
+                        in_save_area: matches!(place, convention::Place::Register(_)),
+                        adapter_slot,
+                        slot_mask: slot_bits(ty, u64::MAX),
                     }
                 })
                 .collect()
@@ -596,7 +611,6 @@ unsafe fn call_compiled(context: *mut ExecutionContext) -> u64 {
 /// header, `arguments[1]` the adapter's save area, and `arguments[2]` the adapter's frame, above which the home
 /// slots of the arguments are. Returns 0 with the results in place, or a trap code, with the trap in the store.
 unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
-    use libwasm_jit::convention::Place;
     unsafe {
         let [header, save_area, frame, ..] = (*context).arguments;
         let function = &*(header as *const FunctionInstance);
@@ -604,12 +618,9 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
         let save_area = save_area as *mut u64;
         let frame = frame as *mut u64;
         // Where a value is in the adapter's save area, or in the home slots above its frame.
-        let location = |value: &ValueShape| match value.place {
-            Place::Register(_) if value.ty.uses_xmm() => {
-                save_area.add(libwasm_jit::convention::GPR_ARGUMENTS.len() + 2 * value.register)
-            }
-            Place::Register(_) => save_area.add(value.register),
-            Place::Memory(slot) => frame.add(slot as usize),
+        let location = |value: &ValueShape| {
+            let base = if value.in_save_area { save_area } else { frame };
+            base.add(value.adapter_slot)
         };
         let store = store_of(context);
         let address = FunctionAddress::from_ptr(function);
@@ -637,7 +648,7 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
             let start = parameter_slots - param.home - param.slots;
             // OPTIMIZATION: Only a vector has more than one slot, and one slot needs no loop.
             if param.slots == 1 {
-                arguments[start] = slot_bits(param.ty, *source);
+                arguments[start] = *source & param.slot_mask;
                 continue;
             }
             for slot in 0..param.slots {
@@ -677,16 +688,11 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
             std::ptr::null_mut()
         };
         for result in &shape.results {
-            let destination = match result.place {
-                Place::Register(_) if result.ty.uses_xmm() => {
-                    save_area.add(libwasm_jit::convention::GPR_ARGUMENTS.len() + 2 * result.register)
-                }
-                Place::Register(_) => save_area.add(result.register),
-                Place::Memory(slot) => area.add(slot as usize),
-            };
+            let base = if result.in_save_area { save_area } else { area };
+            let destination = base.add(result.adapter_slot);
             let start = result_slots - result.home - result.slots;
             if result.slots == 1 {
-                *destination = slot_bits(result.ty, results[start]);
+                *destination = results[start] & result.slot_mask;
                 continue;
             }
             for slot in 0..result.slots {
