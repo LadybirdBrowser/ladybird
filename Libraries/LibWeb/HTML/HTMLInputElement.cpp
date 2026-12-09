@@ -2080,6 +2080,10 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     if (old_state == new_state)
         return;
 
+    // NB: A focused input changing type can change whether it is sensitive, such as a password field.
+    if (document().focused_area().ptr() == this)
+        document().page().client().page_did_change_input_method_context();
+
     // OPTIMIZATION: An element that cannot record a state change, such as one that is not connected, has no use for
     //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
     //               which restyles its default button as well, takes the :default state the element had.

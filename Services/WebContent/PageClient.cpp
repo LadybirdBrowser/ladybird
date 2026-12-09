@@ -2437,6 +2437,19 @@ void PageClient::page_did_complete_paste_action()
     client().update_input_method_state(m_id);
 }
 
+void PageClient::page_did_change_input_method_context()
+{
+    // NB: This runs during focus changes and DOM mutation, where computing the caret rect could force a layout. Push the
+    //     state from a coalesced deferred task instead.
+    if (m_has_pending_input_method_state_update)
+        return;
+    m_has_pending_input_method_state_update = true;
+    Web::Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& page_client) {
+        page_client->m_has_pending_input_method_state_update = false;
+        page_client->client().update_input_method_state(page_client->m_id);
+    }));
+}
+
 void PageClient::page_did_update_primary_selection(Utf16String const& text)
 {
     client().async_did_update_primary_selection(m_id, text.to_utf8());
