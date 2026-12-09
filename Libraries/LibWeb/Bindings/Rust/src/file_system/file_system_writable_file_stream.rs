@@ -7,11 +7,10 @@
 //! FileSystemWritableFileStream, https://fs.spec.whatwg.org/#api-filesystemwritablefilestream
 
 use core::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use ak::Utf16String;
-#[cfg(not(web_idl_bindings))]
-use libjs_rust::api::Vm;
-use libjs_rust::api::{Gc, Object, PropertyKey, ThrowCompletionOr, Trace, Value};
+use libjs_rust::api::{Gc, Object, PropertyKey, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::{BufferSource, FromJs, ToJs, UsvString};
 use crate::bindings::environment_settings_object::relevant_settings_object;
@@ -24,6 +23,7 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPart};
+use crate::file_api::file_range::FileReadError;
 use crate::file_system::entry::{FileSystemError, LockedFile};
 use crate::file_system::file_system_file_handle::FileSystemWritableFileStreamMode;
 use crate::file_system::file_system_queue::exception_for;
@@ -160,12 +160,37 @@ fn chunk_to_js(cx: &BrandedCallContext<'_>, chunk: FileSystemWriteChunkType) -> 
     Ok(Value::from_object(object))
 }
 
+impl FileSystemWriteChunkType {
+    /// The Blob that the input writes, if its command is "write" and its data is a Blob.
+    fn blob_to_write(&self) -> Option<&AnyBlob> {
+        match self {
+            Self::Blob(blob) => Some(blob),
+            Self::WriteParams(WriteParams {
+                r#type: WriteCommandType::Write,
+                data: Some(Some(BlobPart::Blob(blob))),
+                ..
+            }) => Some(blob),
+            _ => None,
+        }
+    }
+}
+
+/// What reading the Blob that a "write" command writes gave, if it refers to a file that the user chose, which is read
+/// before the command runs.
+#[derive(Clone, Default, Trace)]
+struct BytesOfFile {
+    #[gc(untraced)]
+    bytes: Option<Rc<Result<Vec<u8>, FileReadError>>>,
+}
+
 /// What a step of the write a chunk algorithm rejects with.
 enum WriteRejection {
     /// The input does not have the member that its command needs.
     MissingMember(&'static str),
     /// The data of a "write" command is null.
     NullData,
+    /// The Blob of a "write" command refers to a file that cannot be read.
+    UnreadableData,
     Error(FileSystemError),
 }
 
@@ -301,7 +326,11 @@ impl FileSystemWritableFileStream {
     }
 
     /// The steps of the storage task of the write a chunk algorithm, which return what it rejects p with.
-    fn perform_write_command(&self, input: FileSystemWriteChunkType) -> Result<(), WriteRejection> {
+    fn perform_write_command(
+        &self,
+        input: FileSystemWriteChunkType,
+        bytes_of_file: &BytesOfFile,
+    ) -> Result<(), WriteRejection> {
         // 2. Let command be input["type"] if input is a dictionary; otherwise "write".
         let command = match &input {
             FileSystemWriteChunkType::WriteParams(params) => params.r#type,
@@ -379,8 +408,18 @@ impl FileSystemWritableFileStream {
                         })
                     }
                     BlobPart::Blob(blob) => {
-                        let data_bytes = blob.raw_bytes();
-                        ensure_capacity(data_bytes.len()).and_then(|()| write(&data_bytes))
+                        // NB: A Blob that refers to a file the user chose was read before this task.
+                        let in_memory;
+                        let data_bytes = match &bytes_of_file.bytes {
+                            Some(read) => read.as_deref().map_err(|_| WriteRejection::UnreadableData)?,
+                            None => {
+                                in_memory = blob
+                                    .bytes_in_memory()
+                                    .expect("the bytes of a Blob that is not a file are in memory");
+                                &*in_memory
+                            }
+                        };
+                        ensure_capacity(data_bytes.len()).and_then(|()| write(data_bytes))
                     }
                     BlobPart::USVString(string) => {
                         let data_bytes = string.to_utf8();
@@ -537,18 +576,54 @@ pub(crate) fn write_a_chunk(
 
     // 3. Enqueue the following steps to the file system queue:
     in_parallel(cx.vm(), cx.realm(), (stream, p, input), |vm, (stream, p, input)| {
-        // 1. Let accessResult be the result of running stream's [[file]]'s query access given "readwrite".
-        // NB: The access algorithms of the entries of a bucket file system always grant access.
+        // AD-HOC: A Blob that the input writes, which refers to a file that the user chose, is read through a stream
+        //         before the storage task is queued rather than in it, so that the task does not wait for the file.
+        let blob_of_file = input
+            .blob_to_write()
+            .filter(|blob| blob.bytes_in_memory().is_none())
+            .cloned();
+        let Some(blob) = blob_of_file else {
+            queue_the_write_command(vm, stream, p, input, BytesOfFile::default());
+            return;
+        };
+        let realm = stream.stream.realm();
+        blob.read_all_bytes_then_run(vm, realm, (stream, p, input), |vm, (stream, p, input), bytes| {
+            let bytes_of_file = BytesOfFile {
+                bytes: Some(Rc::new(bytes.ok_or(FileReadError))),
+            };
+            queue_the_write_command(vm, stream, p, input, bytes_of_file);
+        });
+    });
 
-        // 2. Queue a storage task with stream's relevant global object to run these steps:
-        let global = stream.global();
-        queue_a_storage_task(vm, global, (stream, p, input), |vm, (stream, p, input)| {
+    // 4. Return p.
+    p
+}
+
+/// Steps 3.1 and 3.2 of https://fs.spec.whatwg.org/#write-a-chunk, given what reading the Blob that the input writes
+/// gave, if it refers to a file.
+fn queue_the_write_command(
+    vm: &Vm,
+    stream: Ref<FileSystemWritableFileStream>,
+    p: StoredPromise,
+    input: FileSystemWriteChunkType,
+    bytes_of_file: BytesOfFile,
+) {
+    // 1. Let accessResult be the result of running stream's [[file]]'s query access given "readwrite".
+    // NB: The access algorithms of the entries of a bucket file system always grant access.
+
+    // 2. Queue a storage task with stream's relevant global object to run these steps:
+    let global = stream.global();
+    queue_a_storage_task(
+        vm,
+        global,
+        (stream, p, input, bytes_of_file),
+        |vm, (stream, p, input, bytes_of_file)| {
             let realm = stream.stream.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
                 with_call_context(vm, realm, |cx| {
                     // 1. If accessResult's permission state is not "granted", reject p with a DOMException of
                     //    accessResult's error name and abort these steps.
-                    match stream.perform_write_command(input) {
+                    match stream.perform_write_command(input, &bytes_of_file) {
                         Ok(()) => p.resolve(vm, world::Value::UNDEFINED),
                         Err(rejection) => {
                             let exception = match rejection {
@@ -561,6 +636,7 @@ pub(crate) fn write_a_chunk(
                                 WriteRejection::NullData => {
                                     Exception::type_error("The data of a write command is null")
                                 }
+                                WriteRejection::UnreadableData => FileReadError.into(),
                                 WriteRejection::Error(error) => exception_for(cx, error),
                             };
                             // AD-HOC: The stream is errored by the promise that is rejected here, so it will never be
@@ -571,9 +647,6 @@ pub(crate) fn write_a_chunk(
                     }
                 });
             });
-        });
-    });
-
-    // 4. Return p.
-    p
+        },
+    );
 }

@@ -220,7 +220,7 @@ impl Client {
             web_service_worker_post_message_to_client(
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 ak::Span::new(id.as_bytes()),
-                TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm()).into_raw(),
+                TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm(), cx.realm()).into_raw(),
             );
         }
         Ok(())

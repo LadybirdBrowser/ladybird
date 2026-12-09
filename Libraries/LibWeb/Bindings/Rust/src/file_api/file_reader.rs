@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use ak::{Base64Alphabet, Utf16String, encode_base64};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must as _, Object, PropertyKey,
-    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Must as _, Object,
+    PropertyKey, Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm, wrappable_of,
 };
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
@@ -24,6 +24,8 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::blob::AnyBlob;
 use crate::bindings::conversions::{BufferSource, CppInterface};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskId, TaskSource, currently_running_task, queue_a_global_task, remove_tasks};
@@ -33,6 +35,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
+use crate::webidl::dom_exception::DOMExceptionFields;
 
 /// The union (DOMString or ArrayBuffer) of FileAPI/FileReader.idl.
 pub(crate) enum DOMStringOrArrayBuffer {
@@ -92,6 +95,10 @@ pub(crate) struct FileReader {
     // https://w3c.github.io/FileAPI/#filereader-result
     #[gc(untraced)]
     result: RefCell<Option<PackagedData>>,
+
+    // A FileReader has an associated error (null or a DOMException). It is initially null.
+    // https://w3c.github.io/FileAPI/#filereader-error
+    error: GcRefCell<Option<CppCell>>,
 
     // The result ArrayBuffer must keep a stable identity across accesses within a
     // world, so it is created lazily and cached per wrapper world. The cache holds
@@ -229,6 +236,7 @@ impl FileReader {
             current_read: Cell::new(None),
             state: Cell::new(State::Empty),
             result: RefCell::new(None),
+            error: GcRefCell::new(None),
             result_array_buffers: WorldEntries::default(),
         }
     }
@@ -274,11 +282,27 @@ impl FileReader {
     }
 
     // https://w3c.github.io/FileAPI/#dom-filereader-error
-    pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        // A FileReader has an associated error (null or a DOMException). It is initially null.
-        // https://w3c.github.io/FileAPI/#filereader-error
-        // NB: Nothing sets the error yet, so it stays null.
-        Ok(None)
+    pub(crate) fn error(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
+        // The error getter, when invoked, must return this's error.
+        let error = self.error.borrow().clone();
+        Ok(error.map(|error| {
+            let error = NonNull::new(error.as_ptr()).expect("the error is a cell");
+            // SAFETY: The DOMException is live, and its wrapper is one of a DOMException.
+            unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, error)) }
+        }))
+    }
+
+    /// Sets the error to the DOMException that reading failed with.
+    // NB: The error can only be a DOMException, so reading that failed with anything else, as a stream does that cannot
+    //     allocate a chunk, leaves it null.
+    fn set_error(&self, vm: &Vm, error: Value) {
+        let error = error
+            .is_object()
+            .then(|| error.as_object())
+            .filter(|error| DOMExceptionFields::of_if_dom_exception(*error).is_some())
+            .and_then(|error| wrappable_of(&error));
+        // SAFETY: The DOMException is live, and the slot keeps it alive from here.
+        *self.error.borrow_mut(vm) = error.map(|error| unsafe { CppCell::from_raw(error.as_ptr()) });
     }
 
     fn fire_event(&self, event_name: &str) {
@@ -334,7 +358,7 @@ impl FileReader {
         this.set_result(None);
 
         // 4. Set fr’s error to null.
-        // NB: The error is always null, see error().
+        *this.error.borrow_mut(cx.vm()) = None;
 
         // 5. Let stream be the result of calling get stream on blob.
         let stream = with_call_context(vm, realm, |cx| blob.stream(cx))?;
@@ -390,17 +414,18 @@ impl FileReader {
                 Ok(world::Value::UNDEFINED)
             }),
             // 6. Otherwise, if chunkPromise is rejected with an error error, queue a task to run the following steps and abort this algorithm:
-            Some(|cx, (this, state), _| {
+            Some(|cx, (this, state), error| {
                 with_temporary_execution_context_and_callbacks(this.realm, || {
                     if this.current_read.get() != Some(state) {
                         return;
                     }
 
-                    Self::queue_a_task(this, cx.vm(), this, |_, this| {
+                    Self::queue_a_task(this, cx.vm(), (this, error.raw()), |vm, (this, error)| {
                         // 1. Set fr’s state to "done".
                         this.state.set(State::Done);
 
-                        // FIXME: 2. Set fr’s error to error.
+                        // 2. Set fr’s error to error.
+                        this.set_error(vm, error);
 
                         // 3. Fire a progress event called error at fr.
                         this.fire_event("error");

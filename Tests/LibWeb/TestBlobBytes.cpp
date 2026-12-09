@@ -12,14 +12,25 @@
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/FileAPI/Blob.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
+
+static Web::HTML::Window& ensure_window()
+{
+    static Web::HTML::Window* window = nullptr;
+    if (!window)
+        window = &Web::Bindings::create_a_window_for_testing();
+    return *window;
+}
 
 static void ensure_vm()
 {
-    static bool created = false;
-    if (!created) {
-        (void)Web::Bindings::create_a_window_for_testing();
-        created = true;
-    }
+    (void)ensure_window();
+}
+
+static Web::HTML::EnvironmentSettingsObject& settings_object()
+{
+    return Web::HTML::relevant_settings_object(ensure_window());
 }
 
 static GC::Ref<Web::FileAPI::Blob> blob_with_bytes(StringView bytes)
@@ -34,7 +45,7 @@ TEST_CASE(a_blob_shares_its_immutable_bytes)
 
     auto bytes = MUST(blob->immutable_bytes());
     EXPECT_EQ(StringView { bytes.bytes() }, "hello"sv);
-    EXPECT_EQ(blob->raw_bytes().data(), bytes.bytes().data());
+    EXPECT_EQ(blob->bytes_in_memory().data(), bytes.bytes().data());
 
     auto again = MUST(blob->immutable_bytes());
     EXPECT_EQ(again.bytes().data(), bytes.bytes().data());
@@ -47,8 +58,8 @@ TEST_CASE(a_sliced_blob_shares_its_immutable_bytes)
 
     auto bytes = MUST(slice->immutable_bytes());
     EXPECT_EQ(StringView { bytes.bytes() }, "ell"sv);
-    EXPECT_EQ(slice->raw_bytes().data(), bytes.bytes().data());
-    EXPECT_EQ(StringView { blob->raw_bytes() }, "hello"sv);
+    EXPECT_EQ(slice->bytes_in_memory().data(), bytes.bytes().data());
+    EXPECT_EQ(StringView { blob->bytes_in_memory() }, "hello"sv);
 }
 
 TEST_CASE(immutable_bytes_stay_in_a_blob_s_shared_memory)
@@ -62,7 +73,7 @@ TEST_CASE(immutable_bytes_stay_in_a_blob_s_shared_memory)
     EXPECT_EQ(StringView { bytes.bytes() }, "abc"sv);
     EXPECT_EQ(bytes.bytes().data(), buffer.data<u8>());
 
-    auto shared = MUST(blob->shared_bytes());
+    auto shared = MUST(blob->shared_bytes(settings_object()));
     EXPECT_EQ(shared.data<u8>(), buffer.data<u8>());
 }
 
@@ -71,9 +82,9 @@ TEST_CASE(shared_bytes_copy_immutable_bytes_into_shared_memory)
     auto blob = blob_with_bytes("hello"sv);
     auto bytes = MUST(blob->immutable_bytes());
 
-    auto shared = MUST(blob->shared_bytes());
+    auto shared = MUST(blob->shared_bytes(settings_object()));
     EXPECT_EQ(StringView { shared.bytes() }, "hello"sv);
-    EXPECT_EQ(blob->raw_bytes().data(), shared.data<u8>());
+    EXPECT_EQ(blob->bytes_in_memory().data(), shared.data<u8>());
     EXPECT_EQ(StringView { bytes.bytes() }, "hello"sv);
 
     auto again = MUST(blob->immutable_bytes());

@@ -14,4 +14,7 @@ namespace Web::Streams {
 // The algorithms that the specifications that LibWeb implements in C++ set streams up with.
 using PullAlgorithm = GC::Function<GC::Ref<WebIDL::Promise>()>;
 
+// The steps of a cancelAlgorithm, which then returns a promise resolved with undefined.
+using CancelSteps = GC::Function<void()>;
+
 }

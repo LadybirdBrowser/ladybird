@@ -181,6 +181,8 @@ pub(crate) enum CancelAlgorithm {
     BodyStreamPullSource(CppBodyStreamPullSource),
     /// The cancelAlgorithm of the stream that the chunks of a response body are forwarded into.
     ForwardResponseBody(Gc<EmbedderCell<ResponseBodyForwarding>>),
+    /// An algorithm that runs steps of LibWeb's C++ code and returns a promise resolved with undefined.
+    RunSteps(CppSteps),
 }
 
 impl CancelAlgorithm {
@@ -210,6 +212,10 @@ impl CancelAlgorithm {
             Self::CrossRealm(port) => cross_realm_transform_cancel_algorithm(cx, *port, reason),
             Self::BodyStreamPullSource(pull_source) => pull_source.cancel_algorithm(cx, reason),
             Self::ForwardResponseBody(forwarding) => forwarding.cancel_algorithm(cx.vm(), reason),
+            Self::RunSteps(steps) => {
+                steps.call();
+                resolved_with_undefined(cx)
+            }
         }
     }
 }

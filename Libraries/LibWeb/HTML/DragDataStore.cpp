@@ -13,6 +13,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
+#include <LibWebCommon/FileAPI/FileGrant.h>
 
 namespace Web::HTML {
 
@@ -36,9 +37,10 @@ void web_rust_drag_data_store_unref(RustDragDataStore*);
 void web_rust_drag_data_store_set_mode(RustDragDataStore const*, DragDataStore::Mode);
 size_t web_rust_drag_data_store_size(RustDragDataStore const*);
 DragDataStoreItemView web_rust_drag_data_store_item(RustDragDataStore const*, size_t index);
-void web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
+bool web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, EnvironmentSettingsObject*, ErrorOr<String>*);
 void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_string, FlatPtr data);
 void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
+void web_rust_drag_data_store_add_granted_file(RustDragDataStore const*, FlatPtr type_string, FileAPI::FileGrant* grant, FlatPtr name);
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
@@ -89,6 +91,11 @@ void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data,
     web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity());
 }
 
+void DragDataStore::add_granted_file(Utf16FlyString const& type_string, NonnullRefPtr<FileAPI::FileGrant> grant, Utf16String const& name)
+{
+    web_rust_drag_data_store_add_granted_file(m_store, type_string.raw_identity(), &grant.leak_ref(), name.raw_identity());
+}
+
 DragDataStore::Item DragDataStore::item_at(size_t index) const
 {
     auto item = web_rust_drag_data_store_item(m_store, index);
@@ -99,10 +106,11 @@ DragDataStore::Item DragDataStore::item_at(size_t index) const
     };
 }
 
-ErrorOr<String> DragDataStore::file_data_as_base64(size_t index) const
+ErrorOr<String> DragDataStore::file_data_as_base64(size_t index, EnvironmentSettingsObject& settings_object) const
 {
     ErrorOr<String> result { String {} };
-    web_rust_drag_data_store_file_data_as_base64(m_store, index, &result);
+    if (!web_rust_drag_data_store_file_data_as_base64(m_store, index, &settings_object, &result))
+        return Error::from_string_literal("The file could not be read, or has changed since it was chosen");
     return result;
 }
 

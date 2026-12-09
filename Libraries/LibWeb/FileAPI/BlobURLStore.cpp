@@ -51,8 +51,8 @@ void forget_blob_url_store_of_this_agent()
 static ErrorOr<SerializedBlobURLEntry> serialize_blob_url_entry(BlobURLEntry const& entry)
 {
     auto object = TRY(entry.object.visit(
-        [](GC::Ref<Blob> const& blob) -> ErrorOr<SerializedBlobURLEntry::Object> {
-            return SerializedBlobURLEntry::Blob { .type = blob->type().to_utf8(), .data = TRY(blob->shared_bytes()) };
+        [&](GC::Ref<Blob> const& blob) -> ErrorOr<SerializedBlobURLEntry::Object> {
+            return SerializedBlobURLEntry::Blob { .type = blob->type().to_utf8(), .data = TRY(blob->shared_bytes(*entry.environment)) };
         },
         [](GC::Ref<MediaSourceExtensions::MediaSource> const&) -> ErrorOr<SerializedBlobURLEntry::Object> {
             return SerializedBlobURLEntry::MediaSource {};
@@ -111,7 +111,10 @@ ErrorOr<Utf16String> add_entry_to_blob_url_store(BlobURLEntry::Object object)
     BlobURLEntry entry { object, settings };
 
     // 4. Set store[url] to entry.
-    entry.token = settings.page().client().page_did_add_blob_url_entry(settings, url, TRY(serialize_blob_url_entry(entry)));
+    auto serialized_entry = TRY(serialize_blob_url_entry(entry));
+    if (auto const* blob = serialized_entry.object.get_pointer<SerializedBlobURLEntry::Blob>())
+        entry.blob_bytes = blob->data;
+    entry.token = settings.page().client().page_did_add_blob_url_entry(settings, url, serialized_entry);
     store.set(url, move(entry));
 
     // 5. Return url.
@@ -183,15 +186,13 @@ Optional<URL::BlobURLEntry> resolve_a_blob_url(URL::URL const& url)
         return {};
 
     auto object = entry->object.visit(
-        [&](GC::Ref<Blob> const& blob) -> ErrorOr<URL::BlobURLEntry::Object> {
-            return URL::BlobURLEntry::Blob { entry->token, BlobURLObject::create(blob->type().to_utf8(), TRY(blob->shared_bytes())) };
+        [&](GC::Ref<Blob> const& blob) -> URL::BlobURLEntry::Object {
+            return URL::BlobURLEntry::Blob { entry->token, BlobURLObject::create(blob->type().to_utf8(), *entry->blob_bytes) };
         },
-        [](GC::Ref<MediaSourceExtensions::MediaSource> const&) -> ErrorOr<URL::BlobURLEntry::Object> {
+        [](GC::Ref<MediaSourceExtensions::MediaSource> const&) -> URL::BlobURLEntry::Object {
             return URL::BlobURLEntry::MediaSource {};
         });
-    if (object.is_error())
-        return {};
-    return URL::BlobURLEntry { .object = object.release_value(), .environment { .origin = entry->environment->origin() } };
+    return URL::BlobURLEntry { .object = move(object), .environment { .origin = entry->environment->origin() } };
 }
 
 // https://url.spec.whatwg.org/#concept-url-blob-entry

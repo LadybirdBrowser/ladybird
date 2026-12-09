@@ -32,6 +32,7 @@ use crate::bindings::event_target::{
 use crate::bindings::interface::Ref;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::services::web_bindings_node_document;
+use crate::file_api::file_range::FileRange;
 use crate::ui_events::mouse_event::{MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEventData};
 
 unsafe extern "C" {
@@ -108,10 +109,14 @@ impl DragAndDropInput {
 }
 
 /// A file that the user drags into the page from outside it: its contents, whose ownership passes to the operation, and
-/// its name, which the event handler lends for the call.
+/// its name, which the event handler lends for the call. Of a file that stays on disk, the contents are its resource
+/// header, and the reference to its grant passes to the operation too; the grant is null otherwise. A file's type is
+/// unknown when its resource header could not be read.
 #[repr(C)]
 pub(crate) struct DraggedFile<'a> {
     contents: NativeFileBytes,
+    grant: *mut c_void,
+    type_is_known: bool,
     name: LentUtf16String<'a>,
 }
 
@@ -637,8 +642,8 @@ impl DragAndDropOperation {
 ///
 /// # Safety
 ///
-/// `drag_target` must be null or a live node, and `files` must point to `file_count` files, whose contents pass to the
-/// call.
+/// `drag_target` must be null or a live node, and `files` must point to `file_count` files, whose contents and grants
+/// pass to the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_start_drag_and_drop(
     document: &LentCppCell<cpp_class::Document>,
@@ -649,9 +654,13 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     file_count: usize,
 ) -> *mut c_void {
     let vm = document.vm();
-    // SAFETY: The caller passes `file_count` files, whose contents pass to the call.
-    let files: Vec<DraggedFile<'_>> = (0..file_count)
-        .map(|index| unsafe { core::ptr::read(files.add(index)) })
+    // SAFETY: The caller passes `file_count` files, whose contents and grants pass to the call.
+    let files: Vec<(DraggedFile<'_>, Option<FileRange>)> = (0..file_count)
+        .map(|index| unsafe {
+            let file = core::ptr::read(files.add(index));
+            let range = (!file.grant.is_null()).then(|| FileRange::of_whole_file(file.grant));
+            (file, range)
+        })
         .collect();
 
     // 1. Determine what is being dragged, as follows:
@@ -707,17 +716,22 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //        File
     //    The actual data
     //        The file's contents and name.
-    for file in files {
-        let mime_type = sniff(file.contents.as_slice(), SniffingContext::None, "", None, false);
-        drag_data_store.add_file_data(
+    for (file, range) in files {
+        let type_string = if file.type_is_known {
+            let mime_type = sniff(file.contents.as_slice(), SniffingContext::None, "", None, false);
             Utf16FlyString::from_utf8(&format!(
                 "{}/{}",
                 mime_type.essence().type_,
                 mime_type.essence().subtype
-            )),
-            FileBytes::Native(file.contents),
-            file.name.to_utf16_string(),
-        );
+            ))
+        } else {
+            Utf16FlyString::from_utf8("application/octet-stream")
+        };
+        let data = match range {
+            Some(range) => FileBytes::of_file(range, &type_string),
+            None => FileBytes::Native(file.contents),
+        };
+        drag_data_store.add_file_data(type_string, data, file.name.to_utf16_string());
     }
 
     // FIXME: 6. If the list of dragged nodes is not empty, then extract the microdata from those nodes into a JSON form,

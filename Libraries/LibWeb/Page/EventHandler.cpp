@@ -35,6 +35,7 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
+#include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -83,7 +84,9 @@
 #include <LibWeb/UIEvents/PointerTypes.h>
 #include <LibWeb/UIEvents/Touch.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
+#include <LibWebCommon/FileAPI/FileGrant.h>
 #include <LibWebCommon/Infra/Strings.h>
+#include <LibWebCommon/MimeSniff/Resource.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web {
@@ -108,8 +111,18 @@ struct DraggedFile {
     ByteBuffer* contents_owner;
     u8 const* contents;
     size_t contents_length;
+    FileAPI::FileGrant* grant;
+    bool type_is_known;
     FlatPtr name;
 };
+
+// The resource header of a file that stays on disk, which is all of it that sniffing its type reads.
+static ErrorOr<ByteBuffer> read_resource_header(FileAPI::FileGrant const& grant, HTML::EnvironmentSettingsObject& settings_object)
+{
+    auto resource_header = TRY(ByteBuffer::create_uninitialized(min<u64>(grant.size(), MimeSniff::MAXIMUM_RESOURCE_HEADER_SIZE)));
+    TRY(FileAPI::read_granted_file(grant, settings_object, 0, resource_header));
+    return resource_header;
+}
 
 enum class DragAndDropResult : u8 {
     Handled,
@@ -2331,16 +2344,24 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         if (operation)
             return EventResult::Dropped;
         auto drag_origin = m_mousedown_visual_viewport_position.has_value() ? document.visual_viewport()->map_to_layout_viewport(*m_mousedown_visual_viewport_position) : viewport_position;
-        // NB: The contents of the files pass to the drag data store, and the names are lent for the call.
+        // NB: The contents of the files pass to the drag data store, and the names are lent for the call. Of a file that
+        //     stays on disk, only the resource header is read, and its grant passes to the drag data store too.
         Vector<DraggedFile> dragged_files;
         for (auto& file : files) {
-            auto contents = file.take_contents();
+            auto const* granted_file = file.file_or_contents().get_pointer<HTML::GrantedFile>();
+            auto contents = granted_file ? read_resource_header(*granted_file->grant, document.relevant_settings_object()) : file.take_contents();
+            // NB: A file that stays on disk is dragged even when its resource header cannot be read, as a file of unknown
+            //     type, which then fails to be read as one that changed since it was chosen does.
+            auto type_is_known = !contents.is_error();
+            if (contents.is_error() && granted_file)
+                contents = ByteBuffer {};
             if (contents.is_error()) {
                 warnln("Unable to read dragged file {}: {}", file.name(), contents.error());
                 continue;
             }
             auto* owner = new ByteBuffer(contents.release_value());
-            dragged_files.append({ owner, owner->data(), owner->size(), file.name().raw_identity() });
+            auto grant = granted_file ? granted_file->grant : RefPtr<FileAPI::FileGrant> {};
+            dragged_files.append({ owner, owner->data(), owner->size(), grant.leak_ref(), type_is_known, file.name().raw_identity() });
         }
         GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size());
         if (!started_operation)
@@ -2596,6 +2617,11 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
                     }
                 },
                 [&](HTML::SelectedFile& file) {
+                    if (auto const* granted_file = file.file_or_contents().get_pointer<HTML::GrantedFile>()) {
+                        data_store->add_granted_file(essence, *granted_file->grant, file.name());
+                        return;
+                    }
+
                     auto contents = file.take_contents();
                     if (contents.is_error()) {
                         warnln("Unable to read clipboard file {}: {}", file.name(), contents.error());
@@ -2649,7 +2675,7 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
             } else if (item.type_string == "text/plain"sv) {
                 plain_text = item.data;
             } else if (item.type_string.starts_with("image/"sv)) {
-                if (auto base64 = data_store->file_data_as_base64(index); !base64.is_error())
+                if (auto base64 = data_store->file_data_as_base64(index, document->relevant_settings_object()); !base64.is_error())
                     html = Utf16String::formatted("<img src=\"data:{};base64,{}\" />", item.type_string, base64.value());
             }
         }

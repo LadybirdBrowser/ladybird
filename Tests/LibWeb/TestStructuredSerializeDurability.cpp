@@ -44,7 +44,7 @@ TEST_CASE(serializable_objects_round_trip_through_storage)
         auto value = MUST(storage_deserialize(storage_serialize(blob)));
         auto& decoded = unwrap_wrappable<Web::FileAPI::Blob>(value);
         EXPECT_EQ(decoded.type(), "text/plain"_utf16);
-        EXPECT_EQ(decoded.raw_bytes(), "hello"sv.bytes());
+        EXPECT_EQ(decoded.bytes_in_memory(), "hello"sv.bytes());
     }
 }
 
@@ -446,7 +446,7 @@ TEST_CASE(file_api_serializables_round_trip)
         append_storage_bytes(body, "hello"sv.bytes()); // ByteBuffer body
         auto& blob = unwrap_wrappable<Web::FileAPI::Blob>(MUST(storage_deserialize(serializable_storage_record("Blob"sv, 1, body))));
         EXPECT_EQ(blob.type(), "text/plain"_string);
-        EXPECT_EQ(blob.raw_bytes(), "hello"sv.bytes());
+        EXPECT_EQ(blob.bytes_in_memory(), "hello"sv.bytes());
     }
 
     Vector<u8> file_body;
@@ -460,7 +460,7 @@ TEST_CASE(file_api_serializables_round_trip)
         EXPECT_EQ(file.name(), "f.txt"_string);
         EXPECT_EQ(file.last_modified(), 1234);
         EXPECT_EQ(file.type(), "text/plain"_string);
-        EXPECT_EQ(file.raw_bytes(), "data"sv.bytes());
+        EXPECT_EQ(file.bytes_in_memory(), "data"sv.bytes());
     }
 
     {

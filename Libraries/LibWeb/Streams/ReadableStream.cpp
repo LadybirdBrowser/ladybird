@@ -19,7 +19,7 @@ extern "C" {
 void* web_rust_readable_stream_create(HTML::EnvironmentSettingsObject&);
 HTML::EnvironmentSettingsObject* web_rust_readable_stream_settings_object(void* stream);
 WebIDL::Promise* web_rust_readable_stream_create_promise(void* stream);
-void web_rust_readable_stream_set_up_with_byte_reading_support(void* stream, PullAlgorithm* pull_algorithm, double high_water_mark);
+void web_rust_readable_stream_set_up_with_byte_reading_support(void* stream, PullAlgorithm* pull_algorithm, CancelSteps* cancel_steps, double high_water_mark);
 u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
@@ -77,9 +77,9 @@ GC::Ref<WebIDL::Promise> ReadableStream::create_promise()
     return *web_rust_readable_stream_create_promise(this);
 }
 
-void ReadableStream::set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> pull_algorithm, double high_water_mark)
+void ReadableStream::set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> pull_algorithm, GC::Ptr<CancelSteps> cancel_steps, double high_water_mark)
 {
-    web_rust_readable_stream_set_up_with_byte_reading_support(this, pull_algorithm.ptr(), high_water_mark);
+    web_rust_readable_stream_set_up_with_byte_reading_support(this, pull_algorithm.ptr(), cancel_steps.ptr(), high_water_mark);
 }
 
 bool ReadableStream::is_readable_byte_stream() const

@@ -139,4 +139,16 @@ ErrorOr<size_t> File::tell() const
     return m_file_offset;
 }
 
+ErrorOr<void> File::read_until_filled_at(Bytes buffer, u64 offset)
+{
+    while (!buffer.is_empty()) {
+        auto read = TRY(read_some_at(buffer, offset));
+        if (read.is_empty())
+            return Error::from_string_literal("Reached end-of-file before filling the entire buffer");
+        offset += read.size();
+        buffer = buffer.slice(read.size());
+    }
+    return {};
+}
+
 }

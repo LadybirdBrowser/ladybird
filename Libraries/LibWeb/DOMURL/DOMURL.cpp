@@ -21,26 +21,29 @@ namespace Web::DOMURL {
 
 // Called by Bindings/Rust/src/domurl/url.rs.
 extern "C" {
-FlatPtr web_url_create_object_url_for_blob(FileAPI::Blob* blob);
+bool web_url_create_object_url_for_blob(FileAPI::Blob* blob, FlatPtr* out_url);
 FlatPtr web_url_create_object_url_for_media_source(MediaSourceExtensions::MediaSource*);
 void web_url_revoke_object_url(FlatPtr raw_url);
 }
 
 // https://w3c.github.io/FileAPI/#dfn-createObjectURL
-static FlatPtr create_object_url(FileAPI::BlobURLEntry::Object obj)
+// AD-HOC: The blob URL store holds the bytes of a Blob, so adding an entry fails for a Blob that refers to a file that
+//         cannot be read, and createObjectURL() then throws.
+extern "C" bool web_url_create_object_url_for_blob(FileAPI::Blob* blob, FlatPtr* out_url)
 {
     // The createObjectURL(obj) static method must return the result of adding an entry to the blob URL store for obj.
-    return MUST(FileAPI::add_entry_to_blob_url_store(obj)).into_raw();
+    auto url = FileAPI::add_entry_to_blob_url_store(GC::Ref { *blob });
+    if (url.is_error())
+        return false;
+    *out_url = url.release_value().into_raw();
+    return true;
 }
 
-extern "C" FlatPtr web_url_create_object_url_for_blob(FileAPI::Blob* blob)
-{
-    return create_object_url(GC::Ref { *blob });
-}
-
+// https://w3c.github.io/FileAPI/#dfn-createObjectURL
 extern "C" FlatPtr web_url_create_object_url_for_media_source(MediaSourceExtensions::MediaSource* media_source)
 {
-    return create_object_url(GC::Ref { *media_source });
+    // The createObjectURL(obj) static method must return the result of adding an entry to the blob URL store for obj.
+    return MUST(FileAPI::add_entry_to_blob_url_store(GC::Ref { *media_source })).into_raw();
 }
 
 // https://w3c.github.io/FileAPI/#dfn-revokeObjectURL

@@ -29,13 +29,13 @@ WEB_API void discard_thread_pool_completions();
 // Runs `work` on the thread pool and passes its result to `on_complete` on the event loop of this thread, unless that
 // event loop or the agent of this thread has gone away by then.
 template<typename Result, typename Work>
-void run_on_thread_pool(Work work, Function<void(Result)> on_complete)
+void run_on_thread_pool(Work work, Function<void(Result)> on_complete, Threading::ThreadPool& pool = Threading::ThreadPool::the())
 {
     auto completion_id = add_thread_pool_completion([on_complete = move(on_complete)](void* result) mutable {
         on_complete(move(*static_cast<Result*>(result)));
     });
 
-    Threading::ThreadPool::the().submit([work = move(work), completion_id, event_loop = Core::EventLoop::current_weak()]() mutable {
+    pool.submit([work = move(work), completion_id, event_loop = Core::EventLoop::current_weak()]() mutable {
         GC::forbid_heap_access_on_this_thread();
         Result result = work();
 

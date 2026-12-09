@@ -118,6 +118,11 @@ impl Encoder {
         self.attachments.push(attachment);
     }
 
+    /// How many bytes are encoded so far, which a message's payload counts towards its limit.
+    pub fn encoded_size(&self) -> usize {
+        self.bytes.len()
+    }
+
     pub fn finish(self) -> (Vec<u8>, Vec<Attachment>) {
         (self.bytes, self.attachments)
     }

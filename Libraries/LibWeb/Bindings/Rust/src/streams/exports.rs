@@ -24,7 +24,7 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
-use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
+use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest, CppSteps};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
 use crate::streams::readable_stream::ReadableStreamReader;
 use crate::streams::readable_stream::{ReadableStream, ReadableStreamState, is_readable_stream_locked};
@@ -61,11 +61,12 @@ pub extern "C" fn web_rust_readable_stream_create_promise(stream: &InterfaceCell
 }
 
 /// Sets the stream up with byte reading support, https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support,
-/// given the pullAlgorithm that C++ gives, if any, and no cancelAlgorithm.
+/// given the pullAlgorithm that C++ gives, if any, and the steps that its cancelAlgorithm runs, if any.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
     stream: &InterfaceCell,
     pull_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithm>>,
+    cancel_steps: Option<&LentCppCell<cpp_class::Steps>>,
     high_water_mark: f64,
 ) {
     let vm = Vm::of_this_thread();
@@ -73,13 +74,16 @@ pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
         stream.object::<ReadableStream>(),
         pull_algorithm.map(CppPromiseAlgorithm::from_lent),
     );
+    let cancel_algorithm = cancel_steps.map_or(CancelAlgorithm::ReturnsResolvedUndefined, |steps| {
+        CancelAlgorithm::RunSteps(CppSteps::from_lent(steps))
+    });
     // NB: C++ sets a stream up in the realm that it created the stream in.
     with_call_context(vm, stream.realm(), |cx| {
         ReadableStream::set_up_with_byte_reading_support(
             stream,
             cx,
             PullAlgorithm::WithByteReadingSupport(pull_algorithm),
-            CancelAlgorithm::ReturnsResolvedUndefined,
+            cancel_algorithm,
             high_water_mark,
         );
     });

@@ -59,8 +59,11 @@ unsafe extern "C" {
     /// The HTML::TaskID of the task that the event loop of the agent of the settings object's realm is running.
     fn web_bindings_currently_running_task(settings_object: *mut c_void) -> u64;
 
-    /// Spins the event loop until the promise, a Promise, is no longer pending.
+    /// Spins the event loop until the condition, which is given the cell, holds.
     fn web_bindings_spin_until(cell: *mut c_void, condition: unsafe extern "C" fn(*mut c_void) -> bool);
+
+    /// Whether the settings object is that of a Window whose associated Document is not fully active.
+    fn web_bindings_is_settings_object_of_inactive_window(settings_object: *mut c_void) -> bool;
 }
 
 /// The task sources of HTML::Task::Source that the bindings queue tasks on.
@@ -917,6 +920,23 @@ pub(crate) fn spin_until_promise_is_settled(promise: WebIdlPromise) {
     }
     // SAFETY: The promise is live.
     unsafe { web_bindings_spin_until(promise_object(promise).as_ptr().cast(), is_settled) };
+}
+
+/// Spins the event loop until the promise is fulfilled or rejected, or until the Window of its realm is no longer fully
+/// active, as the tasks of a document that is not do not run, and so may never settle it.
+pub(crate) fn spin_until_promise_is_settled_or_window_is_inactive(promise: WebIdlPromise) {
+    unsafe extern "C" fn is_settled_or_window_is_inactive(promise: *mut c_void) -> bool {
+        // SAFETY: The event loop lends the condition the promise capability, which it keeps alive while it spins.
+        let promise = unsafe { WebIdlPromise::from_non_null(NonNull::new_unchecked(promise.cast())) };
+        if promise_object(promise).state() != PromiseState::Pending {
+            return true;
+        }
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), promise_realm(promise));
+        // SAFETY: The settings object is live.
+        unsafe { web_bindings_is_settings_object_of_inactive_window(settings_object.as_ptr()) }
+    }
+    // SAFETY: The promise capability is live.
+    unsafe { web_bindings_spin_until(promise.as_ptr().cast(), is_settled_or_window_is_inactive) };
 }
 
 /// The [[Promise]] of a promise capability that LibWeb created, which is a Promise.

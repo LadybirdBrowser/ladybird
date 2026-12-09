@@ -33,39 +33,51 @@ impl FileReaderSync {
         cx: &BrandedCallContext<'_>,
         blob: AnyBlob,
     ) -> WebIdlResult<Gc<ArrayBuffer>> {
+        let bytes = blob.read_bytes(cx.realm())?;
         Ok(ArrayBuffer::create_from_bytes(
             cx.vm(),
             cx.realm(),
-            &blob.raw_bytes(),
+            &bytes,
             ArrayBufferShared::No,
         ))
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsBinaryStringSync
-    pub(crate) fn read_as_binary_string(&self, _: &BrandedCallContext<'_>, blob: AnyBlob) -> WebIdlResult<Utf16String> {
-        Ok(read_as(&blob, Type::BinaryString, None))
+    pub(crate) fn read_as_binary_string(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        blob: AnyBlob,
+    ) -> WebIdlResult<Utf16String> {
+        read_as(cx, &blob, Type::BinaryString, None)
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsTextSync
     pub(crate) fn read_as_text(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         blob: AnyBlob,
         encoding: Option<Utf16String>,
     ) -> WebIdlResult<Utf16String> {
-        Ok(read_as(&blob, Type::Text, encoding.as_ref()))
+        read_as(cx, &blob, Type::Text, encoding.as_ref())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsDataURLSync
-    pub(crate) fn read_as_data_url(&self, _: &BrandedCallContext<'_>, blob: AnyBlob) -> WebIdlResult<Utf16String> {
-        Ok(read_as(&blob, Type::DataURL, None))
+    pub(crate) fn read_as_data_url(&self, cx: &BrandedCallContext<'_>, blob: AnyBlob) -> WebIdlResult<Utf16String> {
+        read_as(cx, &blob, Type::DataURL, None)
     }
 }
 
-fn read_as(blob: &AnyBlob, r#type: Type, encoding: Option<&Utf16String>) -> Utf16String {
-    let blob_type = blob.type_string();
-    match package_data(blob.raw_bytes().to_vec(), r#type, Some(blob_type), encoding) {
-        PackagedData::String(string) => string,
+fn read_as(
+    cx: &BrandedCallContext<'_>,
+    blob: &AnyBlob,
+    r#type: Type,
+    encoding: Option<&Utf16String>,
+) -> WebIdlResult<Utf16String> {
+    // NB: A file that cannot be read throws NotReadableError, the failure reason that reading all bytes of its stream
+    //     rejects with.
+    let bytes = blob.read_bytes(cx.realm())?.into_vec();
+    match package_data(bytes, r#type, Some(blob.type_string()), encoding) {
+        PackagedData::String(string) => Ok(string),
         PackagedData::Bytes(_) => unreachable!("package data returns a string for a type other than ArrayBuffer"),
     }
 }

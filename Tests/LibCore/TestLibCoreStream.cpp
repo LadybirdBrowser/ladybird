@@ -53,6 +53,55 @@ TEST_CASE(file_open_rejects_embedded_nul)
     EXPECT(Core::File::open("./small.txt\0.html"sv, Core::File::OpenMode::Read).is_error());
 }
 
+TEST_CASE(file_reads_at_an_offset_without_moving_its_position)
+{
+    auto path = temporary_path("file-read-at-test.txt"sv);
+    TRY_OR_FAIL(TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted("0123456789"sv.bytes()));
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+
+    Array<u8, 2> start {};
+    TRY_OR_FAIL(file->read_until_filled(start));
+    EXPECT_EQ(StringView { start.span() }, "01"sv);
+
+    Array<u8, 4> middle {};
+    auto read = TRY_OR_FAIL(file->read_some_at(middle, 5));
+    EXPECT_EQ(StringView { read }, "5678"sv);
+    EXPECT_EQ(TRY_OR_FAIL(file->tell()), 2u);
+
+    TRY_OR_FAIL(file->read_until_filled(start));
+    EXPECT_EQ(StringView { start.span() }, "23"sv);
+
+    Array<u8, 3> end {};
+    TRY_OR_FAIL(file->read_until_filled_at(end, 7));
+    EXPECT_EQ(StringView { end.span() }, "789"sv);
+    EXPECT_EQ(TRY_OR_FAIL(file->tell()), 4u);
+
+    Array<u8, 4> past_the_end {};
+    EXPECT(file->read_until_filled_at(past_the_end, 8).is_error());
+
+    EXPECT_EQ(TRY_OR_FAIL(Core::File::size_and_modification_time(file->handle())).size, 10u);
+}
+
+TEST_CASE(file_reads_at_an_offset_without_moving_a_shared_position)
+{
+    auto path = temporary_path("file-read-at-shared-test.txt"sv);
+    TRY_OR_FAIL(TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted("0123456789"sv.bytes()));
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+
+    Array<u8, 2> start {};
+    TRY_OR_FAIL(file->read_until_filled(start));
+    EXPECT_EQ(StringView { start.span() }, "01"sv);
+
+    // A File made from a duplicated handle shares its position without knowing where it is.
+    auto duplicate = TRY_OR_FAIL(Core::File::adopt_handle(TRY_OR_FAIL(file->handle().duplicate()), Core::File::OpenMode::Read));
+    Array<u8, 4> middle {};
+    auto read = TRY_OR_FAIL(duplicate->read_some_at(middle, 5));
+    EXPECT_EQ(StringView { read }, "5678"sv);
+
+    TRY_OR_FAIL(file->read_until_filled(start));
+    EXPECT_EQ(StringView { start.span() }, "23"sv);
+}
+
 TEST_CASE(file_write_bytes)
 {
     auto file = TRY_OR_FAIL(Core::File::open(temporary_path("file-write-bytes-test.txt"sv), Core::File::OpenMode::Write));

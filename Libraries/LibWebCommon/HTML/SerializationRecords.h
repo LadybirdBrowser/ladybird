@@ -14,6 +14,7 @@
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/ImmutableBytes.h>
@@ -147,6 +148,12 @@ struct WEBCOMMON_API SharedStoreLifeline {
     Core::Handle handle;
 };
 
+// The length of the bytes of a Blob that refers to a file which could not be read as the record was made, of which no
+// read succeeds.
+struct UnreadableBlobBytes {
+    u64 length { 0 };
+};
+
 struct SerializedTransferRecord {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -156,7 +163,7 @@ struct SerializedTransferRecord {
     Vector<Core::AnonymousBuffer> shared_buffers;
     // AD-HOC: The bytes of Blobs, by index from the record. Agents in this process share them, and another process
     //         receives a copy.
-    Vector<Core::ImmutableBytes> shared_blob_bytes;
+    Vector<Variant<Core::ImmutableBytes, UnreadableBlobBytes>> shared_blob_bytes;
     SharedStoreLifeline shared_store_lifeline;
 };
 

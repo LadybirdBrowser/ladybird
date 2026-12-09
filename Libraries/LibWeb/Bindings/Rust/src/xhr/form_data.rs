@@ -54,7 +54,7 @@ pub(crate) fn create_an_entry(vm: &Vm, name: &Utf16String, value: StringOrBlob, 
                 AnyBlob::File(file) => file,
                 AnyBlob::Blob(blob) => {
                     let options = file_property_bag(blob.type_string().clone(), None);
-                    let file = File::create(blob.raw_bytes().to_vec(), Utf16String::from_ascii(b"blob"), &options);
+                    let file = File::create_with_bytes_of(&blob, Utf16String::from_ascii(b"blob"), &options);
                     allocate(vm, |_| file)
                 }
             };
@@ -65,7 +65,7 @@ pub(crate) fn create_an_entry(vm: &Vm, name: &Utf16String, value: StringOrBlob, 
                 Some(filename) => {
                     let blob = file.parent();
                     let options = file_property_bag(blob.type_string().clone(), Some(file.last_modified_value()));
-                    let file = File::create(blob.raw_bytes().to_vec(), filename.into_utf16_string(), &options);
+                    let file = File::create_with_bytes_of(blob, filename.into_utf16_string(), &options);
                     allocate(vm, |_| file)
                 }
                 None => file,

@@ -29,20 +29,22 @@ public:
     [[nodiscard]] static GC::Ref<Blob> create(Core::AnonymousBuffer, Utf16String type);
 
     // https://w3c.github.io/FileAPI/#dfn-size
-    u64 size() const { return raw_bytes().size(); }
+    u64 size() const;
     // https://w3c.github.io/FileAPI/#dfn-type
     Utf16String type() const;
 
-    ReadonlyBytes raw_bytes() const LIFETIME_BOUND;
-    ErrorOr<Core::AnonymousBuffer> shared_bytes();
+    // The Blob's bytes in shared memory. Those of a file that the user chose are read through the settings object,
+    // which fails if the file cannot be read.
+    ErrorOr<Core::AnonymousBuffer> shared_bytes(HTML::EnvironmentSettingsObject&);
 
-    // The Blob's bytes, which are in shared memory only if they already were.
+    // The bytes of a Blob whose bytes are in memory, which are in shared memory only if they already were.
     ErrorOr<Core::ImmutableBytes> immutable_bytes();
+
+    // The bytes if they are in memory, which those of a file that the user chose are not; empty otherwise.
+    ReadonlyBytes bytes_in_memory() const LIFETIME_BOUND;
 
     // https://w3c.github.io/FileAPI/#slice-blob
     GC::Ref<Blob> slice_blob(Optional<i64> start, Optional<i64> end, Optional<Utf16String> content_type) const;
-
-    GC::Ref<Streams::ReadableStream> get_stream(HTML::EnvironmentSettingsObject&) const;
 
     template<typename T>
     bool fast_is() const
@@ -53,7 +55,21 @@ public:
 
 private:
     bool is_file() const;
+
+    // The range of a file that the user chose that the Blob refers to, if it does. Its grant is null if the file could
+    // not be read as the Blob came to this process.
+    struct FileRange {
+        FileGrant* grant { nullptr };
+        u64 offset { 0 };
+        u64 length { 0 };
+    };
+    Optional<FileRange> file_range() const;
 };
+
+// Fills the bytes with those of the granted file from the offset on, over the connection to the Hub of the settings
+// object's agent. The first allocates them only once the Hub has handed the file over.
+WEB_API ErrorOr<void> read_granted_file(FileGrant const&, HTML::EnvironmentSettingsObject&, u64 offset, u64 length, Function<ErrorOr<Bytes>(u64 length)> const& allocate);
+WEB_API ErrorOr<void> read_granted_file(FileGrant const&, HTML::EnvironmentSettingsObject&, u64 offset, Bytes);
 
 // The immutable bytes of a Blob in a message, which Bindings/Rust/src/file_api/blob.rs holds through an owner. These
 // take an owner over from it and hand one over to it.

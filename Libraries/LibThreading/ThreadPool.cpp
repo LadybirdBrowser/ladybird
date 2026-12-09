@@ -10,6 +10,7 @@
 
 static constexpr size_t THREAD_COUNT = 4;
 static constexpr size_t NAME_RESOLUTION_THREAD_COUNT = 4;
+static constexpr size_t FILE_READ_THREAD_COUNT = 4;
 static constexpr size_t THREAD_STACK_SIZE = 8 * MiB;
 static constexpr auto THREAD_IDLE_MEMORY_COLLECTION_DELAY = AK::Duration::from_seconds(1);
 
@@ -24,6 +25,12 @@ ThreadPool& ThreadPool::the()
 ThreadPool& ThreadPool::for_name_resolution()
 {
     static ThreadPool* instance = new ThreadPool(NAME_RESOLUTION_THREAD_COUNT, "DNS"sv);
+    return *instance;
+}
+
+ThreadPool& ThreadPool::for_file_reads()
+{
+    static ThreadPool* instance = new ThreadPool(FILE_READ_THREAD_COUNT, "FileRead"sv);
     return *instance;
 }
 

@@ -163,7 +163,7 @@ pub extern "C" fn web_bindings_structured_serialize_with_transfer_for_testing(
     cx.with_brand(|cx| {
         completed_normally(
             cx,
-            result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
+            result.map(|record| *out_record = TransferRecord::into_cpp(record, vm, cx.realm()).into_raw()),
         )
     })
 }

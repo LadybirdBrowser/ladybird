@@ -179,6 +179,39 @@ ErrorOr<Bytes> File::read_some(Bytes buffer)
     return buffer.trim(n_read);
 }
 
+ErrorOr<Bytes> File::read_some_at(Bytes buffer, u64 offset)
+{
+    if (!has_flag(m_mode, OpenMode::Read))
+        return Error::from_errno(EBADF);
+    if (m_handle.is_overlapped())
+        return Error::from_errno(EINVAL);
+
+    // ReadFile() on a handle opened for synchronous I/O reads at the offset that the OVERLAPPED gives, returns once it
+    // has, and moves the file pointer past what it read, which is then put back where it was. A duplicated handle,
+    // such as one that came from another process, shares its file pointer, which a positional read moves meanwhile.
+    LARGE_INTEGER file_pointer {};
+    if (!SetFilePointerEx(m_handle.native(), { .QuadPart = 0 }, &file_pointer, FILE_CURRENT))
+        return Error::from_windows_error();
+
+    OVERLAPPED overlapped {};
+    overlapped.Offset = static_cast<DWORD>(offset);
+    overlapped.OffsetHigh = static_cast<DWORD>(offset >> 32);
+    auto length = static_cast<DWORD>(min<size_t>(buffer.size(), NumericLimits<DWORD>::max()));
+
+    DWORD n_read = 0;
+    DWORD error = ERROR_SUCCESS;
+    if (!ReadFile(m_handle.native(), buffer.data(), length, &n_read, &overlapped))
+        error = GetLastError();
+    if (!SetFilePointerEx(m_handle.native(), file_pointer, nullptr, FILE_BEGIN))
+        return Error::from_windows_error();
+    if (error != ERROR_SUCCESS) {
+        if (error != ERROR_HANDLE_EOF)
+            return Error::from_windows_error(error);
+        n_read = 0;
+    }
+    return buffer.trim(n_read);
+}
+
 ErrorOr<size_t> File::write_some(ReadonlyBytes buffer)
 {
     if (!has_flag(m_mode, OpenMode::Write)) {
@@ -309,6 +342,18 @@ static ErrorOr<struct stat> fstat_of_handle(HANDLE handle)
 ErrorOr<struct stat> File::fstat(Handle const& handle)
 {
     return fstat_of_handle(handle.native());
+}
+
+ErrorOr<File::SizeAndModificationTime> File::size_and_modification_time(Handle const& handle)
+{
+    BY_HANDLE_FILE_INFORMATION file_information = {};
+    if (!GetFileInformationByHandle(handle.native(), &file_information))
+        return Error::from_windows_error();
+
+    return SizeAndModificationTime {
+        (static_cast<u64>(file_information.nFileSizeHigh) << 32) | file_information.nFileSizeLow,
+        UnixDateTime::from_windows_file_time(file_information.ftLastWriteTime),
+    };
 }
 
 }
