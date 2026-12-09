@@ -13,10 +13,11 @@ mod path_parser;
 pub(crate) mod reflected_objects;
 pub(crate) mod resources;
 pub(crate) mod stroke_style;
+pub(crate) mod view_box;
 
 pub use attribute_parser::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
     parse_svg_integer, parse_svg_number, parse_svg_number_optional_number, parse_svg_number_percentage,
-    parse_svg_points, parse_svg_preserve_aspect_ratio, parse_svg_table_values, parse_svg_transform,
+    parse_svg_points, parse_svg_preserve_aspect_ratio, parse_svg_table_values, parse_svg_transform, parse_svg_view_box,
 };
 pub use path_parser::*;

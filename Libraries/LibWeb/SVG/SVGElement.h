@@ -55,8 +55,6 @@ public:
     Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
     void publish_presentation_attribute_style();
 
-    virtual SVGFitToViewBox const* fit_to_view_box() const { return nullptr; }
-
     void register_resource_box_referencing_element(Badge<DOM::CommitMessages>, DOM::Element&);
     void mark_resource_box_referencing_elements_for_content_change();
     void update_boxes_clipped_by_enclosing_clip_path_after_style_change(Layout::BegunRead const&, CSS::InstalledStyle const& old_style, CSS::InstalledStyle const& new_style);

@@ -82,6 +82,7 @@ pub(crate) fn create_svg_transform_from_matrix(
 }
 
 pub(crate) use crate::dom::node::get_element_by_id;
+pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
 
 #[derive(Clone, Copy)]
 #[repr(u8)]

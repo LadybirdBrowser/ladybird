@@ -18,6 +18,8 @@ use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
+pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
+
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__SVG_MARKERUNITS_STROKEWIDTH
 const SVG_MARKERUNITS_STROKEWIDTH: u16 = 2;
 

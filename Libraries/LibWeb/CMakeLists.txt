@@ -554,22 +554,18 @@ set(SOURCES
     SVG/SVGAngle.cpp
     SVG/SVGAnimatedLengthList.cpp
     SVG/SVGAnimatedNumberList.cpp
-    SVG/SVGAnimatedPreserveAspectRatio.cpp
-    SVG/SVGAnimatedRect.cpp
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGFEImageElement.cpp
-    SVG/SVGFitToViewBox.cpp
     SVG/SVGForeignObjectElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGGraphicsElement.cpp
     SVG/SVGImageElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
-    SVG/SVGMarkerElement.cpp
     SVG/SVGMPathElement.cpp
     SVG/SVGPatternElement.cpp
     SVG/SVGResourceDocument.cpp
@@ -839,6 +835,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGGElement.h
         SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h
+        SVG/SVGMarkerElement.h
         SVG/SVGMaskElement.h
         SVG/SVGMetadataElement.h
         SVG/SVGPathElement.h

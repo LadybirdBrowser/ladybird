@@ -16,21 +16,9 @@ SVGPatternElement::SVGPatternElement(DOM::RustMadePrefix prefix)
 {
 }
 
-void SVGPatternElement::initialize_element()
-{
-    SVGFitToViewBox::initialize_fit_to_view_box(*this);
-}
-
-void SVGPatternElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    SVGFitToViewBox::visit_edges(visitor);
-}
-
 void SVGPatternElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
-    SVGFitToViewBox::attribute_changed(*this, name, value);
 
     // A pattern that names this one inherits the attributes it does not carry, so a change here is a change to every
     // pattern whose chain passes through this one.

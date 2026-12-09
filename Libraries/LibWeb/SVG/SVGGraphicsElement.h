@@ -12,7 +12,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGFitToViewBox.h>
 #include <LibWeb/SVG/SVGStringList.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -30,13 +29,6 @@ class WEB_API SVGGraphicsElement : public SVGElement {
     WEB_WRAPPABLE(SVGGraphicsElement, SVGElement);
 
 public:
-    virtual Optional<ViewBox> active_view_box() const
-    {
-        if (auto const* fit_to_view_box = this->fit_to_view_box())
-            return fit_to_view_box->view_box();
-        return {};
-    }
-
     WebIDL::ExceptionOr<GC::Ref<Geometry::DOMRect>> get_b_box(Bindings::SVGBoundingBoxOptions const&);
 
     GC::Ptr<Geometry::DOMMatrix> get_ctm();

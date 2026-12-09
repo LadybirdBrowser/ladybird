@@ -9,19 +9,14 @@
 #include <AK/IntrusiveList.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGFitToViewBox.h>
 
 namespace Web::SVG {
 
-class SVGPatternElement
-    : public SVGElement
-    , public SVGFitToViewBox {
+class SVGPatternElement : public SVGElement {
     WEB_WRAPPABLE(SVGPatternElement, SVGElement);
 
 public:
     virtual ~SVGPatternElement() override = default;
-
-    virtual SVGFitToViewBox const* fit_to_view_box() const override { return this; }
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
     virtual void inserted() override;
@@ -35,9 +30,6 @@ public:
 
 protected:
     explicit SVGPatternElement(DOM::RustMadePrefix);
-
-    virtual void initialize_element() override;
-    virtual void visit_edges(Cell::Visitor&) override;
 
 private:
     void update_document_pattern_list_membership();
