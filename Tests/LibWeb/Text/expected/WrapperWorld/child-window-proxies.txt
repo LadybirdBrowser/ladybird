@@ -1,0 +1,14 @@
+main reads the close() of the remote frame: true
+MessageEvent.source: true
+frames[0]: false
+window[0]: false
+window.localChild: true
+local frame is a Window of this world: true
+frames[1]: true
+window.remoteChild: true
+remote frame is stable: true
+remote frame's parent and top: true
+remote frame's self and frames: true
+remote frame's close() and postMessage() are of this realm: false
+remote frame's location setter is of this realm: true
+the remote frame of the extension is not that of the main world: false
