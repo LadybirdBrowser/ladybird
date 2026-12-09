@@ -529,10 +529,19 @@ impl RuleIndexChanges {
         }
         let mut filter = AncestorFilter::new();
         filter.fill();
+        let mut joined_buckets = HashMap::default();
         for regrouped in &self.regrouped {
-            Self::for_each_regrouped(regrouped, state, index, records, &filter, &mut |node| {
-                visit(node, Restyled::Anew);
-            });
+            Self::for_each_regrouped(
+                regrouped,
+                state,
+                index,
+                records,
+                &filter,
+                &mut joined_buckets,
+                &mut |node| {
+                    visit(node, Restyled::Anew);
+                },
+            );
         }
     }
 
@@ -569,6 +578,7 @@ impl RuleIndexChanges {
         index: &RuleIndex,
         records: &RetainedRecords,
         filter: &AncestorFilter,
+        joined_buckets: &mut HashMap<ScopeGroupID, RuleIndex>,
         visit: &mut impl FnMut(StyleNodeID),
     ) {
         let tree = &state.projection;
@@ -580,33 +590,42 @@ impl RuleIndexChanges {
         else {
             return;
         };
-        let joined = regrouped
-            .joined
-            .map(|group| index.buckets_of(&index.live_entries_of(group)));
-        let mut matcher = joined.as_ref().map(|joined| Matcher::reaching(index, joined, state));
-        let mut matches = Vec::new();
-        for node in tree.style_preorder(host) {
-            let Some(facts) = tree.facts(node) else {
-                continue;
-            };
-            if records.get(node).is_none() {
-                continue;
-            }
-            let left_one = regrouped.left.is_some_and(|left| {
-                records.matches_of(node).is_none_or(|matched| {
-                    matched.iter().any(|&entry| {
-                        index
-                            .entries
-                            .get(entry as usize)
-                            .is_none_or(|_| index.entries.placement(entry as usize).group == left)
+        // The elements of the tree that hold a record, with whether each matched an entry of the group the tree left.
+        // NB: A tree that just arrived holds none, and many trees arriving at once join one group: the buckets of a
+        //     group are made once, and only where an element is there to match against them.
+        let held: Vec<(StyleNodeID, bool)> = tree
+            .style_preorder(host)
+            .filter(|&node| tree.facts(node).is_some() && records.get(node).is_some())
+            .map(|node| {
+                let left_one = regrouped.left.is_some_and(|left| {
+                    records.matches_of(node).is_none_or(|matched| {
+                        matched.iter().any(|&entry| {
+                            index
+                                .entries
+                                .get(entry as usize)
+                                .is_none_or(|_| index.entries.placement(entry as usize).group == left)
+                        })
                     })
-                })
-            });
+                });
+                (node, left_one)
+            })
+            .collect();
+        let joined = match held.iter().all(|&(_, left_one)| left_one) {
+            true => None,
+            false => regrouped.joined.map(|group| {
+                &*joined_buckets
+                    .entry(group)
+                    .or_insert_with(|| index.buckets_of(&index.live_entries_of(group)))
+            }),
+        };
+        let mut matcher = joined.map(|joined| Matcher::reaching(index, joined, state));
+        let mut matches = Vec::new();
+        for (node, left_one) in held {
             if left_one {
                 visit(node);
                 continue;
             }
-            let Some(matcher) = matcher.as_mut() else {
+            let (Some(matcher), Some(facts)) = (matcher.as_mut(), tree.facts(node)) else {
                 continue;
             };
             matches.clear();
