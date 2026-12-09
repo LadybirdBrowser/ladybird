@@ -968,28 +968,25 @@ impl CompositorCore {
         }
     }
 
-    /// Drops the tiles of a hidden context and of the contexts nested in it, whose frames raster them again once the
-    /// context is shown.
-    pub(super) fn drop_tiles_of_hidden_context(&self, context_id: CompositorContextId) {
+    /// Drops the tiles of a hidden context and of the contexts nested in it, and the textures of the images they draw.
+    /// Their frames make both again once the context is shown.
+    pub(super) fn drop_tiles_and_images_of_hidden_context(&self, context_id: CompositorContextId) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
             return;
         };
-        if context.borrow().visibility() == ContextVisibility::Visible {
+        if context.borrow().visibility() == ContextVisibility::Visible || !presenting.borrow().presents_to_client {
             return;
         }
-        {
-            let presenting = presenting.borrow();
-            // Where the window server shows layers by itself, no store holds the frame to show meanwhile, and the
-            // window server goes on holding the surfaces of the tiles.
-            if !presenting.presents_to_client || presenting.window_server_shows_layers_of_latest_frame() {
-                return;
-            }
-        }
+        // Where the window server shows layers by itself, no store holds the frame to show meanwhile, and the window
+        // server goes on holding the surfaces of the tiles.
+        let keeps_tiles = presenting.borrow().window_server_shows_layers_of_latest_frame();
         for (id, hidden_context) in &self.contexts {
-            if (*id == context_id || self.is_nested_in(context_id, hidden_context))
-                && let Some(presenting) = self.presenting_of(*id)
-            {
+            if *id != context_id && !self.is_nested_in(context_id, hidden_context) {
+                continue;
+            }
+            self.raster.forget_images_of_image_frames(*id);
+            if !keeps_tiles && let Some(presenting) = self.presenting_of(*id) {
                 presenting.borrow_mut().drop_tiles_while_hidden();
             }
         }

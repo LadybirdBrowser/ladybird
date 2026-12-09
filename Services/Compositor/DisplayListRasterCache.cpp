@@ -195,6 +195,14 @@ void DisplayListRasterCache::forget_image_frames(ReadonlySpan<u64> image_frame_i
         m_image_frame_images.remove(id);
 }
 
+void DisplayListRasterCache::forget_images_of_image_frames()
+{
+    // Filters retain the images of the image frames that they were made with.
+    if (!m_image_frame_images.is_empty())
+        m_layer_image_filter_cache = nullptr;
+    m_image_frame_images.clear();
+}
+
 DisplayListRasterCache::LayerImageFilterCache& DisplayListRasterCache::ensure_layer_image_filter_cache()
 {
     if (!m_layer_image_filter_cache)

@@ -1701,6 +1701,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .purge_unused_gpu_resources_once_idle = [](void*) {
             if (auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context())
                 skia_backend_context->purge_unused_resources_once_idle(); },
+        .forget_images_of_image_frames = [](void* host, u64 context_id) { state_of(host).presented_context(Context { context_id }).raster_targets.raster_cache().forget_images_of_image_frames(); },
         .log_presented_frame = [](void*, u64 page_id, Gfx::IntRect damage_rect) { log_presented_frame(page_id, damage_rect); },
         .release_store_later = [](void* host, u64 context_id, i32 bitmap_id) { state_of(host).release_store_later(Context { context_id }, bitmap_id); },
         .request_vsync = [](void* host, bool has_display_id, u64 display_id, double refresh_rate) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).schedule(refresh_rate); },
