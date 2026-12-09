@@ -1641,8 +1641,9 @@ bool CanonicalNavigable::active_document_is(CanonicalSessionHistoryEntry const& 
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-// NB: The fields of entry that populating its document changed, as the UI process's population request has them. A new
-//     document state replaces entry's, which then holds the document populated for the one it replaces.
+// NB: The fields of entry that populating its document changed, as the UI process's population request has them.
+//     A new document state replaces entry's, as in step 19, and takes its populated document. Entries that share the
+//     replaced state keep its document until entry is activated.
 void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates)
 {
     if (updates.url.has_value())
@@ -1653,7 +1654,6 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
         entry.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
     if (updates.replacement_document_state.has_value() && entry.document_state->id != updates.replacement_document_state->id) {
         auto document_state = CanonicalDocumentState::create_from_descriptor(*updates.replacement_document_state);
-        document_state->document = exchange(entry.document_state->document, nullptr);
         document_state->populated_document = exchange(entry.document_state->populated_document, {});
         if (document_state->populated_document)
             document_state->held_local_file_content = document_state->populated_document->is_local_file_content();
@@ -1678,7 +1678,37 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
         state.navigable_target_name = {};
 }
 
-void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host)
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#activate-history-entry
+// NB: The process hosting newDocument runs the steps that concern the document itself.
+void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, NonnullRefPtr<CanonicalDocument> new_document)
+{
+    NonnullRefPtr displaced_document_state = m_active_session_history_entry->document_state;
+    auto activates_another_document = displaced_document_state->document.ptr() != new_document.ptr();
+
+    // AD-HOC: For a reload, entry is already the active entry, which the active document and its URL derive from. So
+    //         what populating its document changed, and steps 2 and 3 of afterDocumentPopulated, are applied here, on
+    //         activation. See https://github.com/whatwg/html/issues/9869.
+    apply_history_entry_updates(entry, updates);
+
+    // 2. Let newDocument be entry's document.
+    // NB: The populated document becomes entry's document state's document. A document state only holds its document
+    //     while its entry is active, so the displaced state gives its document up, unless it is still entry's.
+    entry.document_state->populated_document = nullptr;
+    if (m_document_state_populated_by_history_job == entry.document_state)
+        m_document_state_populated_by_history_job = nullptr;
+    entry.document_state->document = new_document;
+    if (displaced_document_state != entry.document_state)
+        displaced_document_state->document = nullptr;
+
+    // 4. Set navigable's active session history entry to entry.
+    m_active_session_history_entry = entry;
+
+    // 5. Make active newDocument.
+    if (activates_another_document)
+        new_document->make_active();
+}
+
+void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host)
 {
     // A navigation admitted after the operation, such as one admitted during a same-document traversal, is newer than it.
     auto ongoing_navigation_id = this->ongoing_navigation_id();
@@ -1688,17 +1718,13 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
                 ? *navigation_id == ongoing_navigation->navigation_id
                 : ongoing_navigation->sequence_number < operation_sequence_number);
 
-    auto active_document_changed = !active_document_is(entry);
+    // NB: displayedDocument, which the document populated for entry replaces. With none populated, it stays active.
     NonnullRefPtr previous_document = active_document();
-
-    // The document populated for the entry becomes its document state's document. The state saved during
-    // population was applied by the caller.
-    auto document = exchange(entry.document_state->populated_document, {});
-    if (m_document_state_populated_by_history_job == entry.document_state)
-        m_document_state_populated_by_history_job = nullptr;
-    VERIFY(document || !active_document_changed);
-    if (!document)
-        document = previous_document;
+    NonnullRefPtr document = previous_document;
+    if (auto const& populated_document = entry.document_state->populated_document)
+        document = *populated_document;
+    else
+        VERIFY(active_document_is(entry));
 
     // The commands WebDriver has waiting in the page that hosted the displaced document follow the navigable to the
     // page hosting the activated one.
@@ -1709,14 +1735,9 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     if (is_top_level_traversable())
         previous_display_page = top_level_traversable().display_page();
 
-    // A document state holds its document while its entry is active.
-    if (m_active_session_history_entry->document_state != entry.document_state)
-        m_active_session_history_entry->document_state->document = nullptr;
-    entry.document_state->document = document;
-    m_active_session_history_entry = entry;
+    activate_history_entry(entry, updates, document);
 
     if (document != previous_document) {
-        document->make_active();
         if (!document->host())
             document->set_host(host);
         // NB: A browsing context group switch discarded the previous document's browsing context. It is removed from
