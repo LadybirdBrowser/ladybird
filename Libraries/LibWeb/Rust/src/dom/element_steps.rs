@@ -1080,6 +1080,15 @@ impl PresentationalHints {
         self.0
             .push((property_id, HintValue::NavigableContainerPixelLength(attribute)));
     }
+
+    /// The value that the first hint for the property `property_id` sets it to, if it has one and sets it to a value.
+    pub(crate) fn value_of(&self, property_id: u16) -> Option<&StyleValueArc> {
+        let (_, value) = self.0.iter().find(|(id, _)| *id == property_id)?;
+        match value {
+            HintValue::Value(value) => Some(value),
+            HintValue::EncodingParsedUrlImage(_) | HintValue::NavigableContainerPixelLength(_) => None,
+        }
+    }
 }
 
 /// The hints that the steps of a class appended for `element`, as C++ takes them, with the values that need C++ worked

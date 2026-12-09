@@ -290,6 +290,14 @@ fn font_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
     }
 }
 
+/// The value that the first presentational hint of the font element `element` for the property `property_id` sets it
+/// to, if it has one.
+pub(crate) fn font_element_presentational_hint(element: Element<'_>, property_id: u16) -> Option<StyleValueArc> {
+    let mut hints = PresentationalHints::default();
+    font_presentational_hints(element, &mut hints);
+    hints.value_of(property_id).cloned()
+}
+
 /// https://html.spec.whatwg.org/multipage/rendering.html#rules-for-parsing-a-legacy-font-size
 pub(crate) fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
     enum Mode {

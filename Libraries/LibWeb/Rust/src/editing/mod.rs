@@ -8,3 +8,4 @@
 //! https://w3c.github.io/editing/docs/execCommand/
 
 pub mod algorithms;
+pub(crate) mod command_values;

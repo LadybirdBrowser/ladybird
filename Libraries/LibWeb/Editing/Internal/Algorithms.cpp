@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
@@ -187,7 +186,7 @@ GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const& command
         return {};
 
     // 4. If element is a simple modifiable element:
-    if (is_simple_modifiable_element(element)) {
+    if (DOM::RustFFI::rust_editing_is_simple_modifiable_element(&*element)) {
         // 1. Let children be the children of element.
         GC::RootVector<GC::Ref<DOM::Node>> children;
         element->for_each_child([&children](DOM::Node& child) {
@@ -410,7 +409,7 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
 static bool sets_white_space_in_style_attribute(DOM::Node& node)
 {
     auto* element = as_if<DOM::Element>(node);
-    return element && property_in_style_attribute(*element, CSS::PropertyID::WhiteSpaceCollapse);
+    return element && DOM::RustFFI::rust_editing_style_attribute_sets(element, to_underlying(CSS::PropertyID::WhiteSpaceCollapse));
 }
 
 // Find the element that establishes the white-space style of node: its furthest inclusive ancestor element with the
@@ -495,7 +494,7 @@ static GC::RootVector<RecordedWhiteSpace> record_white_space_of_nodes(GC::RootVe
         //          formatting, such as the color, is moved instead, so that its children keep that formatting.
         auto* span = as_if<HTML::HTMLElement>(*node);
         if (span && element_establishing_white_space(*span).ptr() == span && span->local_name() == HTML::TagNames::span && span->is_editable()
-            && span->has_children() && !property_in_style_attribute(*span, CSS::PropertyID::WhiteSpaceCollapse)) {
+            && span->has_children() && !DOM::RustFFI::rust_editing_style_attribute_sets(span, to_underlying(CSS::PropertyID::WhiteSpaceCollapse))) {
             bool has_only_style_attributes = true;
             span->for_each_attribute([&](DOM::Attr const& attribute) {
                 if (attribute.namespace_uri().has_value() || !attribute.local_name().is_one_of(HTML::AttributeNames::class_, HTML::AttributeNames::style))
@@ -1077,129 +1076,11 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     restore_states_and_values(document, overrides);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#effective-command-value
 Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node> node, Utf16FlyString const& command)
 {
     VERIFY(node);
-
-    // 1. If neither node nor its parent is an Element, return null.
-    // 2. If node is not an Element, return the effective command value of its parent for command.
-    if (!is<DOM::Element>(*node)) {
-        if (!node->parent() || !is<DOM::Element>(*node->parent()))
-            return {};
-        return effective_command_value(node->parent(), command);
-    }
-
-    // 3. If command is "createLink" or "unlink":
-    auto node_as_element = [&] -> GC::Ref<DOM::Element> { return static_cast<DOM::Element&>(*node); };
-    if (command.is_one_of(CommandNames::createLink, CommandNames::unlink)) {
-        // 1. While node is not null, and is not an a element that has an href attribute, set node to its parent.
-        while (node && !(is<HTML::HTMLAnchorElement>(*node) && node_as_element()->has_attribute(HTML::AttributeNames::href)))
-            node = node->parent();
-
-        // 2. If node is null, return null.
-        if (!node)
-            return {};
-
-        // 3. Return the value of node's href attribute.
-        return node_as_element()->get_attribute_value(HTML::AttributeNames::href);
-    }
-
-    // 4. If command is "backColor" or "hiliteColor":
-    if (command.is_one_of(CommandNames::backColor, CommandNames::hiliteColor)) {
-        // 1. While the resolved value of "background-color" on node is any fully transparent value, and node's parent
-        //    is an Element, set node to its parent.
-        auto resolved_background_color = [&] { return resolved_value(*node, CSS::PropertyID::BackgroundColor); };
-        auto resolved_background_alpha = [&] {
-            auto background_color = resolved_background_color();
-            if (!background_color)
-                return NumericLimits<u8>::max();
-            return background_color->to_color(CSS::ColorResolutionStyle::for_element({ node_as_element() })).value().alpha();
-        };
-        while (resolved_background_alpha() == 0 && node->parent() && is<DOM::Element>(*node->parent()))
-            node = node->parent();
-
-        // 2. Return the resolved value of "background-color" for node.
-        auto resolved_value = resolved_background_color();
-        if (!resolved_value)
-            return {};
-        return resolved_value->to_utf16_string(CSS::SerializationMode::ResolvedValue);
-    }
-
-    // 5. If command is "subscript" or "superscript":
-    if (command.is_one_of(CommandNames::subscript, CommandNames::superscript)) {
-        // 1. Let affected by subscript and affected by superscript be two boolean variables, both initially false.
-        bool affected_by_subscript = false;
-        bool affected_by_superscript = false;
-
-        // 2. While node is an inline node:
-        while (node && DOM::RustFFI::rust_editing_is_inline_node(&*node)) {
-            // 1. If node is a sub, set affected by subscript to true.
-            if (is<DOM::Element>(*node) && node_as_element()->local_name() == HTML::TagNames::sub) {
-                affected_by_subscript = true;
-            }
-
-            // 2. Otherwise, if node is a sup, set affected by superscript to true.
-            else if (is<DOM::Element>(*node) && node_as_element()->local_name() == HTML::TagNames::sup) {
-                affected_by_superscript = true;
-            }
-
-            // 3. Set node to its parent.
-            node = node->parent();
-        }
-
-        // 3. If affected by subscript and affected by superscript are both true, return the string "mixed".
-        if (affected_by_subscript && affected_by_superscript)
-            return "mixed"_utf16;
-
-        // 4. If affected by subscript is true, return "subscript".
-        if (affected_by_subscript)
-            return "subscript"_utf16;
-
-        // 5. If affected by superscript is true, return "superscript".
-        if (affected_by_superscript)
-            return "superscript"_utf16;
-
-        // 6. Return null.
-        return {};
-    }
-
-    // 6. If command is "strikethrough", and the "text-decoration" property of node or any of its ancestors has resolved
-    //    value containing "line-through", return "line-through". Otherwise, return null.
-    if (command == CommandNames::strikethrough) {
-        GC::Ptr<DOM::Node> inclusive_ancestor = node;
-        do {
-            auto text_decoration_line = resolved_value(*inclusive_ancestor, CSS::PropertyID::TextDecorationLine);
-            if (text_decoration_line && value_contains_keyword(*text_decoration_line, CSS::Keyword::LineThrough))
-                return "line-through"_utf16;
-            inclusive_ancestor = inclusive_ancestor->parent();
-        } while (inclusive_ancestor);
-
-        return {};
-    }
-
-    // 7. If command is "underline", and the "text-decoration" property of node or any of its ancestors has resolved
-    //    value containing "underline", return "underline". Otherwise, return null.
-    if (command == CommandNames::underline) {
-        GC::Ptr<DOM::Node> inclusive_ancestor = node;
-        do {
-            auto text_decoration_line = resolved_value(*inclusive_ancestor, CSS::PropertyID::TextDecorationLine);
-            if (text_decoration_line && value_contains_keyword(*text_decoration_line, CSS::Keyword::Underline))
-                return "underline"_utf16;
-            inclusive_ancestor = inclusive_ancestor->parent();
-        } while (inclusive_ancestor);
-
-        return {};
-    }
-
-    // 8. Return the resolved value for node of the relevant CSS property for command.
-    auto const& command_definition = find_command_definition(command).release_value();
-    VERIFY(command_definition.relevant_css_property.has_value());
-
-    auto optional_value = resolved_value(*node, command_definition.relevant_css_property.value());
-    if (!optional_value)
-        return {};
-    return optional_value->to_utf16_string(CSS::SerializationMode::ResolvedValue);
+    auto value = DOM::RustFFI::rust_editing_effective_command_value(node.ptr(), command.raw_identity());
+    return value ? Utf16String::adopt_raw(value) : Optional<Utf16String> {};
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
@@ -1311,7 +1192,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         wrap(
             { node },
             [&](GC::Ref<DOM::Node> sibling) {
-                return is_simple_modifiable_element(sibling)
+                return DOM::RustFFI::rust_editing_is_simple_modifiable_element(&*sibling)
                     && values_are_equivalent(command, optional_utf16_view(specified_command_value(as<DOM::Element>(*sibling), command)), new_value)
                     && values_are_loosely_equivalent(command, optional_utf16_view(effective_command_value(sibling, command)), new_value, *sibling);
             },
@@ -1559,7 +1440,7 @@ void indent(GC::RootVector<GC::Ref<DOM::Node>> node_list)
     //    first node. Let new parent be the result.
     auto new_parent = wrap(
         node_list,
-        [&](GC::Ref<DOM::Node> sibling) { return is_simple_indentation_element(sibling); },
+        [&](GC::Ref<DOM::Node> sibling) { return DOM::RustFFI::rust_editing_is_simple_indentation_element(&*sibling); },
         [&] { return MUST(DOM::create_element(*first_node->owner_document(), HTML::TagNames::blockquote, Namespace::HTML)); });
 
     // 5. Fix disallowed ancestors of new parent.
@@ -1606,157 +1487,6 @@ Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View loca
     return {};
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#indentation-element
-bool is_indentation_element(GC::Ref<DOM::Node> node)
-{
-    // An indentation element is either a blockquote,
-    if (!is<DOM::Element>(*node))
-        return false;
-    auto& element = static_cast<DOM::Element&>(*node);
-    if (element.local_name() == HTML::TagNames::blockquote)
-        return true;
-
-    // or a div that has a style attribute that sets "margin" or some subproperty of it.
-    auto inline_style = element.inline_style();
-    return is<HTML::HTMLDivElement>(element)
-        && element.has_attribute(HTML::AttributeNames::style)
-        && inline_style
-        && (!inline_style->get_property_value("margin"_utf16_fly_string).is_empty()
-            || !inline_style->get_property_value("margin-top"_utf16_fly_string).is_empty()
-            || !inline_style->get_property_value("margin-right"_utf16_fly_string).is_empty()
-            || !inline_style->get_property_value("margin-bottom"_utf16_fly_string).is_empty()
-            || !inline_style->get_property_value("margin-left"_utf16_fly_string).is_empty());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#simple-indentation-element
-bool is_simple_indentation_element(GC::Ref<DOM::Node> node)
-{
-    // A simple indentation element is an indentation element
-    if (!is_indentation_element(node))
-        return false;
-    auto const& element = static_cast<DOM::Element&>(*node);
-    auto inline_style = element.inline_style();
-
-    // that has no attributes except possibly
-    bool has_only_valid_attributes = true;
-    element.for_each_attribute([&](DOM::Attr const& attribute) {
-        // * a style attribute that sets no properties other than "margin", "border", "padding", or subproperties of
-        //   those;
-        if (attribute.local_name() == HTML::AttributeNames::style) {
-            if (!inline_style)
-                return;
-            for (auto& style_property : inline_style->properties()) {
-                switch (style_property.property_id) {
-                case CSS::PropertyID::Border:
-                case CSS::PropertyID::BorderBottom:
-                case CSS::PropertyID::BorderLeft:
-                case CSS::PropertyID::BorderRight:
-                case CSS::PropertyID::BorderTop:
-                case CSS::PropertyID::Margin:
-                case CSS::PropertyID::MarginBottom:
-                case CSS::PropertyID::MarginLeft:
-                case CSS::PropertyID::MarginRight:
-                case CSS::PropertyID::MarginTop:
-                case CSS::PropertyID::Padding:
-                case CSS::PropertyID::PaddingBottom:
-                case CSS::PropertyID::PaddingLeft:
-                case CSS::PropertyID::PaddingRight:
-                case CSS::PropertyID::PaddingTop:
-                    // Allowed
-                    break;
-                default:
-                    has_only_valid_attributes = false;
-                    return;
-                }
-            }
-        }
-
-        // * and/or a dir attribute.
-        else if (attribute.local_name() != HTML::AttributeNames::dir) {
-            has_only_valid_attributes = false;
-        }
-    });
-    return has_only_valid_attributes;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#simple-modifiable-element
-bool is_simple_modifiable_element(GC::Ref<DOM::Node> node)
-{
-    // A simple modifiable element is an HTML element for which at least one of the following holds:
-    if (!is<HTML::HTMLElement>(*node))
-        return false;
-    auto const& html_element = static_cast<HTML::HTMLElement&>(*node);
-    auto const inline_style = html_element.inline_style();
-
-    // * It is an a, b, em, font, i, s, span, strike, strong, sub, sup, or u element with no attributes.
-    // * It is an a, b, em, font, i, s, span, strike, strong, sub, sup, or u element with exactly one attribute, which
-    //   is style, which sets no CSS properties (including invalid or unrecognized properties).
-    auto attribute_count = html_element.attribute_list_size();
-    if (html_element.local_name().is_one_of(HTML::TagNames::a, HTML::TagNames::b, HTML::TagNames::em,
-            HTML::TagNames::font, HTML::TagNames::i, HTML::TagNames::s, HTML::TagNames::span, HTML::TagNames::strike,
-            HTML::TagNames::strong, HTML::TagNames::sub, HTML::TagNames::sup, HTML::TagNames::u)) {
-        if (attribute_count == 0)
-            return true;
-
-        if (attribute_count == 1 && html_element.has_attribute(HTML::AttributeNames::style)
-            && (!inline_style || inline_style->length() == 0))
-            return true;
-    }
-
-    // NOTE: All conditions below require exactly one attribute on the element
-    if (attribute_count != 1)
-        return false;
-
-    // * It is an a element with exactly one attribute, which is href.
-    if (is<HTML::HTMLAnchorElement>(html_element)
-        && html_element.get_attribute(HTML::AttributeNames::href).has_value())
-        return true;
-
-    // * It is a font element with exactly one attribute, which is either color, face, or size.
-    if (is<HTML::HTMLFontElement>(html_element)) {
-        if (html_element.has_attribute(HTML::AttributeNames::color)
-            || html_element.has_attribute(HTML::AttributeNames::face)
-            || html_element.has_attribute(HTML::AttributeNames::size))
-            return true;
-    }
-
-    // NOTE: All conditions below require exactly one attribute which is style, that sets one CSS property.
-    if (!html_element.has_attribute(HTML::AttributeNames::style) || !inline_style || (inline_style->length() != 1))
-        return false;
-
-    // * It is a b or strong element with exactly one attribute, which is style, and the style attribute sets exactly
-    //   one CSS property (including invalid or unrecognized properties), which is "font-weight".
-    if (html_element.local_name().is_one_of(HTML::TagNames::b, HTML::TagNames::strong)
-        && inline_style->has_property(CSS::PropertyID::FontWeight))
-        return true;
-
-    // * It is an i or em element with exactly one attribute, which is style, and the style attribute sets exactly one
-    //   CSS property (including invalid or unrecognized properties), which is "font-style".
-    if (html_element.local_name().is_one_of(HTML::TagNames::i, HTML::TagNames::em)
-        && inline_style->has_property(CSS::PropertyID::FontStyle))
-        return true;
-
-    // * It is an a, font, or span element with exactly one attribute, which is style, and the style attribute sets
-    //   exactly one CSS property (including invalid or unrecognized properties), and that property is not
-    //   "text-decoration".
-    if (html_element.local_name().is_one_of(HTML::TagNames::a, HTML::TagNames::font, HTML::TagNames::span)
-        && !inline_style->has_property(CSS::PropertyID::TextDecoration))
-        return true;
-
-    // * It is an a, font, s, span, strike, or u element with exactly one attribute, which is style, and the style
-    //   attribute sets exactly one CSS property (including invalid or unrecognized properties), which is
-    //   "text-decoration", which is set to "line-through" or "underline" or "overline" or "none".
-    if (html_element.local_name().is_one_of(HTML::TagNames::a, HTML::TagNames::font, HTML::TagNames::s,
-            HTML::TagNames::span, HTML::TagNames::strike, HTML::TagNames::u)
-        && inline_style->has_property(CSS::PropertyID::TextDecoration)) {
-        auto text_decoration = inline_style->get_property_value("text-decoration"_utf16_fly_string);
-        if (text_decoration.is_one_of("line-through"_utf16, "underline"_utf16, "overline"_utf16, "none"_utf16))
-            return true;
-    }
-
-    return false;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
 void justify_the_selection(DOM::Document& document, DOM::RustFFI::JustifyAlignment alignment)
 {
@@ -1773,7 +1503,7 @@ void justify_the_selection(DOM::Document& document, DOM::RustFFI::JustifyAlignme
         // AD-HOC: The align attribute of HTML elements is not in the HTML namespace, but in no namespace.
         auto& element = static_cast<DOM::Element&>(*node);
         if (element.has_attribute(HTML::AttributeNames::align)
-            || property_in_style_attribute(element, CSS::PropertyID::TextAlign)
+            || DOM::RustFFI::rust_editing_style_attribute_sets(&element, to_underlying(CSS::PropertyID::TextAlign))
             || element.local_name() == HTML::TagNames::center)
             element_list.append(element);
 
@@ -2029,13 +1759,13 @@ void outdent(GC::Ref<DOM::Node> node)
         return;
 
     // 2. If node is a simple indentation element, remove node, preserving its descendants. Then abort these steps.
-    if (is_simple_indentation_element(node)) {
+    if (DOM::RustFFI::rust_editing_is_simple_indentation_element(&*node)) {
         remove_node_preserving_its_descendants(node);
         return;
     }
 
     // 3. If node is an indentation element:
-    if (is_indentation_element(node)) {
+    if (DOM::RustFFI::rust_editing_is_indentation_element(&*node)) {
         // 1. Unset the dir attribute of node, if any.
         auto& element = static_cast<DOM::Element&>(*node);
         remove_attribute(element, HTML::AttributeNames::dir);
@@ -2067,7 +1797,7 @@ void outdent(GC::Ref<DOM::Node> node)
     //    append current ancestor to ancestor list and then set current ancestor to its parent.
     while (is<DOM::Element>(current_ancestor.ptr())
         && current_ancestor->is_editable()
-        && !is_simple_indentation_element(*current_ancestor)
+        && !DOM::RustFFI::rust_editing_is_simple_indentation_element(current_ancestor.ptr())
         && !is<HTML::HTMLOListElement>(*current_ancestor)
         && !is<HTML::HTMLUListElement>(*current_ancestor)) {
         ancestor_list.append(*current_ancestor);
@@ -2075,7 +1805,7 @@ void outdent(GC::Ref<DOM::Node> node)
     }
 
     // 7. If current ancestor is not an editable simple indentation element:
-    if (!current_ancestor || !current_ancestor->is_editable() || !is_simple_indentation_element(*current_ancestor)) {
+    if (!current_ancestor || !current_ancestor->is_editable() || !DOM::RustFFI::rust_editing_is_simple_indentation_element(current_ancestor.ptr())) {
         // 1. Let current ancestor be node's parent.
         current_ancestor = node->parent();
 
@@ -2086,7 +1816,7 @@ void outdent(GC::Ref<DOM::Node> node)
         //    append current ancestor to ancestor list and then set current ancestor to its parent.
         while (is<DOM::Element>(current_ancestor.ptr())
             && current_ancestor->is_editable()
-            && !is_indentation_element(*current_ancestor)
+            && !DOM::RustFFI::rust_editing_is_indentation_element(current_ancestor.ptr())
             && !is<HTML::HTMLOListElement>(*current_ancestor)
             && !is<HTML::HTMLUListElement>(*current_ancestor)) {
             ancestor_list.append(*current_ancestor);
@@ -2096,7 +1826,7 @@ void outdent(GC::Ref<DOM::Node> node)
 
     // 8. If node is an ol or ul and current ancestor is not an editable indentation element:
     if ((is<HTML::HTMLOListElement>(*node) || is<HTML::HTMLUListElement>(*node))
-        && !(current_ancestor->is_editable() && is_indentation_element(*current_ancestor))) {
+        && !(current_ancestor->is_editable() && DOM::RustFFI::rust_editing_is_indentation_element(current_ancestor.ptr()))) {
         // 1. Unset the reversed, start, and type attributes of node, if any are set.
         auto& node_element = static_cast<DOM::Element&>(*node);
         remove_attribute(node_element, HTML::AttributeNames::reversed);
@@ -2135,7 +1865,7 @@ void outdent(GC::Ref<DOM::Node> node)
     }
 
     // 9. If current ancestor is not an editable indentation element, abort these steps.
-    if (!current_ancestor || !current_ancestor->is_editable() || !is_indentation_element(*current_ancestor))
+    if (!current_ancestor || !current_ancestor->is_editable() || !DOM::RustFFI::rust_editing_is_indentation_element(current_ancestor.ptr()))
         return;
 
     // 10. Append current ancestor to ancestor list.
@@ -2233,7 +1963,7 @@ void push_down_values(Utf16FlyString const& command, GC::Ref<DOM::Node> node, Op
     //          Keep container styles intact.
     auto can_replace_inline_font_size = command == CommandNames::fontSize
         && all_of(ancestor_list, [](auto const& ancestor) {
-               if (!is_simple_modifiable_element(ancestor))
+               if (!DOM::RustFFI::rust_editing_is_simple_modifiable_element(&*ancestor))
                    return false;
                auto display = resolved_display(ancestor);
                return display.has_value() && display->is_inline_outside() && display->is_flow_inside();
@@ -2426,7 +2156,7 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
     //    for command is not equivalent to new value, set candidate to its child.
     while (DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate) && candidate->child_count() == 1
         && DOM::RustFFI::rust_editing_is_modifiable_element(&*candidate->first_child())
-        && (!is_simple_modifiable_element(*candidate)
+        && (!DOM::RustFFI::rust_editing_is_simple_modifiable_element(candidate.ptr())
             || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value))) {
         candidate = candidate->first_child();
     }
@@ -2434,7 +2164,7 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
     // 3. If candidate is node, or is not a simple modifiable element, or its specified command value is not equivalent
     //    to new value, or its effective command value is not loosely equivalent to new value, abort these steps.
     if (candidate == node
-        || !is_simple_modifiable_element(*candidate)
+        || !DOM::RustFFI::rust_editing_is_simple_modifiable_element(candidate.ptr())
         || !values_are_equivalent(command, optional_utf16_view(specified_command_value(static_cast<DOM::Element&>(*candidate), command)), new_value)
         || !values_are_loosely_equivalent(command, optional_utf16_view(effective_command_value(candidate, command)), new_value, *candidate))
         return;
@@ -2516,8 +2246,7 @@ void restore_states_and_values(DOM::Document& document, Vector<RecordedOverride>
                             override.value.get<Utf16String>().utf16_view(), *node)))) {
                 // 1. Convert override to an integer number of pixels, and set override to the legacy font size for the
                 //    result.
-                auto medium_font_size = medium_font_size_at(*node);
-                override.value = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(move(override.value.get<Utf16String>()).into_raw(), medium_font_size.raw_value()));
+                override.value = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(move(override.value.get<Utf16String>()).into_raw(), node.ptr()));
 
                 // 2. Take the action for "fontSize", with value equal to override.
                 take_the_action_for_command(document, CommandNames::fontSize, override.value.get<Utf16String>());
@@ -2601,7 +2330,7 @@ SelectionsListState selections_list_state(DOM::Document const& document)
     new_range->for_each_contained([&node_list](GC::Ref<DOM::Node> node) {
         if ((node_list.is_empty() || !node_list.last()->is_ancestor_of(node))
             && node->is_editable()
-            && !is_indentation_element(node)
+            && !DOM::RustFFI::rust_editing_is_indentation_element(&*node)
             && ((is<HTML::HTMLOListElement>(*node) || is<HTML::HTMLUListElement>(*node))
                 || (is<HTML::HTMLOListElement>(node->parent()) || is<HTML::HTMLUListElement>(node->parent()))
                 || DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::li.raw_identity())))
@@ -2822,118 +2551,10 @@ GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element> element, Utf16FlySt
     return replacement_element;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#specified-command-value
 Optional<Utf16String> specified_command_value(GC::Ref<DOM::Element> element, Utf16FlyString const& command)
 {
-    // 1. If command is "backColor" or "hiliteColor" and the Element's display property does not have resolved value
-    //    "inline", return null.
-    if (command.is_one_of(CommandNames::backColor, CommandNames::hiliteColor)) {
-        auto display = resolved_display(element);
-        if (!display.has_value() || !display->is_inline_outside() || !display->is_flow_inside())
-            return {};
-    }
-
-    // 2. If command is "createLink" or "unlink":
-    if (command.is_one_of(CommandNames::createLink, CommandNames::unlink)) {
-        // 1. If element is an a element and has an href attribute, return the value of that attribute.
-        auto href_attribute = element->get_attribute(HTML::AttributeNames::href);
-        if (href_attribute.has_value())
-            return href_attribute.release_value();
-
-        // 2. Return null.
-        return {};
-    }
-
-    // 3. If command is "subscript" or "superscript":
-    if (command.is_one_of(CommandNames::subscript, CommandNames::superscript)) {
-        // 1. If element is a sup, return "superscript".
-        if (element->local_name() == HTML::TagNames::sup)
-            return "superscript"_utf16;
-
-        // 2. If element is a sub, return "subscript".
-        if (element->local_name() == HTML::TagNames::sub)
-            return "subscript"_utf16;
-
-        // 3. Return null.
-        return {};
-    }
-
-    // 4. If command is "strikethrough", and element has a style attribute set, and that attribute sets
-    //    "text-decoration":
-    // AD-HOC: The style attribute stores expanded longhands, and a reconstructed `text-decoration` shorthand is not
-    //         a value list, so read the `text-decoration-line` longhand the attribute sets.
-    if (command == CommandNames::strikethrough) {
-        auto text_decoration_style = property_in_style_attribute(element, CSS::PropertyID::TextDecorationLine);
-        if (text_decoration_style) {
-            // 1. If element's style attribute sets "text-decoration" to a value containing "line-through", return
-            //    "line-through".
-            if (value_contains_keyword(*text_decoration_style, CSS::Keyword::LineThrough))
-                return "line-through"_utf16;
-
-            // 2. Return null.
-            return {};
-        }
-    }
-
-    // 5. If command is "strikethrough" and element is an s or strike element, return "line-through".
-    if (command == CommandNames::strikethrough && element->local_name().is_one_of(HTML::TagNames::s, HTML::TagNames::strike))
-        return "line-through"_utf16;
-
-    // 6. If command is "underline", and element has a style attribute set, and that attribute sets "text-decoration":
-    // AD-HOC: Read the `text-decoration-line` longhand, as above.
-    if (command == CommandNames::underline) {
-        auto text_decoration_style = property_in_style_attribute(element, CSS::PropertyID::TextDecorationLine);
-        if (text_decoration_style) {
-            // 1. If element's style attribute sets "text-decoration" to a value containing "underline", return "underline".
-            if (value_contains_keyword(*text_decoration_style, CSS::Keyword::Underline))
-                return "underline"_utf16;
-
-            // 2. Return null.
-            return {};
-        }
-    }
-
-    // 7. If command is "underline" and element is a u element, return "underline".
-    if (command == CommandNames::underline && element->local_name() == HTML::TagNames::u)
-        return "underline"_utf16;
-
-    // 8. Let property be the relevant CSS property for command.
-    auto property = find_command_definition(command)->relevant_css_property;
-
-    // 9. If property is null, return null.
-    if (!property.has_value())
-        return {};
-
-    // 10. If element has a style attribute set, and that attribute has the effect of setting property, return the value
-    //     that it sets property to.
-    // FIXME: Use property_in_style_attribute once it supports shorthands.
-    if (auto inline_style = element->inline_style()) {
-        auto value = inline_style->get_property_value(string_from_property_id(property.value()));
-        if (!value.is_empty())
-            return value;
-    }
-
-    // 11. If element is a font element that has an attribute whose effect is to create a presentational hint for
-    //     property, return the value that the hint sets property to. (For a size of 7, this will be the non-CSS value
-    //     "xxx-large".)
-    if (is<HTML::HTMLFontElement>(*element)) {
-        Vector<CSS::PresentationalHint> presentational_hints;
-        element->append_presentational_hints(presentational_hints);
-        if (auto hint = presentational_hints.first_matching([&](auto& it) { return it.property_id == property.value(); }); hint.has_value())
-            return CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(hint->value.data()))->to_utf16_string(CSS::SerializationMode::Normal);
-    }
-
-    // 12. If element is in the following list, and property is equal to the CSS property name listed for it, return the
-    //     string listed for it.
-    //     * b, strong: font-weight: "bold"
-    //     * i, em: font-style: "italic"
-    if (element->local_name().is_one_of(HTML::TagNames::b, HTML::TagNames::strong) && *property == CSS::PropertyID::FontWeight)
-        return "bold"_utf16;
-    if (element->local_name().is_one_of(HTML::TagNames::i, HTML::TagNames::em) && *property == CSS::PropertyID::FontStyle)
-        return "italic"_utf16;
-
-    // 13. Return null.
-    return {};
+    auto value = DOM::RustFFI::rust_editing_specified_command_value(element.ptr(), command.raw_identity());
+    return value ? Utf16String::adopt_raw(value) : Optional<Utf16String> {};
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#split-the-parent
@@ -3058,50 +2679,6 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
         DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*last_node->parent(), DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
-bool standard_inline_indeterminate(DOM::Document const& document, Utf16FlyString const& command)
-{
-    // If a command is a standard inline value command, it is indeterminate if among formattable nodes that are
-    // effectively contained in the active range, there are two that have distinct effective command values.
-    Optional<Utf16String> first_node_value;
-    bool has_distinct_values = false;
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> node) {
-        auto node_value = effective_command_value(node, command);
-        if (!node_value.has_value())
-            return TraversalDecision::Continue;
-
-        if (!first_node_value.has_value()) {
-            first_node_value = node_value.value();
-        } else if (first_node_value.value() != node_value.value()) {
-            has_distinct_values = true;
-            return TraversalDecision::Break;
-        }
-
-        return TraversalDecision::Continue;
-    });
-    return has_distinct_values;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
-Utf16String standard_inline_value(DOM::Document const& document, Utf16FlyString const& command)
-{
-    // Its value is the effective command value of the first formattable node that is effectively contained in the
-    // active range;
-    auto range = active_range(document);
-    Optional<Utf16String> value;
-    for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> node) {
-        value = effective_command_value(node, command);
-        return TraversalDecision::Break;
-    });
-
-    // or if there is no such node, the effective command value of the active range's start node;
-    if (!value.has_value() && range)
-        value = effective_command_value(range->start_container(), command);
-
-    // or if that is null, the empty string.
-    return value.value_or({});
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#toggle-lists
 void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
 {
@@ -3200,7 +2777,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
     new_range->for_each_contained([&node_list](GC::Ref<DOM::Node> node) {
         if (node->is_editable()
             && (node_list.is_empty() || !node_list.last()->is_ancestor_of(node))
-            && !is_indentation_element(node)
+            && !DOM::RustFFI::rust_editing_is_indentation_element(&*node)
             && ((is<HTML::HTMLOListElement>(*node) || is<HTML::HTMLUListElement>(*node))
                 || (is<HTML::HTMLOListElement>(node->parent()) || is<HTML::HTMLUListElement>(node->parent()))
                 || DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::li.raw_identity())))
@@ -3359,7 +2936,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
                     //    first member's parent's previousSibling is not an editable HTML element with local name tag name,
                     //    call createElement(tag name) on the context object and return the result.
                     auto* first_parent = sublist.first()->parent();
-                    if (!first_parent->is_editable() || !is_simple_indentation_element(*first_parent)
+                    if (!first_parent->is_editable() || !DOM::RustFFI::rust_editing_is_simple_indentation_element(first_parent)
                         || !(is<HTML::HTMLElement>(first_parent->previous_sibling())
                             && static_cast<DOM::Element&>(*first_parent->previous_sibling()).local_name() == tag_name))
                         return MUST(DOM::create_element(document, tag_name, Namespace::HTML));
@@ -3451,11 +3028,10 @@ bool values_are_loosely_equivalent(Utf16FlyString const& command, Optional<Utf16
 
         // NB: Compare the resolved value of "font-size" with the font sizes of font elements with each size attribute.
         // NB: The font elements are taken to sit where context does, so they share its font family.
-        auto medium_font_size = medium_font_size_at(context);
         auto resolved_value_index = [&](Utf16View quantity) -> Optional<size_t> {
             if (!quantity.ends_with(u"px"sv))
                 return {};
-            auto index = DOM::RustFFI::rust_editing_legacy_font_size_index_of(Utf16String::from_utf16(quantity).into_raw(), medium_font_size.raw_value());
+            auto index = DOM::RustFFI::rust_editing_legacy_font_size_index_of(Utf16String::from_utf16(quantity).into_raw(), context.ptr());
             if (index < 0)
                 return {};
             return static_cast<size_t>(index);
@@ -3663,18 +3239,6 @@ GC::Ptr<DOM::Node> wrap(
     return new_parent;
 }
 
-// The size of medium at node, which absolute-size keywords and legacy font sizes scale: 13px where node's font-family is
-// just monospace, as it is for every font size there, and the default font size otherwise.
-CSSPixels medium_font_size_at(GC::Ref<DOM::Node> node)
-{
-    if (auto font_family = resolved_value(node, CSS::PropertyID::FontFamily); font_family && font_family->is_value_list()) {
-        auto const& values = font_family->as_value_list().values();
-        if (values.size() == 1 && values[0]->is_keyword() && values[0]->to_keyword() == CSS::Keyword::Monospace)
-            return 13;
-    }
-    return CSS::StyleComputer::default_user_font_size();
-}
-
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM::RustFFI::EffectivelyContainedFilter filter, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)
 {
     if (!range)
@@ -3690,19 +3254,6 @@ void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM
 Array<Utf16View, 7> named_font_sizes()
 {
     return { "x-small"sv, "small"sv, "medium"sv, "large"sv, "x-large"sv, "xx-large"sv, "xxx-large"sv };
-}
-
-RefPtr<CSS::StyleValue const> property_in_style_attribute(GC::Ref<DOM::Element> element, CSS::PropertyID property_id)
-{
-    auto inline_style = element->inline_style();
-    if (!inline_style)
-        return {};
-
-    auto style_property = inline_style->get_property(property_id);
-    if (!style_property.has_value())
-        return {};
-
-    return style_property.value().value;
 }
 
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node> node)
@@ -3762,17 +3313,6 @@ void take_the_action_for_command(DOM::Document& document, Utf16FlyString const& 
         if (auto range = active_range(document); range && range->collapsed())
             restore_states_and_values(document, overrides);
     }
-}
-
-bool value_contains_keyword(CSS::StyleValue const& value, CSS::Keyword keyword)
-{
-    if (value.is_value_list()) {
-        for (auto& css_style_value : value.as_value_list().values()) {
-            if (css_style_value->is_keyword() && css_style_value->as_keyword().keyword() == keyword)
-                return true;
-        }
-    }
-    return value.to_keyword() == keyword;
 }
 
 // Where the user's caret is in text: The focused text control's selection end, or else the selection's focus.

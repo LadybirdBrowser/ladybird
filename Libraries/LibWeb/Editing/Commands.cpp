@@ -65,13 +65,13 @@ bool command_back_color_action(DOM::Document& document, Utf16View value)
 // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
 static bool command_back_color_indeterminate(DOM::Document const& document)
 {
-    return standard_inline_indeterminate(document, CommandNames::backColor);
+    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::backColor.raw_identity());
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
 static Utf16String command_back_color_value(DOM::Document const& document)
 {
-    return standard_inline_value(document, CommandNames::backColor);
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::backColor.raw_identity()));
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-bold-command
@@ -528,7 +528,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         bool has_matching_inclusive_ancestor = false;
         node->for_each_inclusive_ancestor([&](GC::Ref<DOM::Node> ancestor) {
             if (ancestor->is_editable() && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*ancestor, &*node)
-                && is_indentation_element(ancestor)) {
+                && DOM::RustFFI::rust_editing_is_indentation_element(ancestor.ptr())) {
                 has_matching_inclusive_ancestor = true;
                 return IterationDecision::Break;
             }
@@ -724,13 +724,13 @@ bool command_font_name_action(DOM::Document& document, Utf16View value)
 // https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
 static bool command_font_name_indeterminate(DOM::Document const& document)
 {
-    return standard_inline_indeterminate(document, CommandNames::fontName);
+    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::fontName.raw_identity());
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
 static Utf16String command_font_name_value(DOM::Document const& document)
 {
-    return standard_inline_value(document, CommandNames::fontName);
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::fontName.raw_identity()));
 }
 
 enum class FontSizeMode : u8 {
@@ -820,7 +820,7 @@ Utf16String command_font_size_value(DOM::Document const& document)
     auto value = effective_command_value(node, CommandNames::fontSize);
 
     // 3. Return the legacy font size for pixel size.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(value.value_or({}).into_raw(), medium_font_size_at(node).raw_value()));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(value.value_or({}).into_raw(), node.ptr()));
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
@@ -851,13 +851,13 @@ bool command_fore_color_action(DOM::Document& document, Utf16View value)
 // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
 static bool command_fore_color_indeterminate(DOM::Document const& document)
 {
-    return standard_inline_indeterminate(document, CommandNames::foreColor);
+    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::foreColor.raw_identity());
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
 static Utf16String command_fore_color_value(DOM::Document const& document)
 {
-    return standard_inline_value(document, CommandNames::foreColor);
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::foreColor.raw_identity()));
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command
@@ -3093,34 +3093,7 @@ bool command_subscript_action(DOM::Document& document, Utf16View)
 // https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
 bool command_subscript_indeterminate(DOM::Document const& document)
 {
-    // True if either among formattable nodes that are effectively contained in the active range, there is at least one
-    // with effective command value "subscript" and at least one with some other effective command value;
-    bool has_subscript_value = false;
-    bool has_other_value = false;
-    bool has_mixed_value = false;
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
-        auto node_value = effective_command_value(descendant, CommandNames::subscript);
-        if (!node_value.has_value())
-            return TraversalDecision::Continue;
-
-        if (node_value.value() == "subscript"sv) {
-            has_subscript_value = true;
-        } else {
-            has_other_value = true;
-            if (!has_mixed_value && node_value.value() == "mixed"sv)
-                has_mixed_value = true;
-        }
-        if (has_subscript_value && has_other_value)
-            return TraversalDecision::Break;
-
-        return TraversalDecision::Continue;
-    });
-    if (has_subscript_value && has_other_value)
-        return true;
-
-    // or if there is some formattable node effectively contained in the active range with effective command value
-    // "mixed". Otherwise false.
-    return has_mixed_value;
+    return DOM::RustFFI::rust_editing_subscript_or_superscript_indeterminate(active_range(document).ptr(), CommandNames::subscript.raw_identity());
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
@@ -3143,34 +3116,7 @@ bool command_superscript_action(DOM::Document& document, Utf16View)
 // https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
 bool command_superscript_indeterminate(DOM::Document const& document)
 {
-    // True if either among formattable nodes that are effectively contained in the active range, there is at least one
-    // with effective command value "superscript" and at least one with some other effective command value;
-    bool has_superscript_value = false;
-    bool has_other_value = false;
-    bool has_mixed_value = false;
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
-        auto node_value = effective_command_value(descendant, CommandNames::superscript);
-        if (!node_value.has_value())
-            return TraversalDecision::Continue;
-
-        if (node_value.value() == "superscript"sv) {
-            has_superscript_value = true;
-        } else {
-            has_other_value = true;
-            if (!has_mixed_value && node_value.value() == "mixed"sv)
-                has_mixed_value = true;
-        }
-        if (has_superscript_value && has_other_value)
-            return TraversalDecision::Break;
-
-        return TraversalDecision::Continue;
-    });
-    if (has_superscript_value && has_other_value)
-        return true;
-
-    // or if there is some formattable node effectively contained in the active range with effective command value
-    // "mixed". Otherwise false.
-    return has_mixed_value;
+    return DOM::RustFFI::rust_editing_subscript_or_superscript_indeterminate(active_range(document).ptr(), CommandNames::superscript.raw_identity());
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-undo-command

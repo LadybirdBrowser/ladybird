@@ -4051,25 +4051,15 @@ public:
         return as<Document>(*document).style_computer().node_for_style_node(CSS::StyleNodeID { style_node }).ptr();
     }
 
-    static RustFFI::ResolvedDisplay resolved_display(Node* element)
+    static void const* resolved_value(Node* element, u16 property)
     {
-        auto display = Editing::resolved_display(*element);
-        if (!display.has_value())
-            return {};
-        return {
-            .has_value = true,
-            .is_none = display->is_none(),
-            .is_inline_outside = display->is_inline_outside(),
-            .is_flow_inside = display->is_flow_inside(),
-            .is_flow_root_inside = display->is_flow_root_inside(),
-            .is_table_inside = display->is_table_inside(),
-        };
+        auto value = Editing::resolved_value(*element, static_cast<CSS::PropertyID>(property));
+        return value ? CSS::StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()) : nullptr;
     }
 
-    static u16 resolved_keyword(Node* element, u16 property)
+    static void const* inline_style_declarations(Node* element)
     {
-        auto keyword = Editing::resolved_keyword(*element, static_cast<CSS::PropertyID>(property));
-        return keyword.has_value() ? to_underlying(*keyword) : NumericLimits<u16>::max();
+        return as<Element>(*element).inline_style_declarations();
     }
 
     static void fire_an_untrusted_synthetic_click_event(Node* element)
@@ -4942,8 +4932,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
         .node_for_style_node = RustDOMHooks::node_for_style_node,
-        .resolved_display = RustDOMHooks::resolved_display,
-        .resolved_keyword = RustDOMHooks::resolved_keyword,
+        .resolved_value = RustDOMHooks::resolved_value,
+        .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
