@@ -16,6 +16,8 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, Gc, GcRefCell, Trace, Visitor, Vm};
 
+use libweb_rust::html::decoded_image::{SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE};
+
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::streams::cpp::CppSteps;
 
@@ -62,13 +64,11 @@ struct SharedResourceRequestFacts {
     can_be_shared: bool,
 }
 
-/// The offset of the facts in the cell of a request, at which C++ reads them.
-const FACTS_OFFSET: usize = 16;
-
 const _: () = assert!(
     EmbedderCell::<SharedResourceRequest>::VALUE_OFFSET + core::mem::offset_of!(SharedResourceRequest, facts)
-        == FACTS_OFFSET
+        == SHARED_RESOURCE_REQUEST_FACTS_OFFSET
 );
+const _: () = assert!(core::mem::size_of::<SharedResourceRequestFacts>() == SHARED_RESOURCE_REQUEST_FACTS_SIZE);
 
 /// The callbacks of a user that waits for the fetch.
 #[derive(Trace)]
@@ -100,7 +100,7 @@ impl Drop for LoadEventDelayer {
 
 #[repr(C)]
 struct SharedResourceRequest {
-    // NB: The first field, at FACTS_OFFSET, so that C++ reads it.
+    // NB: The first field, at SHARED_RESOURCE_REQUEST_FACTS_OFFSET, so that C++ reads it.
     facts: SharedResourceRequestFacts,
     fetch_controller: GcRefCell<Option<CppCell>>,
     callbacks: GcRefCell<Vec<Callbacks>>,

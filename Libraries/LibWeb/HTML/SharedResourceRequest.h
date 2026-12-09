@@ -11,6 +11,7 @@
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
@@ -114,9 +115,9 @@ private:
         State state;
         bool can_be_shared;
     };
-    static constexpr size_t facts_offset = 16;
+    static_assert(sizeof(Facts) == DOM::RustFFI::SHARED_RESOURCE_REQUEST_FACTS_SIZE);
 
-    Facts const& facts() const { return *reinterpret_cast<Facts const*>(reinterpret_cast<u8 const*>(this) + facts_offset); }
+    Facts const& facts() const { return *reinterpret_cast<Facts const*>(reinterpret_cast<u8 const*>(this) + DOM::RustFFI::SHARED_RESOURCE_REQUEST_FACTS_OFFSET); }
     DOM::Document& document() const { return facts().document; }
 };
 
