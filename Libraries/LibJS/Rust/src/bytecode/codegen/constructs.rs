@@ -13,6 +13,7 @@ use libjs_abi::ClassElementKind;
 use crate::ast::BinaryOp;
 use crate::ast::ClassMethodKind;
 use crate::ast::DeclarationKind;
+use crate::ast::FunctionKind;
 use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
@@ -1452,6 +1453,10 @@ impl Generator<'_> {
                 let ident = self.identifier_of(Name(tree.node_a(target)));
                 if ident.is_local() {
                     self.mark_argument_initialized(index);
+                    // NB: A generator leaves its frame, and with it the arguments that the frame was called with.
+                    if tree.node_tag(parameter) == tag::REST && self.enclosing_function_kind == FunctionKind::Normal {
+                        self.context.stream.rest_parameter = Some(index);
+                    }
                 } else {
                     let identifier = self.intern_identifier(ident.name);
                     emit_initialize_lexical_binding(self, identifier, argument);

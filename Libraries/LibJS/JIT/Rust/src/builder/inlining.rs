@@ -158,6 +158,7 @@ fn can_inline(callee: &Function<'_>, virtual_arguments: bool, derived_construct:
                 | OpCode::EnterWithOwnEnvironments
                 | OpCode::CreateArguments
                 | OpCode::CreateRestParams
+                | OpCode::CallWithRestArguments
                 | OpCode::CallDirectEval
                 | OpCode::CallDirectEvalWithArgumentArray
                 | OpCode::Debugger

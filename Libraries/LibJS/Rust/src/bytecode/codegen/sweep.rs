@@ -16,6 +16,7 @@ use libjs_abi::FunctionNamePrefix;
 use crate::ast::AssignmentOp;
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
+use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
@@ -100,6 +101,18 @@ pub(super) fn sweep_program(generator: &mut Generator<'_>, program: NodeId) -> R
 }
 
 impl Generator<'_> {
+    /// The operand and the index of the rest parameter, if a reference to `name` reads it from its argument slot at
+    /// this point of the code.
+    fn rest_parameter_named(&mut self, name: Name) -> Option<(Operand, u32)> {
+        let rest_index = self.context.stream.rest_parameter?;
+        if name.0 == N_ARGUMENTS || !self.is_argument_initialized(rest_index) {
+            return None;
+        }
+        let ident = self.identifier_of(name);
+        (ident.local_type == Some(LocalType::Argument) && ident.local_index == rest_index)
+            .then(|| (Operand::argument(rest_index), rest_index))
+    }
+
     /// Goes through the rows from `first_row` up to `end_row`, which are all of some piece of code.
     pub(super) fn sweep_rows(&mut self, first_row: usize, end_row: usize) -> Result<(), OutOfStack> {
         let tree = self.tree;
@@ -230,7 +243,22 @@ impl Generator<'_> {
                 tag::CALL_DIRECT_EVAL_ARRAY => self.direct_eval_with_array(),
                 tag::NEW_ARRAY => self.construct_with_array(),
                 tag::ARRAY_SPREAD => {}
-                tag::MARK_ARRAY_START => self.array_begin(a as usize),
+                tag::MARK_ARRAY_START => {
+                    // `f(...rest)` passes on the arguments of the frame without an array of them, where it can.
+                    if a == 0
+                        && row + 3 < end_row
+                        && tags[row + 1] == tag::IDENT
+                        && tags[row + 2] == tag::SPREAD
+                        && tags[row + 3] == tag::CALL_ARRAY
+                        && let Some((rest, rest_index)) = self.rest_parameter_named(Name(a_column[row + 1]))
+                    {
+                        self.current_source_offset = SourceOffset(positions[row + 3]);
+                        self.call_with_rest_arguments(rest, rest_index);
+                        row += 4;
+                        continue;
+                    }
+                    self.array_begin(a as usize);
+                }
                 tag::SPREAD => self.append_element(true),
                 tag::MARK_APPEND => self.append_element(false),
                 tag::OBJECT_SPREAD => self.object_spread(),

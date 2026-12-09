@@ -1952,6 +1952,11 @@ impl Executable {
         self.code.length_identifier().map(|index| index.0 as usize)
     }
 
+    /// Whether CreateRestParams of the code creates no array (see `ExecutableData::rest_parameter_is_only_forwarded`).
+    pub fn rest_parameter_is_only_forwarded(&self) -> bool {
+        self.code.rest_parameter_is_only_forwarded
+    }
+
     pub fn is_strict_mode(&self) -> bool {
         self.code.is_strict
     }

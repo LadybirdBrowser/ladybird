@@ -42,11 +42,13 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::function_object::FunctionObject;
+use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{Object, StackFrameInfo};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::shared_function_instance_data::{ClassFieldInitializerName, ConstructorKind, FunctionKind};
 use crate::utf16::Utf16Display;
 
@@ -565,6 +567,78 @@ pub fn call_with_argument_array(
     SlowPathControl::continue_at(pc + op::CallWithArgumentArray::LENGTH)
 }
 
+/// Calls `call` with the values that a spread of the rest parameter of the running frame gives, for the
+/// CallWithRestArguments instruction at `pc`: `rest` is the parameter at `rest_index`, unless the code made no array for
+/// it (see `ExecutableData::rest_parameter_is_only_forwarded`).
+pub(crate) fn call_with_spread_of_rest_parameter(
+    vm: &Vm,
+    pc: u32,
+    rest_index: u32,
+    mut rest: Value,
+    call: impl FnOnce(&[Value]) -> SlowPathControl,
+) -> SlowPathControl {
+    let frame = running_execution_context(vm);
+    if vm.current_executable().rest_parameter_is_only_forwarded() {
+        let passed_argument_count = frame.passed_argument_count.get() as usize;
+        let rest_arguments = &frame.arguments()[passed_argument_count.min(rest_index as usize)..passed_argument_count];
+        let realm = vm.current_realm().expect("there is a current realm");
+        // OPTIMIZATION: Nothing can observe the iteration of a new array with the array iterators of the realm, which
+        //               gives the arguments that the array would hold.
+        if realm_watchpoints::arrays_have_builtin_iterator_method(vm, realm)
+            && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
+        {
+            let mut arguments = ArgumentStorage::empty();
+            arguments.fill_from(vm, rest_arguments.iter().map(core::cell::Cell::get));
+            return call(&arguments.values());
+        }
+        // NB: The array that CreateRestParams did not make. This is the one instruction that reads it, and it runs
+        //     once at most.
+        let array = Array::create(vm, realm, 0, None).must();
+        for argument in rest_arguments {
+            array.indexed_append(argument.get(), DEFAULT_ATTRIBUTES);
+        }
+        rest = Value::from_object(array);
+    }
+    let arguments = MarkedVec::with_capacity(vm, 0);
+    let completion = get_iterator_values(vm, rest, |value| {
+        arguments.push(value);
+        None
+    });
+    if completion.is_error() {
+        return handle_asm_exception(vm, pc, completion.value());
+    }
+    call(&arguments.values())
+}
+
+/// `f(...rest)`, where `rest` is the rest parameter of the function.
+pub fn call_with_rest_arguments(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::CallWithRestArguments,
+    values: &mut op::CallWithRestArgumentsValues,
+) -> SlowPathControl {
+    let callee = values.callee;
+    let this_value = values.this_value;
+    let return_pc = pc + op::CallWithRestArguments::LENGTH;
+    let dst = &mut values.dst;
+    call_with_spread_of_rest_parameter(vm, pc, instruction.rest_index, values.rest, |arguments| {
+        asm_try!(
+            vm,
+            pc,
+            execute_asm_call(
+                CallType::Call,
+                vm,
+                callee,
+                this_value,
+                arguments,
+                dst,
+                strict_at(vm, pc),
+            )
+        );
+        SlowPathControl::continue_at(return_pc)
+    })
+}
+
 pub fn call_direct_eval_with_argument_array(
     vm: &Vm,
     pc: u32,
@@ -1065,7 +1139,13 @@ pub fn create_rest_params(
     instruction: &op::CreateRestParams,
     values: &mut op::CreateRestParamsValues,
 ) -> SlowPathControl {
+    // OPTIMIZATION: Code that only spreads its rest parameter into a call passes on the arguments of the frame there,
+    //               so the argument slot keeps the first of them (see call_with_spread_of_rest_parameter()).
     let context = running_execution_context(vm);
+    if vm.current_executable().rest_parameter_is_only_forwarded() {
+        values.dst = context.arguments()[instruction.rest_index as usize].get();
+        return SlowPathControl::continue_at(pc + op::CreateRestParams::LENGTH);
+    }
     let arguments = context.arguments();
     let arguments_count = context.passed_argument_count.get() as usize;
     let realm = vm.current_realm().expect("there is a current realm");

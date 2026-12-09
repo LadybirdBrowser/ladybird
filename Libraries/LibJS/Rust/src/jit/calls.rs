@@ -26,7 +26,8 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{Runtime, RuntimeFunctions, SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths;
 use crate::interpreter::slow_paths::calls::{
-    ArgumentStorage, CallType, execute_asm_call, record_callback, throw_error, throw_if_needed_for_asm_call,
+    ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_asm_call, record_callback, throw_error,
+    throw_if_needed_for_asm_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
 use crate::interpreter::slow_paths::property_access::{CachedAccessors, try_get_by_id_cache_with};
@@ -772,6 +773,24 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             };
             let control = Runtime::call_with_argument_array(vm, pc, call, &mut values);
             finish_generic_call(vm, &site, control, values.dst)
+        }
+        _ if opcode == OpCode::CallWithRestArguments as u8 => {
+            let call = instruction!(CallWithRestArguments);
+            let site = site(call.dst, op::CallWithRestArguments::LENGTH);
+            let callee = load(call.callee);
+            let this_value = load(call.this_value);
+            slow_paths::feedback::record_call(
+                vm,
+                call.call_feedback,
+                callee,
+                crate::bytecode::feedback::call_feedback_flags::NONE,
+            );
+            call_with_spread_of_rest_parameter(vm, pc, call.rest_index, load(call.rest), |arguments| {
+                if let Err(throw) = throw_if_needed_for_asm_call(vm, callee, CallType::Call) {
+                    return handle_asm_exception(vm, pc, throw.value());
+                }
+                call_from_jit_or_generic(vm, &site, callee, this_value, arguments, 0)
+            })
         }
         _ if opcode == OpCode::CallDirectEvalWithArgumentArray as u8 => {
             let call = instruction!(CallDirectEvalWithArgumentArray);

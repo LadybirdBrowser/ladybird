@@ -2189,7 +2189,7 @@ impl Generator<'_> {
             Box::default()
         };
         let class_blueprints = link_block.slice(std::mem::take(&mut self.class_blueprints).into_iter());
-        let executable = ExecutableData::new(
+        let mut executable = ExecutableData::new(
             assembled.bytecode,
             assembled.source_map,
             assembled.exception_handlers,
@@ -2211,6 +2211,7 @@ impl Generator<'_> {
             block.finish(),
             link_block.finish(),
         );
+        executable.rest_parameter_is_only_forwarded = assembled.rest_parameter_is_only_forwarded;
         let this_from_environment = this_comes_from_environment(flags);
         PrecompiledFunction {
             executable: Arc::new(executable),
