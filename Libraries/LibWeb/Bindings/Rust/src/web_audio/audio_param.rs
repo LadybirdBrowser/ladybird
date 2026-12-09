@@ -135,9 +135,7 @@ impl AudioParam {
     pub(crate) fn set_value(this: &Ref<Self>, cx: &mut CallContext, value: f32) -> WebIdlResult<()> {
         // Setting this attribute has the effect of assigning the requested value to the [[current value]] slot, and calling
         // the setValueAtTime() method with the current AudioContext's currentTime and [[current value]].
-        this.timeline.set_current_value(value);
-        Self::set_value_at_time(this, cx, value, this.current_time())?;
-        Ok(())
+        this.map_insert_result(cx.vm(), this.timeline.set_value(value, this.current_time()))
     }
 
     // https://webaudio.github.io/web-audio-api/#computedvalue
