@@ -34,15 +34,9 @@ use crate::runtime::module_request::LoadedModuleRequest;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::source_code::SourceCode;
-use crate::utf16::{to_utf16_fly_string, to_utf16_fly_strings};
 use indexmap::IndexSet;
 
-/// Script::LexicalBinding.
-#[derive(Trace)]
-pub struct LexicalBinding {
-    pub name: Utf16FlyString,
-    pub is_constant: bool,
-}
+pub use crate::compile::LexicalBinding;
 
 // 16.1.4 Script Records, https://tc39.es/ecma262/#sec-script-records
 #[repr(C)]
@@ -67,6 +61,7 @@ pub struct Script {
     declared_function_names: HashSet<Utf16FlyString>,
     var_scoped_names: Vec<Utf16FlyString>,
     annex_b_candidate_names: Vec<Utf16FlyString>,
+    #[gc(untraced)]
     lexical_bindings: Vec<LexicalBinding>,
 
     // Needed for potential lookups of modules.
@@ -191,15 +186,6 @@ impl Script {
                 Some(&source_code),
             ));
         }
-        let lexical_bindings = declarations
-            .lexical_bindings
-            .iter()
-            .map(|binding| LexicalBinding {
-                name: to_utf16_fly_string(&binding.name),
-                is_constant: binding.is_constant,
-            })
-            .collect();
-
         let declared_function_names = rooted_shared_data
             .values()
             .iter()
@@ -213,12 +199,12 @@ impl Script {
             host_defined,
             executable: Cell::new(Some(executable)),
             source_code,
-            var_names: to_utf16_fly_strings(&declarations.var_names),
+            var_names: declarations.var_names.clone(),
             functions_to_initialize: rooted_shared_data.to_vec(),
             declared_function_names,
-            var_scoped_names: to_utf16_fly_strings(&declarations.var_scoped_names),
-            annex_b_candidate_names: to_utf16_fly_strings(&declarations.annex_b_candidate_names),
-            lexical_bindings,
+            var_scoped_names: declarations.var_scoped_names.clone(),
+            annex_b_candidate_names: declarations.annex_b_candidate_names.clone(),
+            lexical_bindings: declarations.lexical_bindings.clone(),
             filename: filename.to_string(),
         })
     }

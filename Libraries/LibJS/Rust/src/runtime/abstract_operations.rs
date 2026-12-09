@@ -71,7 +71,7 @@ use crate::runtime::value::{number_to_utf16_string, same_value};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::script::LexicalBinding;
 use crate::source_code::SourceCode;
-use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string, to_utf16_fly_strings};
+use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string};
 use libgc_api::Trace;
 
 /// The Object a function object starts with.
@@ -1382,20 +1382,13 @@ fn compile_eval(
     }
 
     let declaration_data = EvalDeclarationData {
-        var_names: to_utf16_fly_strings(&declarations.var_names),
+        var_names: declarations.var_names,
         functions_to_initialize,
         declared_function_names,
-        var_scoped_names: to_utf16_fly_strings(&declarations.var_scoped_names),
-        annex_b_candidate_names: to_utf16_fly_strings(&declarations.annex_b_candidate_names),
-        lexical_bindings: declarations
-            .lexical_bindings
-            .iter()
-            .map(|binding| LexicalBinding {
-                name: to_utf16_fly_string(&binding.name),
-                is_constant: binding.is_constant,
-            })
-            .collect(),
-        referenced_private_names: to_utf16_fly_strings(&private_names),
+        var_scoped_names: declarations.var_scoped_names,
+        annex_b_candidate_names: declarations.annex_b_candidate_names,
+        lexical_bindings: declarations.lexical_bindings,
+        referenced_private_names: private_names,
     };
 
     Ok(EvalResult {

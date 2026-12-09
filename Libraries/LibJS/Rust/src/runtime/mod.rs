@@ -112,7 +112,6 @@ pub mod map_iterator_prototype;
 pub mod map_prototype;
 pub mod math_object;
 pub mod module;
-pub mod module_entry;
 pub mod module_environment;
 pub mod module_loading;
 pub mod module_namespace_object;

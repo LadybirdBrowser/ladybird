@@ -1147,11 +1147,6 @@ pub fn to_utf16_fly_string(string: &Utf16String) -> Utf16FlyString {
     Utf16FlyString::from_utf16_string(string)
 }
 
-/// Interns each string in order, reusing its storage when possible.
-pub fn to_utf16_fly_strings(strings: &[Utf16String]) -> Vec<Utf16FlyString> {
-    strings.iter().map(to_utf16_fly_string).collect()
-}
-
 /// Concatenates views into a new string, with one byte per code unit when every code unit fits in one.
 pub fn concatenate(views: &[Utf16View<'_>]) -> Utf16String {
     Utf16String::from_units_concatenation(views.iter().map(|view| view.as_units()))
