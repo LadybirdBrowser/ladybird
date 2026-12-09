@@ -8,8 +8,8 @@
         const countCells = () => {
             const counts = { environments: 0, images: 0 };
             for (const cell of Object.values(JSON.parse(internals.dumpGCGraph()))) {
-                if (cell.class_name === "SVGDecodedImageData::SVGPageClient") ++counts.environments;
-                else if (cell.class_name === "SVGDecodedImageData") ++counts.images;
+                if (cell.class_name === "SVGPageClient") ++counts.environments;
+                else if (cell.class_name === "DecodedImageData") ++counts.images;
             }
             return counts;
         };

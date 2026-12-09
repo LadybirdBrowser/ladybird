@@ -158,10 +158,10 @@ static Layout::RustFFI::FfiImageContent image_content_facts(GC::Ptr<HTML::Decode
     Layout::RustFFI::FfiImageContent content {};
     if (!decoded_image_data)
         return content;
-    if (auto const* svg_image_data = as_if<SVG::SVGDecodedImageData>(*decoded_image_data)) {
+    if (decoded_image_data->is_vector()) {
         content.kind = Layout::RustFFI::FfiImageContentKind::Vector;
-        content.vector_content_identity = svg_image_data->vector_content_identity();
-        content.vector_has_active_view_box = svg_image_data->has_active_view_box();
+        content.vector_content_identity = decoded_image_data->vector_content_identity();
+        content.vector_has_active_view_box = decoded_image_data->has_active_view_box();
         return content;
     }
     content.kind = Layout::RustFFI::FfiImageContentKind::Raster;

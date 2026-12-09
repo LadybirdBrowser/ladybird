@@ -384,8 +384,8 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
             auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(*static_cast<DOM::Document*>(document)).ptr());
             if (!image_element)
                 return nullptr;
-            auto const* svg_image_data = as_if<SVG::SVGDecodedImageData>(image_element->decoded_image_data().ptr());
-            if (!svg_image_data)
+            auto svg_image_data = image_element->decoded_image_data();
+            if (!svg_image_data || !svg_image_data->is_vector())
                 return nullptr;
             // The image's tree is the dump's own read of its document's render state.
             Layout::ForcedReadScope read { svg_image_data->svg_document() };
@@ -431,14 +431,10 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
             } else if (auto const* observer = layer_image_observer(*layout_node, request->list, request->computed_index)) {
                 decoded_image_data = observer->decoded_image_data();
             }
-            auto const* svg_image_data = as_if<SVG::SVGDecodedImageData>(decoded_image_data.ptr());
-            if (!svg_image_data)
+            if (!decoded_image_data || !decoded_image_data->is_vector())
                 return nullptr;
             VectorImageKey key { { request->css_width, request->css_height }, request->raster_scale, static_cast<CSS::PreferredColorScheme>(request->color_scheme) };
-            auto const* host = svg_image_data->render_at_scale(key);
-            if (host && request->classifies_for_force_dark)
-                svg_image_data->classify_for_force_dark(key);
-            return host;
+            return decoded_image_data->render_at_scale(key, request->classifies_for_force_dark ? HTML::DecodedImageData::ClassifiesForForceDark::Yes : HTML::DecodedImageData::ClassifiesForForceDark::No);
         },
     };
 }

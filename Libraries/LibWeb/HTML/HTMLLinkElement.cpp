@@ -1324,7 +1324,7 @@ static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>> decode_fav
     auto is_svg_icon = (mime_type.has_value() && mime_type.value().essence() == "image/svg+xml"sv) || favicon_url.basename().ends_with(".svg"sv);
 
     if (is_svg_icon) {
-        SVG::SVGDecodedImageData::decode(document->page(), favicon_url, favicon_data)
+        SVG::decode_svg_image(document->page(), favicon_url, favicon_data)
             ->when_resolved([promise](auto& image_data) {
                 // FIXME: Calculate size based on device pixel ratio
                 auto decoded_frame = image_data->default_frame({ 32, 32 });

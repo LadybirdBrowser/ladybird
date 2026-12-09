@@ -8,9 +8,9 @@
 //! not in use and decoded again from the encoded data, and at which of the reduced sizes its draws need it.
 //! https://html.spec.whatwg.org/multipage/images.html#img-req-data
 //!
-//! C++'s BitmapDecodedImageData is the cell that the image's clients and requests hold, which owns a BitmapImage
-//! here. The decodes themselves and what the image tells its clients are C++'s, which the
-//! policy here reaches through the web_html_bitmap_image_* hooks.
+//! The cell of decoded image data that the image's clients and requests hold, see html::decoded_image, owns a
+//! BitmapImage here. The decodes themselves are C++'s, which the policy here reaches through the web_html_bitmap_image_*
+//! hooks.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -21,6 +21,8 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use libgfx_rust::image_frame::ImageFrameHandle;
+
+use super::decoded_image::ImageClients;
 
 unsafe extern "C" {
     /// Moves the C++ ByteBuffer at `encoded_data` into one allocated with new for the caller to own, without the room
@@ -48,20 +50,16 @@ unsafe extern "C" {
         id: u64,
     ) -> *mut c_void;
     /// Starts decoding the encoded data at 1/`reduction_denominator` of the natural size, after which C++ calls
-    /// rust_bitmap_image_did_decode_at_other_size() with what the decode gave, if the cell is still alive.
+    /// rust_bitmap_image_did_decode_at_other_size() with `image`, a weak reference to the image that it hands back, and
+    /// what the decode gave.
     fn web_html_bitmap_image_decode_at_other_size(
-        cell: *mut c_void,
+        image: *const c_void,
         encoded_data: *const c_void,
         natural_width: i32,
         natural_height: i32,
         reduction_denominator: u8,
         image_id: u64,
     );
-    /// Tells the clients of the cell that its image data changed, right away or, where `later` is set, once the event
-    /// loop gets to it, if the cell is still alive then.
-    fn web_html_bitmap_image_notify_clients(cell: *mut c_void, later: bool);
-    /// Whether a client of the cell may paint its image data.
-    fn web_html_bitmap_image_has_clients_that_may_render(cell: *mut c_void) -> bool;
     /// Whether something other than the frame holds the pixels of the Gfx::DecodedImageFrame.
     fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame: *const c_void) -> bool;
     /// (Re)starts the one timer of the images, which calls rust_bitmap_images_timer_fired() after the delay.
@@ -179,8 +177,8 @@ enum DecodeAgainHold {
 }
 
 pub struct BitmapImage {
-    /// The C++ cell that owns this, which outlives it.
-    cell: NonNull<c_void>,
+    /// The clients of the image data that owns this.
+    clients: Rc<ImageClients>,
     this: Weak<BitmapImage>,
     frame: RefCell<Option<ImageFrameHandle>>,
     natural_size: (i32, i32),
@@ -204,6 +202,9 @@ pub struct BitmapImage {
     decode_again_hold: Cell<Option<(DecodeAgainHold, (Instant, u64))>>,
     /// The key of the image in the discardable frames, while it is there.
     discardable_frame_serial: Cell<Option<u64>>,
+    /// Set once the image data that owns the image is finalized, after which a decode that ends before the image is
+    /// swept leaves it alone.
+    is_finalized: Cell<bool>,
 }
 
 impl BitmapImage {
@@ -344,8 +345,7 @@ impl BitmapImage {
         }
         // NB: The frame may be replaced while it is being painted or read from script, which is no time for its clients
         //     to start over, so they are told once that is done.
-        // SAFETY: The cell owns this, so it is alive.
-        unsafe { web_html_bitmap_image_notify_clients(self.cell.as_ptr(), true) };
+        self.clients.notify_later();
     }
 
     fn was_drawn_at(&self, device_pixels_per_image_pixel: f32) {
@@ -393,10 +393,10 @@ impl BitmapImage {
         self.is_decoding_at_other_size.set(true);
         with_images(|images| images.decodes_at_other_sizes_in_flight += 1);
         // NB: The frame shown meanwhile is the one the image has, so the decode does not hold the image alive.
-        // SAFETY: The cell owns this, so it is alive, and the decode copies the encoded data before it returns.
+        // SAFETY: The decode copies the encoded data before it returns, and hands the weak reference back.
         unsafe {
             web_html_bitmap_image_decode_at_other_size(
-                self.cell.as_ptr(),
+                Weak::into_raw(self.this.clone()).cast(),
                 self.encoded_data_pointer(),
                 self.natural_size.0,
                 self.natural_size.1,
@@ -466,8 +466,7 @@ impl BitmapImage {
         // NB: An image that went without its frame tells its clients it may be decoded again, which makes a client that
         //     paints it paint again.
         if self.frame.borrow().is_none() {
-            // SAFETY: The cell owns this, so it is alive.
-            unsafe { web_html_bitmap_image_notify_clients(self.cell.as_ptr(), false) };
+            self.clients.notify();
         } else {
             self.decode_at_wanted_size();
         }
@@ -549,12 +548,13 @@ impl BitmapImage {
         Some((alpha << 24) | unpremultiplied(16) | unpremultiplied(8) | unpremultiplied(0))
     }
 
-    fn external_memory_size(&self) -> usize {
+    pub fn external_memory_size(&self) -> usize {
         let encoded = self.encoded_data.borrow().as_ref().map_or(0, |data| data.capacity);
         encoded.saturating_add(self.frame_size_in_bytes())
     }
 
-    fn finalize(&self) {
+    pub fn finalize(&self) {
+        self.is_finalized.set(true);
         // NB: Clients that die along with the image data cannot unregister from it, since their weak pointers to it are
         //     cleared first. So the image data leaves the list now, before a discard can look at those clients, instead
         //     of when it is swept.
@@ -638,11 +638,9 @@ fn discard_idle_frames() {
         //     Pixels that something else still holds, e.g. a display list or a pending texture upload, would stay in
         //     memory. Discarding either would save nothing.
         let frame = image.frame.borrow().as_ref().map(ImageFrameHandle::as_raw);
-        // SAFETY: The cell owns the image, so it is alive, and the image keeps its frame alive for the call.
-        let is_held = unsafe {
-            web_html_bitmap_image_has_clients_that_may_render(image.cell.as_ptr())
-                || frame.is_some_and(|frame| web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame))
-        };
+        // SAFETY: The image keeps its frame alive for the call.
+        let is_held = image.clients.have_clients_that_may_render()
+            || frame.is_some_and(|frame| unsafe { web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame) });
         if is_held {
             has_held_frames = true;
             continue;
@@ -659,28 +657,19 @@ fn discard_idle_frames() {
     }
 }
 
-/// What C++ needs to make the cell of a new image.
-#[repr(C)]
-pub struct CreatedBitmapImage {
-    /// The image, which the cell owns from now on.
-    pub image: *const BitmapImage,
-    pub natural_width: i32,
-    pub natural_height: i32,
-}
-
-/// Makes the image of `cell`, which shows `frame`, the first of the `frame_count` frames the decoder gave, of an image
-/// of the natural size the decoder gave. With the encoded data at `encoded_data`, which the image takes where it can
-/// discard its frame and decode it again, the frame of an image that can be decoded at reduced sizes may be smaller than
-/// the image's natural size, and is then decoded again at its full size when that is needed.
+/// Makes the image of decoded image data with the clients, which shows `frame`, the first of the `frame_count` frames the
+/// decoder gave, of an image of the natural size the decoder gave, and answers it with its natural size. With the encoded
+/// data at `encoded_data`, which the image takes where it can discard its frame and decode it again, the frame of an image
+/// that can be decoded at reduced sizes may be smaller than the image's natural size, and is then decoded again at its
+/// full size when that is needed.
 ///
 /// # Safety
 ///
-/// The cell must be live and own the image until it calls rust_bitmap_image_finalize(), the frame must be live, the
-/// encoded data must be a C++ ByteBuffer that nothing reads after the call, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_image_create(
-    cell: NonNull<c_void>,
+/// The frame must be live, the encoded data must be a C++ ByteBuffer that nothing reads after the call, and the call
+/// must be made on the main thread.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn create(
+    clients: Rc<ImageClients>,
     frame: *const c_void,
     frame_count: usize,
     natural_width: i32,
@@ -688,7 +677,7 @@ pub unsafe extern "C" fn rust_bitmap_image_create(
     can_decode_at_reduced_sizes: bool,
     encoded_data: *mut c_void,
     encoded_data_size: usize,
-) -> CreatedBitmapImage {
+) -> (Rc<BitmapImage>, (i32, i32)) {
     // NB: The snapshot of the handle keeps the natural size and the image id the frame has now, which are set below.
     //     The image never reads them from the snapshot, and the copies of the frame read them from the identity they
     //     share.
@@ -742,7 +731,7 @@ pub unsafe extern "C" fn rust_bitmap_image_create(
     unsafe { web_html_bitmap_image_identify_frame(frame.as_raw(), natural_size.0, natural_size.1, image_id) };
 
     let image = Rc::new_cyclic(|this| BitmapImage {
-        cell,
+        clients,
         this: this.clone(),
         frame_id: Cell::new(frame.id()),
         frame: RefCell::new(Some(frame)),
@@ -757,6 +746,7 @@ pub unsafe extern "C" fn rust_bitmap_image_create(
         failed_attempts_to_decode_again: Cell::new(0),
         decode_again_hold: Cell::new(None),
         discardable_frame_serial: Cell::new(None),
+        is_finalized: Cell::new(false),
     });
     if image_id != 0 {
         with_images(|images| {
@@ -768,24 +758,7 @@ pub unsafe extern "C" fn rust_bitmap_image_create(
     if image.has_encoded_data() {
         image.did_decode_frame();
     }
-    CreatedBitmapImage {
-        image: Rc::into_raw(image),
-        natural_width: natural_size.0,
-        natural_height: natural_size.1,
-    }
-}
-
-/// Releases the image of a cell that is finalized.
-///
-/// # Safety
-///
-/// The image must be one that rust_bitmap_image_create() made, which nothing uses after this, and the call must be made
-/// on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_image_finalize(image: *const BitmapImage) {
-    // SAFETY: Guaranteed by the caller, whose cell owns the image.
-    let image = unsafe { Rc::from_raw(image) };
-    image.finalize();
+    (image, natural_size)
 }
 
 /// The Gfx::DecodedImageFrame to show the image with, which may be smaller than the image, or null. The image keeps it
@@ -820,34 +793,28 @@ pub unsafe extern "C" fn rust_bitmap_image_color_if_single_pixel(image: &BitmapI
     image.color_if_single_pixel_bitmap().map(|argb| *color = argb).is_some()
 }
 
-/// The bytes that the encoded data and the frame of the image take up.
-///
-/// # Safety
-///
-/// The image must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_image_external_memory_size(image: &BitmapImage) -> usize {
-    image.external_memory_size()
-}
-
 /// Ends a decode that web_html_bitmap_image_decode_at_other_size() started at 1/`reduction_denominator` of the natural
-/// size, for the image if its cell is still alive, with the frame it gave, allocated with new for the image to take
-/// over, or null if it gave none at that size.
+/// size, for the image if it is still alive, with the frame it gave, allocated with new for the image to take over, or
+/// null if it gave none at that size.
 ///
 /// # Safety
 ///
-/// The image must be live or null, the frame must be one that C++ hands over or null, and the call must be made on the
-/// main thread.
+/// `image` must be the weak reference that web_html_bitmap_image_decode_at_other_size() was given, which this takes back,
+/// the frame must be one that C++ hands over or null, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_bitmap_image_did_decode_at_other_size(
-    image: Option<&BitmapImage>,
+    image: *const BitmapImage,
     reduction_denominator: u8,
     frame: *mut c_void,
 ) {
     with_images(|images| images.decodes_at_other_sizes_in_flight -= 1);
     // SAFETY: Guaranteed by the caller.
+    let image = unsafe { Weak::from_raw(image) }.upgrade();
+    // SAFETY: Guaranteed by the caller.
     let frame = (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) });
-    if let Some(image) = image {
+    // NB: The image data that owns the image may be finalized but not swept yet. A frame that it took then would have
+    //     the image join the discardable frames again, which nothing would leave anymore.
+    if let Some(image) = image.filter(|image| !image.is_finalized.get()) {
         image.did_decode_at_other_size(reduction_denominator, frame);
     }
 }

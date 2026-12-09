@@ -273,7 +273,6 @@ set(SOURCES
     Geometry/DOMRectList.cpp
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
-    HTML/BitmapDecodedImageData.cpp
     HTML/AnimationFrameCallbackDriver.cpp
     HTML/AttributeNames.cpp
     HTML/AutoplaySettings.cpp
@@ -416,8 +415,6 @@ set(SOURCES
     HTML/Scripting/WorkletEnvironmentSettingsObject.cpp
     HTML/SessionHistoryEntry.cpp
     HTML/SharedResourceRequest.cpp
-    HTML/AnimatedBitmapDecodedImageData.cpp
-    HTML/AnimatedDecodedImageData.cpp
     HTML/SharedWorkerGlobalScope.cpp
     HTML/SourceSnapshotParams.cpp
     HTML/TargetSnapshotParams.cpp

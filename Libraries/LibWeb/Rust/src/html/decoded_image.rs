@@ -1,0 +1,274 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What decoded image data shows and who shows it: the facts that C++ reads of the cell of decoded image data without a
+//! call, and the clients that the cell tells when its image changes.
+//! https://html.spec.whatwg.org/multipage/images.html#img-req-data
+//!
+//! The cell is HTML::DecodedImageData, a GC::ForeignCell whose Rust side is the bindings crate's
+//! html::decoded_image_data. Its clients are C++ objects, HTML::DecodedImageData::Client, which register with the cell
+//! and unregister from it before they die.
+
+use core::cell::{Cell, RefCell};
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use std::rc::Rc;
+
+use hashbrown::HashMap;
+
+unsafe extern "C" {
+    /// Tells each client among the `count` slots at `slots` that is not null that its image data changed. Rereads each
+    /// slot as it gets to it, as a client told before may unregister one after it.
+    fn web_html_decoded_image_data_notify_clients(slots: *const Cell<*mut c_void>, count: usize);
+    /// Whether a client among the `count` slots at `slots` that is not null may paint its image data.
+    fn web_html_decoded_image_data_have_clients_that_may_render(slots: *const Cell<*mut c_void>, count: usize) -> bool;
+    /// Calls `steps` with `context` once the event loop gets to it.
+    fn web_html_decoded_image_data_deferred_invoke(context: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
+}
+
+/// What decoded image data holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum DecodedImageKind {
+    /// A raster image whose frame the main thread keeps, see html::bitmap_image.
+    Bitmap = 0,
+    /// A multi-frame raster image, which the compositor moves through by itself under the id of its first frame.
+    AnimatedBitmap = 1,
+    /// An SVG image, whose document renders it at the sizes it is drawn at.
+    Vector = 2,
+}
+
+/// What C++ reads of decoded image data without a call, at DECODED_IMAGE_DATA_FACTS_OFFSET in its cell, see
+/// HTML::DecodedImageData.
+#[repr(C)]
+pub struct DecodedImageDataFacts {
+    pub kind: DecodedImageKind,
+    pub is_cors_cross_origin: Cell<bool>,
+    pub has_clients: Cell<bool>,
+    /// The natural size of a raster image.
+    pub natural_width: i32,
+    pub natural_height: i32,
+    /// For a Bitmap, its BitmapImage; for an AnimatedBitmap, the Gfx::DecodedImageFrame that the compositor animates;
+    /// for a Vector, the SVG::SVGSVGElement at the root of its document, which the cell keeps alive.
+    pub content: *const c_void,
+    /// For a Vector, what tells its renderings apart: it changes whenever the image draws itself differently.
+    pub vector_content_identity: Cell<u64>,
+}
+
+/// The sizing of an SVG image, from the style of its root element and its viewBox, in raw CSS pixels.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VectorSizing {
+    pub has_width: bool,
+    pub has_height: bool,
+    pub has_view_box: bool,
+    pub width: i32,
+    pub height: i32,
+    pub view_box_width: f64,
+    pub view_box_height: f64,
+}
+
+/// The natural size of an SVG image, in raw CSS pixels.
+/// https://svgwg.org/svg2-draft/coords.html#SizingSVGInCSS
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VectorNaturalSize {
+    pub has_width: bool,
+    pub has_height: bool,
+    pub has_aspect_ratio: bool,
+    pub width: i32,
+    pub height: i32,
+    pub aspect_ratio_numerator: i32,
+    pub aspect_ratio_denominator: i32,
+}
+
+/// How to paint an SVG image: the host of its document, which keeps it rendered for the key, the key in raw CSS pixels,
+/// and the size of the recording.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct VectorImagePaint {
+    pub host: *const c_void,
+    pub css_width: i32,
+    pub css_height: i32,
+    pub raster_scale: f32,
+    pub color_scheme: u8,
+    pub list_width: i32,
+    pub list_height: i32,
+}
+
+/// How the document of an animated image changed, as C++ tells decoded image data.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum DocumentStateChange {
+    BecameInactive = 0,
+    BecameActive = 1,
+    BecameHidden = 2,
+    BecameVisible = 3,
+}
+
+/// What tests read of an animated image.
+#[repr(C)]
+pub struct AnimatedImageFactsForTesting {
+    /// The WeakPtr<CompositorHost> that animates the image, or null.
+    pub compositor_host: *mut c_void,
+    pub frame_id: u64,
+    pub session_id: i64,
+    pub frame_count: u32,
+    pub loop_count: u32,
+    pub client_count: usize,
+}
+
+/// The offset of the facts in the cell of decoded image data, at which C++ reads them.
+pub const DECODED_IMAGE_DATA_FACTS_OFFSET: usize = 16;
+
+/// The offset of HTML::SharedResourceRequest::Facts in the cell of a shared resource request, at which C++ reads them.
+pub const SHARED_RESOURCE_REQUEST_FACTS_OFFSET: usize = 16;
+
+/// The facts of the cell of decoded image data at `cell`.
+///
+/// # Safety
+///
+/// `cell` must be a live cell of decoded image data, which stays live for `'a`.
+pub unsafe fn facts_of<'a>(cell: NonNull<c_void>) -> &'a DecodedImageDataFacts {
+    // SAFETY: Guaranteed by the caller; the facts are at that offset in the cell.
+    unsafe { &*cell.as_ptr().cast::<u8>().add(DECODED_IMAGE_DATA_FACTS_OFFSET).cast() }
+}
+
+/// The index that marks a client registered while the clients were being told of a change, which waits to join them.
+const WAITING_TO_JOIN: usize = usize::MAX;
+
+/// The clients of decoded image data, each an HTML::DecodedImageData::Client.
+///
+/// NB: A client may register or unregister while the clients are told of a change, e.g. when a collection finalizes it,
+///     and C++ reads the slots as it tells them. So while it does, an unregistered client leaves a null slot behind, and
+///     a client that registers waits outside the slots, until the telling is done.
+#[derive(Default)]
+pub struct ImageClients {
+    slots: RefCell<Vec<Cell<*mut c_void>>>,
+    /// The index of the slot of each client, or WAITING_TO_JOIN.
+    indices: RefCell<HashMap<NonNull<c_void>, usize>>,
+    waiting_to_join: RefCell<Vec<NonNull<c_void>>>,
+    notifications_in_progress: Cell<u32>,
+}
+
+impl ImageClients {
+    pub fn has_clients(&self) -> bool {
+        !self.indices.borrow().is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.indices.borrow().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.has_clients()
+    }
+
+    /// Adds `client`, and answers whether it was not one already.
+    pub fn register(&self, client: NonNull<c_void>) -> bool {
+        let mut indices = self.indices.borrow_mut();
+        if indices.contains_key(&client) {
+            return false;
+        }
+        if self.notifications_in_progress.get() > 0 {
+            indices.insert(client, WAITING_TO_JOIN);
+            self.waiting_to_join.borrow_mut().push(client);
+            return true;
+        }
+        let mut slots = self.slots.borrow_mut();
+        indices.insert(client, slots.len());
+        slots.push(Cell::new(client.as_ptr()));
+        true
+    }
+
+    pub fn unregister(&self, client: NonNull<c_void>) {
+        let Some(index) = self.indices.borrow_mut().remove(&client) else {
+            return;
+        };
+        if index == WAITING_TO_JOIN {
+            self.waiting_to_join.borrow_mut().retain(|waiting| *waiting != client);
+            return;
+        }
+        if self.notifications_in_progress.get() > 0 {
+            self.slots.borrow()[index].set(core::ptr::null_mut());
+            return;
+        }
+        let mut slots = self.slots.borrow_mut();
+        slots.swap_remove(index);
+        if let Some(moved) = slots.get(index).and_then(|slot| NonNull::new(slot.get())) {
+            self.indices.borrow_mut().insert(moved, index);
+        }
+    }
+
+    /// Removes every client, as the image data dies: its clients can no longer reach it to unregister.
+    pub fn clear(&self) {
+        self.indices.borrow_mut().clear();
+        self.waiting_to_join.borrow_mut().clear();
+        for slot in self.slots.borrow().iter() {
+            slot.set(core::ptr::null_mut());
+        }
+        if self.notifications_in_progress.get() == 0 {
+            self.slots.borrow_mut().clear();
+        }
+    }
+
+    /// Tells the clients that the image data changed.
+    pub fn notify(&self) {
+        if !self.has_clients() {
+            return;
+        }
+        self.notifications_in_progress
+            .set(self.notifications_in_progress.get() + 1);
+        {
+            let slots = self.slots.borrow();
+            // SAFETY: The slots are live for the call: nothing pushes to or removes from them while a notification is
+            //         in progress, and each client in them is live, as it unregisters before it dies.
+            unsafe { web_html_decoded_image_data_notify_clients(slots.as_ptr(), slots.len()) };
+        }
+        let in_progress = self.notifications_in_progress.get() - 1;
+        self.notifications_in_progress.set(in_progress);
+        if in_progress == 0 {
+            self.settle();
+        }
+    }
+
+    /// Tells the clients that the image data changed once the event loop gets to it, unless they have all gone by then.
+    pub fn notify_later(self: &Rc<Self>) {
+        unsafe extern "C" fn notify(context: *mut c_void) {
+            // SAFETY: notify_later() handed over this reference.
+            let clients = unsafe { Rc::from_raw(context.cast_const().cast::<ImageClients>()) };
+            clients.notify();
+        }
+        // SAFETY: The context is a reference that notify() takes over.
+        unsafe { web_html_decoded_image_data_deferred_invoke(Rc::into_raw(Rc::clone(self)).cast_mut().cast(), notify) };
+    }
+
+    /// Whether a client may paint the image data.
+    pub fn have_clients_that_may_render(&self) -> bool {
+        let slots = self.slots.borrow();
+        // SAFETY: As in notify(); asking a client whether it may paint does not change the clients.
+        unsafe { web_html_decoded_image_data_have_clients_that_may_render(slots.as_ptr(), slots.len()) }
+    }
+
+    /// Drops the slots that clients left while the clients were being told of a change, and takes in the clients that
+    /// registered meanwhile.
+    fn settle(&self) {
+        let mut slots = self.slots.borrow_mut();
+        let mut waiting = self.waiting_to_join.borrow_mut();
+        let has_left_slots = slots.iter().any(|slot| slot.get().is_null());
+        if !has_left_slots && waiting.is_empty() {
+            return;
+        }
+        slots.retain(|slot| !slot.get().is_null());
+        slots.extend(waiting.drain(..).map(|client| Cell::new(client.as_ptr())));
+        let mut indices = self.indices.borrow_mut();
+        for (index, slot) in slots.iter().enumerate() {
+            if let Some(client) = NonNull::new(slot.get()) {
+                indices.insert(client, index);
+            }
+        }
+    }
+}

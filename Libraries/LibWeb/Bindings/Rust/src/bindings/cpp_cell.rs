@@ -132,6 +132,10 @@ impl CppCell {
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
+
+    pub(crate) fn non_null(&self) -> NonNull<c_void> {
+        self.0.get().expect("a CppCell holds a cell")
+    }
 }
 
 /// A cell of LibWeb's C++ code, which this does not keep alive.

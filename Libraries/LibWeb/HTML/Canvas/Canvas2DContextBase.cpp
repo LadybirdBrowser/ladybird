@@ -570,7 +570,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
             return {};
 
         Gfx::IntSize raster_size { raster_width, raster_height };
-        if (!raster_size.is_empty() && is<SVG::SVGDecodedImageData>(*image_data)) {
+        if (!raster_size.is_empty() && image_data->is_vector()) {
             if (auto raster_frame = image_data->default_frame(raster_size); raster_frame.has_value()) {
                 *out_rasterized = true;
                 return raster_frame;
