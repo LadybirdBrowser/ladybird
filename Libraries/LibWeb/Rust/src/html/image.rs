@@ -42,6 +42,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
+use crate::html::available_images::{AvailableImageKey, AvailableImages};
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -458,6 +459,63 @@ impl Image<'_> {
             request.current_url().raw_identity(),
             0.0,
             None,
+        );
+    }
+
+    /// The key of the image of `url` fetched with the crossorigin attribute state `mode` in the list of available images
+    /// of a document whose origin is that of `document`.
+    fn available_image_key(
+        self,
+        main_thread: &mut MainThread<'_>,
+        url: ak::Utf16String,
+        mode: u8,
+        document: NodeRef,
+    ) -> AvailableImageKey {
+        let origin = (mode != CORS_SETTING_NO_CORS).then(|| {
+            let raw = hooks::image_request_step(
+                main_thread,
+                self.img,
+                ImageRequestStep::OriginOfDocument,
+                core::ptr::null_mut(),
+                0,
+                0.0,
+                Some(document),
+            );
+            // SAFETY: The step passes a reference to the string to the caller.
+            unsafe { ak::Utf16String::from_raw_owned(raw) }
+        });
+        AvailableImageKey { url, mode, origin }
+    }
+
+    /// Runs `f` with the list of available images of `document`.
+    fn with_available_images<R>(
+        self,
+        main_thread: &mut MainThread<'_>,
+        document: NodeRef,
+        f: impl FnOnce(&AvailableImages) -> R,
+    ) -> R {
+        let images = hooks::image_request_step(
+            main_thread,
+            self.img,
+            ImageRequestStep::AvailableImagesOfDocument,
+            core::ptr::null_mut(),
+            0,
+            0.0,
+            Some(document),
+        ) as *const AvailableImages;
+        // SAFETY: A live document owns its list of available images, which no step that `f` takes destroys.
+        f(unsafe { &*images })
+    }
+
+    fn prune_image_resource_caches(self, main_thread: &mut MainThread<'_>, document: NodeRef) {
+        hooks::image_request_step(
+            main_thread,
+            self.img,
+            ImageRequestStep::PruneImageResourceCaches,
+            core::ptr::null_mut(),
+            0,
+            0.0,
+            Some(document),
         );
     }
 
@@ -1084,13 +1142,34 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
     //     the document may have pruned its finished request and fetched the URL again with a newer request, whose
     //     image this older one must not replace. So only the request the document still has for its key adds its
     //     image, as no newer request for the key exists while it does.
-    add_to_list_of_available_images(
+    let shared_resource_request = image_request.shared_resource_request();
+    let originating_document = state.document().expect("a fetch has its document");
+    if hooks::image_request_step(
         main_thread,
-        image,
-        ImageRequestStep::AddFetchedImageToListOfAvailableImages,
-        image_request.shared_resource_request(),
-        state,
-    );
+        image.img,
+        ImageRequestStep::SharedResourceRequestIsTheDocumentsForItsKey,
+        shared_resource_request,
+        0,
+        0.0,
+        Some(originating_document),
+    ) != 0
+    {
+        let image_data = image.cell_step(
+            main_thread,
+            ImageRequestStep::SharedResourceRequestImageData,
+            shared_resource_request,
+        ) as *mut c_void;
+        let key = image.available_image_key(
+            main_thread,
+            state_string(state.url),
+            state.cors_setting,
+            originating_document,
+        );
+        image.with_available_images(main_thread, originating_document, |images| {
+            images.add(key, image_data, true);
+        });
+    }
+    image.prune_image_resource_caches(main_thread, originating_document);
 
     image.step(main_thread, ImageRequestStep::ImageDataChanged);
 
@@ -1120,27 +1199,6 @@ fn prepare_for_presentation(_image_request: &ImageRequest) {
     // FIXME: 9. If all the following are true:
     //           ...
     // FIXME: 10. Update img's presentation appropriately.
-}
-
-/// Adds the image of `cell`, a shared resource request or decoded image data as `step` has it, to the list of
-/// available images with `step`, using the key of the URL string, the crossorigin attribute state and the document of
-/// `state`.
-fn add_to_list_of_available_images(
-    main_thread: &mut MainThread<'_>,
-    image: Image<'_>,
-    step: ImageRequestStep,
-    cell: *mut c_void,
-    state: &ImageContinuationState,
-) {
-    hooks::image_request_step(
-        main_thread,
-        image.img,
-        step,
-        cell,
-        state.url,
-        f64::from(state.cors_setting),
-        state.document(),
-    );
 }
 
 /// What happens once the fetch of the image failed.
@@ -1220,8 +1278,12 @@ fn use_available_image(
     pixel_density: f64,
 ) -> bool {
     // 1. Set the ignore higher-layer caching flag for that entry.
-    let image_data = image.string_step(main_thread, ImageRequestStep::UseAvailableImageData, url_string, 0.0);
-    if image_data == 0 {
+    let document = image.img.document();
+    let key = image.available_image_key(main_thread, url_string.clone(), image.core.cors_setting.get(), document);
+    let image_data = image.with_available_images(main_thread, document, |images| {
+        images.get_ignoring_higher_layer_caching(&key)
+    });
+    if image_data.is_null() {
         return false;
     }
 
@@ -1237,7 +1299,7 @@ fn use_available_image(
     // 4. Set the current request to a new image request whose image data is that of the entry, whose state is
     //    completely available, and whose current pixel density is selected pixel density.
     let current_request = image.core.new_request();
-    current_request.set_image_data(image_data as *mut c_void);
+    current_request.set_image_data(image_data);
     current_request.set_state(IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE);
     current_request.set_current_pixel_density(pixel_density);
     image.core.replace_current_request(Rc::clone(&current_request));
@@ -1321,14 +1383,11 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
 
     // 17. If the list of available images contains an entry for key:
     //     1. Set image request's image data to that of the entry.
-    let image_data = image.string_step(
-        main_thread,
-        ImageRequestStep::AvailableImageData,
-        &url_string,
-        f64::from(cors_attribute_state),
-    );
-    if image_data != 0 {
-        image_request.set_image_data(image_data as *mut c_void);
+    let document = image.img.document();
+    let key = image.available_image_key(main_thread, url_string.clone(), cors_attribute_state, document);
+    let image_data = image.with_available_images(main_thread, document, |images| images.get(&key));
+    if !image_data.is_null() {
+        image_request.set_image_data(image_data);
 
         // 2. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
         image.queue(main_thread, ImageContinuation::EnvironmentImageTask, &state);
@@ -1399,13 +1458,16 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
 
     // 4. Add the image to the list of available images using the key key, with the ignore higher-layer caching flag
     //    set.
-    add_to_list_of_available_images(
+    let document = image.img.document();
+    let key = image.available_image_key(
         main_thread,
-        image,
-        ImageRequestStep::AddImageToListOfAvailableImages,
-        image_request.image_data(),
-        state,
+        state_string(state.url),
+        state.cors_setting,
+        state.document().expect("an environment change has its document"),
     );
+    let image_data = image_request.image_data();
+    image.with_available_images(main_thread, document, |images| images.add(key, image_data, true));
+    image.prune_image_resource_caches(main_thread, document);
 
     // 5. Upgrade the pending request to the current request.
     upgrade_pending_request_to_current_request(main_thread, image);
