@@ -50,19 +50,21 @@ block0:
   [   6] Return value:reg5
 
 
-inner$717ca79f enclosing-function-bindings.js:10:15
-  Registers: 8
+inner$2150688e enclosing-function-bindings.js:10:15
+  Registers: 7
   Blocks:    1
+  Constants:
+    [0] = Undefined
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `b`
   [   a] SetLexicalBinding `a`, src:reg5
   [  11] TypeofBinding dst:reg5, `a`
-  [  18] GetCalleeAndThisFromEnvironment value_feedback:1, callee:reg6, this_value:reg7, `callee`
-  [  22] Call call_feedback:0, dst:reg6, callee:reg6, this_value:reg7
-  [  29] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  2f] Return value:reg5
+  [  18] GetInitializedBinding value_feedback:1, dst:reg6, `callee`
+  [  21] Call call_feedback:0, dst:reg6, callee:reg6, this_value:Undefined
+  [  28] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  2e] Return value:reg5
 
 
 callee$fd624c84 enclosing-function-bindings.js:6:9

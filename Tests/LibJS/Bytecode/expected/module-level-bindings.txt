@@ -8,9 +8,11 @@ block0:
   [   6] Return value:reg5
 
 
-inner$bb13d73d module-level-bindings.mjs:7:18
+inner$6ae7982c module-level-bindings.mjs:7:18
   Registers: 7
   Blocks:    1
+  Constants:
+    [0] = Undefined
 
 block0:
   [   0] Enter
@@ -18,9 +20,9 @@ block0:
   [   a] GetBinding value_feedback:1, dst:reg6, `constant`
   [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
   [  19] SetLexicalBinding `variable`, src:reg5
-  [  20] GetCalleeAndThisFromEnvironment value_feedback:2, callee:reg5, this_value:reg6, `declared`
-  [  2a] Call call_feedback:0, dst:reg5, callee:reg5, this_value:reg6
-  [  31] Return value:reg5
+  [  20] GetBinding value_feedback:2, dst:reg5, `declared`
+  [  29] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  30] Return value:reg5
 
 
 declared$fdffca13 module-level-bindings.mjs:13:5

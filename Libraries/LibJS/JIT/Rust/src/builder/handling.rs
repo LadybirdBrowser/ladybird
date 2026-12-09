@@ -255,7 +255,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         // Bindings at static environment coordinates.
         O::GetBinding
         | O::GetInitializedBinding
-        | O::GetCalleeAndThisFromEnvironment
         | O::SetLexicalBinding
         | O::SetVariableBinding
         | O::InitializeLexicalBinding

@@ -2930,24 +2930,6 @@ handler StrictlyInequals(
     arith_feedback
 );
 
-handler GetCalleeAndThisFromEnvironment(
-    value_feedback: ValueFeedbackIndex,
-    callee: out Operand,
-    this_value: out Operand,
-    identifier: IdentifierTableIndex,
-    cache: EnvironmentCoordinate
-) {
-    let [environment, binding_index] =
-        walk_environment_chain(exec_ctx.lexical_environment, cache);
-    guard let value = load_initialized_binding(environment.binding_values, binding_index) else @cold {
-        call_slow_path(get_callee_and_this);
-    };
-    record_value_feedback(value_feedback, value);
-    store(callee, value);
-    store(this_value, Value<Undefined>);
-    dispatch_next;
-}
-
 handler DynamicGetCalleeAndThisFromEnvironment(
     value_feedback: ValueFeedbackIndex,
     callee: out Operand,

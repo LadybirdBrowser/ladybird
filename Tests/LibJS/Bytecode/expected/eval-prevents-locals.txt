@@ -46,8 +46,8 @@ block0:
   [   4] End value:reg5
 
 
-outer_eval$326f0860 eval-prevents-locals.js:14:9
-  Registers: 9
+outer_eval$22f3c593 eval-prevents-locals.js:14:9
+  Registers: 8
   Blocks:    1
   Constants:
     [0] = String("")
@@ -64,9 +64,9 @@ block0:
   [  27] SetVariableBinding `inner`, src:reg6
   [  2e] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
   [  37] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
-  [  3f] GetCalleeAndThisFromEnvironment value_feedback:1, callee:reg7, this_value:reg8, `inner`
-  [  49] Call call_feedback:1, dst:reg7, callee:reg7, this_value:reg8
-  [  50] Return value:reg7
+  [  3f] GetInitializedBinding value_feedback:1, dst:reg7, `inner`
+  [  48] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
+  [  4f] Return value:reg7
 
 
 eval$d8dbb89d

@@ -1104,16 +1104,6 @@ impl RuntimeFunctions for Runtime {
         bindings::initialize_variable_binding(vm, pc, instruction, values)
     }
 
-    fn get_callee_and_this(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::GetCalleeAndThisFromEnvironment,
-        values: &mut op::GetCalleeAndThisFromEnvironmentValues,
-    ) -> SlowPathControl {
-        let control = bindings::get_callee_and_this(vm, pc, instruction, values);
-        feedback::record_value_after(vm, control, instruction.value_feedback, || values.callee)
-    }
-
     fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op::GetGlobalValues) -> SlowPathControl {
         let control = bindings::get_global(vm, pc, instruction, values);
         feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)

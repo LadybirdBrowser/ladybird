@@ -152,10 +152,7 @@ extern "C" fn marker_record(vm: *mut u64, pc: u32, instruction: *const u8, outpu
     unsafe {
         *outputs = MARKER;
         let opcode = *instruction;
-        if opcode == OpCode::PostfixIncrement as u8
-            || opcode == OpCode::PostfixDecrement as u8
-            || opcode == OpCode::GetCalleeAndThisFromEnvironment as u8
-        {
+        if opcode == OpCode::PostfixIncrement as u8 || opcode == OpCode::PostfixDecrement as u8 {
             *outputs.add(1) = MARKER;
         }
     }
@@ -297,11 +294,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     ] {
         set(opcode, marker_put as *const () as u64);
     }
-    for opcode in [
-        O::GetBinding,
-        O::GetInitializedBinding,
-        O::GetCalleeAndThisFromEnvironment,
-    ] {
+    for opcode in [O::GetBinding, O::GetInitializedBinding] {
         set(opcode, throwing_binding_read as *const () as u64);
     }
     runtime.jit_call = marker_call as *const () as u64;
@@ -2156,37 +2149,6 @@ fn bindings() {
     // Initialized bindings are never checked; the returned empty value becomes undefined.
     assert_eq!(get(2, 1, true, &[]), returned(value::UNDEFINED));
 
-    // The callee and an undefined `this`.
-    let callee_and_this = |hops, index, returned_operand, exits: &[(usize, ExitKind)]| {
-        run_with_environments(
-            vec![
-                Instruction::Enter,
-                Instruction::GetCalleeAndThisFromEnvironment {
-                    value_feedback: 0,
-                    callee: r(5),
-                    this_value: r(6),
-                    identifier: crate::bytecode::IdentifierTableIndex(0),
-                    cache: coordinate(hops, index),
-                },
-                Instruction::Return {
-                    value: returned_operand,
-                },
-            ],
-            &[],
-            &inner,
-            &outer,
-            exits,
-        )
-        .0
-    };
-    assert_eq!(callee_and_this(2, 2, r(5), &[]), returned(value::int32(3)));
-    assert_eq!(callee_and_this(2, 2, r(6), &[]), returned(value::UNDEFINED));
-    assert_eq!(callee_and_this(2, 1, r(5), &[]).status, RESUME);
-    assert_eq!(
-        callee_and_this(2, 1, r(5), &uninitialized_exit).status,
-        EXIT_INTERPRETER
-    );
-
     // Sets of initialized mutable bindings, with their flags in the shape,
     // after the shape's in the rare data, or in rare data only.
     let set = |environment_kind: crate::ir::FrameField, hops, index| {
@@ -2948,13 +2910,6 @@ fn every_fast_path_compiles_for_both_architectures() {
                 dst,
                 identifier,
                 cache: coordinate(2, 300),
-            },
-            Instruction::GetCalleeAndThisFromEnvironment {
-                value_feedback: 0,
-                callee: r(6),
-                this_value: r(7),
-                identifier,
-                cache: coordinate(0, 1),
             },
             Instruction::SetLexicalBinding {
                 identifier,
