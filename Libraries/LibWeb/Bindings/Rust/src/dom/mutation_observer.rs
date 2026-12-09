@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::mutation_observers::{
     InterestedObserver, MutationObserverCell, MutationRecordFacts, OBSERVE_ATTRIBUTE_OLD_VALUE, OBSERVE_ATTRIBUTES,
     OBSERVE_CHARACTER_DATA, OBSERVE_CHARACTER_DATA_OLD_VALUE, OBSERVE_CHILD_LIST, OBSERVE_HAS_ATTRIBUTE_FILTER,
@@ -29,10 +29,10 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use super::mutation_record::{MutationRecord, MutationRecordInit};
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{CppInterface, ToJs, sequence_to_js};
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, wrap};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -311,13 +311,7 @@ impl MutationObserver {
     }
 
     fn invoke_callback(this: Ref<Self>, vm: &Vm, records: &MarkedVec<'_, Ref<MutationRecord>>) {
-        let cx = &CallContext::new(vm, this.callback.associated_realm());
-        let Ok(wrapped_records) = sequence_to_js(cx, records.to_vec(), |record| record.to_js(cx)) else {
-            unreachable!("creating an array of wrappers throws nothing");
-        };
-        let wrapped_observer = Value::from_object(wrap(cx, this));
-        this.callback
-            .invoke_with_this_and_report_raw(vm, wrapped_observer, &[wrapped_records, wrapped_observer]);
+        this.callback.invoke_and_report(vm, this, (records, this));
     }
 }
 

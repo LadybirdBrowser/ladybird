@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -20,11 +20,11 @@ use super::document_intersection_observers::register_intersection_observer;
 use super::element_registrations;
 use super::intersection_observer_entry::IntersectionObserverEntry;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{CppInterface, ToJs, sequence_to_js};
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::resize_observer::resize_observation::element_node_cell;
@@ -492,16 +492,9 @@ impl IntersectionObserver {
     /// Invokes [[callback]] with the queue as the first argument, the observer as the second argument, and the
     /// observer as the callback this value, reporting the exception that it throws.
     pub(crate) fn invoke_callback(this: Ref<Self>, vm: &Vm, queue: &MarkedVec<'_, Ref<IntersectionObserverEntry>>) {
-        let cx = &CallContext::new(vm, this.callback.associated_realm());
-        let Ok(wrapped_queue) = sequence_to_js(cx, queue.to_vec(), |entry| entry.to_js(cx)) else {
-            unreachable!("creating an array of wrappers throws nothing");
-        };
-
         // NOTE: This does not follow the spec as written precisely, but this is the
         // same thing we do elsewhere and there is a WPT test that relies on this.
-        let wrapped_observer = Value::from_object(wrap(cx, this));
-        this.callback
-            .invoke_with_this_and_report_raw(vm, wrapped_observer, &[wrapped_queue, wrapped_observer]);
+        this.callback.invoke_and_report(vm, this, (queue, this));
     }
 }
 

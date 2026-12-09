@@ -41,7 +41,8 @@ use core::ops::Deref;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    self as raw, Gc, MarkedVec, ThrowCompletionOr, Trace, Visitor, Vm, create_iterator_result_object,
+    self as raw, Array, Gc, MarkedVec, PropertyKey, ThrowCompletionOr, Trace, Visitor, Vm,
+    create_iterator_result_object,
 };
 
 use crate::bindings::conversions::{ByteString, CppInterface, ToJs, UsvString};
@@ -498,6 +499,30 @@ impl ToWorldValue for CppInterface {
 impl<T: ToWorldValue> ToWorldValue for Option<T> {
     fn to_world_value<'w>(self, cx: &BrandedCallContext<'w>) -> Value<'w> {
         self.map_or(Value::NULL, |value| value.to_world_value(cx))
+    }
+}
+
+/// https://webidl.spec.whatwg.org/#js-sequence: a new Array of the realm of the call, whose elements are converted for
+/// its world. The list keeps the elements alive while converting them allocates.
+impl<T: ToWorldValue + Trace + Clone + 'static> ToWorldValue for &MarkedVec<'_, T> {
+    fn to_world_value<'w>(self, cx: &BrandedCallContext<'w>) -> Value<'w> {
+        let vm = cx.vm();
+        let length = self.len();
+        let array = Array::create(vm, cx.realm(), length as u64, None)
+            .expect("an array of the length of a sequence in memory can be created");
+        for index in 0..length {
+            // NB: Each element is copied out, so that no borrow of the list is held while converting it runs script.
+            let element = self
+                .get(index)
+                .expect("the list keeps its length")
+                .to_world_value(cx)
+                .value;
+            let index = u32::try_from(index).expect("an array of the length of the sequence was created");
+            array
+                .create_data_property(vm, &PropertyKey::from(index), element, None, None)
+                .expect("defining an element of a new array does not throw");
+        }
+        Value::new(raw::Value::from_object(array))
     }
 }
 
