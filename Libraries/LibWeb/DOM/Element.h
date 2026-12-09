@@ -250,6 +250,9 @@ public:
 
     // The element's attributes in order, borrowed until they next change.
     ReadonlySpan<Attribute> attribute_list() const;
+    // The same, as they were last written: a style attribute whose declarations script changed since is as it was
+    // before, or not there yet. The document knows every connected element that holds such a style attribute.
+    ReadonlySpan<Attribute> attribute_list_as_last_written() const { return m_element_core.data.span(); }
     void const* attribute_list_memory() const { return m_element_core.data.memory(); }
 
     // A filter over the local names of the attributes and the classes of this element and its descendants: a name whose

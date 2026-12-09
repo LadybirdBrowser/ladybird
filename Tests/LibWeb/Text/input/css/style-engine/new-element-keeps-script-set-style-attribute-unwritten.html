@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<div id="list"></div>
+<script>
+    // A new element whose inline style script set arrives in the style engine without its style attribute written
+    // where no selector reads the attribute. A rule that reads it later still finds every such element.
+    function addRow(id, display) {
+        const row = document.createElement("div");
+        row.id = id;
+        row.style.display = display;
+        row.textContent = id;
+        list.append(row);
+        return row;
+    }
+    const color = element => getComputedStyle(element).color;
+
+    test(() => {
+        const first = addRow("first", "block");
+        const second = addRow("second", "inline-block");
+        println(`before any rule: ${color(first)} ${color(second)}`);
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`[style*="inline-block"] { color: rgb(0, 128, 0); }`);
+        document.adoptedStyleSheets = [sheet];
+        println(`with a rule reading the attribute: ${color(first)} ${color(second)}`);
+
+        // Elements that arrive while a rule reads the attribute are matched at once.
+        const third = addRow("third", "inline-block");
+        const fourth = addRow("fourth", "block");
+        println(`arriving under the rule: ${color(third)} ${color(fourth)}`);
+
+        fourth.style.display = "inline-block";
+        first.style.display = "inline-block";
+        second.style.display = "block";
+        println(`after changes: ${color(first)} ${color(second)} ${color(third)} ${color(fourth)}`);
+
+        document.adoptedStyleSheets = [];
+        const fifth = addRow("fifth", "inline-block");
+        println(`without the rule: ${color(fifth)}`);
+        println(`attribute: ${fifth.getAttribute("style")}`);
+
+        const content = new CSSStyleSheet();
+        content.replaceSync(`#list > div::before { content: attr(style) " / "; }`);
+        document.adoptedStyleSheets = [content];
+        println(`attr(): ${getComputedStyle(fifth, "::before").content}`);
+        const sixth = addRow("sixth", "inline");
+        println(`attr() of an arrival: ${getComputedStyle(sixth, "::before").content}`);
+    });
+</script>
