@@ -2175,7 +2175,7 @@ impl Generator<'_> {
             assembled.number_of_registers,
             assembled.number_of_arguments,
             self.strict,
-            self.cache_counts(),
+            self.cache_counts,
             identifier_table,
             string_table,
             variable_names,

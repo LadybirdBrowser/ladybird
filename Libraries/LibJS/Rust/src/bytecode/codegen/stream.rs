@@ -2770,7 +2770,7 @@ impl Generator<'_> {
         let stream = &self.context.stream;
         let start = u32_from_usize(stream.current.bytes.len());
         let operand_position_count = u32_from_usize(stream.current.operand_positions.len());
-        let arith_feedback_before = self.next_arith_feedback;
+        let arith_feedback_before = self.cache_counts.arith_feedback;
         emit_binary_op(self, operator, dst, lhs, rhs);
         let stream = &mut self.context.stream;
         let end = u32_from_usize(stream.current.bytes.len());

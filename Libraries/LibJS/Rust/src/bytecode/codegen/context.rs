@@ -120,17 +120,7 @@ pub struct Generator<'t> {
 
     pub(super) class_blueprints: Vec<PendingClassBlueprint>,
 
-    pub(super) next_property_lookup_cache: u32,
-    pub(super) next_global_variable_cache: u32,
-    pub(super) next_environment_coordinate_cache: u32,
-    pub(super) next_template_object_cache: u32,
-    pub(super) next_object_shape_cache: u32,
-    pub(super) next_object_property_iterator_cache: u32,
-    pub(super) next_environment_shape_cache: u32,
-    pub(super) next_arith_feedback: u32,
-    pub(super) next_value_feedback: u32,
-    pub(super) next_call_feedback: u32,
-    pub(super) next_keyed_feedback: u32,
+    pub(super) cache_counts: ExecutableCacheCounts,
 }
 
 // A dead segment discards the instruction and its placeholder index. Emission into a live function head
@@ -142,8 +132,8 @@ macro_rules! next_cache_method {
             if self.is_stream_dead() {
                 return 0;
             }
-            let index = self.$field;
-            self.$field += 1;
+            let index = self.cache_counts.$field;
+            self.cache_counts.$field += 1;
             index
         }
     };
@@ -156,8 +146,8 @@ macro_rules! next_shared_cache_method {
             if self.is_stream_dead() {
                 return 0;
             }
-            let index = self.$field.min(UNCACHED_SITE);
-            self.$field = index + 1;
+            let index = self.cache_counts.$field.min(UNCACHED_SITE);
+            self.cache_counts.$field = index + 1;
             index
         }
     };
@@ -170,8 +160,8 @@ macro_rules! next_feedback_slot_method {
             if self.is_stream_dead() {
                 return 0;
             }
-            let index = u16::try_from(self.$field).unwrap_or(u16::MAX);
-            self.$field = (self.$field + 1).min(MAX_FEEDBACK_SLOT_COUNT);
+            let index = u16::try_from(self.cache_counts.$field).unwrap_or(u16::MAX);
+            self.cache_counts.$field = (self.cache_counts.$field + 1).min(MAX_FEEDBACK_SLOT_COUNT);
             index
         }
     };
@@ -212,17 +202,7 @@ impl<'t> Generator<'t> {
             variable_environment_coordinate_scope_index: None,
             enclosing_code,
             class_blueprints: Vec::new(),
-            next_property_lookup_cache: 0,
-            next_global_variable_cache: 0,
-            next_environment_coordinate_cache: 0,
-            next_template_object_cache: 0,
-            next_object_shape_cache: 0,
-            next_object_property_iterator_cache: 0,
-            next_environment_shape_cache: 0,
-            next_arith_feedback: 0,
-            next_value_feedback: 0,
-            next_call_feedback: 0,
-            next_keyed_feedback: 0,
+            cache_counts: ExecutableCacheCounts::default(),
         }
     }
 
@@ -408,17 +388,17 @@ impl<'t> Generator<'t> {
 
     // --- Cache index allocation ---
 
-    next_shared_cache_method!(next_property_lookup_cache, next_property_lookup_cache);
-    next_shared_cache_method!(next_global_variable_cache, next_global_variable_cache);
-    next_shared_cache_method!(next_environment_coordinate_cache, next_environment_coordinate_cache);
-    next_cache_method!(next_template_object_cache, next_template_object_cache);
-    next_shared_cache_method!(next_object_shape_cache, next_object_shape_cache);
-    next_cache_method!(next_object_property_iterator_cache, next_object_property_iterator_cache);
-    next_cache_method!(next_environment_shape_cache, next_environment_shape_cache);
-    next_feedback_slot_method!(next_arith_feedback, next_arith_feedback);
-    next_feedback_slot_method!(next_value_feedback, next_value_feedback);
-    next_feedback_slot_method!(next_call_feedback, next_call_feedback);
-    next_feedback_slot_method!(next_keyed_feedback, next_keyed_feedback);
+    next_shared_cache_method!(next_property_lookup_cache, property_lookup);
+    next_shared_cache_method!(next_global_variable_cache, global_variable);
+    next_shared_cache_method!(next_environment_coordinate_cache, environment_coordinate);
+    next_cache_method!(next_template_object_cache, template_object);
+    next_shared_cache_method!(next_object_shape_cache, object_shape);
+    next_cache_method!(next_object_property_iterator_cache, object_property_iterator);
+    next_cache_method!(next_environment_shape_cache, environment_shape);
+    next_feedback_slot_method!(next_arith_feedback, arith_feedback);
+    next_feedback_slot_method!(next_value_feedback, value_feedback);
+    next_feedback_slot_method!(next_call_feedback, call_feedback);
+    next_feedback_slot_method!(next_keyed_feedback, keyed_feedback);
 
     // --- Local variable initialization tracking ---
 
@@ -461,22 +441,6 @@ impl<'t> Generator<'t> {
             self.context.initialized_arguments.resize(index + 1, false);
         }
         self.context.initialized_arguments[index] = true;
-    }
-
-    pub(super) fn cache_counts(&self) -> ExecutableCacheCounts {
-        ExecutableCacheCounts {
-            property_lookup: self.next_property_lookup_cache,
-            global_variable: self.next_global_variable_cache,
-            environment_coordinate: self.next_environment_coordinate_cache,
-            template_object: self.next_template_object_cache,
-            object_shape: self.next_object_shape_cache,
-            object_property_iterator: self.next_object_property_iterator_cache,
-            environment_shape: self.next_environment_shape_cache,
-            arith_feedback: self.next_arith_feedback,
-            value_feedback: self.next_value_feedback,
-            call_feedback: self.next_call_feedback,
-            keyed_feedback: self.next_keyed_feedback,
-        }
     }
 }
 
