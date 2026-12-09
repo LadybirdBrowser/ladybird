@@ -597,7 +597,7 @@ fn window_server_backdrop_of_effect(
     if !backdrop_holds_what_is_drawn_outside_every_layer(tree, effect) {
         return Err(WhyWindowServerCannotCompositeEffect::BackdropReadInsideAnotherEffect);
     }
-    let matrix = world.draw_matrix(node.spatial);
+    let matrix = world.draw_matrix(node.spatial).flattened();
     let elements = &matrix.elements;
     let (scale_x, scale_y) = (elements[0][0], elements[1][1]);
     if !matrix.is_2d_affine()

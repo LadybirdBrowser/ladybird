@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    .frosted { position: absolute; top: 20px; width: 100px; height: 60px; backdrop-filter: blur(8px); }
+    #turned-in-depth { left: 20px; transform: rotateY(30deg); }
+    #moved-in-depth { left: 200px; transform: translateZ(1px); }
+</style>
+<div class="frosted" id="turned-in-depth"></div>
+<div class="frosted" id="moved-in-depth"></div>
+<script>
+    test(() => {
+        println(internals.dumpDisplayList().split("\nDisplayList:")[0]);
+    });
+</script>
