@@ -145,7 +145,7 @@ fn export_entries_of(entries: &[crate::compile::ModuleExportEntry]) -> Vec<Expor
             kind: entry.kind,
             export_name: entry.export_name.as_ref().map(fly_string_of),
             local_or_import_name: entry.local_or_import_name.as_ref().map(fly_string_of),
-            module_request: ModuleRequest::of_entry_from_frontend(entry.module_request.as_ref()),
+            module_request: entry.module_request.as_ref().map(ModuleRequest::from_frontend),
         })
         .collect()
 }
@@ -238,7 +238,7 @@ impl SourceTextModule {
             .map(|entry| ImportEntry {
                 import_name: entry.import_name.as_ref().map(fly_string_of),
                 local_name: fly_string_of(&entry.local_name),
-                module_request: ModuleRequest::of_entry_from_frontend(Some(&entry.module_request)),
+                module_request: Some(ModuleRequest::from_frontend(&entry.module_request)),
             })
             .collect();
 

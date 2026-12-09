@@ -86,16 +86,6 @@ impl ModuleRequest {
         }
         Self::new_with_attributes(specifier, attributes)
     }
-
-    /// The [[ModuleRequest]] of an import or export entry the frontend describes. There is none for an empty specifier,
-    /// as if the entry had no module request.
-    pub fn of_entry_from_frontend(request: Option<&ast::ModuleRequest>) -> Option<Self> {
-        let request = request?;
-        if request.module_specifier.is_empty() {
-            return None;
-        }
-        Some(Self::from_frontend(request))
-    }
 }
 
 /// What ModuleRequestsEqual compares of a ModuleRequest or a LoadedModuleRequest.

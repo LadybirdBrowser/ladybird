@@ -183,6 +183,11 @@ describe("in- and exports", () => {
         expect(result.default).toBe(result.defaultValue);
     });
 
+    test("an import or re-export can have an empty module specifier", () => {
+        const result = expectModulePassed("./empty-specifier/index.mjs");
+        expect(result.reexported).toBe(42);
+    });
+
     test("can re-export an imported binding as default", () => {
         const result = expectModulePassed("./re-export-imported-binding-as-default.mjs");
         expect(result.default()).toBe("PASS");
