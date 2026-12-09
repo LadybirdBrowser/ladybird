@@ -26,6 +26,18 @@
 
 namespace Web::HTML {
 
+class HTMLImageElement;
+// What decode() in Rust reads of an img element and its current request.
+struct ImageDecodeFacts {
+    bool node_document_is_fully_active;
+    bool has_lazy_load_resumption_steps;
+    bool has_shared_resource_request;
+    u8 state;
+    u32 serial;
+};
+extern "C" ImageDecodeFacts web_html_image_element_decode_facts(HTMLImageElement const&);
+extern "C" void web_html_image_element_wait_for_lazy_load(HTMLImageElement&, GC::Cell*);
+
 class HTMLImageElement final
     : public HTMLElement
     , public LazyLoadingElement<HTMLImageElement>
@@ -85,9 +97,6 @@ public:
     // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
     Utf16String current_src() const;
 
-    // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-    void decode(GC::Ref<WebIDL::Promise>) const;
-
     GC::Ptr<HTMLMapElement> associated_map_element();
 
     // The first img element in tree order that uses the image map the area element `area` belongs to, and matches the
@@ -132,6 +141,9 @@ public:
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
+    friend ImageDecodeFacts web_html_image_element_decode_facts(HTMLImageElement const&);
+    friend void web_html_image_element_wait_for_lazy_load(HTMLImageElement&, GC::Cell*);
+
     // What libweb_rust keeps of the current request, an initial one before the img element has its current request.
     DOM::RustFFI::ImageRequestFacts const& current_request() const;
     bool current_request_is_available() const;
@@ -208,8 +220,9 @@ private:
     // Each img element has a dimension attribute source, which must initially be the img element itself.
     GC::Ptr<DOM::Element const> m_dimension_attribute_source;
 
-    // NB: decode() calls on a deferred lazy image, which wait until its lazy load resumption steps run.
-    Vector<GC::Ref<GC::Function<void(LazyLoadOutcome)>>> m_decodes_waiting_for_lazy_load;
+    // NB: decode() calls on a deferred lazy image, which wait until its lazy load resumption steps run. Each is a cell
+    //     of the Rust bindings, see Bindings/Rust/src/html/html_image_element.rs.
+    Vector<GC::Ref<GC::Cell>> m_decodes_waiting_for_lazy_load;
 
     GC::Ptr<HTMLMapElement> m_cached_associated_map_element;
     Optional<u64> m_cached_associated_map_element_dom_tree_version;
