@@ -3539,10 +3539,15 @@ static auto const& command_definitions()
 
 Optional<CommandDefinition const&> find_command_definition(Utf16FlyString const& command)
 {
-    for (auto& definition : command_definitions()) {
-        if (command.equals_ignoring_ascii_case(definition.command))
-            return definition;
-    }
+    static auto const& definitions_by_command = *[] {
+        auto* definitions_by_command = new HashMap<Utf16FlyString, CommandDefinition const*, AK::ASCIICaseInsensitiveUtf16FlyStringTraits>;
+        for (auto& definition : command_definitions())
+            definitions_by_command->set(definition.command, &definition);
+        return definitions_by_command;
+    }();
+
+    if (auto definition = definitions_by_command.get(command); definition.has_value())
+        return **definition;
     return {};
 }
 
