@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A handler that script of a world other than the main one gives intercept() throws a promise of its own world
+    // that it rejected without a handler. The promises of the navigation, which are of the main world, reject with a
+    // promise of the main world that mirrors it, and the world of the handler still reports that nothing handled the
+    // rejection of its promise. The main world, which handles the rejections of the navigation but not the mirror,
+    // reports nothing.
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", () => setTimeout(resolve, 0)));
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        // NB: Each world tells the main world about its sentinel rejection through an event at the document. The
+        //     sentinels are rejected after the promises that the test checks, so their events come after those.
+        const listenIn = `(lines, world) => {
+            window.addEventListener("unhandledrejection", event => {
+                if (event.reason === "sentinel") {
+                    document.dispatchEvent(new CustomEvent("sentinel", { detail: world }));
+                    return;
+                }
+                lines.push(world + " unhandledrejection: " + String(event.reason) + ", the promise the handler threw: " + (event.promise === globalThis.thrown));
+            });
+        }`;
+        window.marker = "main";
+        const lines = [];
+        eval(listenIn)(lines, "main");
+        inWorld(`
+            globalThis.marker = "extension";
+            var lines = [];
+            (${listenIn})(lines, "extension");
+            navigation.addEventListener("navigate", event => {
+                event.intercept({
+                    handler: () => {
+                        globalThis.thrown = Promise.reject("inner");
+                        Promise.reject("sentinel");
+                        throw globalThis.thrown;
+                    },
+                });
+            }, { once: true });
+        `);
+        const seenSentinels = new Set();
+        let sentinelSeen = null;
+        document.addEventListener("sentinel", event => {
+            seenSentinels.add(event.detail);
+            if (sentinelSeen)
+                sentinelSeen();
+        });
+
+        const describe = reason => {
+            if (!(reason instanceof Promise))
+                return "not a Promise of this world";
+            return "a Promise of the world of " + reason.constructor.constructor("return this")().marker;
+        };
+        const result = navigation.navigate("#intercepted");
+        const promises = [
+            ["NavigationResult.committed", result.committed],
+            ["NavigationResult.finished", result.finished],
+            ["NavigationTransition.finished", navigation.transition.finished],
+        ];
+        const reasons = [];
+        for (const [name, promise] of promises) {
+            try {
+                await promise;
+                println(name + ": fulfilled");
+            } catch (reason) {
+                println(name + ": " + describe(reason));
+                reasons.push(reason);
+            }
+        }
+        Promise.reject("sentinel");
+
+        while (!seenSentinels.has("extension") || !seenSentinels.has("main"))
+            await new Promise(resolve => { sentinelSeen = resolve; });
+        for (const line of lines)
+            println(line);
+        const extensionLines = inWorld(`lines.join("\\n")`);
+        if (extensionLines)
+            println(extensionLines);
+
+        println("Both navigation promises reject with the same mirror: " + (reasons[0] === reasons[1]));
+        try {
+            await reasons[0];
+            println("The mirror: fulfilled");
+        } catch (reason) {
+            println("The mirror rejects with: " + String(reason));
+        }
+    });
+</script>
