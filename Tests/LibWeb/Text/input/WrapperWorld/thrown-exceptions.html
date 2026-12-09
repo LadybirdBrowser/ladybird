@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one that calls an operation whose callback of the main world throws gets
+    // the exception as its own world sees it: a clone of an Error, and the wrapper of a DOMException in its world.
+    test(() => {
+        window.marker = "main";
+        internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            var lines = [];
+            var describe = error => {
+                const world = error instanceof Object ? "this world" : "the world of " + error.constructor.constructor("return this")().marker;
+                return error.name + ": " + error.message + ", of " + world + ", an Error: " + (error instanceof Error) + ", a DOMException: " + (error instanceof DOMException);
+            };
+            document.body.addEventListener("walker", event => {
+                try {
+                    event.detail.firstChild();
+                    lines.push("no exception");
+                } catch (error) {
+                    lines.push(describe(error));
+                }
+            });
+        `);
+        const walkerThrowing = thrown => document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, () => { throw thrown; });
+        document.body.dispatchEvent(new CustomEvent("walker", { detail: walkerThrowing(new TypeError("an error of the filter")) }));
+        document.body.dispatchEvent(new CustomEvent("walker", { detail: walkerThrowing(new DOMException("a DOMException of the filter", "DataError")) }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+    });
+</script>
