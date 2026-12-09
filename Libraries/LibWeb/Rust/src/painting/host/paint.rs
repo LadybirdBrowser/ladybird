@@ -628,15 +628,6 @@ pub struct FfiSnapDestination<'a> {
     pub snapped_areas_y: ak::Span<'a, FfiSnapAreaIdentity>,
 }
 
-#[repr(C)]
-pub struct FfiSnapAreaDomRelations {
-    pub context: *mut c_void,
-    pub area_contains_focused_node: unsafe extern "C" fn(*mut c_void, FfiSnapAreaIdentity) -> bool,
-    pub area_contains_targeted_element: unsafe extern "C" fn(*mut c_void, FfiSnapAreaIdentity) -> bool,
-    pub element_of_area_is_ancestor_of_element_of:
-        unsafe extern "C" fn(*mut c_void, FfiSnapAreaIdentity, FfiSnapAreaIdentity) -> bool,
-}
-
 /// How a recording that is published has the host render its SVG images. The fields are private: the callback is
 /// reached only through the method below, which takes the main thread token.
 ///
