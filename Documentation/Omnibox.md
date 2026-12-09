@@ -112,8 +112,24 @@ Match classes, from strongest to weakest, include:
 - Title substring.
 - Exact or prefix adaptive association.
 
-Title matching uses Unicode case folding. URL completion uses ASCII case-insensitive comparison
-because serialized non-ASCII URL components are already encoded.
+Title matching uses Unicode case folding.
+
+A URL is compared in two spellings: as it is serialized, and decoded, with internationalized domain
+names in Unicode and percent-encoded non-ASCII text decoded. The serialized spelling is compared with
+the case-folded typed text. Against the decoded spelling, Unicode case folding only finds a
+candidate, as a URL substring match. An exact or prefix match there requires the typed text,
+ignoring ASCII case, to start the decoded address, or to start the serialized URL once its host is
+converted to Punycode and its other non-ASCII text is percent-encoded.
+
+Typed text converted that way is also compared with the serialized URL when it does not start the
+decoded address. This matches text that mixes the two spellings, and text with characters that the
+URL parser maps to others, such as an ideographic full stop between labels. A prefix match of this
+kind does not count while the last label of the host is being typed in non-ASCII text, because a
+partial label converts to different Punycode than the complete one.
+
+History is looked up with the typed text and with those serialized spellings. A domain label that
+is only partly typed usually converts to different Punycode than the complete label, so it rarely
+finds anything by URL until the label is complete.
 
 History titles participate after three input code points. Exact history titles outrank title-prefix
 matches, allowing a page named `Wikimedia Commons` to rank ahead of pages whose titles merely end
@@ -247,6 +263,9 @@ Inline completion is intentionally stricter than automatic selection. A candidat
 Title, folder, substring, search, and literal URL candidates never inline-complete. The typed prefix
 is preserved exactly; only the borrowed suffix is selected.
 
+A completion extends the address as the location bar shows it, so the borrowed suffix may hold
+non-ASCII text.
+
 An existing completion is retained across forward typing while it remains valid and is within 150
 relevance points of the best inline candidate. A materially better non-inline default clears it.
 
@@ -267,6 +286,9 @@ provenances:
 Arrow keys explicitly select rows. A selected row may preview its destination in the editor while
 the original query remains available for restoration. Pointer hover only changes row appearance; it
 does not select, preview, or train the result.
+
+A previewed navigation row shows its decoded address. Committing it goes to the row's serialized
+URL, not to a reparse of the text on display.
 
 Escape closes the popup and restores the query. Clicking outside does the same. If the user edits or
 rejects a completion, Enter commits the text currently owned by the user rather than silently

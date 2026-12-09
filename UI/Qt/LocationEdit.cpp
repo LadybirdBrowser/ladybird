@@ -6,6 +6,7 @@
  */
 
 #include <AK/StringView.h>
+#include <AK/TemporaryChange.h>
 #include <AK/kmalloc.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
@@ -460,6 +461,10 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     update_location_icon();
 
     m_omnibox.on_display_change = [this](WebView::Omnibox::Display const& display) {
+        // Changing the text would end a composition.
+        if (m_is_composing)
+            return;
+
         auto display_text = qstring_from_ak_string(display.text);
         if (text() != display_text)
             setText(display_text);
@@ -467,8 +472,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         if (display.selection_start.has_value()) {
             auto selection_start = qstring_offset_for_byte_offset(display.text, *display.selection_start);
             auto selection_length = static_cast<int>(display_text.length()) - selection_start;
-            setCursorPosition(static_cast<int>(display_text.length()));
-            cursorBackward(true, selection_length);
+            setSelection(static_cast<int>(display_text.length()), -selection_length);
         } else {
             deselect();
             setCursorPosition(static_cast<int>(display_text.length()));
@@ -530,14 +534,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         m_omnibox.popup_dismissed();
     });
 
-    connect(this, &QLineEdit::textEdited, this, [this] {
-        if (m_url_is_hidden)
-            m_has_user_edited_hidden_url = true;
-
-        bool cursor_at_end = !hasSelectedText() && cursorPosition() == text().length();
-        m_omnibox.text_edited(ak_string_from_qstring(text()), cursor_at_end);
-        update_completion_title();
-    });
+    connect(this, &QLineEdit::textEdited, this, &LocationEdit::text_was_edited);
 
     connect(this, &QLineEdit::textChanged, this, [this] {
         m_word_drag.clear();
@@ -1574,6 +1571,10 @@ void LocationEdit::update_in_use_chip_icons()
 
 void LocationEdit::highlight_location()
 {
+    // The event that carries the formatting would replace the text being composed with nothing.
+    if (m_is_composing)
+        return;
+
     auto url = ak_string_from_qstring(text());
     QList<QInputMethodEvent::Attribute> attributes;
 
@@ -1629,6 +1630,7 @@ void LocationEdit::highlight_location()
     }
 
     QInputMethodEvent event(QString(), attributes);
+    TemporaryChange change { m_is_highlighting_location, true };
     QCoreApplication::sendEvent(this, &event);
 }
 
@@ -1637,6 +1639,9 @@ void LocationEdit::highlight_location()
 void LocationEdit::set_text_and_restart_editing(QString const& text)
 {
     setText(text);
+    // Qt ends a composition here without sending an event. The text was not highlighted while it lasted.
+    if (exchange(m_is_composing, false))
+        highlight_location();
     // The parked cursor and selection belonged to the text that was just replaced.
     if (m_parked_editing_session.has_value())
         m_parked_editing_session = ParkedEditingSession {};
@@ -1732,25 +1737,75 @@ QString LocationEdit::serialized_url() const
     return qstring_from_ak_string(m_url->serialize());
 }
 
-Optional<QString> LocationEdit::selected_url_to_copy() const
+void LocationEdit::text_was_edited()
 {
-    if (!m_url.has_value() || selectionStart() != 0)
+    if (m_url_is_hidden)
+        m_has_user_edited_hidden_url = true;
+
+    bool cursor_at_end = !hasSelectedText() && cursorPosition() == text().length();
+    m_omnibox.text_edited(ak_string_from_qstring(text()), cursor_at_end);
+    update_completion_title();
+}
+
+void LocationEdit::inputMethodEvent(QInputMethodEvent* event)
+{
+    if (m_is_highlighting_location) {
+        NativeTextEditingLineEdit::inputMethodEvent(event);
+        return;
+    }
+
+    auto was_composing = m_is_composing;
+    m_is_composing = !event->preeditString().isEmpty();
+    NativeTextEditingLineEdit::inputMethodEvent(event);
+
+    // A composition that ends without text leaves the field without the completion that was held back.
+    if (was_composing && !m_is_composing && event->commitString().isEmpty())
+        text_was_edited();
+
+    if (was_composing && !m_is_composing)
+        highlight_location();
+}
+
+Optional<URL::URL> LocationEdit::url_shown_for_editing() const
+{
+    Optional<WebView::AutocompleteSuggestion const&> previewed_suggestion;
+    if (auto selected_suggestion = m_omnibox.selected_suggestion(); m_omnibox.is_row_preview() && selected_suggestion.has_value())
+        previewed_suggestion = m_omnibox.suggestions()[*selected_suggestion];
+
+    // A previewed search is text to search for, also when it reads like the address of the page.
+    if (previewed_suggestion.has_value() && (previewed_suggestion->source == WebView::AutocompleteSuggestionSource::Search || previewed_suggestion->source == WebView::AutocompleteSuggestionSource::ChooseSearchEngine))
         return {};
 
+    if (previewed_suggestion.has_value()) {
+        auto suggestion_url = URL::Parser::basic_parse(previewed_suggestion->text);
+        if (suggestion_url.has_value() && qstring_from_ak_string(WebView::url_for_editing(*suggestion_url)) == text())
+            return suggestion_url;
+    }
+
+    if (!m_url.has_value())
+        return {};
     auto is_unedited_display_url = m_should_show_full_url_on_mouse_release && text() == display_url();
-    if (text() != editing_url() && !is_unedited_display_url)
+    if (text() == editing_url() || is_unedited_display_url)
+        return m_url;
+    return {};
+}
+
+Optional<QString> LocationEdit::selected_url_to_copy() const
+{
+    auto shown_url = url_shown_for_editing();
+    if (!shown_url.has_value() || selectionStart() != 0)
         return {};
 
     auto selected_text = selectedText();
     if (selected_text == text())
-        return serialized_url();
+        return qstring_from_ak_string(shown_url->serialize());
 
     auto selected_url_text = ak_string_from_qstring(selected_text);
     if (selected_url_text.is_ascii())
         return {};
 
     auto selected_url = URL::Parser::basic_parse(selected_url_text);
-    if (!selected_url.has_value() || !selected_url->host().has_value() || selected_url->host() != m_url->host())
+    if (!selected_url.has_value() || !selected_url->host().has_value() || selected_url->host() != shown_url->host())
         return {};
 
     // A prefix that the parser reads as another address, such as one that ends in "..", is copied as it is shown.
