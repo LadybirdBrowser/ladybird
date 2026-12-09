@@ -37,6 +37,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
@@ -887,6 +888,25 @@ TEST_CASE(ipc_policy_serves_descriptors_the_browser_already_handed_over)
 
     VERIFY(close(handed_over[0]) == 0);
     VERIFY(close(handed_over[1]) == 0);
+}
+
+TEST_CASE(ipc_policy_lets_a_transport_check_the_file_system_of_a_payload_file)
+{
+    auto payload_file = memfd_create("", MFD_CLOEXEC);
+    VERIFY(payload_file >= 0);
+
+    auto status = run_with_policy(
+        [](Sandbox::SeccompPolicy& policy) { policy.allow_ipc(); },
+        [payload_file] {
+            struct statfs file_system {};
+            VERIFY(fstatfs(payload_file, &file_system) == 0);
+        });
+
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+
+    VERIFY(close(payload_file) == 0);
 }
 
 TEST_CASE(ipc_policy_alone_does_not_pair_sockets)
