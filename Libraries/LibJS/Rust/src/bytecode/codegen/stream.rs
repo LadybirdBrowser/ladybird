@@ -1146,6 +1146,10 @@ impl Generator<'_> {
 
     /// Takes control out of whatever is going on around the code.
     pub(super) fn emit_exit(&mut self, exit: Exit, value: Operand) {
+        // NB: Code that can't be reached has no exit for a `finally` clause around it to dispatch to.
+        if self.is_stream_dead() {
+            return;
+        }
         let handler = self.handler();
         let stop = match exit {
             Exit::Jump { depth, .. } => depth as usize,
