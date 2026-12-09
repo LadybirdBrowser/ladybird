@@ -507,20 +507,17 @@ impl SyntaxTree<'_> {
         let name = self.a(node);
         let extra = self.b(node);
         let super_class = self.extra(extra);
-        let constructor = self.extra(extra + 3);
         let start = self.pos(node);
         let elements = self.list(self.extra(extra + 1));
-        let constructor_index = elements.iter().position(|&element| {
-            constructor != 0 && self.tag(element) == tag::METHOD && self.b(element) == constructor
-        });
+        let constructor_index = self.extra(extra + 3);
+        let constructor_index = (constructor_index != NONE).then_some(constructor_index as usize);
         ClassData {
             name: (name != NONE).then(|| self.identifier(Name(name), start, node)),
             source_text_start: start,
             source_text_end: self.extra(extra + 4),
-            constructor: if constructor_index.is_some() {
-                Expression::new(self, constructor)
-            } else {
-                Expression::with_form(self, node, ExpressionForm::DefaultConstructor)
+            constructor: match constructor_index {
+                Some(index) => Expression::new(self, self.b(elements[index])),
+                None => Expression::with_form(self, node, ExpressionForm::DefaultConstructor),
             },
             super_class: (super_class != 0).then(|| Expression::new(self, super_class)),
             elements: ClassElements {
