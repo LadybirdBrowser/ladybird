@@ -1,0 +1,15 @@
+equal values: reused x4
+  inline-block 49.1875px 0px rgb(0, 128, 0) 
+  inline-block 49.1875px 0px rgb(0, 128, 0) 
+  inline-block 49.1875px 0px rgb(0, 128, 0) 
+  inline-block 49.1875px 0px rgb(0, 128, 0) 
+other values: computed x3
+  inline-block 40.1875px 0px rgb(0, 128, 0) 
+  inline-block 41.1875px 0px rgb(0, 128, 0) 
+  inline-block 42.1875px 0px rgb(0, 128, 0) 
+custom properties: computed x1, reused x2
+  block 773px 3px rgb(0, 128, 0) 3px
+  block 773px 3px rgb(0, 128, 0) 3px
+  block 772px 4px rgb(0, 128, 0) 4px
+after a change: inline-block 70px 0px rgb(0, 128, 0)  / inline-block 49.1875px 0px rgb(0, 128, 0) 
+self check: []

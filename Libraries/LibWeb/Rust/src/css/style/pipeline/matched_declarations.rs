@@ -144,8 +144,8 @@ struct Entry {
     context: MatchedContext,
     conditions: MatchedConditions,
     declarations: EntryDeclarations,
-    /// What the element declared, which the entry keeps alive so that no other value takes an
-    /// address it is compared by.
+    /// What the element declared. An element declaring values equal to these declares the same, as an inline style
+    /// set through script holds values of its own.
     declared: Box<[(ElementDeclarationKind, DeclarationEntry, RetainedStyleValueData)]>,
     custom_declared: Box<[(CustomDeclaration, RetainedStyleValueData)]>,
     record: Arc<Record>,
@@ -204,11 +204,11 @@ impl<'a> MatchedKey<'a> {
             for (kind, declared, written) in declared_by(state, node) {
                 (kind as u8).hash(&mut hasher);
                 declared.hash(&mut hasher);
-                written.pointer().hash(&mut hasher);
+                crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
             }
             for (declared, written) in custom_declared_by(state, node) {
                 declared.hash(&mut hasher);
-                written.pointer().hash(&mut hasher);
+                crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
             }
         }
         context.parent_inherited_groups.hash(&mut hasher);
@@ -670,13 +670,13 @@ impl Entry {
         }
         self.declared
             .iter()
-            .map(|(kind, declared, written)| (*kind, *declared, written.pointer()))
-            .eq(declared_by(state, node).map(|(kind, declared, written)| (kind, *declared, written.pointer())))
+            .map(|(kind, declared, written)| (*kind, *declared, written))
+            .eq(declared_by(state, node).map(|(kind, declared, written)| (kind, *declared, written)))
             && self
                 .custom_declared
                 .iter()
-                .map(|(declared, written)| (*declared, written.pointer()))
-                .eq(custom_declared_by(state, node).map(|(declared, written)| (*declared, written.pointer())))
+                .map(|(declared, written)| (*declared, written))
+                .eq(custom_declared_by(state, node).map(|(declared, written)| (*declared, written)))
     }
 }
 
