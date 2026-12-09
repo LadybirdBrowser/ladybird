@@ -203,10 +203,6 @@ pub struct Server {
     /// the last of them is gone.
     default_resolver: RefCell<Weak<Resolver>>,
     private_resolver: RefCell<Weak<Resolver>>,
-    /// The multi handles that the clients of a process for a top-level site share, for requests and for WebSockets,
-    /// so that they share connections too. Private clients have their own, which go away with the last of them.
-    default_multis: RefCell<Option<(Weak<Multi>, Weak<Multi>)>>,
-    private_multis: RefCell<Option<(Weak<Multi>, Weak<Multi>)>>,
 
     /// The names that the UI process is resolving for the service.
     system_resolutions: RefCell<HashMap<u64, oneshot::Sender<Option<Vec<IpAddr>>>>>,
@@ -459,8 +455,19 @@ impl Server {
                         return;
                     }
                 };
-                let is_private = new_client.is_private == RequestServer_IsPrivate::Yes;
-                let Some((multi, websocket_multi)) = self.multis_for(is_private) else {
+                let make_multi = |maximum_connections_per_host| {
+                    let multi = Multi::new(maximum_connections_per_host, Some(self.event_loop_watch.clone()))?;
+                    let weak_server = self.this.clone();
+                    multi.set_on_done(move |done| {
+                        if let Some(server) = weak_server.upgrade() {
+                            server.transfers_done(done);
+                        }
+                    });
+                    Some(multi)
+                };
+                // NB: Every WebSocket needs a connection of its own, so their multi handle has no per-host limit.
+                let (Some(multi), Some(websocket_multi)) = (make_multi(MAXIMUM_CONNECTIONS_PER_HOST), make_multi(0))
+                else {
                     ak::warnln!("RequestServer: Failed to create the multi handles of a client");
                     // NB: As above, close the connection to unblock the UI process.
                     self.control.close();
@@ -468,6 +475,7 @@ impl Server {
                 };
                 let client_id = self.allocate_client_id();
 
+                let is_private = new_client.is_private == RequestServer_IsPrivate::Yes;
                 if is_private {
                     self.private_client_count.set(self.private_client_count.get() + 1);
                 }
@@ -1385,41 +1393,6 @@ impl Server {
         resolver
     }
 
-    /// The multi handles for the requests and the WebSockets of a new client, or nothing if libcurl could not make them.
-    // NB: In a process for one top-level site, every client partitions its connections under that site, so the clients
-    //     share connections. In a process that serves any site, each client keeps its own.
-    fn multis_for(&self, is_private: bool) -> Option<(Rc<Multi>, Rc<Multi>)> {
-        let shared_multis = if is_private {
-            &self.private_multis
-        } else {
-            &self.default_multis
-        };
-        let is_for_one_site = self.process_top_level_site.borrow().is_some();
-        if is_for_one_site
-            && let Some((multi, websocket_multi)) = &*shared_multis.borrow()
-            && let (Some(multi), Some(websocket_multi)) = (multi.upgrade(), websocket_multi.upgrade())
-        {
-            return Some((multi, websocket_multi));
-        }
-
-        let make_multi = |maximum_connections_per_host| {
-            let multi = Multi::new(maximum_connections_per_host, Some(self.event_loop_watch.clone()))?;
-            let weak_server = self.this.clone();
-            multi.set_on_done(move |done| {
-                if let Some(server) = weak_server.upgrade() {
-                    server.transfers_done(done);
-                }
-            });
-            Some(multi)
-        };
-        // NB: Every WebSocket needs a connection of its own, so their multi handle has no per-host limit.
-        let multis = (make_multi(MAXIMUM_CONNECTIONS_PER_HOST)?, make_multi(0)?);
-        if is_for_one_site {
-            *shared_multis.borrow_mut() = Some((Rc::downgrade(&multis.0), Rc::downgrade(&multis.1)));
-        }
-        Some(multis)
-    }
-
     fn reset_resolvers(&self) {
         for resolver in [&self.default_resolver, &self.private_resolver] {
             if let Some(resolver) = resolver.borrow().upgrade() {
@@ -1524,8 +1497,6 @@ pub async fn run(control: Transport, options: Options) {
         dns_settings: RefCell::new(dns_settings),
         default_resolver: RefCell::default(),
         private_resolver: RefCell::default(),
-        default_multis: RefCell::default(),
-        private_multis: RefCell::default(),
         system_resolutions: RefCell::default(),
         cancelled_system_resolutions: RefCell::default(),
         next_system_resolution_id: Cell::new(0),
