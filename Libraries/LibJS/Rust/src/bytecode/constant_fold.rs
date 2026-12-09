@@ -15,7 +15,6 @@ use libjs_abi::value as nan_box;
 
 use crate::ast::BinaryOp;
 use crate::ast::UnaryOp;
-use crate::lexer::ch;
 use crate::utf16::Utf16StringBuilder;
 use crate::utf16::Utf16View;
 use ak::Utf16String;
@@ -60,27 +59,6 @@ pub fn parse_bigint(s: &str) -> Option<num_bigint::BigInt> {
         }
     }
     s.parse::<BigInt>().ok()
-}
-
-/// Check if a UTF-16 string is a canonical array index (non-negative integer < 2^32 - 1).
-/// These strings become integer PropertyKeys,
-/// not string PropertyKeys, so they must NOT be optimized to GetById/PutById.
-pub(crate) fn is_array_index(s: &[u16]) -> bool {
-    if s.is_empty() || s.len() > 10 {
-        return false;
-    }
-    // Must not have leading zeros (except "0" itself)
-    if s.len() > 1 && s[0] == ch(b'0') {
-        return false;
-    }
-    let mut value: u64 = 0;
-    for &c in s {
-        if c < ch(b'0') || c > ch(b'9') {
-            return false;
-        }
-        value = value * 10 + (c - ch(b'0')) as u64;
-    }
-    value <= 0xFFFF_FFFE
 }
 
 /// JS ToInt32 conversion (ECMA-262 7.1.6).
