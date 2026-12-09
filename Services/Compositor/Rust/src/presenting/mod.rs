@@ -957,13 +957,10 @@ impl ContextPresenting {
             .layers
             .live_layer_plan(painted, inputs.raster_scale, self.raster_transform())?;
         let scroll_offsets = inputs.presented_scroll_state_snapshot.device_offsets();
-        if plan.as_ref().is_some_and(|plan| {
-            !plan.inputs.reads_same_offsets(scroll_offsets)
-                || !inputs
-                    .visual_context_tree
-                    .compositor_scroll_table()
-                    .only_scrollers_are_scrolled_among(scroll_offsets)
-        }) {
+        if plan
+            .as_ref()
+            .is_some_and(|plan| !plan.inputs.reads_same_offsets(scroll_offsets))
+        {
             return Err("plan-scroll-offsets");
         }
         Ok((painted.display_list.clone(), plan))

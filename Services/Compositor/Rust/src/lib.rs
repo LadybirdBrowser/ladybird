@@ -41,6 +41,7 @@ pub mod remote_layers;
 pub mod scroll_fling_controller;
 pub mod scroll_snap_controller;
 pub mod scrollbar_controller;
+pub mod scrollers_in_use;
 pub mod surfaces;
 pub mod webgl;
 pub mod wheel_gesture_routing;

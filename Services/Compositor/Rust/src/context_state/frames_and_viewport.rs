@@ -39,6 +39,10 @@ impl JsonWriter {
         self.0.push(':');
     }
 
+    fn boolean(&mut self, value: bool) {
+        self.0.push_str(if value { "true" } else { "false" });
+    }
+
     fn number(&mut self, value: f64) {
         if value.is_finite() {
             write!(self.0, "{value}").unwrap();
@@ -164,7 +168,8 @@ impl ContextState {
         }
     }
 
-    /// The installed scrolling state, its routing admission, and how far the given scroller is stretched, as JSON.
+    /// The installed scrolling state, its routing admission, and how far the given scroller is stretched and whether it
+    /// is in use, as JSON.
     pub fn scroll_state_for_testing(&self, scroller: AsyncScrollNodeStableID) -> String {
         let mut scroll_state = JsonWriter(async_scrolling_state_to_json(self.async_scroll_tree.state()));
         scroll_state.0.pop();
@@ -188,6 +193,8 @@ impl ContextState {
             .scaled(1.0 / self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
         scroll_state.key("stretch");
         scroll_state.point(stretch.x as f64, stretch.y as f64);
+        scroll_state.key("scrollerIsInUse");
+        scroll_state.boolean(self.scrollers_in_use.scrollers().any(|in_use| in_use == scroller));
         scroll_state.key("visualViewportScale");
         scroll_state.number(self.scene.visual_viewport_scale().unwrap_or(1.0) as f64);
         let visual_viewport_offset = visual_viewport_scroll_offset(&self.scene.visual_viewport_transform());
@@ -309,9 +316,18 @@ impl ContextState {
         choose: impl FnOnce(&mut ContextScene, Option<IntRect>, &[FloatPoint]) -> R,
     ) -> R {
         let viewport = viewport.filter(|_| self.scene.can_plan_for_frame(self.viewport_rect()));
-        // The planner masks the compositor scroll table's nodes and all sticky nodes. These are the only
-        // offsets the compositor writes into the snapshot after adopting WebContent's offsets.
-        choose(&mut self.scene, viewport, self.scroll_state_snapshot.device_offsets())
+        self.tell_scene_the_scrollers_in_use();
+        // A plan holds wherever the document's scroller, the scrollers in use and the sticky nodes are, and is made for
+        // the scroll offset that a frame presents of every other scroll node.
+        let stretched_scroll_state_snapshot = self.scroll_state_snapshot_stretched_by_elastic_overscrolls();
+        let presented_scroll_state_snapshot = stretched_scroll_state_snapshot
+            .as_ref()
+            .unwrap_or(&self.scroll_state_snapshot);
+        choose(
+            &mut self.scene,
+            viewport,
+            presented_scroll_state_snapshot.device_offsets(),
+        )
     }
 
     fn frame_inputs_as_presented_now(&mut self, now: MonotonicTime, layer_plan: LayerPlanForFrame) -> FrameInputs {

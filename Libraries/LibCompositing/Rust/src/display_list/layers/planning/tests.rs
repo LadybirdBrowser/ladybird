@@ -371,7 +371,12 @@ fn samples_of_a_spinner_leave_its_space_and_raster_geometry_alike() {
         .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner);
     let geometry_of_spinner_space_at = |time_ns: i64| {
         let sample = tree.with_visual_animation_samples(time_ns);
-        let (_, geometries) = spaces_with_geometries(&sample, &RasterSpaceAnchorsOfTree::of(&sample), &[], VIEWPORT);
+        let (_, geometries) = spaces_with_geometries(
+            &sample,
+            &RasterSpaceAnchorsOfTree::of(&sample, Arc::default()),
+            &[],
+            VIEWPORT,
+        );
         geometries[1].raster.world.draw_matrix(spinner.spatial)
     };
     assert_eq!(
@@ -1095,7 +1100,7 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
         .with(canvas(IntRect::new(20, 300, 100, 100), 2), document)
         .with(fill(IntRect::new(40, 320, 100, 100), GREEN), document);
     let (storage, tree) = (list.storage(), Arc::new(tree));
-    let inputs = InputsOfLayerPlan::new(storage.clone(), tree.clone(), &[], VIEWPORT);
+    let inputs = InputsOfLayerPlan::new(storage.clone(), tree.clone(), Arc::default(), &[], VIEWPORT);
     assert_eq!(
         layer_kinds(&inputs.plan().stack),
         [
@@ -1107,8 +1112,8 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
         ]
     );
 
-    let inputs_with_still_canvas =
-        InputsOfLayerPlan::new(storage.clone(), tree.clone(), &[], VIEWPORT).with_still_canvases([CanvasId(1)].into());
+    let inputs_with_still_canvas = InputsOfLayerPlan::new(storage.clone(), tree.clone(), Arc::default(), &[], VIEWPORT)
+        .with_still_canvases([CanvasId(1)].into());
     assert!(!inputs.plan_alike_as(&inputs_with_still_canvas));
     let planned = inputs_with_still_canvas.plan();
     assert_eq!(
@@ -1128,8 +1133,8 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
         }]
     );
 
-    let inputs_with_every_canvas_still =
-        InputsOfLayerPlan::new(storage, tree, &[], VIEWPORT).with_still_canvases([CanvasId(1), CanvasId(2)].into());
+    let inputs_with_every_canvas_still = InputsOfLayerPlan::new(storage, tree, Arc::default(), &[], VIEWPORT)
+        .with_still_canvases([CanvasId(1), CanvasId(2)].into());
     assert_eq!(
         layer_kinds(&inputs_with_every_canvas_still.plan().stack),
         ["base document"]
@@ -2070,7 +2075,7 @@ fn a_plan_holds_wherever_a_sticky_box_that_anchors_a_space_is_held() {
     let inputs_with_box_held_at = |y: f32| {
         let mut offsets = vec![FloatPoint::default(); tree.spatial_nodes.len()];
         offsets[sticky_node.0 as usize].y = y;
-        InputsOfLayerPlan::new(storage.clone(), tree.clone(), &offsets, VIEWPORT)
+        InputsOfLayerPlan::new(storage.clone(), tree.clone(), Arc::default(), &offsets, VIEWPORT)
     };
     assert!(inputs_with_box_held_at(0.0).plan_alike_as(&inputs_with_box_held_at(800.0)));
 }
@@ -2301,6 +2306,7 @@ fn the_planner_runs_the_checks_of_the_compositor_on_a_plan_of_more_layers() {
         tree: &tree,
         scroll_offsets: &[],
         viewport_rect: viewport_past_coordinate_limit,
+        scrollers_in_use: &[],
         still_canvases: &[],
     });
 }
@@ -2317,10 +2323,11 @@ fn a_plan_holds_for_a_tree_that_differs_only_in_what_the_main_thread_keeps_of_it
     };
     scroll.state_slot = 3;
     scroll.owner_paintable = NodeSlotId::new(5, 1);
-    let inputs = InputsOfLayerPlan::new(storage.clone(), Arc::new(tree), &[], VIEWPORT);
+    let inputs = InputsOfLayerPlan::new(storage.clone(), Arc::new(tree), Arc::default(), &[], VIEWPORT);
     assert!(inputs.plan_alike_as(&InputsOfLayerPlan::new(
         storage,
         Arc::new(tree_of_other_paintable),
+        Arc::default(),
         &[],
         VIEWPORT
     )));
@@ -2347,14 +2354,21 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
         offsets[scroller.0 as usize].y = scroller_y;
         offsets
     };
-    let inputs = InputsOfLayerPlan::new(storage.clone(), tree.clone(), &offsets(0.0, 0.0), VIEWPORT);
+    let inputs = InputsOfLayerPlan::new(
+        storage.clone(),
+        tree.clone(),
+        Arc::default(),
+        &offsets(0.0, 0.0),
+        VIEWPORT,
+    );
 
-    // The compositor scrolls the document, which has a row in its scroll table, and not the scroller.
-    // Inputs made after these for the same tree take what plans work out of the tree alone from them.
+    // A plan holds wherever the document is scrolled to, and not where a scroller that is not in use is.
+    // Inputs made after these for the same tree and scrollers in use take what plans work out of those from them.
     let inputs_after = InputsOfLayerPlan::new_after(
         Some(&inputs),
         storage.clone(),
         tree.clone(),
+        Arc::default(),
         &offsets(700.0, 0.0),
         VIEWPORT,
     );
@@ -2364,6 +2378,7 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
         Some(&inputs),
         storage.clone(),
         tree.clone(),
+        Arc::default(),
         &offsets(0.0, 30.0),
         VIEWPORT,
     )));
@@ -2371,6 +2386,7 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
         Some(&inputs),
         storage.clone(),
         tree.clone(),
+        Arc::default(),
         &offsets(0.0, 0.0),
         IntRect::new(0, 0, 800, 500),
     )));
@@ -2380,6 +2396,7 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
     assert!(inputs.plan_alike_as(&InputsOfLayerPlan::new(
         list_of_same_chunks,
         tree_of_same_content,
+        Arc::default(),
         &[],
         VIEWPORT
     )));
@@ -2388,6 +2405,7 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
     assert!(!inputs.plan_alike_as(&InputsOfLayerPlan::new(
         storage,
         Arc::new(tree_of_other_content),
+        Arc::default(),
         &[],
         VIEWPORT
     )));
@@ -2395,10 +2413,49 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
     assert!(!inputs.plan_alike_as(&InputsOfLayerPlan::new(
         DisplayListStorage::of_builder(&other_list.builder),
         tree.clone(),
+        Arc::default(),
         &[],
         VIEWPORT
     )));
     assert_eq!(inputs.plan().stack, list.stack(&tree, &offsets(700.0, 0.0)));
+}
+
+#[test]
+fn the_content_of_a_scroller_gets_layers_that_follow_it_only_while_the_scroller_is_in_use() {
+    let (tree, _, contexts) = tree_with_document_scroller(&[IntRect::new(100, 100, 200, 200)]);
+    let (document, scroller) = (contexts[0], contexts[1]);
+    let list = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
+        .with(fill(IntRect::new(100, 100, 200, 700), GREEN), scroller);
+    let storage = DisplayListStorage::of_builder(&list.builder);
+    let tree = Arc::new(tree);
+    let inputs = |scrollers_in_use: &[SpatialNodeIndex], scroll_offset_of_scroller: f32| {
+        let mut offsets = vec![FloatPoint::default(); tree.spatial_nodes.len()];
+        offsets[scroller.spatial.0 as usize].y = scroll_offset_of_scroller;
+        InputsOfLayerPlan::new(
+            storage.clone(),
+            tree.clone(),
+            scrollers_in_use.into(),
+            &offsets,
+            VIEWPORT,
+        )
+    };
+
+    // What a scroller that is not in use holds is painted with what is around it, where the scroller is scrolled to.
+    let inputs_with_no_scroller_in_use = inputs(&[], 0.0);
+    assert_eq!(
+        layer_kinds(&inputs_with_no_scroller_in_use.plan().stack),
+        ["base document"]
+    );
+    assert!(!inputs_with_no_scroller_in_use.plan_alike_as(&inputs(&[], 30.0)));
+
+    let inputs_with_scroller_in_use = inputs(&[scroller.spatial], 0.0);
+    assert!(!inputs_with_no_scroller_in_use.plan_alike_as(&inputs_with_scroller_in_use));
+    assert_eq!(
+        layer_kinds(&inputs_with_scroller_in_use.plan().stack),
+        ["base document", "painted scroller@s2 in document"]
+    );
+    assert!(inputs_with_scroller_in_use.plan_alike_as(&inputs(&[scroller.spatial], 30.0)));
 }
 
 fn reach_in_viewport(animation_index: u32, reach: IntRect) -> AnimatedContentReach {

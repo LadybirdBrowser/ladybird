@@ -7,7 +7,7 @@
 //! What WebContent last sent a context to draw, and the visual context tree it is drawn with: the one WebContent sent, with the visual viewport this context has pinch-zoomed or panned since, and with its visual animations sampled.
 
 use crate::layer_plan::{LayerPlan, PreparedLayerPlan, WantedLayerPlan};
-use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
 use libcompositing_rust::display_list::layers::compositor_takes_plans_within;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
@@ -62,6 +62,8 @@ pub struct ContextScene {
     sampled_raster_tree: Option<SampledRasterTree>,
     /// The raster scale frames hold while the compositor zooms the page, or none at rest.
     raster_scale_while_zooming: Option<i32>,
+    /// The scroll nodes of the scrollers in use, in the order of their indices.
+    scrollers_in_use: Arc<[SpatialNodeIndex]>,
     /// The canvases the display list draws that are still, in the order of their IDs.
     still_canvases: Arc<[CanvasId]>,
 }
@@ -330,10 +332,19 @@ impl ContextScene {
                 tree: tree.clone(),
                 scroll_offsets: Cow::Borrowed(scroll_offsets),
                 viewport_rect,
+                scrollers_in_use: self.scrollers_in_use.clone(),
                 still_canvases: self.still_canvases.clone(),
                 earlier,
             },
         ))
+    }
+
+    /// Takes the scroll nodes of the scrollers in use, in the order of their indices, which the plans of layers asked
+    /// for from now on are made with.
+    pub fn set_scrollers_in_use(&mut self, scrollers_in_use: &[SpatialNodeIndex]) {
+        if *self.scrollers_in_use != *scrollers_in_use {
+            self.scrollers_in_use = scrollers_in_use.into();
+        }
     }
 
     /// Answers whether other canvases are still than before.

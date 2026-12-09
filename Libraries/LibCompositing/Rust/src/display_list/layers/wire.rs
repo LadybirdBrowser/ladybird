@@ -432,8 +432,13 @@ mod tests {
                 tree: &self.tree,
                 scroll_offsets: &[],
                 viewport_rect: VIEWPORT,
+                scrollers_in_use: &self.scrollers_in_use(),
                 still_canvases: &[],
             })
+        }
+
+        fn scrollers_in_use(&self) -> Vec<SpatialNodeIndex> {
+            self.tree.compositor_scroll_table().scrollers_a_wheel_can_scroll()
         }
 
         fn planned_plan(&self) -> LayeredPlan {
@@ -451,7 +456,11 @@ mod tests {
         fn validated_plan(&self, plan: LayeredPlan) -> Result<LayerStack, &'static str> {
             LayerStack::of_plan_passing_checks(
                 plan,
-                RasterSpaces::spaces_at_anchors(&self.tree, &raster_space_anchors(&self.tree), VIEWPORT),
+                RasterSpaces::spaces_at_anchors(
+                    &self.tree,
+                    &raster_space_anchors(&self.tree, &self.scrollers_in_use()),
+                    VIEWPORT,
+                ),
                 &self.list,
                 &self.tree,
                 VIEWPORT,
@@ -1227,32 +1236,22 @@ mod tests {
         }
     }
 
-    // A candidate turned away takes no space, so candidates after it still get one, however many are turned away.
+    // Scrollers get spaces shallowest first, and an animated transform that is turned away takes no space, so those
+    // after it still get one, however many are turned away.
     #[test]
-    fn anchors_are_chosen_past_candidates_that_are_turned_away() {
+    fn anchors_are_chosen_shallowest_first_and_past_candidates_that_are_turned_away() {
         let (mut tree, _, contexts) = tree_with_document_scroller(&[]);
         let document = contexts[0].spatial;
         let scrollport = IntRect::new(0, 0, 100, 100);
         let mut records = tree.compositor_scroll_table().nodes.to_vec();
-        let mut scrollers_without_wheel = Vec::new();
+        let mut scrollers_nested_in_one_another = Vec::new();
         let mut innermost_scroller = document;
-        for _ in 0..8 {
+        for _ in 0..9 {
             let node = scroll_node(&mut tree, innermost_scroller);
-            let mut record = scroll_record(node, innermost_scroller, scrollport, 300.0, false);
-            record.can_be_wheel_scrolled_vertically = false;
-            record.has_been_scrolled = true;
-            records.push(record);
-            scrollers_without_wheel.push(node);
+            records.push(scroll_record(node, innermost_scroller, scrollport, 300.0, false));
+            scrollers_nested_in_one_another.push(node);
             innermost_scroller = node;
         }
-        let scroller_inside_too_many_scrollers = scroll_node(&mut tree, innermost_scroller);
-        records.push(scroll_record(
-            scroller_inside_too_many_scrollers,
-            innermost_scroller,
-            scrollport,
-            300.0,
-            false,
-        ));
         let scroller_in_document = scroll_node(&mut tree, document);
         records.push(scroll_record(scroller_in_document, document, scrollport, 300.0, false));
         assert!(tree.set_compositor_scroll_table(CompositorScrollTable {
@@ -1285,8 +1284,8 @@ mod tests {
             .collect();
         tree.set_visual_animations(animations);
 
-        let anchors = raster_space_anchors(&tree);
-        let [first, second, third, fourth, fifth, ..] = scrollers_without_wheel[..] else {
+        let anchors = raster_space_anchors(&tree, &tree.compositor_scroll_table().scrollers_a_wheel_can_scroll());
+        let [first, second, third, fourth, fifth, ..] = scrollers_nested_in_one_another[..] else {
             unreachable!();
         };
         let mut expected_anchors = vec![document, first, scroller_in_document, second, third, fourth, fifth];

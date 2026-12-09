@@ -122,26 +122,30 @@ fn extent_of_space(
     enclosing_int_rect_within_extent_limit(extent)
 }
 
-/// What plans of layers work out of a tree alone, once for every plan under the tree: the anchors of the raster spaces
-/// it offers, and per spatial node, whether the node moves on its own relative to those spaces, and whether a plan
-/// leaves out the scroll offset of the node.
+/// What plans of layers work out of a tree and the scrollers in use on it alone, once for every plan under those: the
+/// anchors of the raster spaces the tree offers, and per spatial node, whether the node moves on its own relative to
+/// those spaces, and whether a plan leaves out the scroll offset of the node.
 #[derive(Debug)]
 pub(super) struct RasterSpaceAnchorsOfTree {
+    pub(super) scrollers_in_use: Arc<[SpatialNodeIndex]>,
     pub(super) anchors: Vec<SpatialNodeIndex>,
     spatial_node_moves_on_its_own: Arc<[bool]>,
     pub(super) leaves_out_scroll_offset_of_node: Vec<bool>,
 }
 
 impl RasterSpaceAnchorsOfTree {
-    pub(super) fn of(tree: &VisualContextTree) -> Self {
-        let anchors = raster_space_anchors(tree);
-        let spatial_node_moves_on_its_own = spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, &anchors);
+    pub(super) fn of(tree: &VisualContextTree, scrollers_in_use: Arc<[SpatialNodeIndex]>) -> Self {
+        let anchors = raster_space_anchors(tree, &scrollers_in_use);
+        let spatial_node_moves_on_its_own =
+            spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, &scrollers_in_use, &anchors);
         Self {
             leaves_out_scroll_offset_of_node: spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_moving(
                 tree,
+                &scrollers_in_use,
                 &anchors,
                 spatial_node_moves_on_its_own.clone(),
             ),
+            scrollers_in_use,
             anchors,
             spatial_node_moves_on_its_own: spatial_node_moves_on_its_own.into(),
         }

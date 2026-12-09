@@ -2276,6 +2276,7 @@ mod tests {
             tree,
             scroll_offsets: &[],
             viewport_rect: VIEWPORT,
+            scrollers_in_use: &tree.compositor_scroll_table().scrollers_a_wheel_can_scroll(),
             still_canvases: &[],
         })
         .stack
@@ -2365,6 +2366,7 @@ mod tests {
                 tree: &tree,
                 scroll_offsets: &[],
                 viewport_rect: viewport,
+                scrollers_in_use: &[],
                 still_canvases: &[],
             })
             .stack;
