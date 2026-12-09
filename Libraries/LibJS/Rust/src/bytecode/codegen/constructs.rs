@@ -461,7 +461,6 @@ impl Generator<'_> {
                     is_private,
                     identifier,
                     shared_function_data_index: Some(index),
-                    has_initializer: false,
                     literal_value: None,
                 }
             }
@@ -483,7 +482,6 @@ impl Generator<'_> {
                     is_private,
                     identifier,
                     shared_function_data_index,
-                    has_initializer: initializer.is_some(),
                     literal_value,
                 }
             }
@@ -496,7 +494,6 @@ impl Generator<'_> {
                     is_private: false,
                     identifier: None,
                     shared_function_data_index: Some(index),
-                    has_initializer: false,
                     literal_value: None,
                 }
             }
