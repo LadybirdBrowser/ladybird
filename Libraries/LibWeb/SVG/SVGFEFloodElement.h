@@ -20,9 +20,6 @@ class SVGFEFloodElement final
 public:
     virtual ~SVGFEFloodElement() override = default;
 
-    Gfx::Color flood_color();
-    float flood_opacity() const;
-
 private:
     explicit SVGFEFloodElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;

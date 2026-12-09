@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibGfx/MorphologyOperator.h>
 #include <LibWeb/SVG/SVGAnimatedEnumeration.h>
 #include <LibWeb/SVG/SVGAnimatedNumber.h>
 #include <LibWeb/SVG/SVGAnimatedString.h>
@@ -31,7 +30,6 @@ public:
     GC::Ref<SVGAnimatedString> in1();
 
     GC::Ref<SVGAnimatedEnumeration> operator_for_bindings();
-    Gfx::MorphologyOperator morphology_operator() { return m_morphology_operator; }
 
     GC::Ref<SVGAnimatedNumber> radius_x();
     GC::Ref<SVGAnimatedNumber> radius_y();
@@ -40,10 +38,7 @@ private:
     explicit SVGFEMorphologyElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_) override;
-
     GC::Ptr<SVGAnimatedString> m_in1;
-    Gfx::MorphologyOperator m_morphology_operator { Gfx::MorphologyOperator::Erode };
     GC::Ptr<SVGAnimatedNumber> m_radius_x;
     GC::Ptr<SVGAnimatedNumber> m_radius_y;
 };

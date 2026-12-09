@@ -5,6 +5,7 @@
  */
 
 mod attribute_parser;
+pub(crate) mod filter;
 mod parser;
 mod path_parser;
 pub(crate) mod stroke_style;

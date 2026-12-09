@@ -5,12 +5,10 @@
  */
 
 use crate::css::easing::FfiEasingDescriptor;
-use crate::css::ffi_support::FfiUtf16View;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values::OptionalCssPixelRect;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{Color, CompositingAndBlendingOperator, IntRect, InterpolationColorSpace};
-use std::ffi::c_void;
 
 pub use crate::painting::visual_context::ffi_types::*;
 
@@ -33,7 +31,6 @@ impl VisualContextUpdateScope {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiSvgFilterPrimitiveKind {
     #[default]
     Blend,
@@ -153,27 +150,6 @@ impl Default for FfiSvgFilterRegion {
             height: percentage(1.2),
         }
     }
-}
-
-/// One primitive of an SVG `<filter>` as the host flattens it: its values, and the names, lists
-/// and tables it borrows from the element for the duration of one push.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiSvgFilterPrimitive<'a> {
-    pub values: SvgFilterPrimitiveValues,
-    pub in1: FfiUtf16View<'a>,
-    pub in2: FfiUtf16View<'a>,
-    pub result: FfiUtf16View<'a>,
-    /// feMerge: the `in` of each feMergeNode child.
-    pub merge_inputs: *const FfiUtf16View<'a>,
-    pub merge_input_count: usize,
-    /// feColorMatrix: the parsed `values` list.
-    pub color_matrix_values: *const f32,
-    pub color_matrix_value_count: usize,
-    /// feComponentTransfer: 256-entry lookup tables for A, R, G and B, null where the channel has no
-    /// transfer function.
-    pub component_transfer_tables: [*const u8; 4],
-    pub image_frame: *const c_void,
 }
 
 #[derive(Default)]

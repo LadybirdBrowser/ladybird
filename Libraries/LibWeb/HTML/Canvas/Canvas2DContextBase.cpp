@@ -37,6 +37,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
+#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/Platform/FontPlugin.h>
@@ -448,7 +449,8 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr ur
                 *origin_clean = false;
         }
     }
-    filter->push_primitives(sink, host.bitmap_size_for_canvas());
+    auto bitmap_size = host.bitmap_size_for_canvas();
+    Layout::RustFFI::rust_svg_filter_push_primitives(filter, sink, bitmap_size.width(), bitmap_size.height());
     return true;
 }
 

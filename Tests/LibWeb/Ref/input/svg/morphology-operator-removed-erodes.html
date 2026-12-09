@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../../expected/svg/morphology-operator-removed-erodes-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    svg {
+        display: block;
+    }
+</style>
+<svg width="140" height="140">
+    <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="140" height="140">
+        <feMorphology id="morphology" operator="dilate" radius="10" />
+    </filter>
+    <rect x="10" y="10" width="120" height="120" fill="green" filter="url(#f)" />
+</svg>
+<script>
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById("morphology").removeAttribute("operator");
+            requestAnimationFrame(() => {
+                if (window.internals)
+                    internals.signalTestIsDone("PASS");
+                else
+                    document.documentElement.classList.remove("reftest-wait");
+            });
+        });
+    });
+</script>
+</html>

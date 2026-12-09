@@ -23,25 +23,6 @@ void SVGFEMorphologyElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_radius_y);
 }
 
-void SVGFEMorphologyElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, new_value, namespace_);
-
-    if (name == SVG::AttributeNames::operator_) {
-        if (!new_value.has_value()) {
-            m_morphology_operator = Gfx::MorphologyOperator::Dilate;
-            return;
-        }
-        if (new_value->equals_ignoring_ascii_case("erode"sv)) {
-            m_morphology_operator = Gfx::MorphologyOperator::Erode;
-        } else if (new_value->equals_ignoring_ascii_case("dilate"sv)) {
-            m_morphology_operator = Gfx::MorphologyOperator::Dilate;
-        } else {
-            m_morphology_operator = Gfx::MorphologyOperator::Dilate;
-        }
-    }
-}
-
 GC::Ref<SVGAnimatedString> SVGFEMorphologyElement::in1()
 {
     if (!m_in1)

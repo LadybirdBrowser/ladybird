@@ -39,14 +39,11 @@ public:
         Arithmetic = 6,
         Lighter = 7,
     };
-    SVGFECompositeElement::CompositingOperator operator_() const;
     GC::Ref<SVGAnimatedEnumeration> operator_for_bindings();
 
 private:
     explicit SVGFECompositeElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;
-
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_) override;
 
     GC::Ptr<SVGAnimatedString> m_in1;
     GC::Ptr<SVGAnimatedString> m_in2;
@@ -55,8 +52,6 @@ private:
     GC::Ptr<SVGAnimatedNumber> m_k2;
     GC::Ptr<SVGAnimatedNumber> m_k3;
     GC::Ptr<SVGAnimatedNumber> m_k4;
-
-    Optional<CompositingOperator> m_operator;
 };
 
 }
