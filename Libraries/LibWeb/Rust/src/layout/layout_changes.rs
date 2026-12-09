@@ -8,7 +8,7 @@
 //! a node by its slot or its identity and queues the change on the document's host; it does not reach the arena.
 
 use super::LayoutNodeArena;
-use super::math_formatting_context::FfiMathAttributeFacts;
+use super::math_formatting_context::MathAttributeFacts;
 use super::node_data::{NodeFlag, NodeSlotId};
 use super::svg_formatting_context::{FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgTextPosition};
 use super::tree_mutation::{HostCalls, HostWorkDue, OwedHostWork};
@@ -104,7 +104,7 @@ pub(crate) enum LayoutChange {
     /// The parsed MathML attributes a MathML element published, which its layout reads.
     MathAttributeFacts {
         element: StyleNodeID,
-        facts: Box<FfiMathAttributeFacts>,
+        facts: Box<MathAttributeFacts>,
     },
     /// The resources an SVG graphics element's style names: its mask, clip path, fill and stroke.
     SvgStyleReferences {
@@ -766,16 +766,8 @@ pub extern "C" fn render_state_set_pseudo_element_clip_path_references(
     queue(host, change);
 }
 
-/// Publishes the MathML attributes an element parsed, which the layout of its box reads.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_math_attribute_facts(
-    host: &DocumentHost,
-    element: u32,
-    facts: FfiMathAttributeFacts,
-) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
+/// Publishes the MathML attributes of `element`, which the layout of its box reads.
+pub(crate) fn set_math_attribute_facts(host: &DocumentHost, element: StyleNodeID, facts: MathAttributeFacts) {
     queue(
         host,
         LayoutChange::MathAttributeFacts {

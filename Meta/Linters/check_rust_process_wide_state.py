@@ -209,6 +209,7 @@ RENDER_STATE_ALLOWED = {
             "css/property_metadata.rs:SHORTHAND_LEAVES",
             "css/style_compute.rs:DIRECT",
             "css/style_compute.rs:EM",
+            "css/style_compute.rs:EX",
             "css/style_compute.rs:FONT_ORDER",
             "css/style_compute.rs:FONT_PHASES",
             "css/style_compute.rs:KINDS",
