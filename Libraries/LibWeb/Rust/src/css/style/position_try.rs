@@ -704,9 +704,11 @@ impl RetainedState {
         record: u64,
         limit: usize,
     ) -> Vec<(usize, PositionTryRuleID)> {
-        let Some(view) = self.computed_group_sets.style_record_view(record) else {
+        let Some(host_record) = self.computed_group_sets.host_record(record) else {
             return Vec::new();
         };
+        let declaration_scope = host_record.rare().declaration_scopes.position_try_fallbacks();
+        let view = super::computed::StyleRecordView::of_host_record(host_record);
         // SAFETY: A live record's payloads are live payloads of their groups.
         let anchor = unsafe { view.payloads[group_index::ANCHOR].cast::<AnchorValues>().deref() };
         anchor
@@ -721,7 +723,7 @@ impl RetainedState {
                 }
                 // <dashed-ident>: If there is a @position-try rule with the given name, its associated position
                 // option is added to the position options list. Otherwise, this value has no effect.
-                let rule = self.resolve_position_try_rule(node, &name)?;
+                let rule = self.resolve_position_try_rule(node, declaration_scope, &name)?;
                 Some((index, rule.id))
             })
             .take(limit)
@@ -742,7 +744,9 @@ impl RetainedState {
         containing_block_writing_mode: u8,
         containing_block_direction: u8,
     ) -> Option<PositionOptionStyle> {
-        let view = self.computed_group_sets.style_record_view(record)?;
+        let host_record = self.computed_group_sets.host_record(record)?;
+        let declaration_scope = host_record.rare().declaration_scopes.position_try_fallbacks();
+        let view = super::computed::StyleRecordView::of_host_record(host_record);
         let base = view.longhands();
         // SAFETY: A live record's payloads are live payloads of their groups.
         let anchor = unsafe { view.payloads[group_index::ANCHOR].cast::<AnchorValues>().deref() };
@@ -773,7 +777,10 @@ impl RetainedState {
         let declarations = if name.is_empty() {
             None
         } else {
-            Some(self.resolve_position_try_rule(node, &name)?.declarations)
+            Some(
+                self.resolve_position_try_rule(node, declaration_scope, &name)?
+                    .declarations,
+            )
         };
         // NB: The Animation Origin lies above the Position Fallback Origin.
         let animated_overlay = self
@@ -834,9 +841,17 @@ impl RetainedState {
 
     /// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name
     /// The declarations of the `@position-try` rule of this name that the element of `node` refers to: the one of the
-    /// closest tree scope around the element that defines one.
-    fn resolve_position_try_rule(&self, node: StyleNodeID, name: &[u16]) -> Option<PositionTryRule> {
-        let mut scope = self.projection.tree_scope(node);
+    /// closest tree scope around the style sheet of the declaration that names it, `declaration_scope`, or around the
+    /// element where no style sheet declared it, that defines one.
+    /// NB: A :host, ::slotted() or ::part() rule names the rules of the tree scope of its style sheet, which is not the
+    ///     element's.
+    fn resolve_position_try_rule(
+        &self,
+        node: StyleNodeID,
+        declaration_scope: Option<TreeScopeID>,
+        name: &[u16],
+    ) -> Option<PositionTryRule> {
+        let mut scope = declaration_scope.unwrap_or_else(|| self.projection.tree_scope(node));
         loop {
             let layer_index = |layer| self.rules.layer_index(scope, layer);
             if let Some(rule) = self.position_try_rules.in_scope(scope, name, layer_index) {

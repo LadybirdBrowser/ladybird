@@ -183,7 +183,7 @@ impl RetainedState {
                         computed.value_facts,
                         computed.custom_property_reads,
                         computed.reads,
-                        cascade.animation_name_scope,
+                        cascade.declaration_scopes(),
                     )),
                     (!cascade.custom_winners.is_empty()).then(|| cascade.custom_winners.as_slice().into()),
                     &[],

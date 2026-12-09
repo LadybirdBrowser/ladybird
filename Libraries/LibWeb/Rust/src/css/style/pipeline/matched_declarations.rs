@@ -91,6 +91,7 @@ pub(super) enum Declared<'d> {
         winners: &'d [Winner],
         custom_winners: &'d [(CustomDeclaration, RetainedStyleValueData)],
         animation_name_scope: DeclarationScope,
+        position_try_fallbacks_scope: Option<crate::css::style::tree::TreeScopeID>,
     },
 }
 
@@ -122,6 +123,7 @@ enum EntryDeclarations {
         winners: Box<[Winner]>,
         custom_winners: Box<[(CustomDeclaration, RetainedStyleValueData)]>,
         animation_name_scope: DeclarationScope,
+        position_try_fallbacks_scope: Option<crate::css::style::tree::TreeScopeID>,
     },
 }
 
@@ -452,10 +454,12 @@ impl MatchedDeclarationsCache {
                     winners,
                     custom_winners,
                     animation_name_scope,
+                    position_try_fallbacks_scope,
                 } => EntryDeclarations::Picked {
                     winners: winners.into(),
                     custom_winners: custom_winners.into(),
                     animation_name_scope,
+                    position_try_fallbacks_scope,
                 },
             },
             declared,
@@ -575,14 +579,17 @@ impl EntryDeclarations {
                     winners: held_winners,
                     custom_winners: held_custom_winners,
                     animation_name_scope: held_scope,
+                    position_try_fallbacks_scope: held_position_try_fallbacks_scope,
                 },
                 Declared::Picked {
                     winners,
                     custom_winners,
                     animation_name_scope,
+                    position_try_fallbacks_scope,
                 },
             ) => {
                 *held_scope == animation_name_scope
+                    && *held_position_try_fallbacks_scope == position_try_fallbacks_scope
                     && **held_winners == *winners
                     && held_custom_winners
                         .iter()
