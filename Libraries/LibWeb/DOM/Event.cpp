@@ -51,6 +51,7 @@ static_assert(offsetof(RustFFI::EventCore, composed) == 19);
 static_assert(offsetof(RustFFI::EventCore, initialized) == 20);
 static_assert(offsetof(RustFFI::EventCore, dispatch) == 21);
 static_assert(offsetof(RustFFI::EventCore, is_trusted) == 22);
+static_assert(offsetof(RustFFI::EventCore, is_for_one_world) == 23);
 static_assert(offsetof(RustFFI::EventCore, path) == 24);
 static_assert(Event::Phase::None == RustFFI::EVENT_PHASE_NONE);
 static_assert(Event::Phase::CapturingPhase == RustFFI::EVENT_PHASE_CAPTURING);

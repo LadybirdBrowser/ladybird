@@ -332,13 +332,11 @@ pub(crate) fn cross_origin_isolated(this: &DomEventTarget, _: &mut CallContext) 
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror
-pub(crate) fn report_error(this: &DomEventTarget, cx: &mut CallContext, e: Value) -> WebIdlResult<()> {
-    let (global_scope, is_window) = window_or_worker(this);
-    // SAFETY: The global scope is live, and LibWeb returns its live relevant settings object.
-    let global = unsafe {
-        CppEnvironmentSettingsObject::from_raw(web_html_global_scope_relevant_settings_object(global_scope, is_window))
-    }
-    .global_object();
+pub(crate) fn report_error(_this: &DomEventTarget, cx: &mut CallContext, e: Value) -> WebIdlResult<()> {
+    // NB: This is the global object of the realm of the call, in the wrapper world of the script that calls the method.
+    //     The error event that reporting fires is for that world alone, and the realm of a world other than the main
+    //     one has the settings object of the principal realm, whose global object is of the main world.
+    let global = cx.realm().global_object();
     // The reportError(e) method steps are to report an exception e for this.
     report_an_exception(cx.vm(), global, e, None, OmitError::No, None);
     Ok(())

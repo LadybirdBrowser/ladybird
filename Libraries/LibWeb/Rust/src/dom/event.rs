@@ -336,6 +336,9 @@ pub struct EventCore {
     dispatch: Cell<bool>,
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     is_trusted: Cell<bool>,
+    /// Whether the event is dispatched only to the listeners of one wrapper world, which the object of the interface
+    /// that owns the event knows. C++ reads and sets it.
+    is_for_one_world: Cell<bool>,
     /// https://dom.spec.whatwg.org/#event-path
     path: EventPath,
 }
@@ -426,6 +429,11 @@ impl EventCore {
     #[inline(always)]
     pub(super) fn is_trusted(&self) -> bool {
         self.is_trusted.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn is_for_one_world(&self) -> bool {
+        self.is_for_one_world.get()
     }
 
     #[inline(always)]
@@ -540,6 +548,7 @@ impl EventCore {
             initialized: Cell::new(true),
             dispatch: Cell::new(false),
             is_trusted: Cell::new(false),
+            is_for_one_world: Cell::new(false),
             path: EventPath {
                 items: Cell::new(core::ptr::null_mut()),
                 size: Cell::new(0),
@@ -580,4 +589,5 @@ const _: () = assert!(offset_of!(EventCore, composed) == 19);
 const _: () = assert!(offset_of!(EventCore, initialized) == 20);
 const _: () = assert!(offset_of!(EventCore, dispatch) == 21);
 const _: () = assert!(offset_of!(EventCore, is_trusted) == 22);
+const _: () = assert!(offset_of!(EventCore, is_for_one_world) == 23);
 const _: () = assert!(offset_of!(EventCore, path) == 24);

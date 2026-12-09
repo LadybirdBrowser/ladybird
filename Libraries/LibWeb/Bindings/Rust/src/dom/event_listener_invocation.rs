@@ -20,7 +20,10 @@ use crate::bindings::callback::{CallbackFunction, CallbackInterface};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::report_an_exception_to_global_object;
+use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_object};
+use crate::bindings::world_value::is_of_another_world;
+use crate::html::error_event::ErrorEvent;
+use crate::html::promise_rejection_event::PromiseRejectionEvent;
 
 /// The event's currentTarget attribute value in the realm, which is null if the event has no current target.
 fn current_target_wrapper(cx: &CallContext, event: NonNull<c_void>) -> Option<Gc<Object>> {
@@ -57,6 +60,30 @@ pub extern "C" fn web_dom_current_target_global(
     };
     window_from_global_object(wrapper.shape().realm().global_object())
         .map_or(core::ptr::null_mut(), |window| window.as_event_target().as_ptr())
+}
+
+/// Whether the callback of a listener is of the wrapper world that an event for one world is dispatched in, for C++,
+/// which passes the ErrorEvent or the PromiseRejectionEvent that owns the event, whichever does. The events that report
+/// an exception or a promise rejection of script of one world are for that world, so that script of another world never
+/// sees what that script threw or rejected with, nor where.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_listener_is_of_world_of_event(
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    error_event: Option<&InterfaceCell>,
+    promise_rejection_event: Option<&InterfaceCell>,
+) -> bool {
+    let world_realm = match (error_event, promise_rejection_event) {
+        (Some(error_event), _) => error_event.implementation::<ErrorEvent>().world_realm(),
+        (None, Some(promise_rejection_event)) => promise_rejection_event
+            .implementation::<PromiseRejectionEvent>()
+            .world_realm(),
+        (None, None) => None,
+    };
+    let Some(world_realm) = world_realm else {
+        return true;
+    };
+    let callback = CallbackInterface::from_lent(callback);
+    !is_of_another_world(Vm::of_this_thread(), callback.associated_realm(), world_realm)
 }
 
 /// Step 13 of inner invoke: calls a user object's operation with the listener's callback, "handleEvent", « event », and

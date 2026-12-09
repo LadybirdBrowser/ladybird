@@ -372,6 +372,10 @@ pub(crate) fn report_an_exception(
         //    error at global, using ErrorEvent, with the cancelable attribute initialized to true, and
         //    additional attributes initialized according to errorInfo.
         let event = error_info.create_error_event(vm, realm, "error", true);
+        // NB: The global is that of the realm of the script whose exception this is, and the event is dispatched only
+        //     to the listeners of the wrapper world of that realm: script of another world must not see what that
+        //     script threw, nor where.
+        event.set_for_world_of(realm);
         // SAFETY: LibWeb returns the live EventTarget of the global object.
         not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event.event());
 

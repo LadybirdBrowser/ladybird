@@ -100,6 +100,8 @@ pub struct EventHooks {
         invocation_target_in_shadow_tree: bool,
         legacy_output_did_listeners_throw: &mut bool,
     ),
+    /// See [`listener_is_of_world_of_event`].
+    pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, listener: RawEventListenerRef) -> bool,
     /// See [`event_listener_list_changed`].
     pub event_listener_list_changed:
         unsafe extern "C" fn(target: RawEventTargetRef, listener: RawEventListenerRef, added: bool),
@@ -173,6 +175,19 @@ fn run_listener(
             legacy_output_did_listeners_throw,
         );
     }
+}
+
+/// Whether the callback of `listener` is of the wrapper world of `event`, which is for one world, which C++ tells as only
+/// the Rust bindings know the world of the event and of the callback.
+///
+/// Runs no script.
+fn listener_is_of_world_of_event(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    listener: EventListenerRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live event, and a listener a clone of a list keeps alive.
+    unsafe { (hooks(main_thread).listener_is_of_world_of_event)(event, listener) }
 }
 
 /// The steps that follow from adding `listener` to `target`'s event listener list, if `added`, or from removing it,
@@ -1189,6 +1204,14 @@ fn inner_invoke(
 
         // 1. If event's type attribute value is not listener's type, then continue.
         if fields.type_raw() != event_type {
+            return ControlFlow::Continue(());
+        }
+
+        // NB: An event that reports an exception or a promise rejection of script of one wrapper world is not
+        //     dispatched to the listeners of any other world, so that script of a world never sees what script of
+        //     another world threw or rejected with. Such a listener is skipped as one of another type would be, before
+        //     anything of invoking it happens, such as removing a listener whose once is true.
+        if event.core().is_for_one_world() && !listener_is_of_world_of_event(main_thread, event, listener) {
             return ControlFlow::Continue(());
         }
 

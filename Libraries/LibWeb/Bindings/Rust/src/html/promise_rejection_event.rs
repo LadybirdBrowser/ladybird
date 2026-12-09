@@ -8,6 +8,7 @@
 
 //! PromiseRejectionEvent, https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -33,6 +34,8 @@ pub(crate) struct PromiseRejectionEvent {
     event: CppEvent,
     promise: Gc<Object>,
     reason: Value,
+    /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    world_realm: Cell<Option<Gc<Realm>>>,
 }
 
 impl Wrappable for PromiseRejectionEvent {
@@ -59,6 +62,7 @@ impl PromiseRejectionEvent {
             event,
             promise: event_init.promise,
             reason: event_init.reason.unwrap_or(Value::UNDEFINED),
+            world_realm: Cell::new(None),
         });
         object.event.set_owner(object);
         object
@@ -74,6 +78,18 @@ impl PromiseRejectionEvent {
 
     pub(crate) fn event(&self) -> &CppEvent {
         &self.event
+    }
+
+    /// Makes the event, which reports a rejection of a promise of the wrapper world of the realm, one that is
+    /// dispatched only to the listeners of that world.
+    pub(crate) fn set_for_world_of(&self, realm: Gc<Realm>) {
+        self.world_realm.set(Some(realm));
+        self.event.set_for_one_world();
+    }
+
+    /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    pub(crate) fn world_realm(&self) -> Option<Gc<Realm>> {
+        self.world_realm.get()
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-promiserejectionevent-promise

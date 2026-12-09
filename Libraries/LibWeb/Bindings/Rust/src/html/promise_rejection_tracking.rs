@@ -42,6 +42,9 @@ fn global_event_target(realm: Gc<Realm>) -> CppEventTarget {
 
 /// The PromiseRejectionEvent with the type, whose promise attribute is the promise and whose reason attribute is the
 /// value of its [[PromiseResult]] internal slot.
+/// NB: The event is dispatched only to the listeners of the wrapper world of the realm of the promise. The global's
+///     lists have the promises of every world, as the realm of a world other than the main one has the settings object
+///     of the window's principal realm, but script of another world must not see what a promise was rejected with.
 fn create_promise_rejection_event(
     vm: &Vm,
     realm: Gc<Realm>,
@@ -49,7 +52,7 @@ fn create_promise_rejection_event(
     cancelable: bool,
     promise: Gc<Promise>,
 ) -> Ref<PromiseRejectionEvent> {
-    PromiseRejectionEvent::create(
+    let event = PromiseRejectionEvent::create(
         vm,
         realm,
         &Utf16String::from_utf8(event_name),
@@ -62,7 +65,9 @@ fn create_promise_rejection_event(
             promise: promise.upcast::<Object>(),
             reason: Some(promise.result()),
         },
-    )
+    );
+    event.set_for_world_of(promise.shape().realm());
+    event
 }
 
 /// HostPromiseRejectionTracker(promise, operation), https://html.spec.whatwg.org/multipage/webappapis.html#the-hostpromiserejectiontracker-implementation
