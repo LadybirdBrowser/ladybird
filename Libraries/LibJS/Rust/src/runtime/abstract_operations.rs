@@ -156,8 +156,13 @@ fn with_callee_context<T>(
 
     // SAFETY: The frame was just allocated and stays allocated until the guard frees it.
     let callee_context = unsafe { callee_context.as_ref() };
-    for (index, argument) in callee_context.arguments().iter().enumerate() {
-        argument.set(arguments_list.get(index).copied().unwrap_or(Value::UNDEFINED));
+    // NB: The frame has a slot for every parameter, and for every argument past those.
+    let (passed, missing) = callee_context.arguments().split_at(arguments_list.len());
+    for (slot, argument) in passed.iter().zip(arguments_list) {
+        slot.set(*argument);
+    }
+    for slot in missing {
+        slot.set(Value::UNDEFINED);
     }
     callee_context.passed_argument_count.set(arguments_list.len() as u32);
 

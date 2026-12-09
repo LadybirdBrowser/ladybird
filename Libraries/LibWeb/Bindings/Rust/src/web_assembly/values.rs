@@ -224,7 +224,19 @@ pub(crate) fn default_webassembly_value(vm: &Vm, ty: ValType) -> Option<WasmValu
 
 /// ToJSValue(w), https://webassembly.github.io/spec/js-api/#tojsvalue, for a value of the type, which is in the store's
 /// terms.
+#[inline]
 pub(crate) fn to_js_value(vm: &Vm, value: WasmValue, ty: ValType) -> ThrowCompletionOr<Value> {
+    // OPTIMIZATION: The numbers, which most calls convert, are converted in the caller.
+    match value {
+        WasmValue::I32(value) => Ok(Value::from_i32(value)),
+        WasmValue::F64(bits) => Ok(Value::from_f64(f64::from_bits(bits))),
+        WasmValue::F32(bits) => Ok(Value::from_f64(f64::from(f32::from_bits(bits)))),
+        _ => other_value_to_js_value(vm, value, ty),
+    }
+}
+
+/// to_js_value() for the values that are not i32, f32 or f64 values.
+fn other_value_to_js_value(vm: &Vm, value: WasmValue, ty: ValType) -> ThrowCompletionOr<Value> {
     let reference = match (value, ty) {
         (WasmValue::I64(value), _) => return Ok(Value::from_bigint(BigInt::create_from_i64(vm, value))),
         (WasmValue::I32(value), _) => return Ok(Value::from_i32(value)),
