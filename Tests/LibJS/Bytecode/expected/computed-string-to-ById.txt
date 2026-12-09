@@ -1,4 +1,4 @@
-$5bdb8541 computed-string-to-ById.js:17:1
+$e714c1e9 computed-string-to-ById.js:23:1
   Registers: 8
   Blocks:    1
   Constants:
@@ -19,7 +19,13 @@ block0:
   [  3f] GetGlobal value_feedback:3, dst:reg6, `get_length_prop`
   [  47] NewArray dst:reg7
   [  4a] Call call_feedback:3, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
-  [  52] End value:reg5
+  [  52] GetGlobal value_feedback:4, dst:reg6, `get_largest_index_prop`
+  [  5a] NewArray dst:reg7
+  [  5d] Call call_feedback:4, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  65] GetGlobal value_feedback:5, dst:reg6, `get_non_index_props`
+  [  6d] NewArray dst:reg7
+  [  70] Call call_feedback:5, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  78] End value:reg5
 
 
 get_string_prop$2e0fdc51 computed-string-to-ById.js:5:5
@@ -65,3 +71,31 @@ block0:
   [   0] Enter
   [   1] GetLength keyed_feedback:0, dst:reg5, base:arg0
   [   8] Return value:reg5
+
+
+get_largest_index_prop$0da021fa computed-string-to-ById.js:17:5
+  Registers: 6
+  Blocks:    1
+  Constants:
+    [0] = String("4294967294")
+
+block0:
+  [   0] Enter
+  [   1] GetByValue keyed_feedback:0, dst:reg5, base:arg0, property:String("4294967294")
+  [   9] Return value:reg5
+
+
+get_non_index_props$d7ffc4ec computed-string-to-ById.js:20:5
+  Registers: 12
+  Blocks:    1
+
+block0:
+  [   0] Enter
+  [   1] GetById dst:reg5, base:arg0, `4294967295`
+  [   8] GetById dst:reg6, base:arg0, `01`
+  [   f] GetById dst:reg7, base:arg0, `-0`
+  [  16] GetById dst:reg8, base:arg0, `١`
+  [  1d] GetById dst:reg9, base:arg0, `²`
+  [  24] GetById dst:reg10, base:arg0, `１`
+  [  2b] NewArray dst:reg11, elements:[reg5, reg6, reg7, reg8, reg9, reg10]
+  [  34] Return value:reg11

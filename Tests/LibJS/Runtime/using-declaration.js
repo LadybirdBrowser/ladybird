@@ -513,6 +513,57 @@ describe("control flow", () => {
         expect(log).toEqual(["b", "c", "a"]);
     });
 
+    test("each way of leaving a scope goes on after disposing of it", () => {
+        const log = [];
+        function f(how) {
+            for (;;) {
+                using a = disposable(log, how);
+                if (how === "break") break;
+                if (how === "return") return "returned";
+                if (how === "throw") throw how;
+                return "fell through";
+            }
+            return "broke";
+        }
+        expect(f("break")).toBe("broke");
+        expect(f("return")).toBe("returned");
+        expect(f("normal")).toBe("fell through");
+        expect(() => f("throw")).toThrow();
+        expect(log).toEqual(["break", "return", "normal", "throw"]);
+    });
+
+    test("a throw that disposing of a scope does not replace is thrown as it is", () => {
+        const thrown = {};
+        function f() {
+            using a = disposable([], "a");
+            throw thrown;
+        }
+        let caught;
+        try {
+            f();
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBe(thrown);
+
+        function g() {
+            using a = {
+                [Symbol.dispose]() {
+                    throw "dispose";
+                },
+            };
+            throw thrown;
+        }
+        try {
+            g();
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(SuppressedError);
+        expect(caught.error).toBe("dispose");
+        expect(caught.suppressed).toBe(thrown);
+    });
+
     test("completion value of a block", () => {
         const log = [];
         expect(eval("{ using a = disposable(log, 'a'); 42; }")).toBe(42);

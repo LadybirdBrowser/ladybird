@@ -59,6 +59,57 @@ describe("basic usage", () => {
     });
 });
 
+describe("control flow", () => {
+    asyncTest("each way of leaving a scope goes on after disposing of it", async () => {
+        const log = [];
+        async function f(how) {
+            for (;;) {
+                await using a = {
+                    async [Symbol.asyncDispose]() {
+                        log.push(how);
+                    },
+                };
+                if (how === "break") break;
+                if (how === "return") return "returned";
+                if (how === "throw") throw how;
+                return "fell through";
+            }
+            return "broke";
+        }
+        expect(await f("break")).toBe("broke");
+        expect(await f("return")).toBe("returned");
+        expect(await f("normal")).toBe("fell through");
+        let caught;
+        await f("throw").catch(error => (caught = error));
+        expect(caught).toBe("throw");
+        expect(log).toEqual(["break", "return", "normal", "throw"]);
+    });
+
+    asyncTest("a throw that disposing of a scope does not replace is thrown as it is", async () => {
+        const thrown = {};
+        async function f() {
+            await using a = { async [Symbol.asyncDispose]() {} };
+            throw thrown;
+        }
+        let caught;
+        await f().catch(error => (caught = error));
+        expect(caught).toBe(thrown);
+
+        async function g() {
+            await using a = {
+                async [Symbol.asyncDispose]() {
+                    throw "dispose";
+                },
+            };
+            throw thrown;
+        }
+        await g().catch(error => (caught = error));
+        expect(caught).toBeInstanceOf(SuppressedError);
+        expect(caught.error).toBe("dispose");
+        expect(caught.suppressed).toBe(thrown);
+    });
+});
+
 describe("behavior with exceptions", () => {
     asyncTest("rejected dispose promise is thrown", async () => {
         const error = new Error("dispose");
