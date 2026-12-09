@@ -1203,10 +1203,10 @@ impl Navigation {
             };
 
             // 9. Reject navigation's transition's committed promise with reason.
-            reject_promise(vm, transition.committed_promise(), reason);
+            transition.committed_promise().reject(vm, reason);
 
             // 10. Reject navigation's transition's finished promise with reason.
-            reject_promise(vm, transition.finished_promise(), reason);
+            transition.finished_promise().reject(vm, reason);
 
             // 11. Set navigation's transition to null.
             self.transition.set(None);
@@ -1377,7 +1377,7 @@ impl Navigation {
 
                 // 8. If navigation's transition is not null, then resolve navigation's transition's finished promise with undefined.
                 if let Some(transition) = navigation.transition.get() {
-                    resolve_promise(vm, transition.finished_promise(), Value::UNDEFINED);
+                    transition.finished_promise().resolve(vm, ());
                 }
 
                 // 9. Set navigation's transition to null.
@@ -1680,10 +1680,10 @@ impl Navigation {
 
                 // 4. Mark as handled navigation's transition's finished promise.
                 // NOTE: See the discussion about other finished promises to understand why this is done.
-                mark_promise_as_handled(vm, transition.finished_promise());
+                transition.finished_promise().mark_as_handled(vm);
 
                 // 5. Mark as handled navigation's transition's committed promise.
-                mark_promise_as_handled(vm, transition.committed_promise());
+                transition.committed_promise().mark_as_handled(vm);
             });
         }
 
@@ -1872,7 +1872,7 @@ impl Navigation {
 
             // 8. If navigation's transition is not null, then resolve navigation's transition's committed promise with undefined.
             if let Some(transition) = self.transition.get() {
-                resolve_promise(vm, transition.committed_promise(), Value::UNDEFINED);
+                transition.committed_promise().resolve(vm, ());
             }
 
             // 9. If endResultIsSameDocument is false and apiMethodTracker is non-null, then clean up apiMethodTracker.

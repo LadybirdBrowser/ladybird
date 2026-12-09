@@ -23,6 +23,7 @@ use crate::bindings::promise::{
     create_resolved_promise, mark_promise_as_handled, reject_promise, resolve_promise, upon_fulfillment,
 };
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
@@ -524,27 +525,27 @@ pub(crate) mod async_iterator_read_request_steps {
     use super::*;
 
     // chunk steps, given chunk
-    pub(crate) fn chunk_steps(vm: &Vm, _: Ref<ReadableStreamDefaultReader>, promise: WebIdlPromise, chunk: Value) {
+    pub(crate) fn chunk_steps(vm: &Vm, _: Ref<ReadableStreamDefaultReader>, promise: StoredPromise, chunk: Value) {
         // 1. Resolve promise with chunk.
-        resolve_promise(vm, promise, chunk);
+        promise.resolve(vm, chunk);
     }
 
     // close steps
-    pub(crate) fn close_steps(vm: &Vm, reader: Ref<ReadableStreamDefaultReader>, promise: WebIdlPromise) {
+    pub(crate) fn close_steps(vm: &Vm, reader: Ref<ReadableStreamDefaultReader>, promise: StoredPromise) {
         // 1. Perform ! ReadableStreamDefaultReaderRelease(reader).
         readable_stream_default_reader_release(vm, reader);
 
         // 2. Resolve promise with end of iteration.
-        resolve_promise(vm, promise, END_OF_ITERATION);
+        promise.resolve(vm, END_OF_ITERATION);
     }
 
     // error steps, given e
-    pub(crate) fn error_steps(vm: &Vm, reader: Ref<ReadableStreamDefaultReader>, promise: WebIdlPromise, error: Value) {
+    pub(crate) fn error_steps(vm: &Vm, reader: Ref<ReadableStreamDefaultReader>, promise: StoredPromise, error: Value) {
         // 1. Perform ! ReadableStreamDefaultReaderRelease(reader).
         readable_stream_default_reader_release(vm, reader);
 
         // 2. Reject promise with e.
-        reject_promise(vm, promise, error);
+        promise.reject(vm, error);
     }
 }
 

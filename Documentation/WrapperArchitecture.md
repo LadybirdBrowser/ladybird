@@ -159,6 +159,16 @@ generated bindings brand the arguments of a call, through
 `BrandedCallContext::argument_unchecked()`. `raw()` leaves the brand, for code
 that does not take branded values yet.
 
+A `StoredPromise` also settles and reacts without leaving the brand.
+`StoredPromise::create()` makes one in a realm, and `resolve()` and `reject()`
+take any `ToWorldValue`: a branded or a stored value, a platform object, a
+primitive, or a raw value, which they convert for the world of the promise.
+`react()`, `upon_fulfillment()` and `upon_rejection()` take plain `fn` steps
+whose captures are `'static` and traced, and give them a `BrandedCallContext`
+of the promise's realm with the value as that world sees it. Each method takes
+the `StoredPromise` by value: copy it out of a `GcRefCell` before the call, as
+settling a promise can run script.
+
 Two lists track the code that does not use the brand yet. Both only shrink:
 
 - `Meta/Generators/libweb_bindings/raw_script_value_definitions.txt` names the
@@ -179,8 +189,9 @@ its files from the second. Then let the compiler list the members whose
 signatures must take a `BrandedCallContext<'w>` and `Value<'w>` or
 `Promise<'w>`, and the fields that must become `StoredValue` or `StoredPromise`.
 Code outside the converted files keeps passing raw values: `.into()` stores one,
-and `.raw()` reads one back where the implementation settles a promise or
-serializes a value.
+and `.raw()` reads one back where the implementation serializes a value. Files
+off the second list settle and react to promises only through `StoredPromise`:
+the lint rejects the raw promise functions there.
 
 Some member shapes need support in the generator first. The generator then
 stops before any Rust error, with a message such as `Permissions.query() takes
