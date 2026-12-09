@@ -127,6 +127,9 @@ pub const DECODED_IMAGE_DATA_FACTS_OFFSET: usize = 16;
 /// The offset of HTML::SharedResourceRequest::Facts in the cell of a shared resource request, at which C++ reads them.
 pub const SHARED_RESOURCE_REQUEST_FACTS_OFFSET: usize = 16;
 
+/// The size of HTML::SharedResourceRequest::Facts, which both sides check their layout of the facts against.
+pub const SHARED_RESOURCE_REQUEST_FACTS_SIZE: usize = 40;
+
 /// The facts of the cell of decoded image data at `cell`.
 ///
 /// # Safety
