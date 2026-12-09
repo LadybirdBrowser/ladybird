@@ -60,12 +60,13 @@ impl PaintScope {
 
     /// Whether every box the scope paints has the owner on its containing block chain, so that what the owner
     /// gathers along that chain covers the whole scope. A walk below the owner only meets boxes laid out against it
-    /// when the owner forms the containing block of its children: an inline box or a table row does not.
+    /// when the owner forms the containing block of its children: an inline box or a table row does not. An owner
+    /// that cannot have children, as a canvas or an image, has no box below it to paint.
     pub(crate) fn paints_only_what_its_owner_contains(self, arena: &impl PaintRead) -> bool {
         let Some(row) = arena.node(self.owner) else {
             return false;
         };
-        if row.kind() == NodeKind::Viewport {
+        if row.kind() == NodeKind::Viewport || !node_facts::node_can_have_children(&row) {
             return true;
         }
         if !node_facts::node_forms_containing_block_for_children(&row, row.style()) {

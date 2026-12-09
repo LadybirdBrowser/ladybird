@@ -1,0 +1,61 @@
+<!doctype html>
+<html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; height: 6000px; }
+    canvas, img { position: absolute; left: 50px; width: 300px; height: 100px; }
+</style>
+<body>
+<script>
+// A positioned box is painted by its stacking context, here the root's, so whether a recording of a window holds it is
+// asked of the box itself and not of what it lies in. A canvas or an image has no box below it, so its own ink bounds
+// all it paints: with a viewport 600 pixels tall, a recording leaves out those more than 1200 pixels from it.
+const image_source = (() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 2;
+    canvas.getContext("2d").fillRect(0, 0, 2, 2);
+    return canvas.toDataURL();
+})();
+const images = [];
+for (let i = 0; i < 12; ++i) {
+    const box = document.createElement(i % 2 ? "img" : "canvas");
+    box.id = "p" + i;
+    box.style.top = `${500 * i + 250}px`;
+    if (i % 2) {
+        box.src = image_source;
+        images.push(box);
+    } else {
+        box.width = 300;
+        box.height = 100;
+        box.getContext("2d").fillRect(0, 0, 150, 100);
+    }
+    document.body.appendChild(box);
+}
+promiseTest(async () => {
+    if (document.readyState !== "complete") await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+    await Promise.all(images.map(image => image.decode()));
+    __outputElement.style.display = "none";
+    const output = [];
+    const actionOf = (trace, id) => {
+        const line = trace.split("\n").find(line => new RegExp(`#${id} [A-Z]+$`).test(line));
+        return line ? line.trim().split(" ").at(-1) : "-";
+    };
+    const record = (label, cold = false) => {
+        internals.beginDisplayListTrace();
+        internals.recordDisplayListForTesting(false, cold);
+        const trace = internals.takeDisplayListTrace();
+        output.push(`${label}: ${Array.from({ length: 12 }, (_, i) => actionOf(trace, "p" + i)).join(" ")}`);
+    };
+
+    record("at the top", true);
+    window.scrollTo(0, 5400);
+    record("scrolled to the bottom");
+
+    // What a recording leaves out can still be found.
+    window.scrollTo(0, 0);
+    output.push(`element at the top after scrolling back: ${document.elementFromPoint(100, 300).id}`);
+
+    __outputElement.style.display = "";
+    for (const line of output) println(line);
+});
+</script>
