@@ -1464,11 +1464,12 @@ def rust_cpp_steps_result(
     if kind == "promise":
         # SAFETY: The C++ steps return a live promise.
         promise = f"Value::from_object(unsafe {{ crate::bindings::promise::promise_from_abi({result} as *mut c_void) }}.promise())"
+        # NB: A promise that the C++ steps create is of the realm of the main world, which script of another world gets
+        #     a promise of its own realm in place of, see crate::bindings::world_value. That of an operation is for the
+        #     call alone, so script of the main world never sees it.
         if is_attribute:
-            # NB: A promise that C++ keeps is of the realm of the main world, which script of another world gets a
-            #     promise of its own realm in place of, see crate::bindings::world_value.
             return f"Ok(crate::bindings::world_value::promise_value_for_world_of_call(&cx, {promise}))"
-        return f"Ok({promise})"
+        return f"Ok(crate::bindings::world_value::operation_promise_value_for_world_of_call(&cx, {promise}))"
     if kind == "string":
         # SAFETY: The C++ steps hand over a reference to the string.
         string = "unsafe { ak::Utf16String::from_raw_owned(raw as usize) }.to_js(&cx)"
