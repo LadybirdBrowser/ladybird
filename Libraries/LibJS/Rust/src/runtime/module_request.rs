@@ -72,19 +72,16 @@ impl ModuleRequest {
         self.attributes.push(ImportAttribute::new(key, value));
     }
 
-    /// The ModuleRequest a module request of the frontend stands for: the attributes of a request that has any are
-    /// sorted.
+    /// The frontend stores requests with their attributes in WithClauseToAttributes order.
     pub fn from_frontend(request: &ast::ModuleRequest) -> Self {
-        let specifier = to_utf16_fly_string(&request.module_specifier);
-        let attributes: Vec<ImportAttribute> = request
-            .attributes
-            .iter()
-            .map(|attribute| ImportAttribute::new(attribute.key.clone(), attribute.value.clone()))
-            .collect();
-        if attributes.is_empty() {
-            return Self::new(specifier);
+        Self {
+            module_specifier: to_utf16_fly_string(&request.module_specifier),
+            attributes: request
+                .attributes
+                .iter()
+                .map(|attribute| ImportAttribute::new(attribute.key.clone(), attribute.value.clone()))
+                .collect(),
         }
-        Self::new_with_attributes(specifier, attributes)
     }
 }
 

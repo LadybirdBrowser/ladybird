@@ -133,7 +133,7 @@ fn export_entries_of(entries: &[crate::compile::ModuleExportEntry]) -> Vec<Expor
             kind: entry.kind,
             export_name: entry.export_name.as_ref().map(to_utf16_fly_string),
             local_or_import_name: entry.local_or_import_name.as_ref().map(to_utf16_fly_string),
-            module_request: entry.module_request.as_ref().map(ModuleRequest::from_frontend),
+            module_request_index: entry.module_request_index,
         })
         .collect()
 }
@@ -225,7 +225,7 @@ impl SourceTextModule {
             .map(|entry| ImportEntry {
                 import_name: entry.import_name.as_ref().map(to_utf16_fly_string),
                 local_name: to_utf16_fly_string(&entry.local_name),
-                module_request: Some(ModuleRequest::from_frontend(&entry.module_request)),
+                module_request_index: entry.module_request_index,
             })
             .collect();
 
@@ -383,12 +383,10 @@ impl SourceTextModule {
         }
 
         // 8. For each ExportEntry Record e of module.[[StarExportEntries]], do
-        for entry_index in 0..self.star_export_entries.len() {
-            let module_request = self.star_export_entries[entry_index].module_request().clone();
-
+        for entry in &self.star_export_entries {
             // a. Assert: e.[[ModuleRequest]] is not null.
             // b. Let requestedModule be GetImportedModule(module, e.[[ModuleRequest]]).
-            let requested_module = self.get_imported_module(&module_request);
+            let requested_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
             // c. Let starNames be requestedModule.GetExportedNames(exportStarSet).
             let star_names = requested_module.get_exported_names_with_export_star_set(vm, export_star_set);
@@ -454,11 +452,10 @@ impl SourceTextModule {
         }
 
         // 7. For each ImportEntry Record in of module.[[ImportEntries]], do
-        for entry_index in 0..self.import_entries.len() {
-            let import_entry = self.import_entries[entry_index].clone();
-
+        for import_entry in &self.import_entries {
             // a. Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
-            let imported_module = self.get_imported_module(import_entry.module_request());
+            let imported_module =
+                self.get_imported_module(&self.requested_modules()[import_entry.module_request_index]);
 
             // b. If in.[[ImportName]] is NAMESPACE-OBJECT, then
             let Some(import_name) = &import_entry.import_name else {
@@ -739,9 +736,7 @@ impl SourceTextModule {
         }
 
         // 5. For each ExportEntry Record e of module.[[IndirectExportEntries]], do
-        for entry_index in 0..self.indirect_export_entries.len() {
-            let entry = self.indirect_export_entries[entry_index].clone();
-
+        for entry in &self.indirect_export_entries {
             // a. If e.[[ExportName]] is exportName, then
             if entry.export_name.as_ref() != Some(export_name) {
                 continue;
@@ -749,7 +744,7 @@ impl SourceTextModule {
 
             // i. Assert: e.[[ModuleRequest]] is not null.
             // ii. Let importedModule be GetImportedModule(module, e.[[ModuleRequest]]).
-            let imported_module = self.get_imported_module(entry.module_request());
+            let imported_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
             // iii. If e.[[ImportName]] is all, then
             if entry.kind == ExportEntryKind::ModuleRequestAll {
@@ -770,8 +765,9 @@ impl SourceTextModule {
             // 2. Return importedModule.ResolveExport(e.[[ImportName]], resolveSet).
             return imported_module.resolve_export_with_resolve_set(
                 vm,
-                &entry
+                entry
                     .local_or_import_name
+                    .as_ref()
                     .expect("an indirect export of a binding has an import name"),
                 copy_of_resolve_set(vm, &resolve_set),
             );
@@ -792,12 +788,10 @@ impl SourceTextModule {
         let mut star_resolution = ResolvedBinding::null();
 
         // 9. For each ExportEntry Record e of module.[[StarExportEntries]], do
-        for entry_index in 0..self.star_export_entries.len() {
-            let module_request = self.star_export_entries[entry_index].module_request().clone();
-
+        for entry in &self.star_export_entries {
             // a. Assert: e.[[ModuleRequest]] is not null.
             // b. Let importedModule be GetImportedModule(module, e.[[ModuleRequest]]).
-            let imported_module = self.get_imported_module(&module_request);
+            let imported_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
             // c. Let resolution be importedModule.ResolveExport(exportName, resolveSet).
             let resolution =

@@ -563,7 +563,7 @@ pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Co
 pub struct ModuleImportEntry {
     pub import_name: Option<Utf16String>,
     pub local_name: Utf16String,
-    pub module_request: ast::ModuleRequest,
+    pub module_request_index: usize,
 }
 
 /// An ExportEntry Record of a module.
@@ -571,7 +571,7 @@ pub struct ModuleExportEntry {
     pub kind: ast::ExportEntryKind,
     pub export_name: Option<Utf16String>,
     pub local_or_import_name: Option<Utf16String>,
-    pub module_request: Option<ast::ModuleRequest>,
+    pub module_request_index: Option<usize>,
 }
 
 /// A lexical declaration of a module; `function_index` refers to the function it is initialized with.
@@ -649,30 +649,48 @@ fn collect_module_declarations(
         requested_modules: Vec::new(),
     };
 
+    // Static Semantics: ModuleRequests. Keep the first occurrence of each request in source order.
+    let mut requested_modules = indexmap::IndexSet::new();
+    let mut request_index = |mut request: ast::ModuleRequest| {
+        // WithClauseToAttributes sorts by key, so ModuleRequestsEqual reduces to structural equality.
+        request.attributes.sort_unstable_by(|left, right| {
+            Utf16View::of_string(&left.key)
+                .code_units()
+                .cmp(Utf16View::of_string(&right.key).code_units())
+        });
+        requested_modules.insert_full(request).0
+    };
+
+    // An export can refer to an import declared later in the module.
+    let mut exports = Vec::new();
     for child in &scope.children {
-        if let StatementKind::Import(import_data) = child.kind() {
-            let module_request = import_data.module_request();
-            for entry in import_data.entries() {
-                declarations.import_entries.push(ModuleImportEntry {
-                    import_name: entry.import_name,
-                    local_name: entry.local_name,
-                    module_request: module_request.clone(),
-                });
+        match child.kind() {
+            StatementKind::Import(import) => {
+                let module_request_index = request_index(import.module_request());
+                for entry in import.entries() {
+                    declarations.import_entries.push(ModuleImportEntry {
+                        import_name: entry.import_name,
+                        local_name: entry.local_name,
+                        module_request_index,
+                    });
+                }
             }
+            StatementKind::Export(export) => {
+                let index = export.module_request().map(&mut request_index);
+                exports.push((export, index));
+            }
+            _ => {}
         }
     }
+    declarations.requested_modules = requested_modules.into_iter().collect();
 
     // ParseModule steps 9-10.
-    for child in &scope.children {
-        let StatementKind::Export(export_data) = child.kind() else {
-            continue;
-        };
-        let export_module_request = export_data.module_request();
-        for entry in &export_data.entries() {
+    for (export, module_request_index) in exports {
+        for entry in export.entries() {
             if entry.kind == ExportEntryKind::EmptyNamedExport {
                 break;
             }
-            let Some(ref module_request) = export_module_request else {
+            let Some(module_request_index) = module_request_index else {
                 let matching_import = declarations
                     .import_entries
                     .iter()
@@ -681,23 +699,23 @@ fn collect_module_declarations(
                     // Re-exporting an imported module namespace object is an indirect namespace export.
                     Some(import_entry) if import_entry.import_name.is_none() => ModuleExportEntry {
                         kind: ExportEntryKind::ModuleRequestAll,
-                        export_name: entry.export_name.clone(),
+                        export_name: entry.export_name,
                         local_or_import_name: None,
-                        module_request: Some(import_entry.module_request.clone()),
+                        module_request_index: Some(import_entry.module_request_index),
                     },
                     // Re-exporting an imported binding is an indirect export of it.
                     Some(import_entry) => ModuleExportEntry {
                         kind: ExportEntryKind::NamedExport,
-                        export_name: entry.export_name.clone(),
+                        export_name: entry.export_name,
                         local_or_import_name: import_entry.import_name.clone(),
-                        module_request: Some(import_entry.module_request.clone()),
+                        module_request_index: Some(import_entry.module_request_index),
                     },
                     None => {
                         declarations.local_export_entries.push(ModuleExportEntry {
                             kind: entry.kind,
-                            export_name: entry.export_name.clone(),
-                            local_or_import_name: entry.local_or_import_name.clone(),
-                            module_request: None,
+                            export_name: entry.export_name,
+                            local_or_import_name: entry.local_or_import_name,
+                            module_request_index: None,
                         });
                         continue;
                     }
@@ -707,9 +725,9 @@ fn collect_module_declarations(
             };
             let export_entry = ModuleExportEntry {
                 kind: entry.kind,
-                export_name: entry.export_name.clone(),
-                local_or_import_name: entry.local_or_import_name.clone(),
-                module_request: Some(module_request.clone()),
+                export_name: entry.export_name,
+                local_or_import_name: entry.local_or_import_name,
+                module_request_index: Some(module_request_index),
             };
             if entry.kind == ExportEntryKind::ModuleRequestAllButDefault {
                 declarations.star_export_entries.push(export_entry);
@@ -825,27 +843,6 @@ fn collect_module_declarations(
                 &enclosing_code,
             ));
     }
-
-    // Static Semantics: ModuleRequests. Keep the first occurrence of each request in source order.
-    let mut requested_modules = indexmap::IndexSet::new();
-    for child in &scope.children {
-        let mut request = match child.kind() {
-            StatementKind::Import(import) => import.module_request(),
-            StatementKind::Export(export) => match export.module_request() {
-                Some(request) => request,
-                None => continue,
-            },
-            _ => continue,
-        };
-        // WithClauseToAttributes sorts by key, so ModuleRequestsEqual reduces to structural equality.
-        request.attributes.sort_unstable_by(|left, right| {
-            Utf16View::of_string(&left.key)
-                .code_units()
-                .cmp(Utf16View::of_string(&right.key).code_units())
-        });
-        requested_modules.insert(request);
-    }
-    declarations.requested_modules = requested_modules.into_iter().collect();
 
     (declarations, module_environment_scope)
 }
@@ -1351,7 +1348,8 @@ mod tests {
             import "a" with { x: "1", y: "2" };
             export * from "b";
             export { default as first } from "a" with { y: "2", x: "1" };
-            import "a" with { x: "2", y: "2" };
+            export { later };
+            import { later } from "a" with { x: "2", y: "2" };
             import "b";
         "#,
         );
@@ -1361,7 +1359,12 @@ mod tests {
         assert_eq!(requests[0].module_specifier, Utf16String::from_utf8("a"));
         assert_eq!(requests[1].module_specifier, Utf16String::from_utf8("b"));
         assert_eq!(requests[2].attributes[0].value, Utf16String::from_utf8("2"));
-        assert_eq!(module.declarations.indirect_export_entries.len(), 1);
+        assert_eq!(module.declarations.import_entries[0].module_request_index, 2);
+        let indirect = &module.declarations.indirect_export_entries;
+        assert_eq!(indirect.len(), 2);
+        assert_eq!(indirect[0].module_request_index, Some(0));
+        assert_eq!(indirect[1].module_request_index, Some(2));
+        assert_eq!(module.declarations.star_export_entries[0].module_request_index, Some(1));
     }
 
     #[test]
