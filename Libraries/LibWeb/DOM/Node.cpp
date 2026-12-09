@@ -3038,6 +3038,12 @@ public:
         //    registry null.
         copy_element.shadow_root()->set_keep_custom_element_registry_null(node_element.shadow_root()->keep_custom_element_registry_null());
 
+        // AD-HOC: The copy is not custom yet, so attaching its shadow root did not make it available to element
+        //         internals. Other engines copy that from node's shadow root, so a cloned custom element's internals
+        //         reach the shadow root it was cloned with.
+        if (node_element.shadow_root()->available_to_element_internals())
+            copy_element.shadow_root()->set_available_to_element_internals(true);
+
         // NB: libweb_rust runs step 7, see Rust/src/dom/clone.rs.
         *shadow_root_copy = copy_element.shadow_root();
         return true;
