@@ -31,7 +31,6 @@ use crate::bytecode::executable_data::PrecompiledFunction;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
-use crate::compile::SharedFunctionDescription;
 use crate::parser::EnclosingCode;
 use crate::parser::FunctionRow;
 use crate::slice_block::SliceBlock;
@@ -109,18 +108,13 @@ struct LocalSlot {
     block_range: Option<(u32, u32)>,
 }
 
-/// The name that a function nested in the one being generated gets from around it.
-enum NestedFunctionName {
-    None,
-    Text(ak::Utf16FlyString),
-    /// The initializer of a field, with what the field is called if that is known and whether that is a private name.
-    Field(Option<ak::Utf16String>, bool),
-}
-
 /// A function nested in the one being generated.
 struct NestedFunction {
     row: u32,
-    name: NestedFunctionName,
+    /// The name that the function gets from around it.
+    name: Option<ak::Utf16FlyString>,
+    /// If the function is the initializer of a field, what the field is called and whether that is a private name.
+    class_field_initializer_name: Option<Box<(ak::Utf16String, bool)>>,
     /// What the function sees of environments if it is in the environment of a scope, which only it sees.
     environment: Option<Arc<EnclosingEnvironmentScope>>,
     /// Whether the function gets compiled along with the code around it.
@@ -1672,7 +1666,7 @@ impl Generator<'_> {
             return;
         }
         let ident = self.declare_binding(name, DeclarationKind::Var);
-        let index = self.register_nested_function(row, NestedFunctionName::None);
+        let index = self.register_nested_function(row, None);
         self.in_head(|generator| {
             if ident.local_type == Some(LocalType::Variable) {
                 generator.put_new_function(Operand::local(ident.local_index), index);
@@ -1687,7 +1681,7 @@ impl Generator<'_> {
         });
     }
 
-    fn register_nested_function(&mut self, row: u32, name: NestedFunctionName) -> u32 {
+    fn register_nested_function(&mut self, row: u32, name: Option<ak::Utf16FlyString>) -> u32 {
         let is_in_block = self.context.scope.is_in_block();
         let scope = &mut self.context.scope;
         scope.has_function_in_parameters |= scope.is_in_parameters;
@@ -1709,6 +1703,7 @@ impl Generator<'_> {
         nested_functions.push(NestedFunction {
             row,
             name,
+            class_field_initializer_name: None,
             environment,
             is_eager,
         });
@@ -1831,7 +1826,7 @@ impl Generator<'_> {
         name: Option<ak::Utf16FlyString>,
         home_object: Option<Operand>,
     ) {
-        let index = self.register_nested_function(row, name.map_or(NestedFunctionName::None, NestedFunctionName::Text));
+        let index = self.register_nested_function(row, name);
         self.value_of_function(index, home_object);
     }
 
@@ -1861,7 +1856,7 @@ impl Generator<'_> {
             is_global: false,
             is_strict: false,
         });
-        let shared_function_data_index = self.register_nested_function(row, NestedFunctionName::None);
+        let shared_function_data_index = self.register_nested_function(row, None);
         self.put_new_function(dst, shared_function_data_index);
         emit_initialize_lexical_binding(self, identifier, dst);
         self.leave_scope_environment(ScopeEnvironment { register, parent, held });
@@ -1907,7 +1902,7 @@ impl Generator<'_> {
             }
         };
         let ident = self.identifier_of_binding(binding);
-        let index = self.register_nested_function(row, NestedFunctionName::None);
+        let index = self.register_nested_function(row, None);
         if ident.is_local() {
             self.put_new_function(Operand::local(ident.local_index), index);
             self.mark_local_initialized(ident.local_index);
@@ -2001,12 +1996,15 @@ impl Generator<'_> {
         name: Option<ak::Utf16String>,
         is_private: bool,
     ) -> u32 {
-        self.register_nested_function(row, NestedFunctionName::Field(name, is_private))
+        let index = self.register_nested_function(row, Some(ak::Utf16FlyString::from_utf8("field")));
+        self.context.scope.nested_functions[index as usize].class_field_initializer_name =
+            name.map(|name| Box::new((name, is_private)));
+        index
     }
 
     /// The function at `row` of a class, which `NewClass` makes from its index.
     pub(super) fn register_function_of_class(&mut self, row: u32) -> u32 {
-        self.register_nested_function(row, NestedFunctionName::None)
+        self.register_nested_function(row, None)
     }
 
     /// The scope of a class starts, whose name is a binding of its own that everything in the class sees.
@@ -2117,32 +2115,24 @@ impl Generator<'_> {
             let nested_function = &mut self.context.scope.nested_functions[nested];
             let row = nested_function.row;
             let is_eager = nested_function.is_eager;
-            let name = std::mem::replace(&mut nested_function.name, NestedFunctionName::None);
+            let name_override = nested_function.name.take();
+            let field_name = nested_function.class_field_initializer_name.take();
             let environment = nested_function
                 .environment
                 .take()
                 .or_else(|| enclosing_environment_scope.clone());
-            let mut field_name = None;
-            let name_override = match name {
-                NestedFunctionName::None => None,
-                NestedFunctionName::Text(name) => Some(name),
-                NestedFunctionName::Field(name, is_private) => {
-                    field_name = name.map(|name| Box::new((name, is_private)));
-                    Some(ak::Utf16FlyString::from_utf8("field"))
-                }
-            };
             let own_name = index.name[row as usize];
             let is_method = index.flags[row as usize] & function_flag::METHOD != 0;
             let name = name_override.or_else(|| {
                 (own_name != NONE && !is_method).then(|| self.context.names.fly_string_of(tree, Name(own_name)))
             });
-            let mut pending = PendingSharedFunctionData::new(SharedFunctionDescription::new(
+            let mut pending = PendingSharedFunctionData::new(
                 script,
                 FunctionRow(row),
                 name.unwrap_or_default(),
                 environment,
                 &enclosing_code,
-            ));
+            );
             pending.class_field_initializer_name = field_name;
             pending.should_eager_compile = is_eager;
             pending
