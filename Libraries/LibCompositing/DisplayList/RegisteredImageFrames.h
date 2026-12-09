@@ -17,8 +17,13 @@
 
 namespace Compositing {
 
-// Whether force dark inverts the lightness of an image with these pixels, as it does an icon or line art.
-COMPOSITING_API bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const&);
+struct ImageForceDarkVerdict {
+    // Whether force dark inverts the lightness of an image with these pixels, as it does an icon or line art.
+    bool as_image { false };
+    // Whether it does when the image is drawn as a background fill: Only a light one.
+    bool as_fill { false };
+};
+COMPOSITING_API ImageForceDarkVerdict classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const&);
 
 // An image frame that a client registered. Whatever draws it holds it, so it outlasts its registration for as long as
 // it is drawn.
@@ -29,8 +34,8 @@ public:
     explicit RegisteredImageFrame(Gfx::DecodedImageFrame);
 
     Gfx::DecodedImageFrame const& frame() const { return m_frame; }
-    // Whether force-dark should invert this image, worked out once and cached.
-    bool should_force_dark() const;
+    // Whether force-dark should invert this image, drawn as an image or as a background fill.
+    bool should_force_dark(bool as_fill = false) const;
 
     // Shows other pixels under the id the display lists keep drawing, as an animated image moves to its next frame.
     void replace_pixels(Gfx::DecodedImageFrame);
@@ -41,7 +46,7 @@ public:
 
 private:
     Gfx::DecodedImageFrame m_frame;
-    mutable Optional<bool> m_should_force_dark;
+    mutable Optional<ImageForceDarkVerdict> m_force_dark_verdict;
     Optional<u64> m_generation_of_replaced_pixels;
 };
 

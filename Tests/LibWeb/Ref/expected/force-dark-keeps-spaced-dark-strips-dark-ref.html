@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    #box { width: 76px; height: 200px; background: black linear-gradient(#303030, black) space no-repeat; background-size: 10px 60px; }
+</style>
+<div id="box"></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

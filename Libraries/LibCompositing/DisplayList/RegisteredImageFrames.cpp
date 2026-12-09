@@ -14,12 +14,12 @@ namespace Compositing {
 // Coarse by design: the verdict only must tell line art from photos; a large image shouldn't pay per-pixel to be asked.
 static constexpr size_t max_sampled_pixels = 1000;
 
-bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
+ImageForceDarkVerdict classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
 {
     auto bitmap = frame.bitmap_sharing_pixels();
     auto size = bitmap->size();
     if (size.is_empty())
-        return false;
+        return {};
 
     auto total = static_cast<double>(size.width()) * static_cast<double>(size.height());
     auto step = max(1, static_cast<int>(AK::ceil(AK::sqrt(total / static_cast<double>(max_sampled_pixels)))));
@@ -41,11 +41,13 @@ bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
         }
     }
     if (sampled_count == 0)
-        return false;
+        return {};
 
     auto transparency_ratio = static_cast<float>(transparent_count) / static_cast<float>(sampled_count);
-    return Compositing::RustFFI::ladybird_web_force_dark_should_filter_image(
-        opaque_samples.data(), opaque_samples.size(), transparency_ratio);
+    return {
+        .as_image = Compositing::RustFFI::ladybird_web_force_dark_should_filter_image(opaque_samples.data(), opaque_samples.size(), transparency_ratio),
+        .as_fill = Compositing::RustFFI::ladybird_web_force_dark_should_filter_fill_image(opaque_samples.data(), opaque_samples.size(), transparency_ratio),
+    };
 }
 
 static u64 s_next_generation_of_replaced_pixels = 1;
@@ -55,13 +57,13 @@ RegisteredImageFrame::RegisteredImageFrame(Gfx::DecodedImageFrame frame)
 {
 }
 
-bool RegisteredImageFrame::should_force_dark() const
+bool RegisteredImageFrame::should_force_dark(bool as_fill) const
 {
     // Classifying costs a walk over the pixels and the answer never changes for a given frame — so it's worked out on
     // first use, and kept.
-    if (!m_should_force_dark.has_value())
-        m_should_force_dark = classify_image_frame_for_force_dark(m_frame);
-    return m_should_force_dark.value();
+    if (!m_force_dark_verdict.has_value())
+        m_force_dark_verdict = classify_image_frame_for_force_dark(m_frame);
+    return as_fill ? m_force_dark_verdict->as_fill : m_force_dark_verdict->as_image;
 }
 
 void RegisteredImageFrame::replace_pixels(Gfx::DecodedImageFrame frame)

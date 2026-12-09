@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-dark-background-strips-dark-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-12000">
+<style>
+    #box { width: 300px; height: 200px; background: black url(../data/force-dark-dark-gradient-strip.png) repeat-x; }
+</style>
+<div id="box"></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

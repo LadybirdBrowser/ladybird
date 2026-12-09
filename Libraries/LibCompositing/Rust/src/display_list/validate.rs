@@ -382,6 +382,7 @@ fn validate_command_fields(
                 offset_of!(OptionalColor, has_value),
             )?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, apply_force_dark))?;
+            p.bool_at(offset_of!(DrawScaledDecodedImageFrame, force_dark_as_fill))?;
         }
         T::DrawRepeatedDecodedImageFrame => {
             p.enum_at::<ScalingMode>(offset_of!(DrawRepeatedDecodedImageFrame, scaling_mode))?;
@@ -398,6 +399,7 @@ fn validate_command_fields(
                 offset_of!(OptionalColor, has_value),
             )?;
             p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, apply_force_dark))?;
+            p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, force_dark_as_fill))?;
         }
         T::DrawRepeatedTile => {
             nested.add(offset_of!(DrawRepeatedTile, tile))?;
