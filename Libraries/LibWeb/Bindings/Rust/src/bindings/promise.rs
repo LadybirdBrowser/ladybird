@@ -19,8 +19,10 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
 
@@ -783,6 +785,28 @@ pub(crate) fn queue_a_global_task<C: Trace + Clone + 'static>(
             run_pending_steps,
         )
     })
+}
+
+/// Queues an element task on the task source given the element, that performs the steps with the captures,
+/// https://html.spec.whatwg.org/multipage/webappapis.html#queue-an-element-task. As with queue_a_task(), the steps run
+/// with no execution context of their own on the stack.
+pub(crate) fn queue_an_element_task<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    element: &DomNode,
+    task_source: TaskSource,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
+    // 1. Let global be element's relevant global object.
+    // NB: The relevant settings object of the node document only names the global object that the task is queued for,
+    //     which every world shares.
+    // SAFETY: The element is live, and LibWeb returns the live relevant settings object of its node document.
+    let global_settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(element.as_ptr()) };
+
+    // 2. Queue a global task given source, global, and steps.
+    let cell = pending_steps(vm, captures, steps);
+    // SAFETY: The settings object and the cell are live.
+    unsafe { web_bindings_queue_a_global_task(global_settings_object, task_source as u8, cell, run_pending_steps) };
 }
 
 /// Removes the tasks from the task queue of the event loop of the realm's agent.

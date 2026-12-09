@@ -11,11 +11,10 @@
 //! https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
 //!
 //! An img element keeps the state of these algorithms that is no cell in an ImageCore, which C++ embeds in
-//! HTMLImageElement and hands to each entry point here, its current and pending image requests included. The fetches,
-//! the list of available images and the decoded image data are C++'s, which the algorithms here reach through
-//! hooks::image_request_step(). Where an algorithm continues later, in a microtask, a task or once a fetch finishes,
-//! it names the point to continue at with an ImageContinuation, and C++ keeps what it continues with until it calls
-//! rust_html_image_continue().
+//! HTMLImageElement and hands to each entry point here, its current and pending image requests included. The fetches
+//! and the list of available images are reached through hooks::image_request_step(). Where an algorithm continues
+//! later, in a microtask, a task or once a fetch finishes, it names the point to continue at with an
+//! ImageContinuation, and the Rust bindings keep what it continues with until they call continue_image().
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -525,7 +524,7 @@ impl Image<'_> {
     }
 
     fn queue(self, main_thread: &mut MainThread<'_>, continuation: ImageContinuation, state: &ImageContinuationState) {
-        hooks::queue_image_continuation(main_thread, self.img, continuation, state);
+        hooks::queue_image_continuation(main_thread, self.img, self.core, continuation, state);
     }
 
     /// Queues `continuation`, which adds callbacks for the fetch of the request with the serial of `state`, and has
@@ -536,7 +535,7 @@ impl Image<'_> {
         continuation: ImageContinuation,
         state: &ImageContinuationState,
     ) {
-        let id = hooks::queue_image_continuation(main_thread, self.img, continuation, state);
+        let id = hooks::queue_image_continuation(main_thread, self.img, self.core, continuation, state);
         if id != 0
             && let Some(image_request) = self.core.request_with_serial(state.image_request)
         {
@@ -569,12 +568,12 @@ fn raw(string: &ak::Utf16String) -> usize {
     string.raw_identity()
 }
 
-/// A string of an ImageContinuationState, which C++ keeps alive while the continuation runs.
+/// A string of an ImageContinuationState, which the Rust bindings keep alive while the continuation runs.
 fn state_string(raw: usize) -> ak::Utf16String {
     if raw == 0 {
         return ak::Utf16String::default();
     }
-    // SAFETY: C++ keeps the string alive while the continuation runs.
+    // SAFETY: The Rust bindings keep the string alive while the continuation runs.
     unsafe { ak::Utf16String::from_raw_borrowed(raw) }
 }
 
@@ -1414,8 +1413,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     //           1. Queue an element task on the DOM manipulation task source given the img element to set the img
     //              element's pending request to null if image request is the img element's pending request.
     //           2. Return.
-    // NB: C++ creates the request, adds the callbacks for these steps and fetches the image. Its callback for a fetch
-    //     that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
+    // NB: The Rust bindings add the callbacks for these steps, and C++ creates the request and fetches the image. The
+    //     callback for a fetch that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
     image.queue_waiting_for_fetch(main_thread, ImageContinuation::FetchTheImageForEnvironment, &state);
 }
 
@@ -1628,10 +1627,9 @@ pub unsafe extern "C" fn rust_html_image_update_the_image_data(img: &NodeCell, c
 ///
 /// # Safety
 ///
-/// The img element must be live, its core must be the one it embeds, the strings of the state must be live, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_continue(
+/// The img element must be live, its core must be the one it embeds, the strings and the cells of the state must be
+/// live, and the call must be made on the main thread.
+pub unsafe fn continue_image(
     img: &NodeCell,
     core: &ImageCore,
     continuation: ImageContinuation,
@@ -1657,6 +1655,7 @@ pub unsafe extern "C" fn rust_html_image_continue(
         ImageContinuation::FetchFinished => image.queue(main_thread, ImageContinuation::FetchSucceeded, state),
         ImageContinuation::FetchSucceeded => fetch_succeeded(main_thread, image, state),
         ImageContinuation::FetchFailed => fetch_failed(main_thread, image, state),
+        ImageContinuation::FetchStopped => image.clear_load_event_delayer(main_thread),
         ImageContinuation::EnvironmentFetchFinished => {
             image.queue(main_thread, ImageContinuation::EnvironmentFetchSucceeded, state);
         }
@@ -1676,7 +1675,7 @@ pub unsafe extern "C" fn rust_html_image_continue(
         | ImageContinuation::DeferFetchingTheImage
         | ImageContinuation::AwaitTheFetch
         | ImageContinuation::FetchTheImageForEnvironment => {
-            unreachable!("C++ runs {continuation:?} itself")
+            unreachable!("the Rust bindings run {continuation:?} themselves")
         }
     }
     false

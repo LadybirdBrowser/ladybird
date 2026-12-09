@@ -19,6 +19,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlo
 use libweb_rust::html::decoded_image::{SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::promise::OnceSteps;
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
@@ -70,15 +71,32 @@ const _: () = assert!(
 );
 const _: () = assert!(core::mem::size_of::<SharedResourceRequestFacts>() == SHARED_RESOURCE_REQUEST_FACTS_SIZE);
 
+/// The steps of a callback of a user that waits for the fetch, of C++ or of Rust.
+#[derive(Clone, Trace)]
+pub(crate) enum FetchSteps {
+    Cpp(CppSteps),
+    Rust(OnceSteps),
+}
+
+impl FetchSteps {
+    fn call(self, vm: &Vm) {
+        match self {
+            Self::Cpp(steps) => steps.call(),
+            // NB: The fetch ends once, and only one of the callbacks of a user runs then.
+            Self::Rust(steps) => steps.run(vm),
+        }
+    }
+}
+
 /// The callbacks of a user that waits for the fetch.
 #[derive(Trace)]
 struct Callbacks {
     /// Zero once nothing waits for these callbacks anymore.
     id: u64,
     delays_load_event: bool,
-    on_finish: Option<CppSteps>,
-    on_fail: Option<CppSteps>,
-    on_stop: Option<CppSteps>,
+    on_finish: Option<FetchSteps>,
+    on_fail: Option<FetchSteps>,
+    on_stop: Option<FetchSteps>,
 }
 
 /// A DOM::DocumentLoadEventDelayer that delays the load event of the document of a request while the request has it.
@@ -143,7 +161,7 @@ impl EmbedderValue for SharedResourceRequest {
     const CLASS: &'static EmbedderClass<Self> = &SHARED_RESOURCE_REQUEST_CLASS;
 }
 
-type RequestRef = Gc<EmbedderCell<SharedResourceRequest>>;
+pub(crate) type RequestRef = Gc<EmbedderCell<SharedResourceRequest>>;
 
 thread_local! {
     static NEXT_MEMORY_CACHE_TOUCH_SERIAL: Cell<u64> = const { Cell::new(0) };
@@ -176,9 +194,9 @@ impl SharedResourceRequest {
     fn add_callbacks(
         &self,
         vm: &Vm,
-        on_finish: Option<CppSteps>,
-        on_fail: Option<CppSteps>,
-        on_stop: Option<CppSteps>,
+        on_finish: Option<FetchSteps>,
+        on_fail: Option<FetchSteps>,
+        on_stop: Option<FetchSteps>,
         delays_load_event: bool,
     ) -> u64 {
         let steps = match self.state() {
@@ -205,7 +223,7 @@ impl SharedResourceRequest {
             }
         };
         if let Some(steps) = steps {
-            steps.call();
+            steps.call(vm);
         }
         0
     }
@@ -261,7 +279,7 @@ impl SharedResourceRequest {
     }
 
     /// Ends the fetch in `state`, and calls the callbacks of the users that still wait for it that `select` picks.
-    fn end_fetch(this: RequestRef, vm: &Vm, state: State, select: fn(&Callbacks) -> Option<&CppSteps>) {
+    fn end_fetch(this: RequestRef, vm: &Vm, state: State, select: fn(&Callbacks) -> Option<&FetchSteps>) {
         // SAFETY: The cell is a live request.
         unsafe { web_html_shared_resource_request_end_rendering_pending_operation(this.as_ptr().cast()) };
         this.facts.state.set(state);
@@ -279,7 +297,7 @@ impl SharedResourceRequest {
                 (callbacks.id != 0).then(|| select(callbacks).cloned()).flatten()
             };
             if let Some(steps) = steps {
-                steps.call();
+                steps.call(vm);
             }
             index += 1;
         }
@@ -295,8 +313,37 @@ fn lent(request: &EmbedderCell<SharedResourceRequest>) -> (&Vm, RequestRef) {
 }
 
 /// Steps that C++ lends, a GC::Function<void()>, or none.
-fn steps(steps: Option<&LentCppCell<cpp_class::Steps>>) -> Option<CppSteps> {
-    steps.map(CppSteps::from_lent)
+fn steps(steps: Option<&LentCppCell<cpp_class::Steps>>) -> Option<FetchSteps> {
+    steps.map(|steps| FetchSteps::Cpp(CppSteps::from_lent(steps)))
+}
+
+/// The request whose cell C++ names as an HTML::SharedResourceRequest.
+///
+/// # Safety
+///
+/// `request` must be a live HTML::SharedResourceRequest.
+pub(crate) unsafe fn request_from_cell(request: NonNull<c_void>) -> RequestRef {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Gc::from_non_null(request.cast()) }
+}
+
+/// Adds the callbacks of a user that waits for the fetch of `request`, and answers the id that removes them, or 0 where
+/// the fetch ended already, in which case the callback for how it ended has run.
+pub(crate) fn add_callbacks(
+    vm: &Vm,
+    request: RequestRef,
+    on_finish: Option<OnceSteps>,
+    on_fail: Option<OnceSteps>,
+    on_stop: Option<OnceSteps>,
+    delays_load_event: bool,
+) -> u64 {
+    request.add_callbacks(
+        vm,
+        on_finish.map(FetchSteps::Rust),
+        on_fail.map(FetchSteps::Rust),
+        on_stop.map(FetchSteps::Rust),
+        delays_load_event,
+    )
 }
 
 /// A new request of `document` for `resource`, an HTML::SharedResourceRequest::Resource that it takes over, which is
