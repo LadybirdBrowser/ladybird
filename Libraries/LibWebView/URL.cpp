@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/CharacterTypes.h>
 #include <AK/Debug.h>
 #include <AK/IPv4Address.h>
@@ -13,10 +14,12 @@
 #include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
+#include <AK/Utf8View.h>
 #include <LibCore/MimeData.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
+#include <LibUnicode/CharacterTypes.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
@@ -320,10 +323,8 @@ Vector<URL::URL> sanitize_urls(ReadonlySpan<ByteString> raw_urls)
     return sanitized_urls;
 }
 
-String authority_for_display(URL::URL const& url)
+static void append_authority(StringBuilder& builder, URL::URL const& url, StringView host)
 {
-    StringBuilder builder;
-
     if (!url.username().is_empty() || !url.password().is_empty()) {
         builder.append(url.username());
         if (!url.password().is_empty()) {
@@ -333,39 +334,140 @@ String authority_for_display(URL::URL const& url)
         builder.append('@');
     }
 
-    auto host_view = url.serialized_host();
-    if (host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
-        host_view = host_view.substring_view(4);
-    builder.append(host_view);
+    builder.append(host);
 
     if (url.port().has_value())
         builder.appendff(":{}", *url.port());
+}
 
+String authority_for_display(URL::URL const& url)
+{
+    auto host_view = url.serialized_host();
+    if (host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
+        host_view = host_view.substring_view(4);
+
+    StringBuilder builder;
+    append_authority(builder, url, host_view);
     return MUST(builder.to_string());
+}
+
+static Optional<u8> percent_encoded_byte_at(StringView input, size_t offset)
+{
+    if (offset + 2 >= input.length() || input[offset] != '%')
+        return {};
+    if (!is_ascii_hex_digit(input[offset + 1]) || !is_ascii_hex_digit(input[offset + 2]))
+        return {};
+    return static_cast<u8>((parse_ascii_hex_digit(input[offset + 1]) << 4) | parse_ascii_hex_digit(input[offset + 2]));
+}
+
+static bool is_safe_to_display_decoded(u32 code_point)
+{
+    static auto const other = Unicode::general_category_from_string("C"sv).value();
+
+    // These are blank, or could pass for part of the browser's interface.
+    if (first_is_one_of(code_point, 0x2800u, 0xFFFCu, 0x1F6E1u) || (code_point >= 0x1F50F && code_point <= 0x1F513))
+        return false;
+
+    return !Unicode::code_point_has_general_category(code_point, other)
+        && !Unicode::code_point_has_white_space_property(code_point)
+        && !Unicode::code_point_has_default_ignorable_code_point_property(code_point);
+}
+
+static bool append_decoded_code_point_for_display(StringBuilder& builder, StringView input, size_t& offset)
+{
+    Array<u8, 4> bytes;
+    size_t byte_count = 0;
+    for (; byte_count < bytes.size(); ++byte_count) {
+        auto byte = percent_encoded_byte_at(input, offset + byte_count * 3);
+        if (!byte.has_value())
+            break;
+        bytes[byte_count] = *byte;
+    }
+    if (byte_count == 0)
+        return false;
+
+    Utf8View encoded_text { StringView { bytes.span().trim(byte_count) } };
+    auto code_point_length = encoded_text.begin().underlying_code_point_length_in_bytes();
+    auto code_point = encoded_text.substring_view(0, code_point_length);
+    if (code_point_length == 1 || !code_point.validate(AllowLonelySurrogates::No) || !is_safe_to_display_decoded(*code_point.begin()))
+        return false;
+
+    builder.append(code_point.as_string());
+    offset += code_point_length * 3;
+    return true;
+}
+
+static void append_decoded_for_display(StringBuilder& builder, StringView input)
+{
+    for (size_t offset = 0; offset < input.length();) {
+        if (append_decoded_code_point_for_display(builder, input, offset))
+            continue;
+        builder.append(input[offset]);
+        ++offset;
+    }
+}
+
+static void append_query_and_fragment_for_display(StringBuilder& builder, URL::URL const& url)
+{
+    if (url.query().has_value()) {
+        builder.append('?');
+        append_decoded_for_display(builder, *url.query());
+    }
+
+    if (url.fragment().has_value()) {
+        builder.append('#');
+        append_decoded_for_display(builder, *url.fragment());
+    }
+}
+
+static bool starts_with_right_to_left_text(StringView text)
+{
+    for (auto code_point : Utf8View { text }) {
+        switch (Unicode::bidirectional_class(code_point)) {
+        case Unicode::BidiClass::LeftToRight:
+            return false;
+        case Unicode::BidiClass::RightToLeft:
+        case Unicode::BidiClass::RightToLeftArabic:
+            return true;
+        default:
+            break;
+        }
+    }
+    return false;
 }
 
 String url_for_display(URL::URL const& url)
 {
     if (!url.scheme().is_one_of("http"sv, "https"sv))
-        return url.serialize();
+        return url_for_editing(url);
 
     StringBuilder builder;
     builder.append(authority_for_display(url));
 
     auto path = url.serialize_path();
     if (path != "/"sv || url.query().has_value() || url.fragment().has_value())
-        builder.append(path);
+        append_decoded_for_display(builder, path);
 
-    if (url.query().has_value()) {
-        builder.append('?');
-        builder.append(*url.query());
-    }
+    append_query_and_fragment_for_display(builder, url);
 
-    if (url.fragment().has_value()) {
-        builder.append('#');
-        builder.append(*url.fragment());
-    }
+    // The scheme keeps an address that would start with right-to-left text laid out from left to right.
+    if (starts_with_right_to_left_text(builder.string_view()))
+        return url_for_editing(url);
 
+    return MUST(builder.to_string());
+}
+
+String url_for_editing(URL::URL const& url)
+{
+    if (!url.scheme().is_one_of("file"sv, "http"sv, "https"sv))
+        return url.serialize();
+
+    StringBuilder builder;
+    builder.append(url.scheme());
+    builder.append("://"sv);
+    append_authority(builder, url, url.serialized_host());
+    append_decoded_for_display(builder, url.serialize_path());
+    append_query_and_fragment_for_display(builder, url);
     return MUST(builder.to_string());
 }
 

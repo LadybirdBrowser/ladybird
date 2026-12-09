@@ -77,6 +77,8 @@ public:
     void show_autocomplete();
     void park_editing_session();
     bool has_parked_editing_session() const { return m_parked_editing_session.has_value(); }
+    void copy_selected_text();
+    void cut_selected_text();
     // Shows the focus ring of a focused field at once, rather than fading it in, as the focus moves to it from another
     // tab's field, whose ring was showing.
     void show_focus_ring_at_once();
@@ -112,7 +114,7 @@ private:
     virtual void search_engine_settings_changed() override;
 
     void show_full_url_preserving_display_selection();
-    int serialized_url_position_for_display_position(int) const;
+    int editing_url_position_for_display_position(int) const;
     void update_text_margins();
     void fit_in_use_chips();
     int in_use_chips_width_beyond_icons() const;
@@ -135,7 +137,9 @@ private:
     void slide_site_settings_knobs(qreal travel);
     void update_completion_title();
     void highlight_location();
+    Optional<QString> selected_url_to_copy() const;
     QString serialized_url() const;
+    QString editing_url() const;
     QString display_url() const;
     void set_text_and_restart_editing(QString const& text);
 
