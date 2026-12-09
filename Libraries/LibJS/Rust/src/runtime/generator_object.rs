@@ -30,6 +30,23 @@ use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFun
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::shared_function_instance_data::FunctionKind;
 
+/// The completion that a generator is resumed with, which its code reads with GetCompletionFields.
+#[derive(Trace)]
+pub struct PendingCompletion {
+    pub(crate) value: Cell<Value>,
+    #[gc(untraced)]
+    pub(crate) completion_type: Cell<CompletionType>,
+}
+
+impl Default for PendingCompletion {
+    fn default() -> Self {
+        Self {
+            value: Cell::new(Value::UNDEFINED),
+            completion_type: Cell::new(CompletionType::Normal),
+        }
+    }
+}
+
 /// Variant<GC::Ref<ECMAScriptFunctionObject>, GC::Ref<NativeJavaScriptBackedFunction>>: the function whose body a
 /// generator or an async generator runs.
 #[derive(Clone, Copy)]
@@ -97,9 +114,7 @@ pub struct GeneratorObject {
     execution_context: GcRefCell<Option<OwnedExecutionContext>>,
     generator_state: Cell<GeneratorState>,
     generator_brand: Option<&'static str>,
-    pub(crate) pending_completion_value: Cell<Value>,
-    #[gc(untraced)]
-    pub(crate) pending_completion_type: Cell<CompletionType>,
+    pub(crate) pending_completion: PendingCompletion,
     #[gc(untraced)]
     execute: GeneratorExecuteFunction,
 }
@@ -176,8 +191,7 @@ impl GeneratorObject {
             execution_context: GcRefCell::new(Some(execution_context)),
             generator_state: Cell::new(GeneratorState::SuspendedStart),
             generator_brand,
-            pending_completion_value: Cell::new(Value::UNDEFINED),
-            pending_completion_type: Cell::new(CompletionType::Normal),
+            pending_completion: PendingCompletion::default(),
             execute,
         }
     }
@@ -252,22 +266,8 @@ impl GeneratorObject {
         self.generator_state.set(generator_state);
     }
 
-    pub fn set_pending_completion(&self, completion: Completion) {
-        self.pending_completion_value.set(completion.value());
-        self.pending_completion_type.set(completion.completion_type());
-    }
-
-    pub fn pending_completion_value(&self) -> Value {
-        self.pending_completion_value.get()
-    }
-
-    pub fn pending_completion_type(&self) -> CompletionType {
-        self.pending_completion_type.get()
-    }
-
-    pub fn clear_pending_completion(&self) {
-        self.pending_completion_value.set(Value::UNDEFINED);
-        self.pending_completion_type.set(CompletionType::Normal);
+    pub fn pending_completion(&self) -> &PendingCompletion {
+        &self.pending_completion
     }
 
     // 27.5.3.2 GeneratorValidate ( generator, generatorBrand ), https://tc39.es/ecma262/#sec-generatorvalidate
@@ -306,10 +306,7 @@ impl GeneratorObject {
     fn execute(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
         // Loosely based on step 4 of https://tc39.es/ecma262/#sec-generatorstart mixed with https://tc39.es/ecma262/#sec-generatoryield at the end.
 
-        self.set_pending_completion(completion);
-
-        let result_value = vm.resume_generator_bytecode(Value::from_object(self.as_gc()));
-        self.clear_pending_completion();
+        let result_value = vm.resume_generator(Value::from_object(self.as_gc()), &self.pending_completion, completion);
 
         vm.pop_execution_context();
 
@@ -323,11 +320,9 @@ impl GeneratorObject {
             Ok(value) => value,
         };
 
-        let value = if value.is_empty() { Value::UNDEFINED } else { value };
-
         // SAFETY: The generator still owns its context until it completes below.
         let execution_context = unsafe { self.generator_context().as_ref() };
-        let done = execution_context.yield_continuation.get() == ExecutionContext::NO_YIELD_CONTINUATION;
+        let done = !execution_context.is_suspended();
         let value_is_iterator_result = !done && execution_context.yield_value_is_iterator_result.get();
 
         self.generator_state.set(if done {

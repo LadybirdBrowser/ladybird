@@ -82,7 +82,7 @@ impl AsyncFunctionDriverWrapper {
         };
 
         // NB: The body returned without awaiting.
-        if context.yield_continuation.get() == ExecutionContext::NO_YIELD_CONTINUATION {
+        if !context.is_suspended() {
             // NB: Nothing else resolves the promise, so it needs no resolving functions.
             top_level_promise.resolve(vm, value);
             return top_level_promise;
