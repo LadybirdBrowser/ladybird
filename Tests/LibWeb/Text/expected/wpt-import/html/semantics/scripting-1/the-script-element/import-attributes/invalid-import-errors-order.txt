@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Test that the errors order for invalid import declarations is specifier, then attribute key, and then type attribute value.
