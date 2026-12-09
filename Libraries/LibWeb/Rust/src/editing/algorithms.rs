@@ -8,6 +8,8 @@
 //! and whether it is visible.
 //! https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
+use core::ptr::NonNull;
+
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::keyword;
@@ -18,6 +20,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
@@ -981,6 +984,447 @@ pub(crate) fn is_allowed_child_of_node(
     true
 }
 
+/// A boundary point: a node and an offset into it.
+pub(crate) type BoundaryPoint = (NodeRef, u32);
+
+/// The index of `node`, as a boundary point's offset.
+fn index_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
+    u32::try_from(node.read(main_thread).index()).expect("an index fits in an unsigned long")
+}
+
+/// The length of `node`, as a boundary point's offset.
+fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
+    u32::try_from(node.read(main_thread).length()).expect("a length fits in an unsigned long")
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#follows-a-line-break
+pub(crate) fn follows_a_line_break(main_thread: &mut MainThread<'_>, mut node: NodeRef) -> bool {
+    // 1. Let offset be zero.
+    let mut offset = 0u32;
+
+    // 2. While (node, offset) is not a block boundary point:
+    while !is_block_boundary_point(main_thread, node, offset) {
+        // 1. If node has a visible child with index offset minus one, return false.
+        if let Some(offset_minus_one_child) = offset
+            .checked_sub(1)
+            .and_then(|index| child_at_index(node, index as usize))
+            && is_visible_node(main_thread, offset_minus_one_child)
+        {
+            return false;
+        }
+
+        // 2. If offset is zero or node has no children, set offset to node's index, then set node
+        //    to its parent.
+        if offset == 0 || node.first_child().is_none() {
+            offset = index_of(main_thread, node);
+            node = node
+                .parent()
+                .expect("a node that is not at a block boundary point has a parent");
+        }
+        // 3. Otherwise, set node to its child with index offset minus one, then set offset to
+        //    node's length.
+        else {
+            node = child_at_index(node, (offset - 1) as usize).expect("node has a child with index offset minus one");
+            offset = length_of(main_thread, node);
+        }
+    }
+
+    // 3. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#precedes-a-line-break
+pub(crate) fn precedes_a_line_break(main_thread: &mut MainThread<'_>, mut node: NodeRef) -> bool {
+    // 1. Let offset be node's length.
+    let mut offset = length_of(main_thread, node);
+
+    // 2. While (node, offset) is not a block boundary point:
+    while !is_block_boundary_point(main_thread, node, offset) {
+        // 1. If node has a visible child with index offset, return false.
+        if let Some(offset_child) = child_at_index(node, offset as usize)
+            && is_visible_node(main_thread, offset_child)
+        {
+            return false;
+        }
+
+        // 2. If offset is node's length or node has no children, set offset to one plus node's
+        //    index, then set node to its parent.
+        if offset == length_of(main_thread, node) || node.first_child().is_none() {
+            offset = index_of(main_thread, node) + 1;
+            node = node
+                .parent()
+                .expect("a node that is not at a block boundary point has a parent");
+        }
+        // 3. Otherwise, set node to its child with index offset and set offset to zero.
+        else {
+            node = child_at_index(node, offset as usize).expect("node has a child with index offset");
+            offset = 0;
+        }
+    }
+
+    // 3. Return true;
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#previous-equivalent-point
+pub(crate) fn previous_equivalent_point(
+    main_thread: &mut MainThread<'_>,
+    (node, offset): BoundaryPoint,
+) -> Option<BoundaryPoint> {
+    // 1. If node's length is zero, return null.
+    if length_of(main_thread, node) == 0 {
+        return None;
+    }
+
+    // 2. If offset is 0, and node's parent is not null, and node is an inline node, return (node's parent, node's
+    //    index).
+    if offset == 0
+        && let Some(parent) = node.parent()
+        && is_inline_node(main_thread, node)
+    {
+        return Some((parent, index_of(main_thread, node)));
+    }
+
+    // 3. If node has a child with index offset − 1, and that child's length is not zero, and that child is an inline
+    //    node, return (that child, that child's length).
+    // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
+    //          of it.
+    if let Some(child) = offset
+        .checked_sub(1)
+        .and_then(|index| child_at_index(node, index as usize))
+    {
+        let child_length = length_of(main_thread, child);
+        if child_length != 0
+            && is_inline_node(main_thread, child)
+            && !child.class_id().is_a(NodeClassId::HTMLSelectElement)
+        {
+            return Some((child, child_length));
+        }
+    }
+
+    // 4. Return null.
+    None
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#next-equivalent-point
+pub(crate) fn next_equivalent_point(
+    main_thread: &mut MainThread<'_>,
+    (node, offset): BoundaryPoint,
+) -> Option<BoundaryPoint> {
+    // 1. If node's length is zero, return null.
+    let node_length = length_of(main_thread, node);
+    if node_length == 0 {
+        return None;
+    }
+
+    // 3. If offset is node's length, and node's parent is not null, and node is an inline node, return (node's parent,
+    //    1 + node's index).
+    if offset == node_length
+        && let Some(parent) = node.parent()
+        && is_inline_node(main_thread, node)
+    {
+        return Some((parent, index_of(main_thread, node) + 1));
+    }
+
+    // 5. If node has a child with index offset, and that child's length is not zero, and that child is an inline node,
+    //    return (that child, 0).
+    // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
+    //          of it.
+    if let Some(child) = child_at_index(node, offset as usize)
+        && length_of(main_thread, child) != 0
+        && is_inline_node(main_thread, child)
+        && !child.class_id().is_a(NodeClassId::HTMLSelectElement)
+    {
+        return Some((child, 0));
+    }
+
+    // 7. Return null.
+    None
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#first-equivalent-point
+pub(crate) fn first_equivalent_point(main_thread: &mut MainThread<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
+    // 1. While (node, offset)'s previous equivalent point is not null, set (node, offset) to its previous equivalent
+    //    point.
+    while let Some(previous_point) = previous_equivalent_point(main_thread, point) {
+        point = previous_point;
+    }
+
+    // 2. Return (node, offset).
+    point
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#last-equivalent-point
+pub(crate) fn last_equivalent_point(main_thread: &mut MainThread<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
+    // 1. While (node, offset)'s next equivalent point is not null, set (node, offset) to its next equivalent point.
+    while let Some(next_point) = next_equivalent_point(main_thread, point) {
+        point = next_point;
+    }
+
+    // 2. Return (node, offset).
+    point
+}
+
+/// Where an editing selection ends at the end of `node`.
+pub(crate) fn end_boundary_of_node(main_thread: &MainThread<'_>, mut node: NodeRef) -> BoundaryPoint {
+    // INTEROP: Editing endpoints are inside text, before a trailing placeholder br, and after atomic content. A raw
+    //          deepest-last-descendant walk would instead place the selection inside void elements or after the br.
+    loop {
+        if is_text(node) {
+            return (node, length_of(main_thread, node));
+        }
+        let Some(last_child) = node.last_child() else {
+            break;
+        };
+        if is_br(last_child) {
+            return (node, index_of(main_thread, last_child));
+        }
+        node = last_child;
+    }
+    if editing_ignores_content(node)
+        && !is_br(node)
+        && let Some(parent) = node.parent()
+    {
+        return (parent, index_of(main_thread, node) + 1);
+    }
+    (node, 0)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#block-extend
+pub(crate) fn block_extend_a_range(
+    main_thread: &mut MainThread<'_>,
+    (mut start_node, mut start_offset): BoundaryPoint,
+    (mut end_node, mut end_offset): BoundaryPoint,
+) -> (BoundaryPoint, BoundaryPoint) {
+    // 1. Let start node, start offset, end node, and end offset be the start and end nodes and offsets of range.
+
+    // 2. If some inclusive ancestor of start node is an li, set start offset to the index of the last such li in tree
+    //    order, and set start node to that li's parent.
+    if let Some(li) =
+        core::iter::successors(Some(start_node), |ancestor| ancestor.parent()).find(|&ancestor| is_li(ancestor))
+    {
+        start_offset = index_of(main_thread, li);
+        start_node = li.parent().expect("an li that is an ancestor has a parent");
+    }
+
+    // 3. If (start node, start offset) is not a block start point, repeat the following steps:
+    if !is_block_start_point(main_thread, start_node, start_offset) {
+        loop {
+            // 1. If start offset is zero, set it to start node's index, then set start node to its parent.
+            if start_offset == 0 {
+                start_offset = index_of(main_thread, start_node);
+                start_node = start_node
+                    .parent()
+                    .expect("a node that is not at a block start point has a parent");
+            }
+            // 2. Otherwise, subtract one from start offset.
+            else {
+                start_offset -= 1;
+            }
+
+            // 3. If (start node, start offset) is a block boundary point, break from this loop.
+            if is_block_boundary_point(main_thread, start_node, start_offset) {
+                break;
+            }
+        }
+    }
+
+    // 4. While start offset is zero and start node's parent is not null, set start offset to start node's index, then
+    //    set start node to its parent.
+    while start_offset == 0
+        && let Some(parent) = start_node.parent()
+    {
+        start_offset = index_of(main_thread, start_node);
+        start_node = parent;
+    }
+
+    // 5. If some inclusive ancestor of end node is an li, set end offset to one plus the index of the last such li in
+    //    tree order, and set end node to that li's parent.
+    if let Some(li) =
+        core::iter::successors(Some(end_node), |ancestor| ancestor.parent()).find(|&ancestor| is_li(ancestor))
+    {
+        end_offset = index_of(main_thread, li) + 1;
+        end_node = li.parent().expect("an li that is an ancestor has a parent");
+    }
+
+    // 6. If (end node, end offset) is not a block end point, repeat the following steps:
+    if !is_block_end_point(main_thread, end_node, end_offset) {
+        loop {
+            // 1. If end offset is end node's length, set it to one plus end node's index, then set end node to its
+            //    parent.
+            if end_offset == length_of(main_thread, end_node) {
+                end_offset = index_of(main_thread, end_node) + 1;
+                end_node = end_node
+                    .parent()
+                    .expect("a node that is not at a block end point has a parent");
+            }
+            // 2. Otherwise, add one to end offset.
+            else {
+                end_offset += 1;
+            }
+
+            // 3. If (end node, end offset) is a block boundary point, break from this loop.
+            if is_block_boundary_point(main_thread, end_node, end_offset) {
+                break;
+            }
+        }
+    }
+
+    // 7. While end offset is end node's length and end node's parent is not null, set end offset to one plus end node's
+    //    index, then set end node to its parent.
+    while end_offset == length_of(main_thread, end_node)
+        && let Some(parent) = end_node.parent()
+    {
+        end_offset = index_of(main_thread, end_node) + 1;
+        end_node = parent;
+    }
+
+    // 8. Let new range be a new range whose start and end nodes and offsets are start node, start offset, end node, and
+    //    end offset.
+    // 9. Return new range.
+    // NB: The caller creates the range from these boundary points.
+    ((start_node, start_offset), (end_node, end_offset))
+}
+
+/// The paragraph around (`text`, `offset`), for triple-click selection and spellchecking. A paragraph is delimited by
+/// block nodes or <br> elements.
+pub(crate) fn paragraph_bounds_containing(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: u32,
+) -> (BoundaryPoint, BoundaryPoint) {
+    let mut start_node = Some(text);
+    let mut start_offset = offset;
+    let mut end_node = Some(text);
+    let mut end_offset = offset;
+
+    // Walk backwards to find the paragraph start (a block boundary point).
+    if !is_block_start_point(main_thread, text, offset) {
+        while let Some(node) = start_node {
+            if start_offset == 0 {
+                start_offset = index_of(main_thread, node);
+                start_node = node.parent();
+            } else {
+                start_offset -= 1;
+            }
+            if start_node.is_some_and(|node| is_block_boundary_point(main_thread, node, start_offset)) {
+                break;
+            }
+        }
+    }
+
+    // Walk forwards to find the paragraph end (a block boundary point).
+    if !is_block_end_point(main_thread, text, offset) {
+        while let Some(node) = end_node {
+            if end_offset == length_of(main_thread, node) {
+                end_offset = index_of(main_thread, node) + 1;
+                end_node = node.parent();
+            } else {
+                end_offset += 1;
+            }
+            if end_node.is_some_and(|node| is_block_boundary_point(main_thread, node, end_offset)) {
+                break;
+            }
+        }
+    }
+
+    // Fallback if we couldn't find boundaries.
+    let start = match start_node {
+        Some(start_node) => (start_node, start_offset),
+        None => (text, 0),
+    };
+    let end = match end_node {
+        Some(end_node) => (end_node, end_offset),
+        None => (text, length_of(main_thread, text)),
+    };
+    (start, end)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
+pub(crate) fn canonical_space_sequence(length: usize, non_breaking_start: bool, non_breaking_end: bool) -> Vec<u16> {
+    const SPACE: u16 = 0x20;
+    const NO_BREAK_SPACE: u16 = 0xA0;
+    let mut n = length;
+
+    // 1. If n is zero, return the empty string.
+    if n == 0 {
+        return Vec::new();
+    }
+
+    // 2. If n is one and both non-breaking start and non-breaking end are false, return a single
+    //    space (U+0020).
+    if n == 1 && !non_breaking_start && !non_breaking_end {
+        return vec![SPACE];
+    }
+
+    // 3. If n is one, return a single non-breaking space (U+00A0).
+    if n == 1 {
+        return vec![NO_BREAK_SPACE];
+    }
+
+    // 4. Let buffer be the empty string.
+    let mut buffer = Vec::with_capacity(n);
+
+    // 5. If non-breaking start is true, let repeated pair be U+00A0 U+0020. Otherwise, let it be
+    //    U+0020 U+00A0.
+    let (first_repeated_code_unit, second_repeated_code_unit) = if non_breaking_start {
+        (NO_BREAK_SPACE, SPACE)
+    } else {
+        (SPACE, NO_BREAK_SPACE)
+    };
+
+    // 6. While n is greater than three, append repeated pair to buffer and subtract two from n.
+    // AD-HOC: Other browsers seem to fit in as many repeated pairs until the remaining length is <= 2.
+    while n > 2 {
+        buffer.push(first_repeated_code_unit);
+        buffer.push(second_repeated_code_unit);
+        n -= 2;
+    }
+
+    // 7. If n is three, append a three-code unit string to buffer depending on non-breaking start
+    //    and non-breaking end:
+    //
+    // non-breaking start and non-breaking end false
+    // U+0020 U+00A0 U+0020
+    //
+    // non-breaking start true, non-breaking end false
+    // U+00A0 U+00A0 U+0020
+    //
+    // non-breaking start false, non-breaking end true
+    // U+0020 U+00A0 U+00A0
+    //
+    // non-breaking start and non-breaking end both true
+    // U+00A0 U+0020 U+00A0
+
+    // 8. Otherwise, append a two-code unit string to buffer depending on non-breaking start and
+    //    non-breaking end:
+    //
+    // non-breaking start and non-breaking end false
+    // non-breaking start true, non-breaking end false
+    // U+00A0 U+0020
+    //
+    // non-breaking start false, non-breaking end true
+    // U+0020 U+00A0
+    //
+    // non-breaking start and non-breaking end both true
+    // U+00A0 U+00A0
+
+    // AD-HOC: Other browsers seem to ignore the above and deal differently with padding the remainder; the first
+    //         remaining position is filled with the first character from repeated pair.
+    if n > 0 {
+        buffer.push(first_repeated_code_unit);
+        n -= 1;
+    }
+
+    // AD-HOC: Then, the final position is set depending on the value of non-breaking end.
+    if n > 0 {
+        buffer.push(if non_breaking_end { NO_BREAK_SPACE } else { SPACE });
+    }
+
+    // 9. Return buffer.
+    buffer
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -1311,4 +1755,165 @@ pub unsafe extern "C" fn rust_editing_is_allowed_child_of_node(
     let child = as_node_or_name(&main_thread, child_node, child_name.as_ref());
     let parent = as_node_or_name(&main_thread, parent_node, parent_name.as_ref());
     is_allowed_child_of_node(&main_thread, child, parent)
+}
+
+/// Whether the node follows a line break.
+/// https://w3c.github.io/editing/docs/execCommand/#follows-a-line-break
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_follows_a_line_break(node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(node, follows_a_line_break) }
+}
+
+/// Whether the node precedes a line break.
+/// https://w3c.github.io/editing/docs/execCommand/#precedes-a-line-break
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_precedes_a_line_break(node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(node, precedes_a_line_break) }
+}
+
+/// A boundary point as C++ receives it.
+#[repr(C)]
+pub struct EditingBoundaryPoint {
+    pub node: *mut NodeCell,
+    pub offset: u32,
+}
+
+impl EditingBoundaryPoint {
+    fn of((node, offset): BoundaryPoint) -> Self {
+        Self {
+            node: core::ptr::from_ref(node.cell()).cast_mut(),
+            offset,
+        }
+    }
+}
+
+/// Which equivalent point of a boundary point C++ asks for.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EquivalentPoint {
+    First,
+    Last,
+}
+
+/// The first or the last equivalent point of (node, offset).
+/// https://w3c.github.io/editing/docs/execCommand/#first-equivalent-point
+/// https://w3c.github.io/editing/docs/execCommand/#last-equivalent-point
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_equivalent_point(
+    node: &NodeCell,
+    offset: u32,
+    which: EquivalentPoint,
+) -> EditingBoundaryPoint {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            EditingBoundaryPoint::of(match which {
+                EquivalentPoint::First => first_equivalent_point(main_thread, (node, offset)),
+                EquivalentPoint::Last => last_equivalent_point(main_thread, (node, offset)),
+            })
+        })
+    }
+}
+
+/// Where an editing selection ends at the end of the node.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_end_boundary_of_node(node: &NodeCell) -> EditingBoundaryPoint {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            EditingBoundaryPoint::of(end_boundary_of_node(main_thread, node))
+        })
+    }
+}
+
+/// A new range of the boundary points `start` and `end`, which C++ allocates.
+fn create_range(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) -> NonNull<RangeCell> {
+    hooks::create_range(main_thread, start.0, start.1, end.0, end.1)
+}
+
+/// A new range, which block-extends the range.
+/// https://w3c.github.io/editing/docs/execCommand/#block-extend
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_block_extend_a_range(range: &RangeCell) -> NonNull<RangeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let (start, end) = range_boundary_points(&main_thread, range);
+    let (start, end) = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
+    let (start, end) = block_extend_a_range(&mut main_thread, start, end);
+    create_range(&mut main_thread, start, end)
+}
+
+/// The start and the end of a paragraph, as C++ receives them.
+#[repr(C)]
+pub struct ParagraphBounds {
+    pub start: EditingBoundaryPoint,
+    pub end: EditingBoundaryPoint,
+}
+
+/// The paragraph around (text, offset).
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_paragraph_bounds_containing(text: &NodeCell, offset: u32) -> ParagraphBounds {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(text, |main_thread, text| {
+            let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
+            ParagraphBounds {
+                start: EditingBoundaryPoint::of(start),
+                end: EditingBoundaryPoint::of(end),
+            }
+        })
+    }
+}
+
+/// A new range of the paragraph around (text, offset).
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell, offset: u32) -> NonNull<RangeCell> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(text, |main_thread, text| {
+            let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
+            create_range(main_thread, start, end)
+        })
+    }
+}
+
+/// The canonical space sequence of length `length`, as the raw word of a new string, which C++ adopts.
+/// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_editing_canonical_space_sequence(
+    length: usize,
+    non_breaking_start: bool,
+    non_breaking_end: bool,
+) -> usize {
+    ak::Utf16String::from_utf16(&canonical_space_sequence(length, non_breaking_start, non_breaking_end)).into_raw()
 }

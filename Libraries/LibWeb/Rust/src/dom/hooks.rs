@@ -371,6 +371,13 @@ pub struct DomHooks {
     pub range_boundary_points_set: unsafe extern "C" fn(range: NonNull<RangeCell>),
     /// See [`range_collapsed`].
     pub range_collapsed: unsafe extern "C" fn(range: NonNull<RangeCell>),
+    /// See [`create_range`].
+    pub create_range: unsafe extern "C" fn(
+        start_node: RawNodeRef,
+        start_offset: u32,
+        end_node: RawNodeRef,
+        end_offset: u32,
+    ) -> NonNull<RangeCell>,
     /// See [`collection_filter_matches`].
     pub collection_filter_matches: unsafe extern "C" fn(collection: &CollectionCell, node: RawNodeRef) -> bool,
     /// See [`collection_named_item`].
@@ -3764,6 +3771,22 @@ pub(crate) fn range_boundary_points_set(main_thread: &mut MainThread<'_>, range:
 pub(crate) fn range_collapsed(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
     // SAFETY: The callback is called on the main thread with a live range.
     unsafe { (hooks(main_thread).range_collapsed)(range) }
+}
+
+/// A new live range whose start is (`start_node`, `start_offset`) and whose end is (`end_node`, `end_offset`), which
+/// C++ allocates.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_range(
+    main_thread: &mut MainThread<'_>,
+    start_node: NodeRef,
+    start_offset: u32,
+    end_node: NodeRef,
+    end_offset: u32,
+) -> NonNull<RangeCell> {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).create_range)(start_node, start_offset, end_node, end_offset) }
 }
 
 /// Whether the filter that C++ keeps for `collection` matches `node`.

@@ -133,12 +133,7 @@ JustifyAlignment alignment_value_of_node(GC::Ptr<DOM::Node> node)
 void autolink(DOM::BoundaryPoint point)
 {
     // 1. While (node, end offset)'s previous equivalent point is not null, set it to its previous equivalent point.
-    while (true) {
-        auto previous_point = previous_equivalent_point(point);
-        if (!previous_point.has_value())
-            break;
-        point = previous_point.release_value();
-    }
+    point = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(point.node.ptr(), point.offset, DOM::RustFFI::EquivalentPoint::First));
 
     // 2. If node is not a Text node, or has an a ancestor, do nothing and abort these steps.
     if (!is<DOM::Text>(*point.node) || point.node->first_ancestor_of_type<HTML::HTMLAnchorElement>())
@@ -189,189 +184,6 @@ void autolink(DOM::BoundaryPoint point)
     // 10. Set the context object's selection's range to original range.
     if (original_range)
         document.get_selection()->add_range(*original_range);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#block-extend
-GC::Ref<DOM::Range> block_extend_a_range(GC::Ref<DOM::Range> range)
-{
-    // 1. Let start node, start offset, end node, and end offset be the start and end nodes and offsets of range.
-    GC::Ptr<DOM::Node> start_node = range->start_container();
-    auto start_offset = range->start_offset();
-    GC::Ptr<DOM::Node> end_node = range->end_container();
-    auto end_offset = range->end_offset();
-
-    // 2. If some inclusive ancestor of start node is an li, set start offset to the index of the last such li in tree
-    //    order, and set start node to that li's parent.
-    start_node->for_each_inclusive_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-        if (is<HTML::HTMLLIElement>(*ancestor)) {
-            start_offset = ancestor->index();
-            start_node = ancestor->parent();
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-
-    // 3. If (start node, start offset) is not a block start point, repeat the following steps:
-    if (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Start)) {
-        do {
-            // 1. If start offset is zero, set it to start node's index, then set start node to its parent.
-            if (start_offset == 0) {
-                start_offset = start_node->index();
-                start_node = start_node->parent();
-            }
-
-            // 2. Otherwise, subtract one from start offset.
-            else {
-                --start_offset;
-            }
-
-            // 3. If (start node, start offset) is a block boundary point, break from this loop.
-        } while (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Boundary));
-    }
-
-    // 4. While start offset is zero and start node's parent is not null, set start offset to start node's index, then
-    //    set start node to its parent.
-    while (start_offset == 0 && start_node->parent()) {
-        start_offset = start_node->index();
-        start_node = start_node->parent();
-    }
-
-    // 5. If some inclusive ancestor of end node is an li, set end offset to one plus the index of the last such li in
-    //    tree order, and set end node to that li's parent.
-    end_node->for_each_inclusive_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-        if (is<HTML::HTMLLIElement>(*ancestor)) {
-            end_offset = ancestor->index() + 1;
-            end_node = ancestor->parent();
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-
-    // 6. If (end node, end offset) is not a block end point, repeat the following steps:
-    if (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::End)) {
-        do {
-            // 1. If end offset is end node's length, set it to one plus end node's index, then set end node to its
-            //    parent.
-            if (end_offset == end_node->length()) {
-                end_offset = end_node->index() + 1;
-                end_node = end_node->parent();
-            }
-
-            // 2. Otherwise, add one to end offset.
-            else {
-                ++end_offset;
-            }
-
-            // 3. If (end node, end offset) is a block boundary point, break from this loop.
-        } while (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::Boundary));
-    }
-
-    // 7. While end offset is end node's length and end node's parent is not null, set end offset to one plus end node's
-    //    index, then set end node to its parent.
-    while (end_offset == end_node->length() && end_node->parent()) {
-        end_offset = end_node->index() + 1;
-        end_node = end_node->parent();
-    }
-
-    // 8. Let new range be a new range whose start and end nodes and offsets are start node, start offset, end node, and
-    //    end offset.
-    auto new_range = DOM::Range::create(*start_node, start_offset, *end_node, end_offset);
-
-    // 9. Return new range.
-    return new_range;
-}
-
-DOM::BoundaryPoint end_boundary_of_node(GC::Ref<DOM::Node> node)
-{
-    // INTEROP: Editing endpoints are inside text, before a trailing placeholder br, and after atomic content. A raw
-    //          deepest-last-descendant walk would instead place the selection inside void elements or after the br.
-    if (auto* text = as_if<DOM::Text>(*node))
-        return { *text, text->length_in_utf16_code_units() };
-    if (auto* last_child = node->last_child()) {
-        if (is<HTML::HTMLBRElement>(*last_child))
-            return { node, static_cast<WebIDL::UnsignedLong>(last_child->index()) };
-        return end_boundary_of_node(*last_child);
-    }
-    if (DOM::RustFFI::rust_editing_ignores_content(&*node) && !is<HTML::HTMLBRElement>(*node) && node->parent())
-        return { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index() + 1) };
-    return { node, 0 };
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
-Utf16String canonical_space_sequence(size_t length, bool non_breaking_start, bool non_breaking_end)
-{
-    auto n = length;
-
-    // 1. If n is zero, return the empty string.
-    if (n == 0)
-        return {};
-
-    // 2. If n is one and both non-breaking start and non-breaking end are false, return a single
-    //    space (U+0020).
-    if (n == 1 && !non_breaking_start && !non_breaking_end)
-        return " "_utf16;
-
-    // 3. If n is one, return a single non-breaking space (U+00A0).
-    if (n == 1)
-        return "\u00A0"_utf16;
-
-    // 4. Let buffer be the empty string.
-    Utf16StringBuilder buffer;
-
-    // 5. If non-breaking start is true, let repeated pair be U+00A0 U+0020. Otherwise, let it be
-    //    U+0020 U+00A0.
-    auto first_repeated_code_unit = non_breaking_start ? u'\u00A0' : u' ';
-    auto second_repeated_code_unit = non_breaking_start ? u' ' : u'\u00A0';
-
-    // 6. While n is greater than three, append repeated pair to buffer and subtract two from n.
-    // AD-HOC: Other browsers seem to fit in as many repeated pairs until the remaining length is <= 2.
-    while (n > 2) {
-        buffer.append_code_unit(first_repeated_code_unit);
-        buffer.append_code_unit(second_repeated_code_unit);
-        n -= 2;
-    }
-
-    // 7. If n is three, append a three-code unit string to buffer depending on non-breaking start
-    //    and non-breaking end:
-    //
-    // non-breaking start and non-breaking end false
-    // U+0020 U+00A0 U+0020
-    //
-    // non-breaking start true, non-breaking end false
-    // U+00A0 U+00A0 U+0020
-    //
-    // non-breaking start false, non-breaking end true
-    // U+0020 U+00A0 U+00A0
-    //
-    // non-breaking start and non-breaking end both true
-    // U+00A0 U+0020 U+00A0
-
-    // 8. Otherwise, append a two-code unit string to buffer depending on non-breaking start and
-    //    non-breaking end:
-    //
-    // non-breaking start and non-breaking end false
-    // non-breaking start true, non-breaking end false
-    // U+00A0 U+0020
-    //
-    // non-breaking start false, non-breaking end true
-    // U+0020 U+00A0
-    //
-    // non-breaking start and non-breaking end both true
-    // U+00A0 U+00A0
-
-    // AD-HOC: Other browsers seem to ignore the above and deal differently with padding the remainder; the first
-    //         remaining position is filled with the first character from repeated pair.
-    if (n > 0) {
-        buffer.append_code_unit(first_repeated_code_unit);
-        --n;
-    }
-
-    // AD-HOC: Then, the final position is set depending on the value of non-breaking end.
-    if (n > 0)
-        buffer.append_code_unit(non_breaking_end ? u'\u00A0' : u' ');
-
-    // 9. Return buffer.
-    return buffer.to_string();
 }
 
 // INTEROP: Chromium canonicalizes caret positions for editing into the nearest equivalent text position. An
@@ -465,7 +277,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         //    index, then set start node to its parent.
         if (is<HTML::HTMLAnchorElement>(*start_node) && start_offset == 0)
             break;
-        if (start_offset == 0 && !follows_a_line_break(start_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_node, &*start_node->parent())) {
+        if (start_offset == 0 && !DOM::RustFFI::rust_editing_follows_a_line_break(&*start_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*start_node, &*start_node->parent())) {
             start_offset = start_node->index();
             start_node = *start_node->parent();
             continue;
@@ -500,7 +312,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
 
     // 6. Let collapse spaces be true if start offset is zero and start node follows a line break,
     //    otherwise false.
-    auto collapse_spaces = start_offset == 0 && follows_a_line_break(start_node);
+    auto collapse_spaces = start_offset == 0 && DOM::RustFFI::rust_editing_follows_a_line_break(&*start_node);
 
     // 7. Repeat the following steps:
     while (true) {
@@ -520,7 +332,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
         //    end node's index, then set end node to its parent.
         if (is<HTML::HTMLAnchorElement>(*end_node) && end_offset == end_node->length())
             break;
-        if (end_offset == end_node->length() && !precedes_a_line_break(end_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*end_node->parent())) {
+        if (end_offset == end_node->length() && !DOM::RustFFI::rust_editing_precedes_a_line_break(&*end_node) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*end_node, &*end_node->parent())) {
             end_offset = end_node->index() + 1;
             end_node = *end_node->parent();
             continue;
@@ -597,7 +409,7 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
             //    break:
             // AD-HOC: Use the white-space-collapse longhand instead of "white-space" shorthand, so that "break-spaces"
             //         preserves spaces too: https://github.com/w3c/editing/issues/486.
-            if (is<DOM::Text>(*end_node) && end_offset == end_node->length() && precedes_a_line_break(end_node)) {
+            if (is<DOM::Text>(*end_node) && end_offset == end_node->length() && DOM::RustFFI::rust_editing_precedes_a_line_break(&*end_node)) {
                 if (!text_preserves_spaces(as<DOM::Text>(*end_node)) && end_node->text_content()->ends_with(' ')) {
                     // 1. Subtract one from end offset.
                     --end_offset;
@@ -635,12 +447,9 @@ static void canonicalize_whitespace_impl(DOM::BoundaryPoint boundary, bool fix_c
     auto preserves_link_separator = is<HTML::HTMLAnchorElement>(preceding_child)
         && following_text && following_text->data().starts_with(u'\u00a0');
     auto follows_atomic_content = !fix_collapsed_space && preceding_child && DOM::RustFFI::rust_editing_ignores_content(&*preceding_child);
-    auto non_breaking_start = (start_offset == 0 && follows_a_line_break(start_node)) || preserves_link_separator || follows_atomic_content
+    auto non_breaking_start = (start_offset == 0 && DOM::RustFFI::rust_editing_follows_a_line_break(&*start_node)) || preserves_link_separator || follows_atomic_content
         || (preserve_leading_space == PreserveLeadingSpaceAcrossNodeBoundary::Yes && start_node != end_node);
-    auto replacement_whitespace = canonical_space_sequence(
-        length,
-        non_breaking_start || length > 1,
-        end_offset == end_node->length() && precedes_a_line_break(end_node));
+    auto replacement_whitespace = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_canonical_space_sequence(length, non_breaking_start || length > 1, end_offset == end_node->length() && DOM::RustFFI::rust_editing_precedes_a_line_break(&*end_node)));
     auto replacement_whitespace_view = replacement_whitespace.utf16_view();
 
     // 10. While (start node, start offset) is before (end node, end offset):
@@ -762,13 +571,13 @@ Vector<size_t> remove_collapsed_spaces_in_text_node(DOM::Text& text, size_t offs
 
     // NB: The trailing spaces of the sequence collapse if it is at the end of a line.
     auto trailing_spaces_start = downstream;
-    if (downstream == length && precedes_a_line_break(text)) {
+    if (downstream == length && DOM::RustFFI::rust_editing_precedes_a_line_break(&text)) {
         while (trailing_spaces_start > upstream && data.code_unit_at(trailing_spaces_start - 1) == ' ')
             --trailing_spaces_start;
     }
 
     Vector<size_t> collapsed_offsets;
-    auto previous_collapses = upstream == 0 && (follows_a_line_break(text) || follows_collapsible_space());
+    auto previous_collapses = upstream == 0 && (DOM::RustFFI::rust_editing_follows_a_line_break(&text) || follows_collapsible_space());
     for (auto index = upstream; index < downstream; ++index) {
         auto code_unit = data.code_unit_at(index);
         if (code_unit == ' ' && (previous_collapses || index >= trailing_spaces_start)) {
@@ -1330,10 +1139,10 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     canonicalize_whitespace(active_range(document)->end());
 
     // 4. Let (start node, start offset) be the last equivalent point for the active range's start.
-    auto start = last_equivalent_point(active_range(document)->start());
+    auto start = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(active_range(document)->start_container().ptr(), active_range(document)->start_offset(), DOM::RustFFI::EquivalentPoint::Last));
 
     // 5. Let (end node, end offset) be the first equivalent point for the active range's end.
-    auto end = first_equivalent_point(active_range(document)->end());
+    auto end = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(active_range(document)->end_container().ptr(), active_range(document)->end_offset(), DOM::RustFFI::EquivalentPoint::First));
 
     // 6. If (end node, end offset) is not after (start node, start offset):
     auto relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(end, start);
@@ -1919,22 +1728,6 @@ Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node> node, Utf16FlyS
     return optional_value->to_utf16_string(CSS::SerializationMode::ResolvedValue);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#first-equivalent-point
-DOM::BoundaryPoint first_equivalent_point(DOM::BoundaryPoint boundary_point)
-{
-    // 1. While (node, offset)'s previous equivalent point is not null, set (node, offset) to its previous equivalent
-    //    point.
-    while (true) {
-        auto previous_point = previous_equivalent_point(boundary_point);
-        if (!previous_point.has_value())
-            break;
-        boundary_point = previous_point.release_value();
-    }
-
-    // 2. Return (node, offset).
-    return boundary_point;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
 void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
 {
@@ -2013,38 +1806,6 @@ void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node> node)
 
     // 5. Restore the values from values.
     restore_the_values_of_nodes(values);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#follows-a-line-break
-bool follows_a_line_break(GC::Ref<DOM::Node> node)
-{
-    // 1. Let offset be zero.
-    auto offset = 0u;
-
-    // 2. While (node, offset) is not a block boundary point:
-    while (!DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Boundary)) {
-        // 1. If node has a visible child with index offset minus one, return false.
-        auto* offset_minus_one_child = node->child_at_index(offset - 1);
-        if (offset_minus_one_child && DOM::RustFFI::rust_editing_is_visible_node(&*offset_minus_one_child))
-            return false;
-
-        // 2. If offset is zero or node has no children, set offset to node's index, then set node
-        //    to its parent.
-        if (offset == 0 || node->child_count() == 0) {
-            offset = node->index();
-            node = *node->parent();
-        }
-
-        // 3. Otherwise, set node to its child with index offset minus one, then set offset to
-        //    node's length.
-        else {
-            node = *node->child_at_index(offset - 1);
-            offset = node->length();
-        }
-    }
-
-    // 3. Return true.
-    return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#force-the-value
@@ -2568,7 +2329,7 @@ bool is_simple_modifiable_element(GC::Ref<DOM::Node> node)
 void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
 {
     // 1. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*active_range(document));
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 2. Let element list be a list of all editable Elements contained in new range that either has an attribute in the
     //    HTML namespace whose local name is "align", or has a style attribute that sets "text-align", or is a center.
@@ -2610,7 +2371,7 @@ void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
     }
 
     // 4. Block-extend the active range, and let new range be the result.
-    new_range = block_extend_a_range(*active_range(document));
+    new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 5. Let node list be a list of nodes, initially empty.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -2689,21 +2450,6 @@ void justify_the_selection(DOM::Document& document, JustifyAlignment alignment)
                 return div;
             });
     }
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#last-equivalent-point
-DOM::BoundaryPoint last_equivalent_point(DOM::BoundaryPoint boundary_point)
-{
-    // 1. While (node, offset)'s next equivalent point is not null, set (node, offset) to its next equivalent point.
-    while (true) {
-        auto next_point = next_equivalent_point(boundary_point);
-        if (!next_point.has_value())
-            break;
-        boundary_point = next_point.release_value();
-    }
-
-    // 2. Return (node, offset).
-    return boundary_point;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
@@ -2825,33 +2571,6 @@ void unwrap_node_preserving_ranges(GC::Ref<DOM::Node> node)
     while (node->first_child())
         move_node_preserving_ranges(*node->first_child(), parent, node->index());
     remove_node(node);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#next-equivalent-point
-Optional<DOM::BoundaryPoint> next_equivalent_point(DOM::BoundaryPoint boundary_point)
-{
-    // 1. If node's length is zero, return null.
-    auto node = boundary_point.node;
-    auto node_length = node->length();
-    if (node_length == 0)
-        return {};
-
-    // 3. If offset is node's length, and node's parent is not null, and node is an inline node, return (node's parent,
-    //    1 + node's index).
-    if (boundary_point.offset == node_length && node->parent() && DOM::RustFFI::rust_editing_is_inline_node(&*node))
-        return DOM::BoundaryPoint { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index() + 1) };
-
-    // 5. If node has a child with index offset, and that child's length is not zero, and that child is an inline node,
-    //    return (that child, 0).
-    // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
-    //          of it.
-    auto child_at_offset = node->child_at_index(boundary_point.offset);
-    if (child_at_offset && child_at_offset->length() != 0 && DOM::RustFFI::rust_editing_is_inline_node(&*child_at_offset)
-        && !is<HTML::HTMLSelectElement>(*child_at_offset))
-        return DOM::BoundaryPoint { *child_at_offset, 0 };
-
-    // 7. Return null.
-    return {};
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
@@ -3066,64 +2785,6 @@ void outdent(GC::Ref<DOM::Node> node)
 
     // 13. Outdent original ancestor.
     outdent(*original_ancestor);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#precedes-a-line-break
-bool precedes_a_line_break(GC::Ref<DOM::Node> node)
-{
-    // 1. Let offset be node's length.
-    WebIDL::UnsignedLong offset = node->length();
-
-    // 2. While (node, offset) is not a block boundary point:
-    while (!DOM::RustFFI::rust_editing_is_block_point(&*node, offset, DOM::RustFFI::BlockPoint::Boundary)) {
-        // 1. If node has a visible child with index offset, return false.
-        auto* offset_child = node->child_at_index(offset);
-        if (offset_child && DOM::RustFFI::rust_editing_is_visible_node(&*offset_child))
-            return false;
-
-        // 2. If offset is node's length or node has no children, set offset to one plus node's
-        //    index, then set node to its parent.
-        if (offset == node->length() || node->child_count() == 0) {
-            offset = node->index() + 1;
-            node = *node->parent();
-        }
-
-        // 3. Otherwise, set node to its child with index offset and set offset to zero.
-        else {
-            node = *node->child_at_index(offset);
-            offset = 0;
-        }
-    }
-
-    // 3. Return true;
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#previous-equivalent-point
-Optional<DOM::BoundaryPoint> previous_equivalent_point(DOM::BoundaryPoint boundary_point)
-{
-    // 1. If node's length is zero, return null.
-    auto node = boundary_point.node;
-    auto node_length = node->length();
-    if (node_length == 0)
-        return {};
-
-    // 2. If offset is 0, and node's parent is not null, and node is an inline node, return (node's parent, node's
-    //    index).
-    if (boundary_point.offset == 0 && node->parent() && DOM::RustFFI::rust_editing_is_inline_node(&*node))
-        return DOM::BoundaryPoint { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index()) };
-
-    // 3. If node has a child with index offset − 1, and that child's length is not zero, and that child is an inline
-    //    node, return (that child, that child's length).
-    // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
-    //          of it.
-    auto child_at_offset = node->child_at_index(boundary_point.offset - 1);
-    if (child_at_offset && child_at_offset->length() != 0 && DOM::RustFFI::rust_editing_is_inline_node(&*child_at_offset)
-        && !is<HTML::HTMLSelectElement>(*child_at_offset))
-        return DOM::BoundaryPoint { *child_at_offset, static_cast<WebIDL::UnsignedLong>(child_at_offset->length()) };
-
-    // 4. Return null.
-    return {};
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#push-down-values
@@ -3583,7 +3244,7 @@ SelectionsListState selections_list_state(DOM::Document const& document)
         return SelectionsListState::None;
 
     // 2. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*range);
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // 3. Let node list be a list of nodes, initially empty.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -3956,13 +3617,13 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
 
     // 4. If the first child of original parent is in node list, and original parent follows a line break, set follows
     //    line break to true. Otherwise, set follows line break to false.
-    auto follows_line_break = first_child_in_nodes_list && follows_a_line_break(original_parent);
+    auto follows_line_break = first_child_in_nodes_list && DOM::RustFFI::rust_editing_follows_a_line_break(&*original_parent);
 
     // 5. If the last child of original parent is in node list, and original parent precedes a line break, set precedes
     //    line break to true. Otherwise, set precedes line break to false.
     GC::Ref<DOM::Node> last_child = *original_parent->last_child();
     bool last_child_in_nodes_list = node_list.contains_slow(last_child);
-    auto precedes_line_break = last_child_in_nodes_list && precedes_a_line_break(original_parent);
+    auto precedes_line_break = last_child_in_nodes_list && DOM::RustFFI::rust_editing_precedes_a_line_break(&*original_parent);
 
     // 6. If the first child of original parent is not in node list, but its last child is:
     GC::Ref<DOM::Node> parent_of_original_parent = *original_parent->parent();
@@ -3977,7 +3638,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
         // 2. If precedes line break is true, and the last member of node list does not precede a line break, call
         //    createElement("br") on the context object and insert the result immediately after the last member of node
         //    list.
-        if (precedes_line_break && !precedes_a_line_break(last_node)) {
+        if (precedes_line_break && !DOM::RustFFI::rust_editing_precedes_a_line_break(&*last_node)) {
             auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
             MUST(append_node(br_element, *last_node->parent()));
         }
@@ -4017,7 +3678,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     // 9. If follows line break is true, and the first member of node list does not follow a line break, call
     //    createElement("br") on the context object and insert the result immediately before the first member of node
     //    list.
-    if (follows_line_break && !follows_a_line_break(first_node)) {
+    if (follows_line_break && !DOM::RustFFI::rust_editing_follows_a_line_break(&*first_node)) {
         auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
         insert_node_before(br_element, *first_node->parent(), first_node);
     }
@@ -4039,7 +3700,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
         // 2. If precedes line break is true, and the last member of node list does not precede a line break, call
         //    createElement("br") on the context object and insert the result immediately after the last member of node
         //    list.
-        if (precedes_line_break && !precedes_a_line_break(last_node)) {
+        if (precedes_line_break && !DOM::RustFFI::rust_editing_precedes_a_line_break(&*last_node)) {
             auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
             insert_node_before(br_element, *last_node->parent(), last_node->next_sibling());
         }
@@ -4143,7 +3804,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
         normalize_sublists_in_node(item);
 
     // 5. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*active_range(document));
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 6. If mode is "enable", then let lists to convert consist of every editable HTML element with local name other
     //    tag name that is contained in new range, and for every list in lists to convert:
@@ -4870,58 +4531,6 @@ Optional<CaretTextPosition> caret_text_position(DOM::Document& document)
     if (!text)
         return {};
     return CaretTextPosition { *text, selection->focus_offset(), selection->is_collapsed() };
-}
-
-// The paragraph around a point in a text node, for triple-click selection and spellchecking. A paragraph is delimited
-// by block nodes or <br> elements.
-ParagraphBounds paragraph_bounds_containing(DOM::Text& text_node, WebIDL::UnsignedLong offset)
-{
-    GC::Ptr<DOM::Node> start_node = text_node;
-    WebIDL::UnsignedLong start_offset = offset;
-    GC::Ptr<DOM::Node> end_node = text_node;
-    WebIDL::UnsignedLong end_offset = offset;
-
-    // Walk backwards to find the paragraph start (a block boundary point).
-    if (!DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Start)) {
-        do {
-            if (start_offset == 0) {
-                start_offset = start_node->index();
-                start_node = start_node->parent();
-            } else {
-                --start_offset;
-            }
-        } while (start_node && !DOM::RustFFI::rust_editing_is_block_point(&*start_node, start_offset, DOM::RustFFI::BlockPoint::Boundary));
-    }
-
-    // Walk forwards to find the paragraph end (a block boundary point).
-    if (!DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::End)) {
-        do {
-            if (end_offset == end_node->length()) {
-                end_offset = end_node->index() + 1;
-                end_node = end_node->parent();
-            } else {
-                ++end_offset;
-            }
-        } while (end_node && !DOM::RustFFI::rust_editing_is_block_point(&*end_node, end_offset, DOM::RustFFI::BlockPoint::Boundary));
-    }
-
-    // Fallback if we couldn't find boundaries.
-    if (!start_node) {
-        start_node = text_node;
-        start_offset = 0;
-    }
-    if (!end_node) {
-        end_node = text_node;
-        end_offset = text_node.length();
-    }
-
-    return { *start_node, start_offset, *end_node, end_offset };
-}
-
-GC::Ref<DOM::Range> paragraph_range_containing(DOM::Text& text_node, WebIDL::UnsignedLong offset)
-{
-    auto bounds = paragraph_bounds_containing(text_node, offset);
-    return DOM::Range::create(bounds.start_node, bounds.start_offset, bounds.end_node, bounds.end_offset);
 }
 
 }

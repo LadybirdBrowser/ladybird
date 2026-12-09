@@ -3433,6 +3433,11 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
+    {
+        return Range::create(*start_node, start_offset, *end_node, end_offset).ptr();
+    }
+
     static void* cached_text_segmenter(Node* text, RustFFI::TextSegmenterGranularity granularity)
     {
         auto& character_data = as<CharacterData>(*text);
@@ -4829,6 +4834,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
     .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
     .range_collapsed = RustRangeHooks::range_collapsed,
+    .create_range = RustDOMHooks::create_range,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .collection_named_item = RustDOMHooks::collection_named_item,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,

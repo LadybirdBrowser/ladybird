@@ -280,14 +280,16 @@ SpellCheckController::Paragraph SpellCheckController::paragraph_containing(DOM::
     }
 
     // Visit only the nodes between the paragraph's boundary points.
-    auto bounds = paragraph_bounds_containing(text, offset);
-    auto stop = is<DOM::CharacterData>(*bounds.end_node) ? next_after_subtree(bounds.end_node) : node_at_boundary(bounds.end_node, bounds.end_offset);
-    for (auto node = node_at_boundary(bounds.start_node, bounds.start_offset); node && node != stop; node = node->next_in_pre_order()) {
+    auto bounds = DOM::RustFFI::rust_editing_paragraph_bounds_containing(&text, offset);
+    GC::Ref<DOM::Node> start_node = *bounds.start.node;
+    GC::Ref<DOM::Node> end_node = *bounds.end.node;
+    auto stop = is<DOM::CharacterData>(*end_node) ? next_after_subtree(end_node) : node_at_boundary(end_node, bounds.end.offset);
+    for (auto node = node_at_boundary(start_node, bounds.start.offset); node && node != stop; node = node->next_in_pre_order()) {
         auto* piece_text = as_if<DOM::Text>(*node);
         if (!piece_text || !editable->is_inclusive_ancestor_of(*piece_text))
             continue;
-        size_t node_start = piece_text == bounds.start_node.ptr() ? bounds.start_offset : 0;
-        size_t node_end = piece_text == bounds.end_node.ptr() ? bounds.end_offset : piece_text->length_in_utf16_code_units();
+        size_t node_start = piece_text == start_node.ptr() ? bounds.start.offset : 0;
+        size_t node_end = piece_text == end_node.ptr() ? bounds.end.offset : piece_text->length_in_utf16_code_units();
         if (node_start < node_end)
             paragraph.append({ *piece_text, node_start, node_end, text_is_checkable(*piece_text) });
     }

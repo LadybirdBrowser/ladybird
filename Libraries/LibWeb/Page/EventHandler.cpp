@@ -5039,7 +5039,7 @@ bool EventHandler::initiate_paragraph_selection(DOM::Document& document, Paintin
         target->set_selection_focus(hit_node, line_end);
     } else if (auto selection = document.get_selection()) {
         // For regular content, find paragraph boundaries within the containing block.
-        m_selection_origin = Editing::paragraph_range_containing(hit_node, hit_index);
+        m_selection_origin = as<DOM::Range>(*DOM::RustFFI::rust_editing_paragraph_range_containing(&hit_node, hit_index));
 
         m_selection_mode = SelectionMode::Paragraph;
         m_mouse_selection_target = nullptr;
@@ -5297,7 +5297,7 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
         GC::Ref<DOM::Range> paragraph_range = m_mouse_selection_target
             ? DOM::Range::create(focus_text_node, find_line_start(focus_text_node.data().utf16_view(), focus_index),
                   focus_text_node, find_line_end(focus_text_node.data().utf16_view(), focus_index))
-            : Editing::paragraph_range_containing(focus_text_node, focus_index);
+            : GC::Ref { as<DOM::Range>(*DOM::RustFFI::rust_editing_paragraph_range_containing(&focus_text_node, focus_index)) };
 
         // Determine cursor position relative to origin.
         auto position = m_selection_origin->compare_point(*focus_node, focus_index);

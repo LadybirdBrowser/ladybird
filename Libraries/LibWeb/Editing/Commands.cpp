@@ -435,7 +435,8 @@ bool command_delete_action(DOM::Document& document, Utf16View)
 
         // INTEROP: Backspacing at an inline boundary preserves the following rendered whitespace, including a
         //          trailing space which becomes non-breaking. Insertion keeps the untouched run as authored.
-        canonicalize_whitespace(last_equivalent_point(selection.range()->start()), false);
+        auto range = selection.range();
+        canonicalize_whitespace(boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(range->start_container().ptr(), range->start_offset(), DOM::RustFFI::EquivalentPoint::Last)), false);
 
         // 4. Return true.
         return true;
@@ -542,7 +543,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         if (has_matching_inclusive_ancestor) {
             // 1. Block-extend the range whose start and end are both (node, 0), and let new range be
             //    the result.
-            auto new_range = block_extend_a_range(DOM::Range::create(*node, 0, *node, 0));
+            GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*DOM::Range::create(*node, 0, *node, 0)));
 
             // 2. Let node list be a list of nodes, initially empty.
             GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -886,7 +887,7 @@ bool command_format_block_action(DOM::Document& document, Utf16View value)
         return false;
 
     // 4. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*active_range(document));
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 5. Let node list be an empty list of nodes.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -1024,7 +1025,7 @@ bool command_format_block_indeterminate(DOM::Document const& document)
         return false;
 
     // 2. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*range);
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // 3. Let node list be all visible editable nodes that are contained in new range and have no children.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -1082,7 +1083,7 @@ Utf16String command_format_block_value(DOM::Document const& document)
         return {};
 
     // 2. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*range);
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // 3. Let node be the first visible editable node that is contained in new range and has no children. If there is no
     //    such node, return the empty string.
@@ -1345,7 +1346,7 @@ bool command_indent_action(DOM::Document& document, Utf16View)
         normalize_sublists_in_node(item);
 
     // 3. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*active_range(document));
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 4. Let node list be a list of nodes, initially empty.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -2015,7 +2016,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         auto tag = document.default_single_line_container_name();
 
         // 2. Block-extend the active range, and let new range be the result.
-        auto new_range = block_extend_a_range(active_range);
+        GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range));
 
         // 3. Let node list be a list of nodes, initially empty.
         GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -2425,8 +2426,8 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
         offset = node->index();
         node = *node->parent();
         if (DOM::RustFFI::rust_editing_is_inline_node(&*element)) {
-            auto equivalent = first_equivalent_point({ node, offset });
-            node = equivalent.node;
+            auto equivalent = DOM::RustFFI::rust_editing_equivalent_point(&*node, offset, DOM::RustFFI::EquivalentPoint::First);
+            node = *equivalent.node;
             offset = equivalent.offset;
         }
     }
@@ -2503,7 +2504,7 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
         GC::Ptr<DOM::Node> block = DOM::RustFFI::rust_editing_block_node_of_node(&*node);
         if (block && anchor->is_ancestor_of(*block))
             break;
-        auto end = last_equivalent_point({ node, offset });
+        auto end = boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(&*node, offset, DOM::RustFFI::EquivalentPoint::Last));
         if (auto* next = end.node->child_at_index(end.offset); at_end && is<HTML::HTMLBRElement>(next)
             && anchor->is_ancestor_of(*next))
             break;
@@ -2661,7 +2662,7 @@ static bool justify_indeterminate(DOM::Document const& document, JustifyAlignmen
     auto range = active_range(document);
     if (!range)
         return false;
-    range = block_extend_a_range(*range);
+    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // Return true if among visible editable nodes that are contained in the result and have no children, at least one
     // has alignment value "[alignment]" and at least one does not. Otherwise return false.
@@ -2687,7 +2688,7 @@ static bool justify_state(DOM::Document const& document, JustifyAlignment alignm
     auto range = active_range(document);
     if (!range)
         return false;
-    range = block_extend_a_range(*range);
+    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // Return true if there is at least one visible editable node that is contained in the result and has no children,
     // and all such nodes have alignment value "[alignment]". Otherwise return false.
@@ -2711,7 +2712,7 @@ static Utf16String justify_value(DOM::Document const& document)
     auto range = active_range(document);
     if (!range)
         return {};
-    range = block_extend_a_range(*range);
+    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
 
     // and return the alignment value of the first visible editable node that is contained in the result and has no
     // children.
@@ -2855,7 +2856,7 @@ bool command_outdent_action(DOM::Document& document, Utf16View)
         normalize_sublists_in_node(item);
 
     // 3. Block-extend the active range, and let new range be the result.
-    auto new_range = block_extend_a_range(*active_range(document));
+    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
 
     // 4. Let node list be a list of nodes, initially empty.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
