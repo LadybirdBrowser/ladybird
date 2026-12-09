@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/StyleValues/ImageSetStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -336,31 +335,6 @@ void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
     request_document_repaint(video_element.document(), InvalidateDisplayList::PaintCommands);
 }
 
-// The `<area>` elements of the image map an image is associated with, in tree order, each named by its style-tree
-// identity, because that is what a hit hands back. An area is never rendered, so it has no row of its own to carry its
-// shape; the image whose map lists it does.
-static void push_image_map_area_facts_onto(GC::Ptr<HTML::HTMLMapElement> map_element, Layout::Node const& layout_node)
-{
-    struct Areas {
-        Vector<Layout::RustFFI::FfiImageMapArea> areas;
-        Vector<double> coords;
-    } areas;
-    if (map_element) {
-        // NB: libweb_rust collects the areas with their shapes, see Rust/src/html/hyperlink.rs.
-        DOM::RustFFI::rust_html_for_each_image_map_area(map_element.ptr(), &areas, [](void* context, u32 style_node, u8 shape, double const* coords, size_t coords_count) {
-            auto& areas = *static_cast<Areas*>(context);
-            areas.areas.append({
-                .style_node = style_node,
-                .shape = shape,
-                .coords_offset = static_cast<u32>(areas.coords.size()),
-                .coords_count = static_cast<u32>(coords_count),
-            });
-            areas.coords.append(coords, coords_count);
-        });
-    }
-    Layout::RustFFI::render_state_publish_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), areas.areas.span(), areas.coords.span());
-}
-
 // Which map an image is associated with is a hash-name reference resolved against the image's root, so any map or area
 // of the document can decide any image's areas and there is no smaller funnel than the document. The funnels only mark
 // the document, and this runs before the next hit test, after layout, so the association it reads is current and a
@@ -375,7 +349,7 @@ void publish_image_map_area_facts_if_needed(Layout::BegunRead const& read, DOM::
             return TraversalDecision::Continue;
         // NB: Any box an image has answers for its map, including the one it takes when it renders as its alt text.
         if (auto const* layout_node = image_element->unsafe_layout_node(read))
-            push_image_map_area_facts_onto(image_element->associated_map_element(), *layout_node);
+            DOM::RustFFI::rust_html_publish_image_map_areas(layout_node->document_host(), Layout::Node::slot_id(layout_node), image_element->associated_map_element().ptr());
         return TraversalDecision::Continue;
     });
 }
@@ -386,7 +360,7 @@ void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, Sty
     //     its map, the document's publication pass clears what its row had.
     if (auto* image_element = as_if<HTML::HTMLImageElement>(layout_node.dom_node())) {
         if (auto map_element = image_element->associated_map_element())
-            push_image_map_area_facts_onto(map_element, layout_node);
+            DOM::RustFFI::rust_html_publish_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), map_element.ptr());
     }
     if (style_holds_image_values == StyleHoldsImageValues::Yes)
         push_layer_image_paint_facts_onto(layout_node);

@@ -52,6 +52,10 @@ use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
+use crate::layout::node_data::NodeSlotId;
+use crate::painting::image_map_areas::{AreaCoverage, AreaShape, PublishedImageMapArea};
+use crate::painting::paint_changes::publish_image_map_areas;
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -892,18 +896,9 @@ fn activate_the_hyperlink(
 /// The states of the shape attribute of an area element, in the order painting::image_map_areas::AreaShape::from_raw()
 /// reads them.
 /// https://html.spec.whatwg.org/multipage/image-maps.html#attr-area-shape
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum ShapeState {
-    Circle,
-    Default,
-    Polygon,
-    Rectangle,
-}
-
 /// The state of the shape attribute of `area`, an area element.
 /// https://html.spec.whatwg.org/multipage/image-maps.html#attr-area-shape
-fn shape_state(area: Element<'_>) -> ShapeState {
+fn shape_state(area: Element<'_>) -> AreaShape {
     // The shape attribute is an enumerated attribute with the following keywords and states:
     // circle, circ: Circle state
     // default: Default state
@@ -912,77 +907,69 @@ fn shape_state(area: Element<'_>) -> ShapeState {
     if let Some(shape) = attribute(area, "shape") {
         let shape = shape.units();
         if equals_ignoring_case(shape, "circle") || equals_ignoring_case(shape, "circ") {
-            return ShapeState::Circle;
+            return AreaShape::Circle;
         }
         if equals_ignoring_case(shape, "default") {
-            return ShapeState::Default;
+            return AreaShape::Default;
         }
         if equals_ignoring_case(shape, "poly") || equals_ignoring_case(shape, "polygon") {
-            return ShapeState::Polygon;
+            return AreaShape::Polygon;
         }
     }
 
     // The attribute's missing value default and invalid value default are both the rectangle state.
-    ShapeState::Rectangle
+    AreaShape::Rectangle
 }
 
-/// Hands the area elements of the image map `map` to `on_area`, with `context`, in tree order: each with its style node,
-/// the state of its shape attribute, and its coords. The image whose map lists an area carries its shape, as an area is
-/// never rendered.
+/// Publishes the area elements of the image map `map`, or none where there is no map, onto the row of the image
+/// `node`, in tree order: each with its style node, and the shape its shape attribute and coords give it. The image
+/// whose map lists an area carries its shape, as an area is never rendered.
 /// https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
 ///
 /// # Safety
 ///
-/// The map must be live, the areas of the map must have style nodes, `on_area` must leave the tree as it is, and the
-/// call must be made on the main thread.
+/// The map must be null or live, the areas of the map must have style nodes, and the call must be made on the main
+/// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_for_each_image_map_area(
-    map: &NodeCell,
-    context: *mut c_void,
-    on_area: unsafe extern "C" fn(
-        context: *mut c_void,
-        style_node: u32,
-        shape: u8,
-        coords: *const f64,
-        coords_count: usize,
-    ),
+pub unsafe extern "C" fn rust_html_publish_image_map_areas(
+    host: &DocumentHost,
+    node: NodeSlotId,
+    map: Option<&NodeCell>,
 ) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
-    // SAFETY: The map is live.
-    let map = unsafe { NodeRef::from_cell(map, &main_thread) };
-    // 3. Otherwise, the user agent must collect all the area elements that are descendants of the map. Let areas be that
-    //    list.
-    let mut current = map.next_in_subtree(map);
-    while let Some(node) = current {
-        current = node.next_in_subtree(map);
-        if node.class_id() != NodeClassId::HTMLAreaElement {
-            continue;
-        }
-        let area = as_element(&main_thread, node);
-        // 2. Use the rules for parsing a list of floating-point numbers to parse the element's coords attribute, if it
-        //    is present, and let the coords list be the result. If the attribute is absent, let the coords list be the
-        //    empty list.
-        let coords = attribute(area, "coords")
-            .map(|value| parse_list_of_floating_point_numbers(&code_units(value.units())))
-            .unwrap_or_default();
-        let style_node = node
-            .read(&main_thread)
-            .core()
-            .style_node_id()
-            .expect("the areas of the map of an image with a box have style nodes")
-            .raw();
-        // SAFETY: The coords live for the call, which leaves the tree as it is.
-        unsafe {
-            on_area(
-                context,
+    let mut areas = Vec::new();
+    if let Some(map) = map {
+        // SAFETY: The map is live.
+        let map = unsafe { NodeRef::from_cell(map, &main_thread) };
+        // 3. Otherwise, the user agent must collect all the area elements that are descendants of the map. Let areas
+        //    be that list.
+        let mut current = map.next_in_subtree(map);
+        while let Some(node) = current {
+            current = node.next_in_subtree(map);
+            if node.class_id() != NodeClassId::HTMLAreaElement {
+                continue;
+            }
+            let area = as_element(&main_thread, node);
+            // 2. Use the rules for parsing a list of floating-point numbers to parse the element's coords attribute,
+            //    if it is present, and let the coords list be the result. If the attribute is absent, let the coords
+            //    list be the empty list.
+            let coords = attribute(area, "coords")
+                .map(|value| parse_list_of_floating_point_numbers(&code_units(value.units())))
+                .unwrap_or_default();
+            let style_node = node
+                .read(&main_thread)
+                .core()
+                .style_node_id()
+                .expect("the areas of the map of an image with a box have style nodes")
+                .raw();
+            areas.push(PublishedImageMapArea {
                 style_node,
-                shape_state(area) as u8,
-                coords.as_ptr(),
-                coords.len(),
-            );
+                coverage: AreaCoverage::new(shape_state(area), &coords),
+            });
         }
     }
+    publish_image_map_areas(host, node, areas);
 }
 
 /// The href of `element`, an element that creates hyperlinks, as the href IDL attribute returns it, as a reference to

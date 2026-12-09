@@ -19,19 +19,6 @@ pub enum AreaShape {
     Rectangle,
 }
 
-impl AreaShape {
-    /// The state of the shape attribute of an area element that `ShapeState` in html/hyperlink.rs names.
-    pub fn from_raw(value: u8) -> Self {
-        match value {
-            0 => Self::Circle,
-            1 => Self::Default,
-            2 => Self::Polygon,
-            3 => Self::Rectangle,
-            _ => panic!("{value} is not an area shape state"),
-        }
-    }
-}
-
 /// What an `<area>`'s shape covers of the image it is layered onto, built once as it is published
 /// rather than at every hit.
 pub enum AreaCoverage {
