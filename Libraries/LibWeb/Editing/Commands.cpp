@@ -192,7 +192,7 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
 
     // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node().
     if (auto* text = as_if<DOM::Text>(*range->start_container())) {
-        auto offset = offset_after_removing(remove_collapsed_spaces_in_text_node(*text, range->start_offset()), range->start_offset());
+        auto offset = DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(&*text, range->start_offset(), nullptr);
         if (offset != range->start_offset())
             MUST(selection.collapse(*text, offset));
         range = selection.range();
@@ -242,7 +242,7 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
     // NB: Leave deletions in links to the steps below, which handle the link boundaries.
     for (auto text : texts) {
         if (!text->is_editable() || !text->parent() || text->first_ancestor_of_type<HTML::HTMLAnchorElement>()
-            || text_preserves_spaces(*text))
+            || DOM::RustFFI::rust_editing_text_preserves_spaces(&*text))
             return false;
     }
 
@@ -291,17 +291,11 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
     }
 
     // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node().
-    auto removed_offsets = remove_collapsed_spaces_in_text_node(*start_text, start.offset);
-    if (end_text == start_text)
-        end.offset = offset_after_removing(removed_offsets, end.offset);
-    start.offset = offset_after_removing(removed_offsets, start.offset);
-    removed_offsets = remove_collapsed_spaces_in_text_node(*end_text, end.offset);
-    if (end_text == start_text)
-        start.offset = offset_after_removing(removed_offsets, start.offset);
-    end.offset = offset_after_removing(removed_offsets, end.offset);
+    start.offset = DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(start_text, start.offset, end_text == start_text ? &end.offset : nullptr);
+    end.offset = DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(end_text, end.offset, end_text == start_text ? &start.offset : nullptr);
     if (end.offset == end_text->length()) {
         if (auto next_text = next_text_in_inline_content(*end_text, *block))
-            (void)remove_collapsed_spaces_in_text_node(*next_text, 0);
+            (void)DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(next_text.ptr(), 0, nullptr);
     }
 
     for (auto text : texts) {
@@ -325,7 +319,7 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
             break;
         }
     }
-    rebalance_whitespace_in_text_node(rebalanced_text, rebalanced_offset);
+    DOM::RustFFI::rust_editing_rebalance_whitespace_in_text_node(&*rebalanced_text, rebalanced_offset);
 
     if (start_text->length() == 0 && start_text->parent()) {
         auto parent = GC::Ref { *start_text->parent() };
@@ -354,7 +348,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         return true;
 
     // 2. Canonicalize whitespace at the active range's start.
-    canonicalize_whitespace(active_range.start());
+    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range.start()), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // 3. Let node and offset be the active range's start node and offset.
     GC::Ptr<DOM::Node> node = active_range.start_container();
@@ -436,7 +430,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         // INTEROP: Backspacing at an inline boundary preserves the following rendered whitespace, including a
         //          trailing space which becomes non-breaking. Insertion keeps the untouched run as authored.
         auto range = selection.range();
-        canonicalize_whitespace(boundary_point_from_rust(DOM::RustFFI::rust_editing_equivalent_point(range->start_container().ptr(), range->start_offset(), DOM::RustFFI::EquivalentPoint::Last)), false);
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(DOM::RustFFI::rust_editing_equivalent_point(range->start_container().ptr(), range->start_offset(), DOM::RustFFI::EquivalentPoint::Last), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
         // 4. Return true.
         return true;
@@ -1140,7 +1134,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         return true;
 
     // 2. Canonicalize whitespace at the active range's start.
-    canonicalize_whitespace(active_range.start());
+    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range.start()), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // 3. Let node and offset be the active range's start node and offset.
     auto node = active_range.start().node;
@@ -1614,7 +1608,7 @@ static bool insert_html(DOM::Document& document, Variant<Utf16View, GC::Ref<DOM:
     //          structural cases from acquiring different whitespace and caret behavior.
     // INTEROP: Chromium preserves a collapsible space immediately before pasted inline content by converting it to a
     //          non-breaking space, just as it does when inserting text at the same boundary.
-    canonicalize_whitespace(range->start());
+    DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(range->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
     range = active_range(document);
     auto fragment = create_fragment(*range);
     if (!fragment)
@@ -1913,7 +1907,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node(). Browsers remove the spaces that are not
     //     rendered before they split the line.
     if (auto* text = as_if<DOM::Text>(*node))
-        offset = static_cast<WebIDL::UnsignedLong>(offset_after_removing(remove_collapsed_spaces_in_text_node(*text, offset), offset));
+        offset = static_cast<WebIDL::UnsignedLong>(DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(&*text, offset, nullptr));
 
     // 4. If node is a Text node, and offset is neither 0 nor the length of node, call splitText(offset) on node.
     if (is<DOM::Text>(*node) && offset != 0 && offset != node->length())
@@ -2321,12 +2315,12 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     while (last_descendant && last_descendant->last_child())
         last_descendant = last_descendant->last_child();
     if (auto* text = as_if<DOM::Text>(last_descendant.ptr()))
-        rebalance_whitespace_in_text_node(*text, text->length());
+        DOM::RustFFI::rust_editing_rebalance_whitespace_in_text_node(&*text, text->length());
     GC::Ptr<DOM::Node> first_descendant = new_container->first_child();
     while (first_descendant && first_descendant->first_child())
         first_descendant = first_descendant->first_child();
     if (auto* text = as_if<DOM::Text>(first_descendant.ptr()))
-        rebalance_whitespace_in_text_node(*text, 0);
+        DOM::RustFFI::rust_editing_rebalance_whitespace_in_text_node(&*text, 0);
 
     // 30. While container's lastChild is a prohibited paragraph child, set container to its lastChild.
     while (container->last_child() && DOM::RustFFI::rust_editing_is_prohibited_paragraph_child(&*container->last_child()))
@@ -2396,8 +2390,8 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
         }
 
         if (replaces_selection) {
-            canonicalize_whitespace_after_selection_replacement(active_range(document)->start());
-            canonicalize_whitespace_after_selection_replacement(active_range(document)->end());
+            DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterSelectionReplacement);
+            DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->end()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterSelectionReplacement);
         }
 
         // 2. Return true.
@@ -2477,12 +2471,12 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
                         : as<DOM::Text>(*node).data().code_unit_at(offset - 1) == u' '
                     || as<DOM::Text>(*node).data().code_unit_at(offset - 1) == u'\u00a0');
     if (!rebalances_whitespace && follows_or_inserts_space)
-        canonicalize_whitespace({ node, offset });
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust({ node, offset }), DOM::RustFFI::CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node(). Browsers remove the collapsed spaces when
     //     typing a space.
     if (auto* text = as_if<DOM::Text>(*node); rebalances_whitespace && text && (value.code_unit_at(0) == ' ' || value.code_unit_at(0) == u'\u00A0'))
-        MUST(selection.collapse(*text, offset_after_removing(remove_collapsed_spaces_in_text_node(*text, offset), offset)));
+        MUST(selection.collapse(*text, DOM::RustFFI::rust_editing_remove_collapsed_spaces_in_text_node(&*text, offset, nullptr)));
 
     // 12. Let (node, offset) be the active range's start.
     range = *active_range(document);
@@ -2575,23 +2569,23 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
         if (auto* text = as_if<DOM::Text>(*inserted_range->start_container()); text && inserted_range->end_container().ptr() == text) {
             auto start_offset = inserted_range->start_offset();
             auto end_offset = inserted_range->end_offset();
-            rebalance_whitespace_in_text_node(*text, end_offset);
+            DOM::RustFFI::rust_editing_rebalance_whitespace_in_text_node(&*text, end_offset);
             if (auto code_unit = value.code_unit_at(0); code_unit != ' ' && code_unit != u'\u00A0')
-                rebalance_whitespace_in_text_node(*text, start_offset);
+                DOM::RustFFI::rust_editing_rebalance_whitespace_in_text_node(&*text, start_offset);
         }
     }
 
     // 16. Canonicalize whitespace at the active range's start, with fix collapsed space false.
     else if (replaces_selection)
-        canonicalize_whitespace_after_selection_replacement(active_range(document)->start());
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterSelectionReplacement);
     else
-        canonicalize_whitespace(active_range(document)->start(), false);
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->start()), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
     // 17. Canonicalize whitespace at the active range's end, with fix collapsed space false.
     if (replaces_selection)
-        canonicalize_whitespace_after_selection_replacement(active_range(document)->end());
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->end()), DOM::RustFFI::CanonicalizeWhitespaceMode::AfterSelectionReplacement);
     else if (!rebalances_whitespace && value == " "sv)
-        canonicalize_whitespace(active_range(document)->end(), false);
+        DOM::RustFFI::rust_editing_canonicalize_whitespace(boundary_point_to_rust(active_range(document)->end()), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
 
     // 18. If value is a space character, autolink the active range's start.
     if (value == " "sv)

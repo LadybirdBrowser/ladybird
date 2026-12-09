@@ -462,6 +462,20 @@ pub struct DomHooks {
     pub box_kind: unsafe extern "C" fn(element: RawNodeRef) -> u8,
     /// See [`ElementStepHooks`].
     pub element_steps: ElementStepHooks,
+    /// See [`EditingHooks`].
+    pub editing: EditingHooks,
+}
+
+/// The callbacks through which the editing algorithms change the tree, through the steps of Editing::EditCommand,
+/// which record each change in the editing history of the document, so that undoing the command reverts it.
+#[repr(C)]
+pub struct EditingHooks {
+    /// See [`editing_insert_data`].
+    pub insert_data: unsafe extern "C" fn(node: RawNodeRef, offset: usize, data: *const u16, length: usize),
+    /// See [`editing_delete_data`].
+    pub delete_data: unsafe extern "C" fn(node: RawNodeRef, offset: usize, count: usize),
+    /// See [`editing_remove_node`].
+    pub remove_node: unsafe extern "C" fn(node: RawNodeRef),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -4488,6 +4502,35 @@ pub enum DirectionalityStep {
 pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: DirectionalityStep) -> u8 {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.directionality_step)(node, step) }
+}
+
+/// Inserts `data` at `offset` into the data of the CharacterData node `node`, as insertData() does, and records the
+/// change in the editing history. The offset must be at most the length of the node.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn editing_insert_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, data: &[u16]) {
+    // SAFETY: The callback is called on the main thread with a live node, and C++ copies the data during the call.
+    unsafe { (hooks(main_thread).editing.insert_data)(node, offset, data.as_ptr(), data.len()) }
+}
+
+/// Deletes `count` code units at `offset` from the data of the CharacterData node `node`, as deleteData() does, and
+/// records the change in the editing history. The offset must be at most the length of the node.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn editing_delete_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, count: usize) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).editing.delete_data)(node, offset, count) }
+}
+
+/// Removes `node`, which must have a parent, from its parent, and records the change in the editing history.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn editing_remove_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).editing.remove_node)(node) }
 }
 
 /// The units into which a text node's cached segmenter splits its data.
