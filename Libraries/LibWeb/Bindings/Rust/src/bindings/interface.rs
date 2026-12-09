@@ -24,15 +24,15 @@ use ak::Utf16FlyString;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass,
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
-    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, OwnedExecutionContext, PrimitiveString, PropertyAttributes,
-    PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm,
+    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey,
+    RawNativeFunction, RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm,
     get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::intrinsics::{
     add_interface_prototype_to_table, create_wrapper_with_kept_shape, define_unforgeable_members,
@@ -44,6 +44,7 @@ use crate::bindings::services::{
     web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
 };
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::html::environments::run_in_realm_of_world;
 use crate::html::{cross_origin, exception_reporting};
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
@@ -740,38 +741,33 @@ pub(crate) fn with_temporary_execution_context_and_callbacks<F: FnOnce() -> R, R
 
 fn run_with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, callbacks_enabled: bool, steps: F) -> R {
     unsafe extern "C" fn run_steps<F: FnOnce() -> R, R>(context: *mut c_void) {
-        // SAFETY: The context is the steps, the realm of another world if any, and the slot for their result, which
-        //         outlive the call.
-        let (steps, world_realm, result) = unsafe { &mut *context.cast::<(Option<F>, Option<Gc<Realm>>, Option<R>)>() };
+        // SAFETY: The context is the steps, the realm, its settings object and the slot for their result, which outlive
+        //         the call.
+        let (steps, realm, settings_object, result) =
+            unsafe { &mut *context.cast::<(Option<F>, Gc<Realm>, CppEnvironmentSettingsObject, Option<R>)>() };
         let steps = steps.take().expect("LibWeb runs the steps once");
-        let Some(world_realm) = *world_realm else {
-            *result = Some(steps());
-            return;
-        };
-        let vm = Vm::of_this_thread();
-        let world_execution_context = OwnedExecutionContext::create(0, 0, 0);
-        world_execution_context.set_realm(Some(world_realm));
-        vm.push_execution_context(world_execution_context.as_non_null());
-        *result = Some(steps());
-        assert_eq!(vm.pop_execution_context(), world_execution_context.as_non_null());
+        *result = Some(run_in_realm_of_world(
+            Vm::of_this_thread(),
+            *realm,
+            settings_object,
+            ScriptOrModule::Empty,
+            steps,
+        ));
     }
 
     let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-    // NB: A settings object names the realm of the main world, whose realm execution context it pushes. The realm of
-    //     another world gets an execution context of its own on top of that, so that the steps create what they create
-    //     in the current realm in the realm they were given.
-    let world_realm = (settings_object.realm() != realm).then_some(realm);
-    let mut context = (Some(steps), world_realm, None);
+    let settings_object_pointer = settings_object.as_ptr();
+    let mut context = (Some(steps), realm, settings_object, None);
     // SAFETY: The settings object is live, and the context outlives the call, which runs the steps once.
     unsafe {
         web_bindings_with_temporary_execution_context(
-            settings_object.as_ptr(),
+            settings_object_pointer,
             callbacks_enabled,
             (&raw mut context).cast(),
             run_steps::<F, R>,
         );
     }
-    context.2.expect("LibWeb runs the steps")
+    context.3.expect("LibWeb runs the steps")
 }
 
 /// The interface prototype object of the interface in the realm.

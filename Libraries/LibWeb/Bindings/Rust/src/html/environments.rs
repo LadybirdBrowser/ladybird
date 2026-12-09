@@ -195,6 +195,32 @@ pub(crate) fn clean_up_after_running_script(vm: &Vm, settings: &CppEnvironmentSe
     }
 }
 
+/// Runs the steps with the realm as the current realm, once its settings object was prepared to run script, and with
+/// the script or module as that of the realm's execution context.
+///
+/// NB: The settings object of the realm of a wrapper world other than the main one is that of the realm of the main
+///     world, whose realm execution context preparing to run script pushed. Such a realm gets an execution context of
+///     its own on top of that while the steps run, so that what they create in the current realm, as the TypeError of
+///     a revoked Proxy or of an operation of a user object that is not callable, is of its world.
+pub(crate) fn run_in_realm_of_world<R>(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    settings: &CppEnvironmentSettingsObject,
+    script_or_module: ScriptOrModule,
+    steps: impl FnOnce() -> R,
+) -> R {
+    if settings.realm() == realm {
+        return steps();
+    }
+    let context = OwnedExecutionContext::create(0, 0, 0);
+    context.set_realm(Some(realm));
+    context.set_script_or_module(script_or_module);
+    vm.push_execution_context(context.as_non_null());
+    let result = steps();
+    assert_eq!(vm.pop_execution_context(), context.as_non_null());
+    result
+}
+
 /// https://html.spec.whatwg.org/multipage/webappapis.html#topmost-script-having-execution-context
 fn topmost_script_having_execution_context(vm: &Vm) -> Option<NonNull<ExecutionContext>> {
     // Here, the topmost script-having execution context is the topmost entry of the JavaScript execution context stack
