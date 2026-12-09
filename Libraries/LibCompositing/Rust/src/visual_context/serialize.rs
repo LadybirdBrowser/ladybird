@@ -651,7 +651,6 @@ mod tests {
             chains_scroll_to_ancestors_vertically: true,
             shows_overscroll_effect_horizontally: true,
             shows_overscroll_effect_vertically: false,
-            has_been_scrolled: true,
         };
         tree.set_compositor_scroll_table(CompositorScrollTable {
             nodes: vec![
