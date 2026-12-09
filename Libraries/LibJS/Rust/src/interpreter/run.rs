@@ -246,19 +246,20 @@ impl Vm {
         }
     }
 
-    /// Runs `executable` like run_executable(), with `initial_accumulator_value` in the accumulator, which is how a
-    /// resumed generator receives itself.
-    pub fn run_executable_with_initial_accumulator_value(
-        &self,
-        context: NonNull<ExecutionContext>,
-        executable: Gc<Executable>,
-        entry_point: u32,
-        initial_accumulator_value: Value,
-    ) -> Result<Value, Value> {
-        // SAFETY: The caller passes a live context.
-        unsafe { context.as_ref() }
-            .register(register::ACCUMULATOR)
-            .set(initial_accumulator_value);
+    /// Resumes the running generator frame at its suspended yield, with the generator in the accumulator.
+    pub fn resume_generator_bytecode(&self, generator: Value) -> Result<Value, Value> {
+        let context = self
+            .running_execution_context()
+            .expect("the generator's context is running");
+        // SAFETY: The suspended generator frame has been pushed onto the execution context stack.
+        let frame = unsafe { context.as_ref() };
+        let executable = Executable::from_head(frame.executable.get().expect("a suspended generator ran bytecode"));
+        // Clear the continuation so that a return without another yield completes the generator.
+        let entry_point = frame
+            .yield_continuation
+            .replace(ExecutionContext::NO_YIELD_CONTINUATION);
+        assert!(entry_point != ExecutionContext::NO_YIELD_CONTINUATION);
+        frame.register(register::ACCUMULATOR).set(generator);
         // NB: A resumed frame continues after its Enter, so the resume counts as entering the executable.
         executable.head.idle_collection_count.set(0);
         self.run_executable(context, executable, entry_point)

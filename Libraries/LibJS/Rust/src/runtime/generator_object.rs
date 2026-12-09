@@ -10,7 +10,6 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use crate::bytecode::executable::Executable;
 use crate::gc::class::{Class, Finalize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
@@ -51,16 +50,6 @@ impl GeneratingFunction {
         match self {
             GeneratingFunction::Ecmascript(function) => function.upcast(),
             GeneratingFunction::NativeJavaScriptBacked(function) => function.upcast(),
-        }
-    }
-
-    pub fn bytecode_executable(self, vm: &Vm) -> Gc<Executable> {
-        match self {
-            // NB: The generating function runs, so its executable is not flushed.
-            GeneratingFunction::Ecmascript(function) => function
-                .bytecode_executable()
-                .expect("a generating function is compiled while it runs"),
-            GeneratingFunction::NativeJavaScriptBacked(function) => function.bytecode_executable(vm).must(),
         }
     }
 }
@@ -106,8 +95,6 @@ pub struct GeneratorObject {
     base: Object,
     #[gc(owned = "the context is the generator's own, which only its finalizer frees, once the generator is dead")]
     execution_context: GcRefCell<Option<OwnedExecutionContext>>,
-    generating_executable: Cell<Option<Gc<Executable>>>,
-    yield_continuation: Cell<u32>,
     generator_state: Cell<GeneratorState>,
     generator_brand: Option<&'static str>,
     pub(crate) pending_completion_value: Cell<Value>,
@@ -161,10 +148,7 @@ impl GeneratorObject {
             .must()
         };
 
-        let generating_executable = generating_function.bytecode_executable(vm);
-
-        let yield_continuation = execution_context.yield_continuation.get();
-        let object = realm.create_object(vm, |_| {
+        realm.create_object(vm, |_| {
             GeneratorObject::new(
                 vm,
                 Self::CLASS,
@@ -174,10 +158,7 @@ impl GeneratorObject {
                 None,
                 GeneratorObject::execute,
             )
-        });
-        object.generating_executable.set(Some(generating_executable));
-        object.yield_continuation.set(yield_continuation);
-        object
+        })
     }
 
     /// The constructor of GeneratorObject, for it and the classes that extend it.
@@ -193,8 +174,6 @@ impl GeneratorObject {
         GeneratorObject {
             base: Object::new_with_prototype(vm, class, realm, prototype, MayInterfereWithIndexedPropertyAccess::No),
             execution_context: GcRefCell::new(Some(execution_context)),
-            generating_executable: Cell::new(None),
-            yield_continuation: Cell::new(ExecutionContext::NO_YIELD_CONTINUATION),
             generator_state: Cell::new(GeneratorState::SuspendedStart),
             generator_brand,
             pending_completion_value: Cell::new(Value::UNDEFINED),
@@ -329,29 +308,7 @@ impl GeneratorObject {
 
         self.set_pending_completion(completion);
 
-        // We should never enter `execute` again after the generator is complete.
-        let yield_continuation = self.yield_continuation.get();
-        assert!(yield_continuation != ExecutionContext::NO_YIELD_CONTINUATION);
-
-        // Clear yield state so that a normal return (no yield) is detected as done.
-        {
-            // SAFETY: Only completing or finalizing the generator frees its context, and it is alive and running.
-            let execution_context = unsafe { self.generator_context().as_ref() };
-            execution_context
-                .yield_continuation
-                .set(ExecutionContext::NO_YIELD_CONTINUATION);
-            execution_context.yield_value_is_iterator_result.set(false);
-        }
-
-        let result_value = vm.run_executable_with_initial_accumulator_value(
-            vm.running_execution_context()
-                .expect("the generator's context is running"),
-            self.generating_executable
-                .get()
-                .expect("a generator created by a function has its executable"),
-            yield_continuation,
-            Value::from_object(self.as_gc()),
-        );
+        let result_value = vm.resume_generator_bytecode(Value::from_object(self.as_gc()));
         self.clear_pending_completion();
 
         vm.pop_execution_context();
@@ -368,11 +325,10 @@ impl GeneratorObject {
 
         let value = if value.is_empty() { Value::UNDEFINED } else { value };
 
-        // SAFETY: As above.
+        // SAFETY: The generator still owns its context until it completes below.
         let execution_context = unsafe { self.generator_context().as_ref() };
-        self.yield_continuation.set(execution_context.yield_continuation.get());
-        let done = self.yield_continuation.get() == ExecutionContext::NO_YIELD_CONTINUATION;
-        let value_is_iterator_result = execution_context.yield_value_is_iterator_result.get();
+        let done = execution_context.yield_continuation.get() == ExecutionContext::NO_YIELD_CONTINUATION;
+        let value_is_iterator_result = !done && execution_context.yield_value_is_iterator_result.get();
 
         self.generator_state.set(if done {
             GeneratorState::Completed
@@ -386,7 +342,7 @@ impl GeneratorObject {
         Ok(IterationResult::new_with_value_is_iterator_result(
             value,
             done,
-            value_is_iterator_result && !done,
+            value_is_iterator_result,
         ))
     }
 
