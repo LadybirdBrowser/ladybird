@@ -368,7 +368,7 @@ impl SyntaxTree<'_> {
         let constructor_index = (constructor_index != NONE).then_some(constructor_index as usize);
         ClassData {
             name: (name != NONE).then_some(Name(name)),
-            super_class: (super_class != 0).then(|| self.skip_parens(NodeId(super_class))),
+            super_class: (super_class != 0).then_some(NodeId(super_class)),
             constructor: constructor_index.map(|index| NodeId(self.node_b(elements.at(index)))),
             elements,
             constructor_index,

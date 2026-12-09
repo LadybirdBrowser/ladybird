@@ -52,7 +52,6 @@ use crate::runtime::shape::Shape;
 use crate::runtime::shared_function_instance_data::{
     ClassFieldInitializerName, ClosureCount, ConstructorKind, FunctionKind, SharedFunctionInstanceData, ThisMode,
 };
-use crate::source_code::SourceCode;
 use crate::utf16::to_utf16_fly_string;
 
 #[derive(Default, Trace)]
@@ -1228,10 +1227,6 @@ impl EcmascriptFunctionObject {
         self.shared_data().constructor_kind()
     }
 
-    pub fn set_constructor_kind(&self, constructor_kind: ConstructorKind) {
-        self.shared_data().set_constructor_kind(constructor_kind);
-    }
-
     pub fn this_mode(&self) -> ThisMode {
         self.shared_data().this_mode()
     }
@@ -1274,16 +1269,6 @@ impl EcmascriptFunctionObject {
 
     pub fn set_source_text(&self, source_text: Utf16String) {
         self.shared_data().set_source_text(source_text);
-    }
-
-    pub fn set_source_text_range(
-        &self,
-        source_code: &Rc<SourceCode>,
-        source_text_offset: usize,
-        source_text_length: usize,
-    ) {
-        self.shared_data()
-            .set_source_text_range(source_code, source_text_offset, source_text_length);
     }
 
     // This is for IsSimpleParameterList (static semantics)

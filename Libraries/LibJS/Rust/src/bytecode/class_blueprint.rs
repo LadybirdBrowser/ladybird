@@ -6,8 +6,6 @@
 
 //! The classes an executable declares.
 
-use std::rc::Rc;
-
 use ak::Utf16FlyString;
 
 use crate::utf16::to_utf16_fly_string;
@@ -19,7 +17,6 @@ use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::source_code::SourceCode;
 
 #[derive(Clone, Trace)]
 pub struct ClassElementDescriptor {
@@ -35,24 +32,14 @@ pub struct ClassElementDescriptor {
 #[derive(Trace)]
 pub struct ClassBlueprint {
     pub constructor_shared_function_data_index: u32,
-    pub has_super_class: bool,
     pub has_name: bool,
     pub name: Utf16FlyString,
-    #[gc(untraced)]
-    pub source_code: Option<Rc<SourceCode>>,
-    pub source_text_offset: usize,
-    pub source_text_length: usize,
     pub elements: Vec<ClassElementDescriptor>,
 }
 
 impl ClassBlueprint {
-    /// Creates the blueprint of a class the frontend compiled, as rust_create_class_blueprint does.
-    pub fn create(
-        vm: &Vm,
-        blueprint: &PendingClassBlueprint,
-        source_code: Option<&Rc<SourceCode>>,
-        _defer_gc: &DeferGc<'_>,
-    ) -> ClassBlueprint {
+    /// Creates the blueprint of a class the frontend compiled.
+    pub fn create(vm: &Vm, blueprint: &PendingClassBlueprint, _defer_gc: &DeferGc<'_>) -> ClassBlueprint {
         let name = match &blueprint.name {
             Some(name) if !name.is_empty() => to_utf16_fly_string(name),
             _ => Utf16FlyString::default(),
@@ -64,12 +51,8 @@ impl ClassBlueprint {
             .collect();
         ClassBlueprint {
             constructor_shared_function_data_index: blueprint.constructor_sfd_index,
-            has_super_class: blueprint.has_super_class,
             has_name: blueprint.has_name,
             name,
-            source_code: source_code.cloned(),
-            source_text_offset: blueprint.source_text_offset,
-            source_text_length: blueprint.source_text_length,
             elements,
         }
     }
