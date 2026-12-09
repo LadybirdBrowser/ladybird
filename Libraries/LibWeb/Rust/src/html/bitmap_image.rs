@@ -14,6 +14,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
+use core::ops::Bound;
 use core::ptr::NonNull;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
@@ -605,11 +606,29 @@ fn discard_idle_frames() {
     let now = Instant::now();
     let mut has_frames_that_become_idle_later = false;
     let mut has_held_frames = false;
-    let images: Vec<_> = with_images(|images| images.discardable_frames.values().filter_map(Weak::upgrade).collect());
-    for image in images {
-        if with_images(|images| images.discardable_frame_bytes <= DISCARDABLE_FRAME_BUDGET) {
+    // NB: The candidates are read one at a time, from the least recently used on, so that a scan that discards
+    //     nothing looks at one frame only. The list of images is not borrowed while a candidate is looked at, as that
+    //     calls C++ and discarding a frame changes the list.
+    let mut after_use_serial = None;
+    loop {
+        let candidate = with_images(|images| {
+            if images.discardable_frame_bytes <= DISCARDABLE_FRAME_BUDGET {
+                return None;
+            }
+            let lower_bound = after_use_serial.map_or(Bound::Unbounded, Bound::Excluded);
+            images
+                .discardable_frames
+                .range((lower_bound, Bound::Unbounded))
+                .next()
+                .map(|(&use_serial, image)| (use_serial, image.upgrade()))
+        });
+        let Some((use_serial, image)) = candidate else {
             break;
-        }
+        };
+        after_use_serial = Some(use_serial);
+        let Some(image) = image else {
+            continue;
+        };
         // NB: The list is in order of last use, so once a frame is in use, all the frames after it are as well.
         if now.saturating_duration_since(image.last_used.get()) < FRAME_IDLE_TIME_BEFORE_DISCARD {
             has_frames_that_become_idle_later = true;
