@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const image = new Image();
+        image.id = "image";
+        image.onload = () => {
+            const insertion_time = performance.now();
+            new PerformanceObserver(list => {
+                const entry = list.getEntries().find(entry => entry.id === "image");
+                if (!entry)
+                    return;
+                println(`size: ${entry.size}`);
+                println(`load time is after insertion: ${entry.loadTime >= insertion_time}`);
+                done();
+            }).observe({ type: "largest-contentful-paint", buffered: true });
+            document.body.appendChild(image);
+        };
+        image.src = "../../../Assets/120.png";
+    });
+</script>
