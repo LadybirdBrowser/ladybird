@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Base64.h>
 #include <AK/Enumerate.h>
 #include <AK/JsonArray.h>
@@ -483,7 +484,7 @@ static bool same_favicon_site(URL::URL const& a, URL::URL const& b)
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(a.scheme()) && Web::Fetch::Infrastructure::is_http_or_https_scheme(b.scheme());
 }
 
-void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url)
+void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources)
 {
     auto normalized_page_url = favicon_page_url(page_url);
     auto is_site_favicon = icon_url.has_value() && icon_url->serialize_path() == "/favicon.ico"sv
@@ -496,7 +497,10 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
 
         auto normalized_bookmark_url = favicon_page_url(bookmark.url);
-        auto matches_page = normalized_bookmark_url.equals(normalized_page_url, URL::ExcludeFragment::Yes);
+        auto matches_page = normalized_bookmark_url.equals(normalized_page_url, URL::ExcludeFragment::Yes)
+            || any_of(redirect_sources, [&](auto const& source) {
+                   return normalized_bookmark_url.equals(favicon_page_url(source), URL::ExcludeFragment::Yes);
+               });
         auto matches_site = is_site_favicon && same_favicon_site(*icon_url, bookmark.url);
         if (!matches_page) {
             if (!matches_site)
