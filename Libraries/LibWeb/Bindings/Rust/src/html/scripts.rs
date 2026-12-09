@@ -87,6 +87,11 @@ pub(crate) struct ScriptJavaScriptState {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
     error_to_rethrow: Cell<Value>,
+
+    /// The realm of the wrapper world other than the main one that a classic script is of, whose settings object is
+    /// that of the script, if any. Its record is in that realm, and it reports its errors to the global object of that
+    /// realm.
+    world_realm: Cell<Option<Gc<Realm>>>,
 }
 
 static SCRIPT_JAVASCRIPT_STATE_CLASS: EmbedderClass<ScriptJavaScriptState> =
@@ -129,6 +134,10 @@ impl ScriptJavaScriptState {
         self.error_to_rethrow.set(error);
     }
 
+    pub(crate) fn world_realm(&self) -> Option<Gc<Realm>> {
+        self.world_realm.get()
+    }
+
     fn set_parse_error(&self, error: Value, position: Option<(u32, u32)>) {
         self.parse_error.set(error);
         self.parse_error_position.set(position);
@@ -152,6 +161,7 @@ fn create_javascript_state(vm: &Vm, script: NonNull<c_void>) {
         parse_error: Cell::new(Value::NULL),
         parse_error_position: Cell::new(None),
         error_to_rethrow: Cell::new(Value::NULL),
+        world_realm: Cell::new(None),
     });
     // NB: From now on the script keeps the state alive, and its creator keeps the script alive.
     // SAFETY: The script is live, and so is the state.
@@ -241,6 +251,7 @@ impl NewScript {
 fn set_classic_script_record(
     vm: &Vm,
     new_script: &NewScript,
+    realm: Gc<Realm>,
     result: Result<Gc<Script>, Vec<ParserError>>,
     is_inline_source: bool,
     source_line_number: usize,
@@ -250,7 +261,7 @@ fn set_classic_script_record(
         // 11. If result is a list of errors:
         Err(parser_errors) => {
             // 1. Set script's parse error and its error to rethrow to result[0].
-            let (parse_error, position) = syntax_error_for(vm, new_script.settings.realm(), &parser_errors);
+            let (parse_error, position) = syntax_error_for(vm, realm, &parser_errors);
             state().set_parse_error(parse_error, position);
             state().set_error_to_rethrow(parse_error);
 
@@ -273,11 +284,13 @@ fn set_classic_script_record(
 }
 
 /// Steps 10 to 13 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script, for C++,
-/// which runs the steps before them for the new HTML::ClassicScript, and which gives up the source.
+/// which runs the steps before them for the new HTML::ClassicScript, and which gives up the source. A script of
+/// `world_realm`, a realm of a wrapper world other than the main one whose settings object is that of the script, if
+/// not null, is of that realm instead of the realm of its settings object.
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live.
+/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_classic_script_record(
     script: NonNull<c_void>,
@@ -286,25 +299,30 @@ pub unsafe extern "C" fn web_html_create_classic_script_record(
     source: Utf16String,
     source_line_number: usize,
     is_inline_source: bool,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object.
     let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
     create_javascript_state(vm, script);
+    // SAFETY: The caller passes null or a live realm.
+    let world_realm = NonNull::new(world_realm).map(|realm| unsafe { Gc::<Realm>::from_non_null(realm.cast()) });
+    javascript_state_of(script).world_realm.set(world_realm);
 
     // 10. Let result be ParseScript(source, settings's realm, script).
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
+    let realm = world_realm.unwrap_or_else(|| new_script.settings.realm());
     let result = Script::parse_with_host_defined(
         vm,
         &source,
-        new_script.settings.realm(),
+        realm,
         &new_script.filename(),
         new_script.display_filename.clone(),
         host_defined_slot(script),
         source_line_number,
     );
 
-    set_classic_script_record(vm, &new_script, result, is_inline_source, source_line_number);
+    set_classic_script_record(vm, &new_script, realm, result, is_inline_source, source_line_number);
 }
 
 /// Steps 10 to 13 of creating a classic script, for C++, as web_html_create_classic_script_record() runs them, but
@@ -337,7 +355,7 @@ pub unsafe extern "C" fn web_html_create_classic_script_record_from_compilation(
         &new_script.filename(),
         host_defined_slot(script),
     );
-    set_classic_script_record(vm, &new_script, result, false, 1);
+    set_classic_script_record(vm, &new_script, new_script.settings.realm(), result, false, 1);
 }
 
 /// Steps 7 to 10 of creating a JavaScript module script, given the result of ParseModule or of turning a program into

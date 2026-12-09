@@ -17,14 +17,14 @@ bool web_html_run_a_classic_script(ClassicScript&);
 bool web_html_run_a_classic_script_for_string_result(ClassicScript&, FlatPtr* result);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
-void web_html_create_classic_script_record(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source, size_t source_line_number, bool is_inline_source);
+void web_html_create_classic_script_record(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source, size_t source_line_number, bool is_inline_source, GC::Cell* world_realm);
 void web_html_create_classic_script_record_from_compilation(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, ScriptCompilationState*);
 }
 
 GC_DEFINE_ALLOCATOR(ClassicScript);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
-GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, size_t source_line_number, MutedErrors muted_errors, ScriptRegistry::IsInlineSource is_inline_source)
+GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, size_t source_line_number, MutedErrors muted_errors, ScriptRegistry::IsInlineSource is_inline_source, GC::Ptr<GC::Cell> world_realm)
 {
     // 1. If mutedErrors is true, then set baseURL to about:blank.
     if (muted_errors == MutedErrors::Yes)
@@ -52,7 +52,7 @@ GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String so
 
     // NB: The Rust bindings run the remaining steps, which parse the source and set the script's record, or its parse
     //     error and error to rethrow, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
-    web_html_create_classic_script_record(*script, settings, script->display_filename().raw_identity(), move(source).into_raw(), source_line_number, is_inline_source == ScriptRegistry::IsInlineSource::Yes);
+    web_html_create_classic_script_record(*script, settings, script->display_filename().raw_identity(), move(source).into_raw(), source_line_number, is_inline_source == ScriptRegistry::IsInlineSource::Yes, world_realm.ptr());
     return script;
 }
 

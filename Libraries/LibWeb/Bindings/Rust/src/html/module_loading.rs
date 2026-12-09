@@ -23,6 +23,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{ReactionSteps, react_to_promise};
+use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::environments::{
     clean_up_after_running_a_callback, prepare_to_run_a_callback, realm_execution_context,
@@ -191,6 +192,30 @@ pub(crate) fn host_load_imported_module(
         );
 
         // 2. Return.
+        return;
+    }
+
+    // AD-HOC: Script of a wrapper world other than the main one has the settings object of the principal realm, so the
+    //         module that it imports would be fetched for, and evaluated in, the realm of the main world, whose module
+    //         map is that of the settings object, and script of that world would get the namespace of a module of the
+    //         main world. Its import() is rejected with a TypeError of its own realm instead. Only import() loads a
+    //         module without a loadState, and only from the current realm.
+    if load_state.is_none()
+        && let Some(realm) = vm.current_realm()
+        && wrapper_world_if_set_up(vm, realm).is_some_and(|world| !world.is_main_world())
+    {
+        let error = ErrorKind::TypeError.create(
+            vm,
+            realm,
+            Utf16String::from_utf8("Dynamic import is not available to script of this wrapper world"),
+        );
+        finish_loading_imported_module(
+            vm,
+            referrer,
+            module_request,
+            payload,
+            Err(Throw::new(Value::from_object(error.upcast::<Object>()))),
+        );
         return;
     }
 
