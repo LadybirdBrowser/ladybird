@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Click event triggered by space key in checkbox should have the same      interaction id as that of the associated keyboard events.

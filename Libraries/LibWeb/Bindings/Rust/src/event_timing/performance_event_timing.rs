@@ -8,6 +8,7 @@
 //! PerformanceEventTiming, https://w3c.github.io/event-timing/#sec-performance-event-timing
 
 use core::cell::{Cell, RefCell};
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
@@ -35,7 +36,11 @@ pub(crate) struct PerformanceEventTiming {
     #[gc(untraced)]
     target_selector: RefCell<Utf16String>,
     pub(crate) interaction_id: Cell<u64>,
+    /// The order in which the entries were created, which is the order in which their events were dispatched.
+    pub(crate) dispatch_order: u64,
 }
+
+static NEXT_DISPATCH_ORDER: AtomicU64 = AtomicU64::new(0);
 
 impl Wrappable for PerformanceEventTiming {}
 
@@ -71,6 +76,7 @@ impl PerformanceEventTiming {
             event_target: GcRefCell::new(None),
             target_selector: RefCell::new(Utf16String::default()),
             interaction_id: Cell::new(interaction_id),
+            dispatch_order: NEXT_DISPATCH_ORDER.fetch_add(1, Ordering::Relaxed),
         });
         let any_entry = AnyPerformanceEntry::PerformanceEventTiming(timing_entry);
         any_entry.entry().set_object(any_entry);
@@ -88,6 +94,7 @@ impl PerformanceEventTiming {
             event_target: GcRefCell::new(self.event_target.borrow().clone()),
             target_selector: RefCell::new(self.target_selector.borrow().clone()),
             interaction_id: Cell::new(self.interaction_id.get()),
+            dispatch_order: self.dispatch_order,
         });
         let any_entry = AnyPerformanceEntry::PerformanceEventTiming(copy);
         any_entry.entry().set_object(any_entry);
