@@ -54,6 +54,17 @@ public:
         set_entry(owner_id, id, surface.painting_surface(), WeakPresentableSurface { surface });
     }
 
+    // The canvas shows the same content from another surface, so what was drawn of it stays current.
+    void move_canvas_content_to_surface(Compositing::CanvasSurfaceOwnerId owner_id, Compositing::CanvasId id, NonnullRefPtr<Gfx::PaintingSurface> surface)
+    {
+        replace_surface_of_entry(owner_id, id, move(surface), {});
+    }
+
+    void move_canvas_content_to_surface(Compositing::CanvasSurfaceOwnerId owner_id, Compositing::CanvasId id, PresentableSurface& surface)
+    {
+        replace_surface_of_entry(owner_id, id, surface.painting_surface(), WeakPresentableSurface { surface });
+    }
+
     void remove_canvas_surface(Compositing::CanvasId id)
     {
         m_entries.remove(id);
@@ -91,6 +102,14 @@ private:
         if (auto existing = m_entries.get(id); existing.has_value())
             VERIFY(existing->owner_id == owner_id);
         m_entries.set(id, { .owner_id = owner_id, .surface = move(surface), .presentable_surface = move(presentable_surface), .content_generation = ++m_last_content_generation });
+    }
+
+    void replace_surface_of_entry(Compositing::CanvasSurfaceOwnerId owner_id, Compositing::CanvasId id, NonnullRefPtr<Gfx::PaintingSurface> surface, WeakPresentableSurface presentable_surface)
+    {
+        auto it = m_entries.find(id);
+        VERIFY(it != m_entries.end() && it->value.owner_id == owner_id);
+        it->value.surface = move(surface);
+        it->value.presentable_surface = move(presentable_surface);
     }
 
     Entry const* entry_of(Compositing::CanvasSurfaceOwnerId owner_id, Compositing::CanvasId id) const

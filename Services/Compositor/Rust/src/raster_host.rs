@@ -380,6 +380,11 @@ pub struct FfiRasterHost {
     /// Arguments: the client and the canvas. Makes what the context drew the content the canvas shows, and answers
     /// whether it could.
     pub present_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
+    /// Arguments: the client and the canvas. Answers whether the canvas now shows the surface its context draws into
+    /// and holds no other.
+    pub stop_double_buffering_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
+    /// Arguments: the client and the canvas. Answers whether the canvas presents from surfaces of its own again.
+    pub resume_double_buffering_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
     /// Arguments: the client and canvases of its contexts. Submits the GPU work drawn into their surfaces.
     pub flush_canvas_2d_contexts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, CanvasId>),
 
@@ -1053,6 +1058,16 @@ impl RasterHost {
     pub fn try_present_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
         // SAFETY: The host outlives this.
         unsafe { (self.0.present_canvas_2d_context)(self.host(), client, canvas_id) }
+    }
+
+    pub fn try_stop_double_buffering_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.stop_double_buffering_canvas_2d_context)(self.host(), client, canvas_id) }
+    }
+
+    pub fn try_resume_double_buffering_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.resume_double_buffering_canvas_2d_context)(self.host(), client, canvas_id) }
     }
 
     pub fn flush_canvas_2d_contexts(&self, client: u64, canvas_ids: &[CanvasId]) {

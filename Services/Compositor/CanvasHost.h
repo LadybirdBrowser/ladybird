@@ -65,6 +65,9 @@ public:
     Canvas2DCommandPlayer& begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
     bool end_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
     bool try_present_2d_context(Compositing::CanvasId);
+    // A canvas that is not double buffered shows the surface its context draws into, and holds no other.
+    bool try_stop_double_buffering_2d_context(Compositing::CanvasId);
+    bool try_resume_double_buffering_2d_context(Compositing::CanvasId);
     void flush_2d_contexts(ReadonlySpan<Compositing::CanvasId>);
 
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_surface_owner_id; }
@@ -88,6 +91,8 @@ private:
         NonnullOwnPtr<Canvas2DCommandPlayer> command_player;
         PresentableSurfacePool presented_surfaces;
         NonnullRefPtr<Gfx::PaintingSurface> presented_surface;
+
+        bool is_double_buffered() const;
     };
     using WebGLContext = NonnullOwnPtr<OpenGLContext>;
     using Context = Variant<Canvas2DContext, WebGLContext>;
@@ -95,6 +100,7 @@ private:
     Context* context(Compositing::CanvasId);
     OwnPtr<Canvas2DCommandPlayer> create_2d_command_player(Gfx::IntSize, bool alpha, bool will_read_frequently, Gfx::ColorSpace const&);
     Canvas2DContext& canvas_2d_context(Compositing::CanvasId);
+    bool present_copy_of_2d_context(Compositing::CanvasId, Canvas2DContext&, bool content_is_new);
     sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);
 
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;

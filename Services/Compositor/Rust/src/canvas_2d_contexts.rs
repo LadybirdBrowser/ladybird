@@ -24,7 +24,13 @@ pub struct Canvas2DContexts {
 #[derive(Default)]
 struct ClientContexts {
     reserved_ids: Range<u64>,
-    drew_since_presenting: HashMap<CanvasId, bool>,
+    contexts: HashMap<CanvasId, Context>,
+}
+
+struct Context {
+    drew_since_presenting: bool,
+    /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
+    is_double_buffered: bool,
 }
 
 pub struct ContextCreation {
@@ -67,7 +73,13 @@ impl Canvas2DContexts {
             creation.will_read_frequently,
             creation.color_space,
         ) {
-            contexts.drew_since_presenting.insert(creation.canvas_id, false);
+            contexts.contexts.insert(
+                creation.canvas_id,
+                Context {
+                    drew_since_presenting: false,
+                    is_double_buffered: true,
+                },
+            );
         }
         Ok(())
     }
@@ -76,9 +88,48 @@ impl Canvas2DContexts {
         let Some(contexts) = self.clients.get_mut(&client) else {
             return;
         };
-        if contexts.drew_since_presenting.remove(&canvas_id).is_some() {
+        if contexts.contexts.remove(&canvas_id).is_some() {
             raster.destroy_canvas_2d_context(client.0, canvas_id);
         }
+    }
+
+    /// A canvas with drawing it has not presented stays double buffered where a context can show it.
+    pub fn stop_double_buffering(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+        some_context_draws_it: impl FnOnce() -> bool,
+    ) {
+        let Some(context) = self.context_mut(client, canvas_id) else {
+            return;
+        };
+        if !context.is_double_buffered || (context.drew_since_presenting && some_context_draws_it()) {
+            return;
+        }
+        context.is_double_buffered = !raster.try_stop_double_buffering_canvas_2d_context(client.0, canvas_id);
+        // The drawing it has not presented shows now.
+        if !context.is_double_buffered && context.drew_since_presenting {
+            raster.try_present_canvas_2d_context(client.0, canvas_id);
+        }
+    }
+
+    pub fn double_buffer_again_if_presented(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+    ) {
+        let Some(context) = self.context_mut(client, canvas_id) else {
+            return;
+        };
+        if !context.is_double_buffered && !context.drew_since_presenting {
+            context.is_double_buffered = raster.try_resume_double_buffering_canvas_2d_context(client.0, canvas_id);
+        }
+    }
+
+    fn context_mut(&mut self, client: WebContentClientId, canvas_id: CanvasId) -> Option<&mut Context> {
+        self.clients.get_mut(&client)?.contexts.get_mut(&canvas_id)
     }
 
     /// Answers the canvases that presented new content.
@@ -87,6 +138,7 @@ impl Canvas2DContexts {
         client: WebContentClientId,
         raster: &RasterHost,
         segments: &[Compositing_Canvas2DCommandStreamSegment],
+        some_context_draws: &dyn Fn(CanvasId) -> bool,
     ) -> Result<Vec<CanvasId>, &'static str> {
         if segments
             .iter()
@@ -97,12 +149,39 @@ impl Canvas2DContexts {
         let Some(contexts) = self.clients.get_mut(&client) else {
             return Ok(Vec::new());
         };
+        // What is drawn into a canvas that is not double buffered shows at once, so a canvas that the stream leaves
+        // with drawing it has not presented is double buffered again first.
+        let mut draws_without_presenting: HashMap<CanvasId, bool> = HashMap::new();
+        for segment in segments {
+            let Some(context) = contexts.contexts.get(&segment.canvas_id) else {
+                continue;
+            };
+            if context.is_double_buffered {
+                continue;
+            }
+            let drew = draws_without_presenting
+                .entry(segment.canvas_id)
+                .or_insert(context.drew_since_presenting);
+            *drew = (*drew || !segment.tape.is_empty()) && !segment.present;
+        }
+        for (canvas_id, drew) in draws_without_presenting {
+            if drew
+                && some_context_draws(canvas_id)
+                && let Some(context) = contexts.contexts.get_mut(&canvas_id)
+            {
+                context.is_double_buffered = raster.try_resume_double_buffering_canvas_2d_context(client.0, canvas_id);
+            }
+        }
+
         let mut canvases_that_presented = Vec::new();
         let mut contexts_that_sampled_video_frames = Vec::new();
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
-            let Some(drew_since_presenting) = contexts.drew_since_presenting.get_mut(&segment.canvas_id) else {
+            let Some(Context {
+                drew_since_presenting, ..
+            }) = contexts.contexts.get_mut(&segment.canvas_id)
+            else {
                 continue;
             };
             if !segment.tape.is_empty() {
