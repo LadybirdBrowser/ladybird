@@ -233,7 +233,7 @@ public:
     void set_title(Badge<WebContentPage>, Utf16String title) { set_title(move(title)); }
     Utf16String const& title() const { return m_title; }
 
-    void set_favicon(Badge<WebContentPage>, Optional<Gfx::Bitmap const&> favicon) { set_favicon(favicon); }
+    void set_favicon(Badge<WebContentPage>, Gfx::Bitmap const& favicon, Optional<URL::URL const&> icon_url) { set_favicon(favicon, icon_url); }
 
     String const& handle() const { return m_window_handle; }
 
@@ -737,7 +737,7 @@ public:
     Function<void()> on_top_level_navigation_commit;
     Function<void()> on_browser_history_traversal_complete;
     Function<void(DictionaryLookup const&, Gfx::IntPoint)> on_request_dictionary_lookup;
-    Function<void(Optional<Gfx::Bitmap const&>)> on_favicon_change;
+    Function<void(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url)> on_favicon_change;
     Function<void(Gfx::Cursor const&)> on_cursor_change;
     Function<void()> on_input_method_state_change;
     Function<void(ByteString const&)> on_enter_tooltip_area;
@@ -947,7 +947,7 @@ protected:
     void cancel_paste_confirmation();
     void answer_paste_confirmation_if_ready_for_testing();
     void set_title(Utf16String);
-    void set_favicon(Optional<Gfx::Bitmap const&>);
+    void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {});
     bool shows_background_activity() const;
     void finish_discard_request();
     void stop_counting_as_owned_view();

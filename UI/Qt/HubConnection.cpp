@@ -199,13 +199,13 @@ void HubConnection::view_open_new_view(u64 view_id, u64 new_view_id, Hub::ViewSt
         async_destroy_view(new_view_id);
 }
 
-void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon)
+void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon, Optional<URL::URL> icon_url)
 {
     auto* view = RemoteView::find(view_id);
     if (!view)
         return;
     if (favicon.has_value() && favicon->is_valid())
-        view->did_change_favicon(*favicon->bitmap());
+        view->did_change_favicon(*favicon->bitmap(), icon_url);
     else
         view->did_change_favicon({});
     if (!view->on_favicon_change)
