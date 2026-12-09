@@ -401,11 +401,14 @@ static URLParts break_web_url_into_parts(URL::URL const& url, StringView url_str
     }
 
     auto public_suffix = URL::PublicSuffixData::find_matching_public_suffix(domain, URL::PublicSuffixData::IncludeStarRule::No);
-    if (!public_suffix.has_value() || !domain.ends_with(*public_suffix))
+    if (!public_suffix.has_value())
         return { scheme, domain, remainder };
 
-    auto subdomain = domain.substring_view(0, domain.length() - public_suffix->bytes_as_string_view().length());
-    subdomain = subdomain.trim("."sv, TrimMode::Right);
+    // The public suffix is in its ASCII form, which a domain written in Unicode does not end with.
+    auto subdomain = domain;
+    auto public_suffix_label_count = public_suffix->bytes_as_string_view().count('.') + 1;
+    for (size_t i = 0; i < public_suffix_label_count; ++i)
+        subdomain = subdomain.substring_view(0, subdomain.find_last('.').value_or(0));
 
     if (auto index = subdomain.find_last('.'); index.has_value()) {
         subdomain = subdomain.substring_view(0, *index + 1);
