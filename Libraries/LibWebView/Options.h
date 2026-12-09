@@ -64,8 +64,15 @@ struct DNSOverUDP {
     u16 port;
     bool validate_dnssec_locally;
 };
+struct DNSOverHTTPS {
+    ByteString server_address;
+    u16 port;
+    // Where the server takes queries, such as "/dns-query".
+    ByteString path;
+    bool validate_dnssec_locally;
+};
 
-using DNSSettings = Variant<SystemDNS, DNSOverTLS, DNSOverUDP>;
+using DNSSettings = Variant<SystemDNS, DNSOverTLS, DNSOverUDP, DNSOverHTTPS>;
 
 constexpr inline u16 default_devtools_port = 6000;
 
