@@ -484,9 +484,19 @@ Optional<StyleProperty> CSSStyleProperties::get_property_internal(PropertyNameAn
                 if (!declaration.has_value())
                     return {};
 
+                // INTEROP: The resolved value of text-decoration-color is a used color, but the text-decoration shorthand
+                //          leaves out a computed currentcolor, the initial value, like other engines do.
+                auto value = declaration->value;
+                if (is_computed() && property.id() == PropertyID::TextDecoration && longhand_property_id == PropertyID::TextDecorationColor) {
+                    if (auto style = owner_node()->computed_style()) {
+                        if (auto computed_value = style->computed_style_value(PropertyID::TextDecorationColor); computed_value && computed_value->to_keyword() == Keyword::Currentcolor)
+                            value = computed_value.release_nonnull();
+                    }
+                }
+
                 // 3. Append the declaration to list.
-                longhand_values.append(declaration->value->rust_style_value_data());
-                list.append(declaration->value);
+                longhand_values.append(value->rust_style_value_data());
+                list.append(value);
 
                 if (last_important_flag.has_value() && declaration->important != *last_important_flag)
                     return {};
