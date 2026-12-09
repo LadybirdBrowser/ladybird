@@ -253,8 +253,10 @@ double web_html_window_metric(DOM::EventTarget* target, WindowMetric metric)
     auto& window = as_window(target);
     switch (metric) {
     case WindowMetric::InnerWidth:
+        window.update_layout_that_sizes_viewport();
         return window.inner_width();
     case WindowMetric::InnerHeight:
+        window.update_layout_that_sizes_viewport();
         return window.inner_height();
     case WindowMetric::ScrollX:
         return window.scroll_x();

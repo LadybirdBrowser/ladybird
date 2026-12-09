@@ -216,6 +216,7 @@ public:
     [[nodiscard]] GC::Ref<CSS::Screen> screen();
     [[nodiscard]] GC::Ptr<CSS::VisualViewport> visual_viewport();
 
+    void update_layout_that_sizes_viewport();
     i32 inner_width() const;
     i32 inner_height() const;
 
