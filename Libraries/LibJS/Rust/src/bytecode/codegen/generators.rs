@@ -120,6 +120,10 @@ pub(super) fn generate_yield_of_value(
     is_yield_from: bool,
     received: CompletionRegisters,
 ) -> Operand {
+    // NB: Binding the labels that a yield goes on at would make the code after an unreachable one reachable.
+    if generator.is_stream_dead() {
+        return received.value;
+    }
     if is_yield_from {
         return generate_yield_from(generator, value, received);
     }
@@ -177,6 +181,9 @@ pub(super) fn generate_await_with_completions(
     argument: Operand,
     received: CompletionRegisters,
 ) -> Operand {
+    if generator.is_stream_dead() {
+        return received.value;
+    }
     generate_await_completion(generator, argument, received);
 
     let normal_block = generator.new_label();
