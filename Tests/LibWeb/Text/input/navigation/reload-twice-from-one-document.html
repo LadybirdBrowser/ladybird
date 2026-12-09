@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The second of two reloads that one document asks for has nothing to reload once the first has replaced that
+    // document.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // Repeated runs of this test share the frame's session storage, so its key is per-run.
+        const runId = crypto.randomUUID();
+
+        const pageUrl = await server.createEcho("GET", "/page", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    if (!sessionStorage.getItem("${runId}")) {
+                        sessionStorage.setItem("${runId}", "reloading");
+                        location.reload();
+                        location.reload();
+                    } else {
+                        parent.postMessage(performance.getEntriesByType("navigation")[0].type, "*");
+                    }
+                <\/script>`,
+        });
+
+        const navigationType = await new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            window.addEventListener("message", e => {
+                if (e.source === iframe.contentWindow) {
+                    iframe.remove();
+                    resolve(e.data);
+                }
+            });
+            document.body.appendChild(iframe);
+            iframe.src = pageUrl;
+        });
+
+        println(`The reloaded document's navigation type: ${navigationType}`);
+        println(`Requests for the page: ${await (await fetch(server.recordedRequestCountURL(pageUrl))).json()}`);
+    });
+</script>

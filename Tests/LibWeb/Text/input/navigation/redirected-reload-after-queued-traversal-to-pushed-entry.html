@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A pushState() entry shares its document state with the entry it was pushed from. A reload requested while a
+    // traversal to the pushed entry is queued fetches the URL its own entry had, which redirects here, and never the
+    // pushed URL.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const report = `parent.postMessage({ url: location.href, navigationType: performance.getEntriesByType("navigation")[0].type }, "*");`;
+
+        const landedUrl = await server.createEcho("GET", "/landed", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    ${report}
+                <\/script>`,
+        });
+        const redirectingUrl = await server.createEcho("GET", "/redirecting", {
+            status: 302,
+            headers: { Location: landedUrl },
+        });
+        const pushedUrl = await server.createEcho("GET", "/pushed", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    ${report}
+                <\/script>`,
+        });
+        const startUrl = await server.createEcho("GET", "/start", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <script>
+                    onload = () => setTimeout(() => {
+                        history.replaceState(null, "", "${redirectingUrl}");
+                        history.pushState(null, "", "${pushedUrl}");
+                        addEventListener("popstate", () => {
+                            history.forward();
+                            location.reload();
+                        }, { once: true });
+                        history.back();
+                    });
+                <\/script>`,
+        });
+
+        const reloaded = await new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            window.addEventListener("message", e => {
+                if (e.source === iframe.contentWindow) {
+                    iframe.remove();
+                    resolve(e.data);
+                }
+            });
+            document.body.appendChild(iframe);
+            iframe.src = startUrl;
+        });
+        const requestCount = async url => (await fetch(server.recordedRequestCountURL(url))).json();
+
+        println(`The reload loaded the document its fetch was redirected to: ${reloaded.url === landedUrl}`);
+        println(`Its navigation type: ${reloaded.navigationType}`);
+        println(`Requests for the pushed URL: ${await requestCount(pushedUrl)}`);
+    });
+</script>

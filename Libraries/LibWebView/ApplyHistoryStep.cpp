@@ -187,6 +187,12 @@ void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navi
     if (!update_only && changing_navigable_continuation.populated_document) {
         if (auto loader = changing_navigable_continuation.population_loader())
             changing_navigable_continuation.history_entry_updates = loader->history_entry_updates();
+        if (auto const& reload_url = changing_navigable_continuation.reload_url; reload_url.has_value()) {
+            auto& updates = changing_navigable_continuation.history_entry_updates;
+            if (!updates.url.has_value())
+                updates.url = *reload_url;
+            updates.clear_classic_history_api_state = true;
+        }
         auto const& target_document = *changing_navigable_continuation.populated_document;
         auto const& old_origin = changing_navigable_continuation.target_entry->document_state->origin;
 

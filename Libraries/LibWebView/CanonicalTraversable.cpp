@@ -731,9 +731,11 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
     clear_active_document_load();
 
     // 2. Set navigable's active session history entry's document state's reload pending to true.
-    active_session_history_entry()->document_state->reload_pending = true;
-    active_session_history_entry()->document_state->reload_bypasses_cache = bypass_cache == BypassCache::Yes;
-    session_history_changed();
+    // AD-HOC: Deferred to apply_the_reload_history_step().
+    ReloadRequest reload_request {
+        .document = {},
+        .bypasses_cache = bypass_cache == BypassCache::Yes,
+    };
 
     // 3. Let traversable be navigable's traversable navigable.
     // 4. Append the following session history traversal steps to traversable:
@@ -747,7 +749,7 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
     auto operation_id = Application::the().allocate_ui_process_cross_process_id();
     if (navigation_id.has_value())
         m_reload_navigation_ids.set(operation_id, { navigation_id.release_value() });
-    enqueue_history_operation(operation_id, parameters, {});
+    enqueue_history_operation(operation_id, parameters, {}, {}, move(reload_request));
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#nav-stop
@@ -949,22 +951,25 @@ bool CanonicalTraversable::update_session_history_entry_document_state_navigable
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
 // NB: The page reloading navigable ran these steps for its own copy of the entry.
-bool CanonicalTraversable::prepare_to_reload(CanonicalNavigable const& navigable, Web::HTML::SessionHistoryEntryIdentity const& entry_identity, Optional<Web::HTML::StorageSerializationRecord> const& navigation_api_state)
+Optional<CanonicalTraversable::ReloadRequest> CanonicalTraversable::prepare_to_reload(CanonicalNavigable const& navigable, Web::HTML::SessionHistoryEntryIdentity const& entry_identity, Optional<Web::HTML::StorageSerializationRecord> const& navigation_api_state)
 {
     auto entry = session_history_entry_named(navigable, entry_identity);
-    if (!entry)
-        return false;
+    if (!entry || !navigable.active_document_is(*entry))
+        return {};
 
     // NB: The entry takes the navigation API state that the reloading page gave its own copy.
     if (navigation_api_state.has_value())
         entry->navigation_api_state = *navigation_api_state;
 
-    // 2. Set navigable's active session history entry's document state's reload pending to true.
-    entry->document_state->reload_pending = true;
-    // NB: A page's own reload never bypasses the HTTP cache.
-    entry->document_state->reload_bypasses_cache = false;
     session_history_changed();
-    return true;
+
+    // 2. Set navigable's active session history entry's document state's reload pending to true.
+    // AD-HOC: Deferred to apply_the_reload_history_step().
+    // NB: A page's own reload never bypasses the HTTP cache.
+    return ReloadRequest {
+        .document = ReloadRequest::Document { .id = navigable.active_document().id(), .entry_url = entry->url },
+        .bypasses_cache = false,
+    };
 }
 
 bool CanonicalTraversable::remove_nested_history(CanonicalNavigable const& parent_navigable, Web::HTML::CrossProcessId parent_document_state_id, Web::HTML::CrossProcessId child_navigable_id)
@@ -1057,8 +1062,9 @@ struct HistoryOperation {
 
     Web::HTML::CrossProcessId operation_id;
     Parameters parameters;
-    // The entry synchronous navigation steps finalize, or a created navigable's initial entry.
+    // The entry synchronous navigation steps finalize, a created navigable's initial entry, or the reloaded entry.
     RefPtr<CanonicalSessionHistoryEntry> target_entry;
+    Optional<CanonicalTraversable::ReloadRequest> reload_request;
     // Jobs resolve their endpoints at dispatch. The requesting page owns the process-local operation state.
     RefPtr<WebContentPage> requesting_page;
     // The document the initiator's source snapshot named when the operation was accepted.
@@ -1428,9 +1434,20 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     //    targetSnapshotParams, userInvolvement, with allowPOST set to allowPOST and completionSteps set to
     //    queue a global task on the navigation and traversal task source given navigable's active window to
     //    run afterDocumentPopulated.
+    auto history_entry = Web::HTML::create_pending_session_history_entry_descriptor(changing_navigable->target_entry_descriptor());
+
+    // AD-HOC: A reload fetches the URL its document's entry had when it was requested, which targetEntry then takes.
+    auto const& reload_request = operation->reload_request;
+    auto is_reloaded_entry = changing_navigable->target_entry.ptr() == operation->target_entry.ptr();
+    if (is_reloaded_entry && reload_request.has_value() && reload_request->document.has_value() && history_entry.url != reload_request->document->entry_url) {
+        history_entry.url = reload_request->document->entry_url;
+        history_entry.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
+        changing_navigable->reload_url = history_entry.url;
+    }
+
     Web::HTML::NavigationPopulationRequest request {
         .navigable_id = navigable_id,
-        .history_entry = Web::HTML::create_pending_session_history_entry_descriptor(changing_navigable->target_entry_descriptor()),
+        .history_entry = move(history_entry),
         .source_snapshot_params = potentially_target_specific_source_snapshot_params.release_value(),
         .target_snapshot_params = target_snapshot_params,
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
@@ -1938,7 +1955,7 @@ bool CanonicalTraversable::update_nonchanging_navigable_history_step_state(Apply
     return true;
 }
 
-void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation> source, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, NonnullRefPtr<Core::Promise<Empty>> promise)
+void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation> source, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<ReloadRequest> reload_request, NonnullRefPtr<Core::Promise<Empty>> promise)
 {
     // The traversal queue can outlive an embedded page which appended work to it. Such a page cannot receive
     // completion, so discard its queued operation instead of waiting forever.
@@ -1961,6 +1978,7 @@ void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::Cr
     auto owned_operation = make<HistoryOperation>(operation_id, move(request), move(requesting_page), sequence_number, move(target_entry));
     auto* operation = owned_operation.ptr();
     operation->source = move(source);
+    operation->reload_request = move(reload_request);
     m_history_operations.set(operation_id, move(owned_operation));
     operation->queue_promise = promise;
     run_history_operation(*operation);
@@ -2101,7 +2119,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     navigable->populate_document_for_javascript_url(*navigation, move(history_entry), move(initialized.document));
 }
 
-void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry)
+void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry, Optional<ReloadRequest> reload_request)
 {
     auto sequence_number = next_sequence_number();
 
@@ -2164,8 +2182,8 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
     if (request.has<Web::ResumeTraverseHistoryOperationParameters>())
         revocable_operation = SessionHistoryTraversalQueue::RevocableOperation { requesting_page->id(), operation_id };
 
-    auto steps = [this, operation_id, request = move(request), requesting_page = move(requesting_page), source = move(source), sequence_number, target_entry](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_history_operation_at_queue_position(operation_id, move(request), move(requesting_page), move(source), sequence_number, move(target_entry), move(promise));
+    auto steps = [this, operation_id, request = move(request), requesting_page = move(requesting_page), source = move(source), sequence_number, target_entry, reload_request = move(reload_request)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        run_history_operation_at_queue_position(operation_id, move(request), move(requesting_page), move(source), sequence_number, move(target_entry), move(reload_request), move(promise));
     };
 
     if (synchronous_navigation_target.has_value())
@@ -2210,10 +2228,28 @@ void CanonicalTraversable::apply_the_push_or_replace_history_step(HistoryOperati
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-reload-history-step
-void CanonicalTraversable::apply_the_reload_history_step(HistoryOperation& operation, Web::HTML::UserNavigationInvolvement user_involvement)
+void CanonicalTraversable::apply_the_reload_history_step(HistoryOperation& operation, Web::ReloadHistoryOperationParameters const& parameters)
 {
     // 1. Let step be traversable's current session history step.
     auto step = m_session_history.current_step();
+
+    // AD-HOC: Reload sets reload pending before queueing these steps, on a document state that pushState() and fragment
+    //         entries share, so a traversal to one of them queued ahead of the reload would fetch its URL instead. It is
+    //         set here, and for a document's own reload only while navigable still displays that document.
+    auto navigable = find(parameters.navigable_id);
+    RefPtr entry = navigable.has_value() ? navigable->active_session_history_entry() : nullptr;
+    auto const& reload_request = operation.reload_request;
+    auto asked_by_another_document = entry && reload_request.has_value() && reload_request->document.has_value() && navigable->active_document().id() != reload_request->document->id;
+    if (!entry || !reload_request.has_value() || asked_by_another_document) {
+        // NB: This reload has not set reload pending yet, so any that is set is left alone.
+        did_not_apply_reload(parameters.navigable_id, nullptr, reload_navigation_id(operation.operation_id));
+        finish_history_operation(operation.operation_id);
+        return;
+    }
+    entry->document_state->reload_pending = true;
+    entry->document_state->reload_bypasses_cache = reload_request->bypasses_cache;
+    operation.target_entry = entry;
+    session_history_changed();
 
     if (auto navigation_id = reload_navigation_id(operation.operation_id); navigation_id.has_value()) {
         if (auto* bidi = WebDriverBiDi::the())
@@ -2221,7 +2257,7 @@ void CanonicalTraversable::apply_the_reload_history_step(HistoryOperation& opera
     }
 
     // 2. Return the result of applying the history step step to traversable given true, null, null, userInvolvement, and "reload".
-    apply_history_step(operation, step, true, {}, user_involvement, Web::Bindings::NavigationType::Reload);
+    apply_history_step(operation, step, true, {}, parameters.user_involvement, Web::Bindings::NavigationType::Reload);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-traverse-history-step
@@ -2492,7 +2528,7 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
 
     operation.parameters.visit(
         [&](Web::ReloadHistoryOperationParameters const& parameters) {
-            apply_the_reload_history_step(operation, parameters.user_involvement);
+            apply_the_reload_history_step(operation, parameters);
         },
         [&](Web::TraverseByDeltaHistoryOperationParameters const& request) {
             traverse_the_history_by_a_delta_at_queue_position(operation, request);
@@ -2676,15 +2712,13 @@ Optional<Utf16String> CanonicalTraversable::reload_navigation_id(Web::HTML::Cros
     return it->value.id;
 }
 
-void CanonicalTraversable::did_not_apply_reload(Web::HTML::CrossProcessId navigable_id, Optional<Utf16String> const& navigation_id)
+void CanonicalTraversable::did_not_apply_reload(Web::HTML::CrossProcessId navigable_id, CanonicalSessionHistoryEntry* reloading_entry, Optional<Utf16String> const& navigation_id)
 {
     // AD-HOC: The spec leaves reload pending set when the reload does not apply, so a later history step would reload
     //         the document anyway.
-    if (auto navigable = find(navigable_id); navigable.has_value()) {
-        if (auto const& entry = navigable->active_session_history_entry()) {
-            entry->document_state->reload_pending = false;
-            entry->document_state->reload_bypasses_cache = false;
-        }
+    if (reloading_entry) {
+        reloading_entry->document_state->reload_pending = false;
+        reloading_entry->document_state->reload_bypasses_cache = false;
     }
 
     if (navigable_id != id())
@@ -2724,7 +2758,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     auto const* result = outcome.get_pointer<Web::HTML::HistoryStepResult>();
     auto const* reload = operation->parameters.get_pointer<Web::ReloadHistoryOperationParameters>();
     if (reload && ((result && *result != Web::HTML::HistoryStepResult::Applied) || operation->has_unactivated_load)) {
-        did_not_apply_reload(reload->navigable_id, reload_navigation_id(operation_id));
+        did_not_apply_reload(reload->navigable_id, operation->target_entry.ptr(), reload_navigation_id(operation_id));
     } else if (operation->has_unactivated_load) {
         if (auto view = this->view(); view.has_value())
             view->did_not_activate_history_traversal_load();

@@ -1,0 +1,4 @@
+The child's reload loaded the URL of the entry it was called on: true
+Its navigation type: reload
+The parent is on its pushed entry: true
+Requests for the child's pushed URL: 0
