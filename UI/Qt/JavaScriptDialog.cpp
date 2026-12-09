@@ -64,11 +64,6 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     // NB: The page is presented above anything Qt paints over it, and a native view over it cannot let it show through.
     //     So only the sheet is a native view, with its shadow cast by another, and the page view dims the page itself.
     //     This overlay only takes the input meant for the page.
-#elif defined(USE_VULKAN_DMABUF_IMAGES)
-    // Native rendering surfaces stack above ordinary child widgets. Match their native stacking level so the dialog
-    // remains above the page.
-    setAttribute(Qt::WA_DontCreateNativeAncestors);
-    setAttribute(Qt::WA_NativeWindow);
 #endif
     setFocusPolicy(Qt::NoFocus);
     setAcceptDrops(true);

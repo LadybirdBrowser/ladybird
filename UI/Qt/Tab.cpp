@@ -225,6 +225,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->set_window_size({ m_window->width(), m_window->height() });
     m_javascript_dialog = new JavaScriptDialog(m_view);
     m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view->set_page_dim(dim); };
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
+    // The dialog dims the page by painting over it, which only shows over a page that Qt paints.
+    m_view->add_floating_surface(*m_javascript_dialog);
+#endif
 
     // The window's toolbar holds the address field while it shows this tab.
     m_location_edit = new LocationEdit(this, Application::settings(), make<SuggestionProvider>(m_window->is_private()));
