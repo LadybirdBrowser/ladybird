@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #scroller { width: 200px; height: 100px; overflow: auto; }
+    .tall { height: 1000px; }
+    .tail { height: 50px; }
+</style>
+<div class="tall"></div>
+<div id="viewportTail" class="tail"></div>
+<div id="scroller"><div class="tall"></div><div id="scrollerTail" class="tail"></div></div>
+<script src="include.js"></script>
+<script>
+    function shrinkForALayout(tail, growBack) {
+        tail.style.height = "0px";
+        void document.body.offsetHeight;
+        if (growBack)
+            tail.style.height = "50px";
+    }
+
+    function compositorOffsetOf(compositorScroller) {
+        return internals.compositorScrollState(compositorScroller).scrollOffset.y;
+    }
+
+    async function waitUntil(condition) {
+        const deadline = performance.now() + 3000;
+        while (!condition() && performance.now() < deadline)
+            await animationFrame();
+    }
+
+    async function wheelToTheEnd(x, y, scrollingBox, compositorScroller) {
+        const end = () => scrollingBox.scrollHeight - scrollingBox.clientHeight;
+        for (let i = 0; i < 100 && scrollingBox.scrollTop < end(); i++) {
+            await internals.wheelThroughUIProcess(x, y, 0, 100);
+            await animationFrame();
+        }
+        await waitUntil(() => scrollingBox.scrollTop === end() && compositorOffsetOf(compositorScroller) === end());
+    }
+
+    async function check(label, scrollingBox, compositorScroller, x, y, tail, growBack) {
+        tail.style.height = "50px";
+        scrollingBox.scrollTop = 0;
+        await animationFrame();
+        await animationFrame();
+        await wheelToTheEnd(x, y, scrollingBox, compositorScroller);
+        const before = scrollingBox.scrollTop;
+        shrinkForALayout(tail, growBack);
+        await waitUntil(() => scrollingBox.scrollTop === compositorOffsetOf(compositorScroller));
+        const compositor = compositorOffsetOf(compositorScroller);
+        println(`${label}: ${scrollingBox.scrollTop === compositor ? "matches" : "differs from"} the compositor, ${scrollingBox.scrollTop === before ? "at its offset before the layout" : `moved by ${scrollingBox.scrollTop - before}`}`);
+    }
+
+    asyncTest(async done => {
+        const viewport = document.scrollingElement;
+        await check("viewport, range grows back", viewport, null, 100, 100, viewportTail, true);
+        await check("viewport, range stays smaller", viewport, null, 100, 100, viewportTail, false);
+        viewportTail.style.height = "50px";
+        scroller.scrollIntoView();
+        await animationFrame();
+        const rect = scroller.getBoundingClientRect();
+        await check("scroller, range grows back", scroller, scroller, rect.left + 50, rect.top + 50, scrollerTail, true);
+        await check("scroller, range stays smaller", scroller, scroller, rect.left + 50, rect.top + 50, scrollerTail, false);
+        done();
+    });
+</script>

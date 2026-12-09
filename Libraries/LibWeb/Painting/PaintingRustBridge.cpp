@@ -216,8 +216,9 @@ void register_geometry_host(Layout::NodeArena& arena)
             VERIFY(layout_node);
             // NB: The compositor keeps the box in the same scroll range as it takes in the frame of this layout, from
             //     wherever the user has scrolled it since. A jump to the offset this thread knows would take that
-            //     scroll back.
-            (void)set_scroll_offset(*layout_node, offset, CompositorScrollRequest::None); },
+            //     scroll back. But a later layout can widen the range again before any frame has this one's in it, and
+            //     the compositor then never clamps the box, so it reports where it keeps the box instead.
+            (void)set_scroll_offset(*layout_node, offset, CompositorScrollRequest::OffsetReport); },
     };
     Layout::RustFFI::document_host_set_geometry_host(arena.host(), callbacks);
 }
