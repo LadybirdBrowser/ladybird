@@ -121,12 +121,8 @@ impl ParsedProgram {
         })
     }
 
-    /// The code of a program without errors, with the functions that it calls right away compiled now if
-    /// `compile_direct_iifes`.
-    fn into_code(self, compile_direct_iifes: bool) -> TopLevelCode {
-        let mut code = self.code.expect("a program without errors has code");
-        finish_top_level_code(&mut code.executable, compile_direct_iifes);
-        code
+    fn into_code(self) -> TopLevelCode {
+        self.code.expect("a program without errors has code")
     }
 }
 
@@ -230,7 +226,7 @@ pub fn compile_script(parsed: ParsedProgram) -> CompiledScript {
         !parsed.has_errors(),
         "compile_script() needs a script without parse errors"
     );
-    let code = parsed.into_code(false);
+    let code = parsed.into_code();
     let CompiledProgramDeclarations::Script(declarations) = code.declarations else {
         unreachable!("a script has the declarations of a script");
     };
@@ -246,26 +242,6 @@ fn stack_limit_of_this_thread() -> usize {
     match crate::parser::vm_stack_limit_of_this_thread() {
         Some(limit) => limit.saturating_add(STACK_FOR_SMALL_WALKS),
         None => libjs_parser::base::stack_limit_for_budget(libjs_parser::base::DEFAULT_STACK_BUDGET),
-    }
-}
-
-/// Compiles the functions that `executable`, the top-level code of a program, calls right away if `compile_direct_iifes`,
-/// and otherwise leaves them to compile when they are first called.
-fn finish_top_level_code(executable: &mut ExecutableData, compile_direct_iifes: bool) {
-    let stack_limit = stack_limit_of_this_thread();
-    // NB: Each function compiles in a job of its own (see `compile_function()`), after the job of the parse of the
-    //     program is done, so that jobs never nest.
-    for pending in executable.shared_function_data.iter_mut() {
-        if !pending.should_eager_compile {
-            continue;
-        }
-        if compile_direct_iifes {
-            pending.precompiled_function = compile_function(&pending.description.payload, false, stack_limit)
-                .ok()
-                .map(Arc::new);
-        } else {
-            pending.should_eager_compile = false;
-        }
     }
 }
 
@@ -297,7 +273,17 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         "compile_parsed_program_off_thread() needs a program without parse errors"
     );
     let (program_type, has_top_level_await) = (parsed.program_type, parsed.has_top_level_await);
-    let code = parsed.into_code(true);
+    let mut code = parsed.into_code();
+    // NB: Each directly invoked function compiles in its own job, after the parse job has finished.
+    let stack_limit = stack_limit_of_this_thread();
+    for pending in code.executable.shared_function_data.iter_mut() {
+        if pending.should_eager_compile {
+            pending.precompiled_function = compile_function(&pending.description.payload, false, stack_limit)
+                .ok()
+                .map(Arc::new);
+        }
+    }
+
     let declarations_size = match &code.declarations {
         CompiledProgramDeclarations::Script(declarations) => declarations.memory_size(),
         CompiledProgramDeclarations::Module(declarations) => declarations.memory_size(),
@@ -543,15 +529,11 @@ pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Co
     options.allow_super_property_lookup = context.allow_super_property_lookup;
     options.allow_super_constructor_call = context.allow_super_constructor_call;
     options.in_class_field_initializer = context.in_class_field_initializer;
-    with_parsed_tree(source, &options, |tree, top_level_rows| {
-        let mut executable = compile_program(tree, top_level_rows, None);
-        finish_top_level_code(&mut executable, false);
-        CompiledEval {
-            executable: Arc::new(executable),
-            declarations: collect_script_declarations(tree),
-            is_strict: tree.is_strict_mode(),
-            private_names: tree.eval_referenced_private_names(),
-        }
+    with_parsed_tree(source, &options, |tree, top_level_rows| CompiledEval {
+        executable: Arc::new(compile_program(tree, top_level_rows, None)),
+        declarations: collect_script_declarations(tree),
+        is_strict: tree.is_strict_mode(),
+        private_names: tree.eval_referenced_private_names(),
     })
 }
 
@@ -858,7 +840,7 @@ pub fn compile_module(parsed: ParsedProgram) -> CompiledModule {
         parsed.program_type == ProgramType::Module && !parsed.has_errors(),
         "compile_module() needs a module without parse errors"
     );
-    let code = parsed.into_code(false);
+    let code = parsed.into_code();
     let CompiledProgramDeclarations::Module(declarations) = code.declarations else {
         unreachable!("a module has the declarations of a module");
     };
