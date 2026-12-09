@@ -2402,8 +2402,21 @@ pub(crate) fn absolutize(value: &StyleValueData, context: &AbsolutizationContext
         // A resolvable contrast-color computes to its picked foreground color; otherwise the
         // inner color absolutizes in place.
         StyleValueData::ContrastColor { color, .. } => {
-            let input = color_resolution_input(context);
-            if let Some(resolved) = to_color(value, &input) {
+            let mut changed = false;
+            let color = absolutize_child(color, context, &mut changed)?;
+            let rebuilt = StyleValueData::ContrastColor {
+                color_base: ColorBase {
+                    has_color_type: false,
+                    color_type: 0,
+                    color_syntax: COLOR_SYNTAX_MODERN,
+                },
+                color,
+            };
+            // NB: Other properties than color keep currentcolor unresolved until the element's own color is
+            //     available, so that an element that inherits the value picks the contrast to its own currentcolor.
+            if !(context.current_color.is_none() && value_depends_on_current_color(&rebuilt))
+                && let Some(resolved) = to_color(&rebuilt, &color_resolution_input(context))
+            {
                 return Some(Absolutized::Changed(retain_new(rgb_color_function(
                     f64::from(resolved.r),
                     f64::from(resolved.g),
@@ -2412,19 +2425,7 @@ pub(crate) fn absolutize(value: &StyleValueData, context: &AbsolutizationContext
                     COLOR_SYNTAX_MODERN,
                 ))));
             }
-            let mut changed = false;
-            let color = absolutize_child(color, context, &mut changed)?;
-            rebuild!(
-                changed,
-                StyleValueData::ContrastColor {
-                    color_base: ColorBase {
-                        has_color_type: false,
-                        color_type: 0,
-                        color_syntax: COLOR_SYNTAX_MODERN,
-                    },
-                    color,
-                }
-            )
+            rebuild!(changed, rebuilt)
         }
 
         // https://drafts.csswg.org/css-color-5/#funcdef-light-dark
