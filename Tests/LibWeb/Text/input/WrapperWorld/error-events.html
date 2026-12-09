@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    // An exception that script of one world does not catch fires error events only at the handlers and listeners of
+    // that world, and no handler or listener gets an error object of another world, which would give it that world's
+    // global through error.constructor.constructor("return this")().
+    test(() => {
+        removeTestErrorHandler();
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const describeIn = `value => {
+            if (value === null || value === undefined)
+                return String(value);
+            if (typeof value !== "object" && typeof value !== "function")
+                return typeof value;
+            if (value instanceof Error)
+                return "an Error of this world";
+            return "an object of the world of " + value.constructor.constructor("return this")().marker;
+        }`;
+        window.marker = "main";
+        const describe = eval(describeIn);
+        let lines = [];
+        inWorld(`
+            globalThis.marker = "extension";
+            var describe = ${describeIn};
+            var lines = [];
+            window.onerror = (message, source, line, column, error) => {
+                lines.push("extension onerror: " + message + ", has source: " + (source !== "") + ", error: " + describe(error));
+                return true;
+            };
+            window.addEventListener("error", event => lines.push("extension error listener: " + event.message + ", error: " + describe(event.error)));
+        `);
+        window.onerror = (message, source, line, column, error) => {
+            lines.push(`main onerror: ${message}, has source: ${source !== ""}, error: ${describe(error)}`);
+            return true;
+        };
+        window.addEventListener("error", event => lines.push(`main error listener: ${event.message}, error: ${describe(event.error)}`));
+        const flush = title => {
+            println(`${title}:`);
+            for (const line of lines)
+                println(`  ${line}`);
+            println(`  ${inWorld(`lines.splice(0).join("\\n  ")`)}`);
+            lines = [];
+        };
+
+        const target = document.getElementById("target");
+        inWorld(`document.getElementById("target").addEventListener("throw-in-extension", () => { throw new Error("thrown by the extension"); });`);
+        target.dispatchEvent(new Event("throw-in-extension"));
+        flush("an extension listener throws");
+
+        target.addEventListener("throw-in-main", () => { throw new Error("thrown by the main world"); });
+        target.dispatchEvent(new Event("throw-in-main"));
+        flush("a main listener throws");
+
+        inWorld(`window.dispatchEvent(new ErrorEvent("error", { message: "synthetic", error: { name: "not an Error" } }));`);
+        window.dispatchEvent(new ErrorEvent("error", { message: "synthetic of the main world", error: { name: "not an Error" } }));
+        flush("each world dispatches an ErrorEvent at the window");
+    });
+</script>

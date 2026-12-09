@@ -1,0 +1,15 @@
+an extension listener throws:
+  main onerror: Error: thrown by the extension, has source: false, error: an object of the world of extension
+  main error listener: Error: thrown by the extension, error: an Error of this world
+  extension error listener: Error: thrown by the extension, error: an Error of this world
+a main listener throws:
+  main onerror: Error: thrown by the main world, has source: true, error: an Error of this world
+  main error listener: Error: thrown by the main world, error: an Error of this world
+  extension error listener: Error: thrown by the main world, error: an Error of this world
+each world dispatches an ErrorEvent at the window:
+  main onerror: synthetic, has source: false, error: an object of the world of extension
+  main error listener: synthetic, error: an object of the world of main
+  main onerror: synthetic of the main world, has source: false, error: an object of the world of main
+  main error listener: synthetic of the main world, error: an object of the world of main
+  extension error listener: synthetic, error: an object of the world of extension
+  extension error listener: synthetic of the main world, error: an object of the world of extension
