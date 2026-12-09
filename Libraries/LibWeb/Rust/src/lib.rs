@@ -94,6 +94,32 @@ pub fn srgb_color_in_predefined_color_space(color: [u8; 4], predefined_color_spa
     css::color_resolution::srgb_color_in_predefined_color_space(color, predefined_color_space)
 }
 
+/// https://drafts.csswg.org/css-images-3/#default-sizing
+/// The concrete object size of an object with the natural width, height and aspect ratio (as raw CSSPixels values) and
+/// no specified size, against the default object size, in whole pixels.
+pub fn concrete_object_size_without_specified_size(
+    natural_width: Option<i32>,
+    natural_height: Option<i32>,
+    natural_aspect_ratio: Option<(i32, i32)>,
+    default_object_size: (i32, i32),
+) -> (i32, i32) {
+    use css::css_pixels::{CssPixelSize, CssPixels};
+    use layout::replaced_sizing::{Fraction, SizeWithAspectRatio, run_default_sizing_algorithm};
+    let natural = SizeWithAspectRatio {
+        width: natural_width.map(CssPixels::from_raw),
+        height: natural_height.map(CssPixels::from_raw),
+        aspect_ratio: natural_aspect_ratio.map(|(numerator, denominator)| {
+            Fraction::of(CssPixels::from_raw(numerator), CssPixels::from_raw(denominator))
+        }),
+    };
+    let default_object_size = CssPixelSize::new(
+        CssPixels::from_integer(i64::from(default_object_size.0)),
+        CssPixels::from_integer(i64::from(default_object_size.1)),
+    );
+    let size = run_default_sizing_algorithm(None, None, &natural, default_object_size);
+    (size.width.to_int(), size.height.to_int())
+}
+
 // NB: Only C++ calls into the HTML tokenizer and parser, so nothing in this crate names them. Linking the crate keeps
 //     their extern "C" functions in the static library.
 extern crate libweb_html_tokenizer;

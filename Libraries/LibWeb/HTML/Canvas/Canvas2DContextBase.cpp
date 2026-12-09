@@ -34,7 +34,6 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/Canvas2DContextBase.h>
-#include <LibWeb/HTML/Canvas/CanvasDrawImage.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -91,6 +90,36 @@ enum class CanvasImageSourceKind : u8 {
     HTMLCanvasElement,
 };
 
+// `ImageSourceFacts` of Bindings/Rust/src/canvas_2d/canvas.rs: what the checks and the sizing of an image source read.
+struct ImageSourceFacts {
+    // The natural dimensions and aspect ratio of the image of an image element, as raw CSSPixels.
+    bool has_natural_width { false };
+    i32 natural_width { 0 };
+    bool has_natural_height { false };
+    i32 natural_height { 0 };
+    bool has_natural_aspect_ratio { false };
+    i32 natural_aspect_ratio_numerator { 0 };
+    i32 natural_aspect_ratio_denominator { 0 };
+    // Whether an image element has image data.
+    bool has_image_data { false };
+    // Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
+    bool is_cors_cross_origin { false };
+    // Whether the bitmap of a canvas element is origin-clean.
+    bool origin_clean { true };
+    // The state of the current request of an img element.
+    u8 current_request_state { 0 };
+    // The readyState of a video.
+    u8 ready_state { 0 };
+    // The width and the height of a video, or of a canvas element.
+    i32 width { 0 };
+    i32 height { 0 };
+    // Whether a canvas element has an ImageBitmapRenderingContext with a valid output bitmap, which has the size of
+    // the bitmap of the canvas.
+    bool has_valid_bitmap_renderer_output { false };
+    i32 bitmap_width { 0 };
+    i32 bitmap_height { 0 };
+};
+
 // `CapturedVideoFrameAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
 struct CapturedVideoFrame {
     // A Compositing::VideoFrameHold with a reference that Rust takes over.
@@ -139,10 +168,7 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr ur
 void web_canvas_2d_style_value_ref(CSS::StyleValue const*);
 void web_canvas_2d_style_value_unref(CSS::StyleValue const*);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
-u8 web_canvas_2d_check_usability_of_image(void* source, CanvasImageSourceKind, FlatPtr* out_message);
-void web_canvas_2d_image_source_size(void* source, CanvasImageSourceKind, i32 default_width, i32 default_height, i32* out_width, i32* out_height);
-bool web_canvas_2d_image_natural_size(void* source, CanvasImageSourceKind, i32* out_width, i32* out_height);
-bool web_canvas_2d_image_is_not_origin_clean(void* source, CanvasImageSourceKind);
+void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFacts* out_facts);
 bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u64* out_canvas_id, bool* out_source_is_2d);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
@@ -601,77 +627,68 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_ro
     return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
-static CanvasImageSource image_source_from(void* source, CanvasImageSourceKind kind)
+// The image element that is the source, as the provider of its image.
+static Layout::ImageProvider const& image_provider_from(void* source, CanvasImageSourceKind kind)
 {
+    auto& cell = *static_cast<GC::Cell*>(source);
+    if (kind == CanvasImageSourceKind::HTMLImageElement)
+        return as<HTMLImageElement>(cell);
+    VERIFY(kind == CanvasImageSourceKind::SVGImageElement);
+    return as<SVG::SVGImageElement>(cell);
+}
+
+void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, ImageSourceFacts* out_facts)
+{
+    auto& facts = *out_facts;
     auto& cell = *static_cast<GC::Cell*>(source);
     switch (kind) {
     case CanvasImageSourceKind::HTMLImageElement:
-        return GC::Ref { as<HTMLImageElement>(cell) };
-    case CanvasImageSourceKind::SVGImageElement:
-        return GC::Ref { as<SVG::SVGImageElement>(cell) };
-    case CanvasImageSourceKind::HTMLVideoElement:
-        return GC::Ref { as<HTMLVideoElement>(cell) };
-    case CanvasImageSourceKind::HTMLCanvasElement:
-        return GC::Ref { as<HTMLCanvasElement>(cell) };
+    case CanvasImageSourceKind::SVGImageElement: {
+        auto const& image = image_provider_from(source, kind);
+        if (auto width = image.intrinsic_width(); width.has_value()) {
+            facts.has_natural_width = true;
+            facts.natural_width = width->raw_value();
+        }
+        if (auto height = image.intrinsic_height(); height.has_value()) {
+            facts.has_natural_height = true;
+            facts.natural_height = height->raw_value();
+        }
+        if (auto aspect_ratio = image.intrinsic_aspect_ratio(); aspect_ratio.has_value()) {
+            facts.has_natural_aspect_ratio = true;
+            facts.natural_aspect_ratio_numerator = aspect_ratio->numerator().raw_value();
+            facts.natural_aspect_ratio_denominator = aspect_ratio->denominator().raw_value();
+        }
+        auto image_data = image.decoded_image_data();
+        facts.has_image_data = image_data != nullptr;
+        facts.is_cors_cross_origin = image_data && image_data->is_cors_cross_origin();
+        if (auto* image_element = as_if<HTMLImageElement>(cell))
+            facts.current_request_state = to_underlying(image_element->current_request().state());
+        return;
+    }
+    case CanvasImageSourceKind::HTMLVideoElement: {
+        auto& video = as<HTMLVideoElement>(cell);
+        facts.ready_state = to_underlying(video.ready_state());
+        facts.is_cors_cross_origin = video.media_data_is_cors_cross_origin();
+        facts.width = video.video_width();
+        facts.height = video.video_height();
+        return;
+    }
+    case CanvasImageSourceKind::HTMLCanvasElement: {
+        auto& canvas = as<HTMLCanvasElement>(cell);
+        facts.origin_clean = canvas.is_origin_clean();
+        facts.width = static_cast<i32>(canvas.width());
+        facts.height = static_cast<i32>(canvas.height());
+        auto const* bitmap_renderer = canvas.canvas_bitmap_renderer_context();
+        facts.has_valid_bitmap_renderer_output = bitmap_renderer && !bitmap_renderer->is_blank();
+        if (facts.has_valid_bitmap_renderer_output) {
+            auto size = canvas.bitmap_size_for_canvas();
+            facts.bitmap_width = size.width();
+            facts.bitmap_height = size.height();
+        }
+        return;
+    }
     }
     VERIFY_NOT_REACHED();
-}
-
-// The values of `Usability` of Bindings/Rust/src/canvas_2d/canvas.rs.
-static constexpr u8 usability_good = 0;
-static constexpr u8 usability_bad = 1;
-static constexpr u8 usability_invalid_state = 2;
-
-u8 web_canvas_2d_check_usability_of_image(void* source, CanvasImageSourceKind kind, FlatPtr* out_message)
-{
-    auto usability = check_usability_of_image(image_source_from(source, kind));
-    if (usability.is_exception()) {
-        auto exception = usability.release_error();
-        auto& dom_exception = exception.get<GC::Ref<WebIDL::DOMException>>();
-        VERIFY(dom_exception->name() == "InvalidStateError"_utf16_fly_string);
-        *out_message = Utf16String { dom_exception->message() }.into_raw();
-        return usability_invalid_state;
-    }
-    return usability.value() == CanvasImageSourceUsability::Good ? usability_good : usability_bad;
-}
-
-// The size of an image element's image, as drawing it uses it. The default object size is the size of the output bitmap
-// of the canvas it's drawn into.
-void web_canvas_2d_image_source_size(void* source, CanvasImageSourceKind kind, i32 default_width, i32 default_height, i32* out_width, i32* out_height)
-{
-    auto size = image_source_from(source, kind).visit([&](OneOf<GC::Ref<HTMLImageElement>, GC::Ref<SVG::SVGImageElement>> auto const& source) -> Gfx::IntSize {
-            // https://html.spec.whatwg.org/multipage/canvas.html#drawing-images
-            // If the image has no natural dimensions, then the concrete object size must be used instead, as determined
-            // using the CSS "Concrete Object Size Resolution" algorithm, with the specified size having neither a definite
-            // width nor height, nor any additional constraints, the object's natural properties being those of the image
-            // argument, and the default object size being the size of the output bitmap.
-            auto size = CSS::run_default_sizing_algorithm({}, {}, { source->intrinsic_width(), source->intrinsic_height(), source->intrinsic_aspect_ratio() }, { default_width, default_height });
-            return { size.width().to_int(), size.height().to_int() }; }, [](GC::Ref<HTMLCanvasElement> source) -> Gfx::IntSize {
-            // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
-            if (auto const* bitmap_renderer = source->canvas_bitmap_renderer_context(); bitmap_renderer && !bitmap_renderer->is_blank())
-                return source->bitmap_size_for_canvas();
-            return { source->width(), source->height() }; }, [](GC::Ref<HTMLVideoElement> source) -> Gfx::IntSize { return { source->video_width(), source->video_height() }; });
-    *out_width = size.width();
-    *out_height = size.height();
-}
-
-// The natural width and height of the media data of an image element, if it has both.
-bool web_canvas_2d_image_natural_size(void* source, CanvasImageSourceKind kind, i32* out_width, i32* out_height)
-{
-    return image_source_from(source, kind).visit([&](OneOf<GC::Ref<HTMLImageElement>, GC::Ref<SVG::SVGImageElement>> auto const& element) {
-            auto width = element->intrinsic_width();
-            auto height = element->intrinsic_height();
-            if (!width.has_value() || !height.has_value())
-                return false;
-            *out_width = width->to_int();
-            *out_height = height->to_int();
-            return true; }, [](auto const&) -> bool { VERIFY_NOT_REACHED(); });
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
-bool web_canvas_2d_image_is_not_origin_clean(void* source, CanvasImageSourceKind kind)
-{
-    return image_is_not_origin_clean(image_source_from(source, kind));
 }
 
 // The id of the canvas that a canvas draws into, readied to be drawn, if it is drawn by its id.
@@ -698,28 +715,33 @@ bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind ki
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind kind, i32 raster_width, i32 raster_height, bool* out_rasterized)
 {
     *out_rasterized = false;
-    auto frame = image_source_from(source, kind).visit([&](OneOf<GC::Ref<HTMLImageElement>, GC::Ref<SVG::SVGImageElement>> auto const& element) -> Optional<Gfx::DecodedImageFrame> {
-            auto image_data = element->decoded_image_data();
-            if (!image_data)
-                return {};
+    auto frame = [&] -> Optional<Gfx::DecodedImageFrame> {
+        if (kind == CanvasImageSourceKind::HTMLCanvasElement) {
+            auto& canvas = as<HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
+            canvas.prepare_for_compositing();
+            return canvas.get_frame_from_surface();
+        }
+        auto const& image = image_provider_from(source, kind);
+        auto image_data = image.decoded_image_data();
+        if (!image_data)
+            return {};
 
-            Gfx::IntSize raster_size { raster_width, raster_height };
-            if (!raster_size.is_empty() && is<SVG::SVGDecodedImageData>(*image_data)) {
-                if (auto raster_frame = image_data->default_frame(raster_size); raster_frame.has_value()) {
-                    *out_rasterized = true;
-                    return raster_frame;
-                }
+        Gfx::IntSize raster_size { raster_width, raster_height };
+        if (!raster_size.is_empty() && is<SVG::SVGDecodedImageData>(*image_data)) {
+            if (auto raster_frame = image_data->default_frame(raster_size); raster_frame.has_value()) {
+                *out_rasterized = true;
+                return raster_frame;
             }
+        }
 
-            Gfx::IntSize size;
-            auto intrinsic_width = element->intrinsic_width();
-            auto intrinsic_height = element->intrinsic_height();
-            if (intrinsic_width.has_value() && intrinsic_height.has_value())
-                size = { intrinsic_width->to_int(), intrinsic_height->to_int() };
+        Gfx::IntSize size;
+        auto intrinsic_width = image.intrinsic_width();
+        auto intrinsic_height = image.intrinsic_height();
+        if (intrinsic_width.has_value() && intrinsic_height.has_value())
+            size = { intrinsic_width->to_int(), intrinsic_height->to_int() };
 
-            return image_data->default_frame(size); }, [](GC::Ref<HTMLCanvasElement> const& canvas) -> Optional<Gfx::DecodedImageFrame> {
-            canvas->prepare_for_compositing();
-            return canvas->get_frame_from_surface(); }, [](GC::Ref<HTMLVideoElement> const&) -> Optional<Gfx::DecodedImageFrame> { VERIFY_NOT_REACHED(); });
+        return image_data->default_frame(size);
+    }();
     if (!frame.has_value())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
