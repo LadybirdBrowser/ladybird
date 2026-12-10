@@ -56,6 +56,7 @@ enums_of_extension_interfaces! {
     angle_instanced_arrays::ANGLEInstancedArrays,
     ext_blend_min_max::EXTBlendMinMax,
     ext_color_buffer_float::EXTColorBufferFloat,
+    ext_color_buffer_half_float::EXTColorBufferHalfFloat,
     ext_render_snorm::EXTRenderSnorm,
     ext_texture_filter_anisotropic::EXTTextureFilterAnisotropic,
     ext_texture_norm16::EXTTextureNorm16,
@@ -98,7 +99,7 @@ static AVAILABLE_WEBGL_EXTENSIONS: [Extension; 53] = [
     Extension { name: "OES_standard_derivatives", required_angle_extensions: &["GL_OES_standard_derivatives"], kind: Kind::Interface(ExtensionInterface::OESStandardDerivatives), only_for_webgl_version: Some(WebGLVersion::WebGL1) },
     Extension { name: "EXT_float_blend", required_angle_extensions: &["GL_EXT_float_blend"], kind: Kind::EmptyObject, only_for_webgl_version: None },
     Extension { name: "EXT_frag_depth", required_angle_extensions: &["GL_EXT_frag_depth"], kind: Kind::NotImplemented, only_for_webgl_version: Some(WebGLVersion::WebGL1) },
-    Extension { name: "EXT_color_buffer_half_float", required_angle_extensions: &["GL_EXT_color_buffer_half_float"], kind: Kind::NotImplemented, only_for_webgl_version: None },
+    Extension { name: "EXT_color_buffer_half_float", required_angle_extensions: &["GL_EXT_color_buffer_half_float"], kind: Kind::Interface(ExtensionInterface::EXTColorBufferHalfFloat), only_for_webgl_version: None },
     Extension { name: "EXT_sRGB", required_angle_extensions: &["GL_EXT_sRGB"], kind: Kind::NotImplemented, only_for_webgl_version: Some(WebGLVersion::WebGL1) },
     Extension { name: "WEBGL_compressed_texture_astc", required_angle_extensions: &["KHR_texture_compression_astc_hdr", "KHR_texture_compression_astc_ldr"], kind: Kind::NotImplemented, only_for_webgl_version: None },
     Extension { name: "WEBGL_depth_texture", required_angle_extensions: &["GL_ANGLE_depth_texture"], kind: Kind::NotImplemented, only_for_webgl_version: Some(WebGLVersion::WebGL1) },
@@ -236,6 +237,12 @@ impl ContextState {
                 // implicitly enable it.
                 if interface == ExtensionInterface::OESTextureFloat {
                     self.extension(cx, &Utf16String::from_ascii(b"WEBGL_color_buffer_float"));
+                }
+                // https://registry.khronos.org/webgl/extensions/OES_texture_half_float/
+                // Upon activation of this extension, implementations supporting EXT_color_buffer_half_float shall
+                // implicitly enable it.
+                if interface == ExtensionInterface::OESTextureHalfFloat {
+                    self.extension(cx, &Utf16String::from_ascii(b"EXT_color_buffer_half_float"));
                 }
                 Some(object.wrap(cx))
             }

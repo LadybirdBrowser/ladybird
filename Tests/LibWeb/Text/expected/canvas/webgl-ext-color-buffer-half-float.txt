@@ -1,0 +1,17 @@
+Component type before enabling: null
+Component type query before enabling: INVALID_ENUM
+Half-float texture complete with only OES_texture_half_float enabled: true
+Extension advertised: true
+Same extension object: true
+Constants: 0x881a, 0x881b, 0x8211, 0x8c17
+Byte texture component type is UNSIGNED_NORMALIZED_EXT: true
+Half-float texture complete: true
+Half-float texture component type is FLOAT: true
+Unclamped clear read as FLOAT: 2, -1, 0.5, 1
+Read as FLOAT: NO_ERROR
+Read as UNSIGNED_BYTE: INVALID_OPERATION
+RGBA16F_EXT renderbuffer complete: true
+Depth-stencil component type: null
+Depth-stencil component type query: INVALID_OPERATION
+WebGL 2 RGBA8 component type is UNSIGNED_NORMALIZED: true
+WebGL 2 component type query: NO_ERROR
