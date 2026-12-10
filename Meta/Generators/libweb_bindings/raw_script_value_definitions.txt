@@ -19,7 +19,6 @@ Internals
 OffscreenCanvas
 ScreenOrientation
 ShadowRoot
-SubtleCrypto
 TrustedTypePolicyFactory
 WebGL2RenderingContext
 WebGLRenderingContext

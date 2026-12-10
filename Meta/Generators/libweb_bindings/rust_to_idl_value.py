@@ -955,8 +955,9 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
         steps.append(
             """            // 11. If V is an Object, then:
             //     7. If types includes object, then return the IDL value that is a reference to the object V.
+            // NB: The union keeps the object as a StoredValue, as it is of the world of the call that converts it.
             if value.is_object() {
-                return Ok(Self::Object(value.as_object()));
+                return Ok(Self::Object(crate::bindings::world::StoredValue::from(value)));
             }
 """
         )

@@ -184,7 +184,8 @@ does not compile, and neither does returning a value that another call gave.
 Dictionaries hold their `any` and `object` members as `StoredValue`, and a
 sequence of `any` or `object`, as a transfer list or variadic arguments, is a
 `MarkedVec` of `StoredValue`. A promise argument is a `StoredPromise`, as the
-implementation keeps it. Only the generated bindings brand the arguments of a
+implementation keeps it, and the object of a union such as `(object or
+DOMString)` is a `StoredValue`. Only the generated bindings brand the arguments of a
 call, through
 `BrandedCallContext::argument_unchecked()`, and those of the type `object` as an
 `Object<'w>`, through `object_argument_unchecked()`. `raw()` leaves the brand,
