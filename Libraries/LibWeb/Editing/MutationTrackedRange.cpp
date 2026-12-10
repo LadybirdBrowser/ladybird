@@ -4,26 +4,21 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NeverDestroyed.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/Editing/MutationTrackedRange.h>
 
 namespace Web::Editing {
 
 MutationTrackedRange::MutationTrackedRange(GC::Ref<DOM::Range> range)
     : m_range(range)
+    , m_document(range->start_container()->document())
 {
-    ranges().set(range.ptr());
+    DOM::RustFFI::rust_editing_set_range_is_mutation_tracked(m_document.ptr(), m_range.ptr(), true);
 }
 
 MutationTrackedRange::~MutationTrackedRange()
 {
-    ranges().remove(m_range.ptr());
-}
-
-HashTable<DOM::Range*>& MutationTrackedRange::ranges()
-{
-    static NeverDestroyed<HashTable<DOM::Range*>> ranges;
-    return ranges.get();
+    DOM::RustFFI::rust_editing_set_range_is_mutation_tracked(m_document.ptr(), m_range.ptr(), false);
 }
 
 }

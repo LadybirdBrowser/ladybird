@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashTable.h>
 #include <LibGC/Root.h>
 #include <LibWeb/DOM/Range.h>
 
@@ -29,10 +28,10 @@ public:
     DOM::Range& range() { return *m_range; }
     DOM::Range const& range() const { return *m_range; }
 
-    static HashTable<DOM::Range*>& ranges();
-
 private:
     GC::Root<DOM::Range> m_range;
+    // NB: The document whose editing history the range is registered with.
+    GC::Root<DOM::Document> m_document;
 };
 
 }

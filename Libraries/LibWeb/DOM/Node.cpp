@@ -3625,6 +3625,8 @@ public:
                 return SVG::TagNames::svg;
             case RustFFI::CreatedElementName::SvgPath:
                 return SVG::TagNames::path;
+            case RustFFI::CreatedElementName::Li:
+                return HTML::TagNames::li;
             }
             VERIFY_NOT_REACHED();
         }();
