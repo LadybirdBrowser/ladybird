@@ -2410,7 +2410,33 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
 
     // NB: A focused date or time input edits its fields with the keyboard.
     if (auto* input = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input && input->has_date_picker()) {
-        if (input->handle_date_time_field_key(key, modifiers & ~UIEvents::Mod_Keypad, code_point))
+        using FieldKey = DOM::RustFFI::DateTimeFieldKey;
+        auto field_key = [&] {
+            switch (key) {
+            case UIEvents::Key_Tab:
+                return FieldKey::Tab;
+            case UIEvents::Key_Left:
+                return FieldKey::Left;
+            case UIEvents::Key_Right:
+                return FieldKey::Right;
+            case UIEvents::Key_Home:
+                return FieldKey::Home;
+            case UIEvents::Key_End:
+                return FieldKey::End;
+            case UIEvents::Key_Up:
+                return FieldKey::Up;
+            case UIEvents::Key_Down:
+                return FieldKey::Down;
+            case UIEvents::Key_Backspace:
+                return FieldKey::Backspace;
+            case UIEvents::Key_Delete:
+                return FieldKey::Delete;
+            default:
+                return FieldKey::Other;
+            }
+        }();
+        auto has_command_modifier = (modifiers & (UIEvents::Mod_Ctrl | UIEvents::Mod_Alt | UIEvents::Mod_Super)) != 0;
+        if (DOM::RustFFI::rust_html_input_handle_date_time_field_key(input, field_key, has_command_modifier, (modifiers & UIEvents::Mod_Shift) != 0, code_point))
             return EventResult::Handled;
     }
 

@@ -3627,6 +3627,8 @@ public:
                 return SVG::TagNames::path;
             case RustFFI::CreatedElementName::Li:
                 return HTML::TagNames::li;
+            case RustFFI::CreatedElementName::Span:
+                return HTML::TagNames::span;
             }
             VERIFY_NOT_REACHED();
         }();
@@ -4349,9 +4351,6 @@ public:
             return;
         case RustFFI::FocusAction::UnsetSequentialFocusNavigationStartingPoint:
             as<Document>(*node).move_sequential_focus_navigation_starting_point_to(nullptr);
-            return;
-        case RustFFI::FocusAction::ActivateLastDateTimeField:
-            as<HTML::HTMLInputElement>(*node).activate_last_date_time_field();
             return;
         }
         VERIFY_NOT_REACHED();
@@ -5080,6 +5079,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
+        .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
         .text_area_step = RustDOMHooks::text_area_step,
         .text_control_step = RustDOMHooks::text_control_step,
         .input_string = RustDOMHooks::input_string,

@@ -20,6 +20,8 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibURL/Parser.h>
+#include <LibUnicode/DateTimeFormat.h>
+#include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -155,9 +157,6 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     }
     FormAssociatedTextControlElement::visit_edges(visitor);
     if (auto const* state = m_type_specific_state.ptr()) {
-        visitor.visit(state->date_time_fields_container);
-        for (auto const& field : state->date_time_fields)
-            visitor.visit(field.element);
         visitor.visit(state->slider_runnable_track);
         visitor.visit(state->slider_progress_element);
         visitor.visit(state->slider_thumb_container);
@@ -741,10 +740,15 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
     switch (step) {
     case DOM::RustFFI::InputStep::ValueParsesAsAURL:
         return DOMURL::parse(m_text_control_core.value.utf16_view()).has_value();
-    case DOM::RustFFI::InputStep::HasDateTimeFields:
-        return !date_time_fields().is_empty();
-    case DOM::RustFFI::InputStep::DateTimeFieldsDescribeBadInput:
-        return date_time_fields_describe_bad_input();
+    case DOM::RustFFI::InputStep::UpdateShadowTree:
+        update_shadow_tree();
+        return false;
+    case DOM::RustFFI::InputStep::FireChangeEvent: {
+        auto change_event = create_event_for_element(*this, HTML::EventNames::change);
+        change_event->set_bubbles(true);
+        dispatch_event(*change_event);
+        return false;
+    }
     case DOM::RustFFI::InputStep::RelevantValueParsesAsACSSColor:
         return parse_a_css_color_value(relevant_value());
     case DOM::RustFFI::InputStep::CheckednessChanged:
@@ -802,12 +806,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
                 set_the_selection_range(value.length_in_code_units(), value.length_in_code_units(), SelectionDirection::None, SelectionSource::ValueChange);
 
             update_shadow_tree();
-        } else if (!date_time_fields().is_empty()) {
-            // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
-            //     stays the same, as it does for fields that do not yet make a value.
-            m_type_specific_state->date_time_fields_value = {};
-            CSS::Invalidation::invalidate_style_after_validity_change(*this);
-            update_shadow_tree();
         }
         return false;
     }
@@ -822,9 +820,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         if (flag)
             relevant_value_was_changed();
 
-        // NB: Resetting the value also forgets what the user typed into the date and time fields.
-        if (auto* state = m_type_specific_state.ptr())
-            state->date_time_fields_value = {};
         update_shadow_tree();
         return false;
     case DOM::RustFFI::InputStep::UserInteractionDidChangeValue:
@@ -1027,7 +1022,8 @@ void HTMLInputElement::update_button_input_shadow_tree()
 void HTMLInputElement::update_text_input_shadow_tree()
 {
     update_text_input_decorations();
-    update_date_time_fields();
+    if (has_date_picker())
+        DOM::RustFFI::rust_html_input_update_date_time_fields(this);
 
     auto* state = m_type_specific_state.ptr();
     if (type_state() == TypeAttributeState::Number && state && state->up_button_element && state->down_button_element) {
@@ -1266,19 +1262,20 @@ void HTMLInputElement::create_text_input_shadow_tree()
         MUST(element->append_child(*text_container));
     }
 
-    if (auto* state = m_type_specific_state.ptr()) {
-        state->date_time_fields_container = nullptr;
-        state->date_time_fields.clear();
-    }
     if (has_date_picker()) {
         // NB: Date and time inputs are edited one field at a time, so they have no editable text.
         text_input_parts.inner_text_element = nullptr;
         m_text_node = nullptr;
-        auto& state = ensure_type_specific_state();
-        state.date_time_fields_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        state.date_time_fields_container->set_attribute_value(HTML::AttributeNames::style, "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;"_utf16);
-        MUST(text_container->append_child(*state.date_time_fields_container));
-        create_date_time_fields();
+        auto container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+        container->set_attribute_value(HTML::AttributeNames::style, "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;"_utf16);
+        MUST(text_container->append_child(container));
+        // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
+        auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLInputElement& self, DOM::Event* event) {
+            if (event)
+                DOM::RustFFI::rust_html_input_date_time_fields_mousedown(&self, as_if<DOM::Node>(event->target().ptr()));
+        }));
+        container->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
+        DOM::RustFFI::rust_html_input_create_date_time_fields(this, container.ptr());
     }
 
     // https://drafts.csswg.org/css-ui-4/#input-rules
@@ -1426,8 +1423,8 @@ void HTMLInputElement::create_placeholder_element_if_needed()
     // NB: The placeholder comes right after the editable text, or after the date and time fields for the types that
     //     have them.
     GC::Ptr<DOM::Node> preceding_node = text_input_parts->inner_text_element;
-    if (auto* state = m_type_specific_state.ptr(); state && state->date_time_fields_container)
-        preceding_node = state->date_time_fields_container;
+    if (has_date_picker())
+        preceding_node = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_input_date_time_fields_container(this));
 
     // NB: A type change drops the shadow tree but not the pointers to its parts, so a part that is not in the shadow
     //     tree of the element belongs to a shadow tree that is gone.
@@ -1849,13 +1846,8 @@ void HTMLInputElement::did_receive_focus()
 {
     web_authentication_field_received_focus(document().last_focus_trigger());
 
-    if (!date_time_fields().is_empty()) {
-        // NB: Focus starts at the first field, unless a click picked the field it lands on.
-        if (document().last_focus_trigger() != FocusTrigger::Click)
-            m_type_specific_state->active_date_time_field = 0;
-        m_type_specific_state->date_time_field_typed_digits = 0;
-        update_date_time_field_elements();
-    }
+    if (has_date_picker())
+        DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, true, document().last_focus_trigger() == FocusTrigger::Click);
 
     // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
     if (!ensure_text_node())
@@ -1877,10 +1869,8 @@ void HTMLInputElement::did_lose_focus()
 {
     reveal_cursor_if_pending();
 
-    if (!date_time_fields().is_empty()) {
-        m_type_specific_state->date_time_field_typed_digits = 0;
-        update_date_time_field_elements();
-    }
+    if (has_date_picker())
+        DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, false, false);
 
     if (m_text_node)
         m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -1994,8 +1984,8 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
             m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
             update_shadow_tree();
         }
-        if (name == HTML::AttributeNames::step)
-            update_date_time_fields_for_step();
+        if (name == HTML::AttributeNames::step && has_date_picker())
+            DOM::RustFFI::rust_html_input_update_date_time_fields_for_step(this);
     } else if (name == HTML::AttributeNames::size) {
         // size feeds the element's default preferred width, which reaches layout only
         // through the replaced-content facts; nothing else schedules a relayout.
@@ -2165,11 +2155,10 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     // NB: The shadow tree is made again below only where it is needed, so nothing of the old one may stay referenced.
     m_text_node = nullptr;
     m_text_input_parts = nullptr;
-    if (auto* state = m_type_specific_state.ptr()) {
+    if (auto* state = m_type_specific_state.ptr())
         state->image_button_alt_text_node = nullptr;
-        state->date_time_fields_container = nullptr;
-        state->date_time_fields.clear();
-    }
+    if (has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER))
+        DOM::RustFFI::rust_html_input_forget_date_time_fields(this);
     if (should_materialize_shadow_tree)
         create_shadow_tree_if_needed();
 
@@ -2905,32 +2894,51 @@ void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
     set_is_open(false);
     if (!has_date_picker() || !picked_value.has_value() || !is_mutable())
         return;
-    commit_date_time_value(value_sanitization_algorithm(*picked_value));
+    // NB: libweb_rust commits the value, see Rust/src/html/date_time_fields.rs.
+    DOM::RustFFI::rust_html_input_commit_date_time_value(this, value_sanitization_algorithm(*picked_value).into_raw());
 }
 
-void HTMLInputElement::commit_date_time_value(Utf16String new_value)
+void HTMLInputElement::format_date_time_parts(u8 pattern_components, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t))
 {
-    if (new_value == m_text_control_core.value)
-        return;
+    Unicode::CalendarPattern pattern;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_YEAR)
+        pattern.year = Unicode::CalendarPatternStyle::Numeric;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_MONTH)
+        pattern.month = Unicode::CalendarPatternStyle::TwoDigit;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_DAY)
+        pattern.day = Unicode::CalendarPatternStyle::TwoDigit;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_HOUR)
+        pattern.hour = Unicode::CalendarPatternStyle::TwoDigit;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_MINUTE)
+        pattern.minute = Unicode::CalendarPatternStyle::TwoDigit;
+    if (pattern_components & DOM::RustFFI::DATE_TIME_PATTERN_SECOND)
+        pattern.second = Unicode::CalendarPatternStyle::TwoDigit;
 
-    // then when the user changes the element's value
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
-    m_text_control_core.value = move(new_value);
-    relevant_value_was_changed();
-    update_shadow_tree();
-
-    // the user agent must queue an element task on the user interaction task source
-    user_interaction_did_change_input_value();
-
-    // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
-    // [...] any time the user commits the change, [...] set its user validity to true
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, true);
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    // and fire an event named change at the input element, with the bubbles attribute initialized to true.
-    auto change_event = create_event_for_element(*this, HTML::EventNames::change);
-    change_event->set_bubbles(true);
-    dispatch_event(*change_event);
+    using Kind = DOM::RustFFI::DateTimePartKind;
+    auto formatter = Unicode::DateTimeFormat::create_for_pattern_options(Unicode::default_locale(), u"UTC"sv, pattern);
+    for (size_t sample = 0; sample < sample_count; ++sample) {
+        for (auto const& part : formatter->format_to_parts(epoch_milliseconds[sample])) {
+            Optional<Kind> kind;
+            if (part.type == u"literal"sv)
+                kind = Kind::Literal;
+            else if (part.type == u"year"sv)
+                kind = Kind::Year;
+            else if (part.type == u"month"sv)
+                kind = Kind::Month;
+            else if (part.type == u"day"sv)
+                kind = Kind::Day;
+            else if (part.type == u"hour"sv)
+                kind = Kind::Hour;
+            else if (part.type == u"minute"sv)
+                kind = Kind::Minute;
+            else if (part.type == u"second"sv)
+                kind = Kind::Second;
+            else if (part.type == u"dayPeriod"sv)
+                kind = Kind::DayPeriod;
+            if (kind.has_value())
+                on_part(context, sample, *kind, Utf16String(part.value).into_raw());
+        }
+    }
 }
 
 void HTMLInputElement::set_is_open(bool is_open)

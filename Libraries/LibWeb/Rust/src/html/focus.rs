@@ -33,6 +33,7 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::top_layer;
+use crate::html::date_time_fields;
 use crate::html::dialog;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::hyperlink;
@@ -2127,7 +2128,7 @@ pub(crate) fn navigate_focus_sequentially(
             if candidate.class_id().is_a(NodeClassId::HTMLInputElement)
                 && focused_area(main_thread, document) == Some(candidate)
             {
-                hooks::focus_action(main_thread, candidate, FocusAction::ActivateLastDateTimeField, None, 0);
+                date_time_fields::activate_last_field(main_thread, candidate);
             }
         };
 

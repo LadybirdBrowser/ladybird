@@ -21,6 +21,7 @@ pub(crate) mod button;
 pub(crate) mod close_watcher;
 pub(crate) mod constraint_validation;
 pub(crate) mod data_list;
+pub(crate) mod date_time_fields;
 pub(crate) mod dates;
 pub mod decoded_image;
 pub(crate) mod details;
