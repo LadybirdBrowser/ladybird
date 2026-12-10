@@ -214,6 +214,7 @@ pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
+use crate::html::radio_button_group;
 use crate::html::radio_node_list;
 use crate::html::reflected_token_lists;
 use crate::html::script;
@@ -1398,6 +1399,86 @@ pub unsafe fn input_step_up_or_down(this: &NodeCell, is_down: bool, n: i32) -> R
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
     input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_checked(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, input) = unsafe { constraint_validation_element(this) };
+    // The checked IDL attribute allows scripts to manipulate the checkedness of an input element. On getting, it must
+    // return the current checkedness of the element; and on setting, it must set the element's checkedness to the new
+    // value and set the element's dirty checkedness flag to true.
+    radio_button_group::is_checked(input)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_checked(this: &NodeCell, checked: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    radio_button_group::set_checkedness(&mut main_thread, input, checked);
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_indeterminate(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, input) = unsafe { constraint_validation_element(this) };
+    // The indeterminate getter steps are to return this's indeterminateness.
+    radio_button_group::is_indeterminate(input)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_indeterminate(this: &NodeCell, indeterminate: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    // The indeterminate setter steps are to set this's indeterminateness to the given value.
+    radio_button_group::set_indeterminateness(&mut main_thread, input, indeterminate);
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_type(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
+    // values.
+    let local_name = ak::Utf16FlyString::from_utf8("type");
+    set_an_attribute_value(&mut main_thread, input, local_name.raw_identity(), value, 0, 0);
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_dimension(this: &NodeCell, is_height: bool, value: u32) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    // On setting, they must act as if they reflected the respective content attributes of the same name.
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+    let value = if value > 2147483647 { 0 } else { value };
+    let local_name = ak::Utf16FlyString::from_utf8(if is_height { "height" } else { "width" });
+    let value = ak::Utf16String::from_utf8(&value.to_string());
+    set_an_attribute_value(&mut main_thread, input, local_name.raw_identity(), value, 0, 0);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
