@@ -157,7 +157,7 @@ impl Error {
                 Some(prototype),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            error_data: ErrorData::new(vm),
+            error_data: ErrorData::new(vm, Some(realm)),
         }
     }
 
@@ -178,7 +178,7 @@ impl Error {
                 Some(prototype),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            error_data: ErrorData::new_in_constructor(vm, new_target),
+            error_data: ErrorData::new_in_constructor(vm, Some(realm), new_target),
         }
     }
 

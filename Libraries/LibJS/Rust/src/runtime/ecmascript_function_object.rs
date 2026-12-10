@@ -1353,7 +1353,10 @@ impl EcmascriptFunctionObject {
                 return ControlFlow::Continue(());
             }
 
-            caller = as_ecmascript_function_object(function);
+            // NB: Script never sees a caller of a realm whose frames it may not see.
+            if vm.realm_may_see_frame(vm.current_realm(), &frame) {
+                caller = as_ecmascript_function_object(function);
+            }
             ControlFlow::Break(())
         });
 

@@ -73,7 +73,7 @@ use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
-use crate::runtime::error_data::StackFrameSyntax;
+use crate::runtime::error_data::{ErrorDataCell, StackFrameSyntax};
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::function_environment::FunctionEnvironment;
@@ -274,6 +274,11 @@ pub type PromiseRejectionCallback = fn(&Vm, Gc<Promise>);
 /// VM::on_unimplemented_property_access, which [[GetOwnProperty]] calls for a missing property that was defined with
 /// Object::define_unimplemented_property.
 pub type OnUnimplementedPropertyAccess = fn(&Vm, &Object, &PropertyKey);
+
+/// VM::host_realm_may_see_frames_of_realm: whether script of the first realm may see that code of the second realm
+/// runs, which decides the frames in the stacks of errors of the first realm, and whether its functions show a caller
+/// of the second realm. It is only asked about two different realms, and must not run JavaScript.
+pub type HostRealmMaySeeFramesOfRealm = fn(&Vm, Gc<Realm>, Gc<Realm>) -> bool;
 
 static STACK_FRAME_SYNTAX: AtomicU8 = AtomicU8::new(StackFrameSyntax::Indented as u8);
 static NATIVE_FUNCTION_SOURCE_SYNTAX: AtomicU8 = AtomicU8::new(NativeFunctionSourceSyntax::SingleLine as u8);
@@ -711,6 +716,7 @@ pub struct Vm {
     json_stringify_cache: JsonStringifyCache,
     empty_string: OnceCell<Gc<PrimitiveString>>,
     empty_realm: OnceCell<Gc<Realm>>,
+    error_data_cell_without_stack: OnceCell<Gc<ErrorDataCell>>,
     cached_strings: OnceCell<CachedStrings>,
     single_ascii_character_strings: OnceCell<[Gc<PrimitiveString>; SINGLE_ASCII_CHARACTER_STRING_COUNT]>,
     well_known_symbols: OnceCell<WellKnownSymbols>,
@@ -789,6 +795,7 @@ pub struct Vm {
     /// forgets the ones that die.
     unimplemented_properties: RefCell<UnimplementedPropertyMap>,
     on_unimplemented_property_access: Cell<Option<OnUnimplementedPropertyAccess>>,
+    host_realm_may_see_frames_of_realm: Cell<Option<HostRealmMaySeeFramesOfRealm>>,
 
     options: VmOptions,
     embedder: Cell<Option<Embedder>>,
@@ -912,6 +919,7 @@ impl Vm {
             json_stringify_cache: JsonStringifyCache::new(),
             empty_string: OnceCell::new(),
             empty_realm: OnceCell::new(),
+            error_data_cell_without_stack: OnceCell::new(),
             cached_strings: OnceCell::new(),
             single_ascii_character_strings: OnceCell::new(),
             well_known_symbols: OnceCell::new(),
@@ -963,6 +971,7 @@ impl Vm {
             last_throw: RefCell::new(None),
             unimplemented_properties: RefCell::new(HashMap::default()),
             on_unimplemented_property_access: Cell::new(None),
+            host_realm_may_see_frames_of_realm: Cell::new(None),
             options,
             embedder: Cell::new(None),
             agent: Cell::new(AgentRecord::default()),
@@ -1015,6 +1024,9 @@ impl Vm {
         };
 
         let _ = self.empty_string.set(allocate_interned_string(""));
+        let _ = self
+            .error_data_cell_without_stack
+            .set(ErrorDataCell::without_stack(self));
 
         let _ = self
             .single_ascii_character_strings
@@ -1496,6 +1508,7 @@ impl Vm {
         self.native_accessor_records.trace(visitor);
         self.empty_string.trace(visitor);
         self.empty_realm.trace(visitor);
+        self.error_data_cell_without_stack.trace(visitor);
         self.single_ascii_character_strings.trace(visitor);
         self.json_parse_cache.trace(visitor);
         self.json_stringify_cache.trace(visitor);
@@ -1671,6 +1684,37 @@ impl Vm {
 
     pub fn set_on_unimplemented_property_access(&self, callback: Option<OnUnimplementedPropertyAccess>) {
         self.on_unimplemented_property_access.set(callback);
+    }
+
+    /// Without the hook, script of every realm sees the frames of every other.
+    pub fn set_host_realm_may_see_frames_of_realm(&self, hook: Option<HostRealmMaySeeFramesOfRealm>) {
+        self.host_realm_may_see_frames_of_realm.set(hook);
+    }
+
+    /// Whether script of the observing realm may see the frames of the other realm.
+    pub fn realm_may_see_frames_of_realm(&self, observer: Gc<Realm>, frame_realm: Gc<Realm>) -> bool {
+        match self.host_realm_may_see_frames_of_realm.get() {
+            Some(hook) if observer != frame_realm => hook(self, observer, frame_realm),
+            _ => true,
+        }
+    }
+
+    /// Whether script of the observing realm may see the frame. Within one realm, this costs one compare of realms.
+    #[inline]
+    pub fn realm_may_see_frame(&self, observer: Option<Gc<Realm>>, frame: &StackFrame<'_>) -> bool {
+        let Some(hook) = self.host_realm_may_see_frames_of_realm.get() else {
+            return true;
+        };
+        // NB: The frame of a call that JIT code inlined has the context of its caller, so its realm is its function's.
+        let frame_realm = match frame.function {
+            Some(function) if function.is_ecmascript_function_object() => Some(function.shape().realm()),
+            Some(function) => function.function_realm(),
+            None => frame.execution_context.realm(),
+        };
+        match (observer, frame_realm) {
+            (Some(observer), Some(frame_realm)) if observer != frame_realm => hook(self, observer, frame_realm),
+            _ => true,
+        }
     }
 
     pub fn options(&self) -> VmOptions {
@@ -2405,6 +2449,14 @@ impl Vm {
 
     pub fn empty_string(&self) -> Gc<PrimitiveString> {
         *self.empty_string.get().expect("the VM allocates the empty string")
+    }
+
+    /// The error data cell with no frames and no stack that an error data cell gives a reader that may not see its
+    /// frames (see ErrorDataCell::error_data_for()).
+    pub(crate) fn error_data_cell_without_stack(&self) -> &ErrorDataCell {
+        self.error_data_cell_without_stack
+            .get()
+            .expect("the VM allocates the error data cell without a stack")
     }
 
     /// A realm with no intrinsics, global object, global environment or host-defined data, which nothing can give it.

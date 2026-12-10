@@ -253,14 +253,48 @@ pub(crate) fn wrapper_world_if_set_up(vm: &Vm, realm: Gc<Realm>) -> Option<Wrapp
     if let Some(wrapper_world) = data.wrapper_world.get() {
         return Some(wrapper_world);
     }
+    let wrapper_world = wrapper_world_of_host_defined(realm)?;
+    data.wrapper_world.set(Some(wrapper_world));
+    Some(wrapper_world)
+}
+
+/// wrapper_world_if_set_up(), without allocating the data of the realm.
+fn wrapper_world_if_set_up_without_allocating(realm: Gc<Realm>) -> Option<WrapperWorld> {
+    if let Some(wrapper_world) = realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.wrapper_world.get())
+    {
+        return Some(wrapper_world);
+    }
+    wrapper_world_of_host_defined(realm)
+}
+
+fn wrapper_world_of_host_defined(realm: Gc<Realm>) -> Option<WrapperWorld> {
     let host_defined = realm.host_defined()?;
     let mut is_main_world = false;
     // SAFETY: The host defined data of a realm of LibWeb is a live Web::Bindings::HostDefined.
     let world = unsafe { web_bindings_wrapper_world(host_defined.as_ptr(), &raw mut is_main_world) };
-    let wrapper_world = WrapperWorld {
+    Some(WrapperWorld {
         world: NonNull::new(world).expect("host defined data has a wrapper world"),
         is_main_world,
-    };
-    data.wrapper_world.set(Some(wrapper_world));
-    Some(wrapper_world)
+    })
+}
+
+/// Whether script of the realm may see that code of the other realm runs: in the stacks of its errors, and as the
+/// caller of its functions. Script of one world never sees the frames of another world, in either direction, but the
+/// main worlds of the windows of an agent see each other's frames, as they see each other's objects.
+///
+/// INTEROP: Other browsers leave out the frames of code that script may not access when they capture a stack, and show
+///          no caller of such code.
+pub(crate) fn host_realm_may_see_frames_of_realm(_vm: &Vm, realm: Gc<Realm>, frame_realm: Gc<Realm>) -> bool {
+    // NB: This runs while the VM walks its frames, so it allocates nothing.
+    match (
+        wrapper_world_if_set_up_without_allocating(realm),
+        wrapper_world_if_set_up_without_allocating(frame_realm),
+    ) {
+        (Some(world), Some(frame_world)) => {
+            world == frame_world || (world.is_main_world() && frame_world.is_main_world())
+        }
+        _ => true,
+    }
 }

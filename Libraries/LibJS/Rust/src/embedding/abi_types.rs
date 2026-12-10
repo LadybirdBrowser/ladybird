@@ -125,6 +125,23 @@ pub fn error_data_into_abi(error_data: &ErrorData) -> *const JSErrorData {
     address.cast()
 }
 
+/// The error data cell that the embedder passes as a JSErrorData, or none if it passes the error data of an Error (see
+/// error_data_from_abi).
+///
+/// # Safety
+///
+/// `error_data` must be the error data or the error data cell of a cell that stays alive for `'cell`.
+pub unsafe fn error_data_cell_from_abi<'cell>(error_data: *const JSErrorData) -> Option<&'cell ErrorDataCell> {
+    assert!(!error_data.is_null(), "the embedder passes error data");
+    // SAFETY: Error data lives in a cell.
+    let is_cell = core::ptr::eq(
+        unsafe { block_class_pointer_at(error_data.cast()) },
+        ErrorDataCell::CLASS,
+    );
+    // SAFETY: The pointer is the address of a live error data cell.
+    is_cell.then(|| unsafe { &*error_data.cast::<ErrorDataCell>() })
+}
+
 /// The error data that the embedder passes as a JSErrorData: the error data of an Error, or an error data cell, whose
 /// address the C++ ErrorDataCell gives as the address of its ErrorData. Error data in an error data cell reaches the
 /// embedder as the cell (see error_data_into_abi), so an address in a block of error data cells is the address of a
