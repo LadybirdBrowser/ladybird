@@ -39,7 +39,7 @@ use crate::bindings::intrinsics::{
     ensure_interface_object, ensure_interface_prototype_object, interface_prototype_in_table,
 };
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
-use crate::bindings::realm_data::{realm_data, wrapper_world_of};
+use crate::bindings::realm_data::{world_data, wrapper_world_of};
 use crate::bindings::services::{
     web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
 };
@@ -432,7 +432,7 @@ pub(crate) fn wrap<T: Interface>(cx: &CallContext, object: Ref<T>) -> Gc<Object>
         return wrapper.upcast();
     }
 
-    if let Some(wrapper) = realm_data(vm, realm).world_wrappers.wrapper_for(cell_header_of(object)) {
+    if let Some(wrapper) = world_data(vm, realm).wrappers.wrapper_for(cell_header_of(object)) {
         return wrapper;
     }
     let wrapper = create_wrapper(vm, realm, object);
@@ -543,8 +543,8 @@ fn register_wrapper_outside_main_world<T: Interface>(
     object: Ref<T>,
     wrapper: Gc<HostObject>,
 ) {
-    realm_data(vm, realm)
-        .world_wrappers
+    world_data(vm, realm)
+        .wrappers
         .set_wrapper(vm, cell_header_of(object), wrapper.upcast());
 }
 

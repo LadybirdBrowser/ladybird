@@ -52,13 +52,33 @@ impl WrapperWorld {
     }
 }
 
+unsafe extern "C" {
+    /// The cell that these bindings keep for the Web::Bindings::WrapperWorld, or null if they keep none yet.
+    fn web_bindings_wrapper_world_bindings_data(wrapper_world: *mut c_void) -> *mut c_void;
+
+    /// Makes the cell the one that these bindings keep for the Web::Bindings::WrapperWorld, which keeps none yet.
+    fn web_bindings_set_wrapper_world_bindings_data(wrapper_world: *mut c_void, bindings_data: *mut c_void);
+}
+
+/// What the bindings keep for a wrapper world other than the main one, which the world and each realm of it keep alive.
+#[derive(Default, Trace)]
+pub(crate) struct WorldData {
+    /// The wrappers that the world remembers and preserves, whichever realm of the world they are in.
+    pub(crate) wrappers: WorldWrappers,
+}
+
+static WORLD_DATA_CLASS: EmbedderClass<WorldData> = EmbedderClass::new("WorldData");
+
+impl EmbedderValue for WorldData {
+    const CLASS: &'static EmbedderClass<Self> = &WORLD_DATA_CLASS;
+}
+
 #[derive(Default, Trace)]
 pub(crate) struct RealmData {
     #[gc(untraced)]
     wrapper_world: Cell<Option<WrapperWorld>>,
-    /// The wrappers that the wrapper world of the realm remembers and preserves, if it is no main world, which has one
-    /// realm.
-    pub(crate) world_wrappers: WorldWrappers,
+    /// The data of the wrapper world of the realm, if it is no main world and the bindings asked for it.
+    world_data: Cell<Option<Gc<EmbedderCell<WorldData>>>>,
     /// The objects that the bindings created in the realm on first use.
     pub(crate) intrinsics: Intrinsics,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
@@ -155,6 +175,34 @@ pub(crate) fn realm_data(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell<RealmData
     let data = REALM_DATA_CLASS.allocate(vm, |_| RealmData::default());
     realm.set_embedder_data(data);
     data
+}
+
+/// The data of the wrapper world of the realm, a world other than the main one, which the first use in any realm of the
+/// world creates.
+pub(crate) fn world_data(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell<WorldData>> {
+    let data = realm_data(vm, realm);
+    if let Some(world_data) = data.world_data.get() {
+        return world_data;
+    }
+    let wrapper_world = wrapper_world_of(vm, realm);
+    assert!(
+        !wrapper_world.is_main_world(),
+        "only a world other than the main one has data"
+    );
+    // SAFETY: The realm keeps its world alive, and the world keeps its live bindings data alive.
+    let existing = NonNull::new(unsafe { web_bindings_wrapper_world_bindings_data(wrapper_world.as_ptr()) });
+    let world_data = match existing {
+        // SAFETY: As above, and the only cell that the world keeps for these bindings is its WorldData.
+        Some(cell) => unsafe { Gc::<EmbedderCell<WorldData>>::from_non_null(cell.cast()) },
+        None => {
+            let world_data = WORLD_DATA_CLASS.allocate(vm, |_| WorldData::default());
+            // SAFETY: The world is live and keeps no bindings data yet, and the cell is new.
+            unsafe { web_bindings_set_wrapper_world_bindings_data(wrapper_world.as_ptr(), world_data.as_ptr().cast()) };
+            world_data
+        }
+    };
+    data.world_data.set(Some(world_data));
+    world_data
 }
 
 /// Whether script of the realm is of another wrapper world than the realm of a stored value.
