@@ -125,7 +125,8 @@ pub(crate) fn frozen_array_of_images(cx: &CallContext, images: &[MediaImage], fr
 struct WorldArray {
     #[gc(untraced)]
     world: WrapperWorld,
-    array: Gc<Object>,
+    /// NB: The array is of the wrapper world, which only reads it back as it is, with StoredValue::raw().
+    array: StoredValue,
 }
 
 /// The frozen array that an attribute returns, created once for each wrapper world that gets it, so that no world gets
@@ -147,12 +148,15 @@ impl WorldArrays {
             .borrow()
             .iter()
             .find(|entry| entry.world == world)
-            .map(|entry| entry.array);
+            .map(|entry| entry.array.raw().as_object());
         if let Some(array) = existing {
             return array;
         }
         let array = create(cx);
-        self.0.borrow_mut(cx.vm()).push(WorldArray { world, array });
+        self.0.borrow_mut(cx.vm()).push(WorldArray {
+            world,
+            array: Value::from_object(array).into(),
+        });
         array
     }
 
