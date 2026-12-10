@@ -35,18 +35,6 @@ private:
 
 using Selection::Selection;
 
-inline DOM::BoundaryPoint end_boundary_of_node(DOM::Node& node)
-{
-    DOM::RustFFI::EditingBoundaryPoint result {};
-    DOM::RustFFI::rust_editing_end_boundary_of_node(&node, &result);
-    return { *result.node, result.offset };
-}
-
-inline void canonicalize_whitespace(DOM::BoundaryPoint point, DOM::RustFFI::CanonicalizeWhitespaceMode mode)
-{
-    DOM::RustFFI::rust_editing_canonicalize_whitespace(point.node.ptr(), point.offset, mode);
-}
-
 // Below algorithms are specified here:
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
@@ -60,7 +48,6 @@ Optional<CaretTextPosition> caret_text_position(DOM::Document&);
 
 // Utility methods:
 
-void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
 Optional<CSS::Keyword> resolved_keyword(GC::Ref<DOM::Node>, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node>, CSS::PropertyID);

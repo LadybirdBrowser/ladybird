@@ -1213,7 +1213,7 @@ pub(super) fn select(range: &RangeCore, node: Node<'_>) -> RangeException {
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-collapse
-fn collapse(range: &RangeCore, to_start: bool) {
+pub(crate) fn collapse(range: &RangeCore, to_start: bool) {
     // The collapse(toStart) method steps are to, if toStart is true, set end to start; otherwise set start to end.
     match to_start {
         true => range.set_end(range.start_container(), range.start_offset.get()),

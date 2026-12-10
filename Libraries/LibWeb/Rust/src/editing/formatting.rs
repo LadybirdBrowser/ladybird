@@ -21,7 +21,6 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::editability;
 use crate::dom::hooks::{self, CreatedElementName, ElementCreation};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
@@ -46,8 +45,6 @@ use crate::editing::command_values::{
 use crate::editing::commands::{css_styling_flag, default_single_line_container_name};
 use crate::editing::history;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A value of a command: a string, or null.
 pub(crate) type Value<'a> = Option<&'a ak::Utf16String>;
@@ -2645,21 +2642,6 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
     });
 }
 
-// The exports below answer for the editing commands that are still in C++.
-
-/// Runs `steps` with the main thread token and `node`.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread from an FFI entry point.
-unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    steps(&mut main_thread, node)
-}
-
 /// Pushes to `items` each li that is an inclusive ancestor of `node` and is not in it yet.
 fn push_inclusive_ancestor_lis(items: &mut RootedNodes<'_>, node: NodeRef) {
     for ancestor in core::iter::successors(Some(node), |ancestor| ancestor.parent()) {
@@ -2951,15 +2933,4 @@ pub(crate) fn justify_value(main_thread: &mut MainThread<'_>, document: NodeRef)
         JustifyAlignment::Left => "left",
         JustifyAlignment::Right => "right",
     }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_fix_disallowed_ancestors_of_node(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, fix_disallowed_ancestors_of_node) }
 }

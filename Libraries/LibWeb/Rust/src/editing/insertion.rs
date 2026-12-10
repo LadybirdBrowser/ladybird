@@ -1499,6 +1499,6 @@ pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, v
     let Some(fragment) = create_fragment(main_thread, range) else {
         return false;
     };
-    hooks::replace_selection_with_fragment(main_thread, document, fragment);
+    crate::editing::replacement::replace_selection_with_fragment(main_thread, document, fragment);
     true
 }

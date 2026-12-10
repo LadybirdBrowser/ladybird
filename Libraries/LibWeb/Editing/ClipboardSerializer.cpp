@@ -18,7 +18,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
-#include <LibWeb/Editing/InterchangeWhitespace.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLFontElement.h>

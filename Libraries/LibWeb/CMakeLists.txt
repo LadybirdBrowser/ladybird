@@ -213,19 +213,8 @@ set(SOURCES
     Editing/ClipboardSerializer.cpp
     Editing/EditingHistory.cpp
     Editing/ExecCommand.cpp
-    Editing/InlineInsertion.cpp
-    Editing/InsertedContent.cpp
-    Editing/InsertedNodes.cpp
-    Editing/ReplacementEndpoints.cpp
-    Editing/InterchangeWhitespace.cpp
     Editing/LegacyFontStyle.cpp
     Editing/Internal/Algorithms.cpp
-    Editing/MutationTrackedRange.cpp
-    Editing/ParagraphIntegration.cpp
-    Editing/ParagraphOperations.cpp
-    Editing/ParagraphTransfer.cpp
-    Editing/ReplacementFragment.cpp
-    Editing/ReplacementRangeCleanup.cpp
     Editing/ReplacementStyleCleanup.cpp
     Editing/SpellCheckController.cpp
     Editing/TextReplacement.cpp
@@ -235,7 +224,6 @@ set(SOURCES
     Editing/StyledMarkupSelection.cpp
     Editing/StyledMarkupSerializer.cpp
     Editing/VisiblePosition.cpp
-    Editing/ReplaceSelection.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp

@@ -54,7 +54,7 @@ use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_HAS_EDITING_HISTORY, NodeMember, NodeType};
-use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::{ChildrenToExclude, PreInsertValidity, ensure_pre_insert_validity_of};
 use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::remove::remove;
@@ -1568,6 +1568,45 @@ pub(crate) fn remove_staging_attribute(main_thread: &mut MainThread<'_>, element
     set_or_remove_attribute(main_thread, element, name, None);
 }
 
+/// Inserts `node` into `parent` before `child`, as Node::insert_before() does, where `parent` is detached staging content
+/// whose eventual insertion records it whole.
+pub(crate) fn insert_staging_node_before(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    parent: NodeRef,
+    child: Option<NodeRef>,
+) {
+    let document = parent.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    if node.parent().is_some() {
+        remove(main_thread, node, false);
+    }
+    insert_node(main_thread, node, parent, child);
+}
+
+/// Removes `node` from its parent, as Node::remove() does, where the parent is detached staging content whose eventual
+/// insertion records it whole.
+pub(crate) fn remove_staging_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    let document = node.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    if node.parent().is_some() {
+        remove(main_thread, node, false);
+    }
+}
+
+/// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, where
+/// `element` is detached staging content whose eventual insertion records it whole.
+pub(crate) fn set_staging_inline_style_property(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    property: u16,
+    value: &ak::Utf16String,
+) {
+    let document = element.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    hooks::set_inline_style_property(main_thread, element, property, Some(value));
+}
+
 /// A shallow clone of `node`, as detached staging content. Its construction is no unrecorded edit: the eventual
 /// insertion of the completed clone still goes through the proxy, and is therefore fully reversible.
 pub(crate) fn clone_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> NodeRef {
@@ -2037,196 +2076,23 @@ pub unsafe extern "C" fn rust_editing_replace_text_control_range(
     }
 }
 
-/// Inserts `node` into `parent` before `child`, see insert_node_before().
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_insert_node_before(
-    node: &NodeCell,
-    parent: &NodeCell,
-    child: RawNullableNodeRef,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            // SAFETY: The parent is live.
-            let parent = NodeRef::from_cell(parent, main_thread);
-            insert_node_before(main_thread, node, parent, child.into());
-        });
-    }
-}
-
-/// Appends `node` to `parent`, after ensuring the pre-insert validity, see insert_node_before().
-///
-/// # Safety
-///
-/// The nodes must be live, the insertion valid, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_append_node(node: &NodeCell, parent: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            // SAFETY: The parent is live.
-            let parent = NodeRef::from_cell(parent, main_thread);
-            assert!(
-                ensure_pre_insert_validity_of(main_thread, node, parent, None, ChildrenToExclude::Nothing)
-                    == PreInsertValidity::Valid
-            );
-            insert_node_before(main_thread, node, parent, None);
-        });
-    }
-}
-
 /// Registers `range` as a mutation-tracked range of `document`, whose node moves preserving ranges preserve it as they
-/// do the active range, or unregisters it.
-///
-/// # Safety
-///
-/// The document and the range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_set_range_is_mutation_tracked(
-    document: &NodeCell,
-    range: &RangeCell,
-    is_tracked: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |_, document| {
-            let cell = NonNull::from(range).cast::<c_void>();
-            let history = ensure_history(&document);
-            let mut state = history.state.borrow_mut();
-            let ranges = &mut state.mutation_tracked_ranges;
-            let position = ranges.iter().position(|tracked| tracked.get() == Some(cell));
-            match (is_tracked, position) {
-                (true, None) => {
-                    let member = WrappableMember::null();
-                    member.set(cell);
-                    ranges.push(member);
-                }
-                (false, Some(position)) => {
-                    ranges.swap_remove(position);
-                }
-                _ => {}
-            }
-        });
-    }
-}
-
-/// Removes `node` from its parent, see remove_node().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_node(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, remove_node) }
-}
-
-/// Replaces `count` code units at `offset` of the data of the CharacterData node with the string whose raw word is
-/// `data`, see replace_data(). The offset must be at most the length of the node.
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, `data` the raw word of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_replace_data(node: &NodeCell, offset: usize, count: usize, data: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let data = unsafe { BorrowedString::from_raw(data) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            assert!(replace_data(main_thread, node, offset, count, data.units()));
-        });
-    }
-}
-
-/// Splits the Text node at `offset`, which must be at most its length, see split_text().
-///
-/// # Safety
-///
-/// The node must be a live Text node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_split_text(node: &NodeCell, offset: usize) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            let new_node = split_text(main_thread, node, offset).expect("the offset is at most the length");
-            NonNull::from(new_node.cell())
-        })
-    }
-}
-
-/// Sets the attribute of the element whose local name is the interned string `local_name` to the string whose raw word
-/// is `value`, see set_attribute_value().
-///
-/// # Safety
-///
-/// The element must be live, `local_name` and `value` the raw words of live strings, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_set_attribute_value(element: &NodeCell, local_name: usize, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (local_name, value) = unsafe {
-        (
-            ak::Utf16FlyString::from_raw_borrowed(local_name),
-            ak::Utf16String::from_raw_borrowed(value),
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            set_attribute_value(main_thread, element, &local_name, value);
-        });
-    }
-}
-
-/// Removes the attribute of the element whose qualified name is the interned string `name`, see remove_attribute().
-///
-/// # Safety
-///
-/// The element must be live, `name` the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_attribute(element: &NodeCell, name: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(name) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            remove_attribute(main_thread, element, &name);
-        });
-    }
-}
-
-/// A shallow clone of the node, see clone_node().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_clone_node(node: &NodeCell) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            NonNull::from(clone_node(main_thread, node).cell())
-        })
-    }
-}
-
-/// Inserts `node` into `range`, see insert_node_into_range(). The insertion must not throw.
-///
-/// # Safety
-///
-/// The range and the node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_insert_node_into_range(range: &RangeCell, node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            assert!(insert_node_into_range(main_thread, range, node));
-        });
+/// do the active range, and which the history keeps alive while it is registered, or unregisters it.
+pub(crate) fn set_range_is_mutation_tracked(document: NodeRef, range: NonNull<RangeCell>, is_tracked: bool) {
+    let cell = range.cast::<c_void>();
+    let history = ensure_history(&document);
+    let mut state = history.state.borrow_mut();
+    let ranges = &mut state.mutation_tracked_ranges;
+    let position = ranges.iter().position(|tracked| tracked.get() == Some(cell));
+    match (is_tracked, position) {
+        (true, None) => {
+            let member = WrappableMember::null();
+            member.set(cell);
+            ranges.push(member);
+        }
+        (false, Some(position)) => {
+            ranges.swap_remove(position);
+        }
+        _ => {}
     }
 }

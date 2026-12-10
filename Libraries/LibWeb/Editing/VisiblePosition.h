@@ -35,7 +35,6 @@ public:
     bool is_end_of_paragraph() const;
     bool is_start_of_containing_block() const;
     bool is_end_of_containing_block() const;
-    bool is_before_or_after_containing_block() const;
 
 private:
     VisiblePosition(DOM::Document&, DOM::RustFFI::CaretLocation boundary, DOM::RustFFI::CaretLocation deep_equivalent);
