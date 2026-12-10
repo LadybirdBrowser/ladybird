@@ -20,7 +20,6 @@ Libraries/LibWeb/Bindings/Rust/src/clipboard/clipboard.rs
 Libraries/LibWeb/Bindings/Rust/src/clipboard/clipboard_item.rs
 Libraries/LibWeb/Bindings/Rust/src/cookie_store/cookie_store.rs
 Libraries/LibWeb/Bindings/Rust/src/credential_management/credential.rs
-Libraries/LibWeb/Bindings/Rust/src/credential_management/credentials_container.rs
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_key.rs
 Libraries/LibWeb/Bindings/Rust/src/crypto/subtle_crypto.rs
@@ -102,7 +101,6 @@ Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_node.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_assertion_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_attestation_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_response.rs
-Libraries/LibWeb/Bindings/Rust/src/web_authentication/ceremony.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/public_key_credential.rs
 Libraries/LibWeb/Bindings/Rust/src/web_gl/buffer_source.rs
 Libraries/LibWeb/Bindings/Rust/src/web_gl/extensions.rs

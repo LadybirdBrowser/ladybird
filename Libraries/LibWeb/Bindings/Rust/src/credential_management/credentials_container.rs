@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, ErrorType, Trace, Value, Vm};
+use libjs_rust::api::{ErrorKind, ErrorType, Trace, Vm};
 
 use super::credential::{AnyCredential, CredentialMediationRequirement};
 use super::federated_credential::{FederatedCredentialInit, FederatedCredentialRequestOptions};
@@ -18,8 +18,7 @@ use super::password_credential::PasswordCredentialInit;
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, reject_promise, reject_promise_with_exception, resolve_promise};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -53,11 +52,11 @@ pub(crate) struct CredentialsContainer;
 
 impl Wrappable for CredentialsContainer {}
 
-fn reject_not_implemented_promise(vm: &Vm, promise: WebIdlPromise, operation: &str) {
+fn reject_not_implemented_promise(vm: &Vm, promise: StoredPromise, operation: &str) {
     let throw = vm
         .throw_completion::<()>(ErrorKind::InternalError, ErrorType::NotImplemented, &[&operation])
         .expect_err("throwing a completion throws");
-    reject_promise_with_exception(vm, promise, Exception::from(throw));
+    promise.reject_with_exception(vm, Exception::from(throw));
 }
 
 fn not_supported_error(message: &str) -> Exception {
@@ -72,7 +71,6 @@ impl CredentialsContainer {
         promise: StoredPromise,
         options: CredentialRequestOptions<'_>,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // https://w3c.github.io/webappsec-credential-management/#abstract-opdef-request-a-credential
         let vm = cx.vm();
 
@@ -101,7 +99,7 @@ impl CredentialsContainer {
         if let Some(signal) = &options.signal
             && signal.aborted()
         {
-            reject_promise(vm, promise, signal.reason());
+            promise.reject(vm, signal.reason());
             return Ok(());
         }
 
@@ -151,7 +149,7 @@ impl CredentialsContainer {
         // NB: PublicKeyCredential's [[CollectFromCredentialStore]] returns an empty set.
         //     4. If options' mediation is "silent", resolve p with null, and skip the remaining steps.
         if matches!(options.mediation, CredentialMediationRequirement::Silent) {
-            resolve_promise(vm, promise, Value::NULL);
+            promise.resolve(vm, world::Value::NULL);
             return Ok(());
         }
         //     5. Let result be the result of asking the user to choose a Credential, given options and credentials.
@@ -171,7 +169,6 @@ impl CredentialsContainer {
         promise: StoredPromise,
         credential: AnyCredential,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // https://w3c.github.io/webauthn/#sctn-storeCredential
         // The [[Store]](credential, sameOriginWithAncestors) method is not supported for Web Authentication's
         // PublicKeyCredential type, so its implementation of the [[Store]](credential, sameOriginWithAncestors)
@@ -191,7 +188,6 @@ impl CredentialsContainer {
         promise: StoredPromise,
         options: CredentialCreationOptions<'_>,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // https://w3c.github.io/webappsec-credential-management/#abstract-opdef-create-a-credential
         let vm = cx.vm();
 
@@ -222,7 +218,7 @@ impl CredentialsContainer {
         if let Some(signal) = &options.signal
             && signal.aborted()
         {
-            reject_promise(vm, promise, signal.reason());
+            promise.reject(vm, signal.reason());
             return Ok(());
         }
 
@@ -285,7 +281,6 @@ impl CredentialsContainer {
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-preventsilentaccess
     pub(crate) fn prevent_silent_access(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         ak::warnln!("FIXME: Unimplemented CredentialsContainer::prevent_silent_access()");
         reject_not_implemented_promise(cx.vm(), promise, "prevent silent access");
         Ok(())
