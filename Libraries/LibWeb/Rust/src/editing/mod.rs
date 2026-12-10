@@ -12,6 +12,7 @@ pub(crate) mod command_table;
 pub(crate) mod command_values;
 pub mod commands;
 pub mod deletion;
+pub mod exec_command;
 pub mod formatting;
 pub mod history;
 pub(crate) mod insertion;

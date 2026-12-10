@@ -15,30 +15,11 @@
 
 namespace Web::Editing {
 
-// The current overrides that the editing algorithms in Rust record, which own the strings of their values.
-// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
-struct RecordedOverrides {
-    AK_MAKE_NONCOPYABLE(RecordedOverrides);
-    AK_MAKE_NONMOVABLE(RecordedOverrides);
-
-public:
-    explicit RecordedOverrides(DOM::Document&);
-    ~RecordedOverrides();
-
-    bool is_empty() const { return count == 0; }
-    void restore(DOM::Document&, DOM::RustFFI::RestoreOverrides) const;
-
-private:
-    Array<DOM::RustFFI::EditingRecordedOverride, DOM::RustFFI::EDITING_MAXIMUM_RECORDED_OVERRIDES> entries;
-    size_t count { 0 };
-};
-
 using Selection::Selection;
 
 // Below algorithms are specified here:
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
-GC::Ptr<DOM::Range> active_range(DOM::Document const&);
 struct CaretTextPosition {
     GC::Ref<DOM::Text> text;
     size_t offset { 0 };

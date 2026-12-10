@@ -208,11 +208,9 @@ set(SOURCES
     DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
-    Editing/CommandNames.cpp
     Editing/ClipboardSanitizer.cpp
     Editing/ClipboardSerializer.cpp
     Editing/EditingHistory.cpp
-    Editing/ExecCommand.cpp
     Editing/LegacyFontStyle.cpp
     Editing/Internal/Algorithms.cpp
     Editing/ReplacementStyleCleanup.cpp

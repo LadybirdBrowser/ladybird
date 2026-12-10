@@ -14,7 +14,6 @@ use ak::Utf16StringUnits;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host};
 use crate::dom::hooks::{self, ElementCreation};
-use crate::dom::node::NodeCell;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -46,8 +45,6 @@ use crate::editing::insertion::{
 use crate::html::title::body_element;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A command of the editing specification that execCommand() and the queryCommand*() methods support.
 #[repr(u8)]
@@ -134,7 +131,7 @@ const COMMANDS: [(&str, EditingCommand); 37] = [
 
 impl EditingCommand {
     /// The command whose name is an ASCII case-insensitive match for `name`, if there is one.
-    fn named(name: Utf16StringUnits<'_>) -> Option<Self> {
+    pub(super) fn named(name: Utf16StringUnits<'_>) -> Option<Self> {
         COMMANDS
             .iter()
             .find(|(candidate, _)| equals_ignoring_ascii_case(name, ascii(candidate)))
@@ -142,7 +139,7 @@ impl EditingCommand {
     }
 
     /// https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
-    fn preserves_overrides(self) -> bool {
+    pub(super) fn preserves_overrides(self) -> bool {
         matches!(
             self,
             Self::Delete
@@ -567,7 +564,7 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#take-the-action
-fn take_the_action(
+pub(super) fn take_the_action(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     command: EditingCommand,
@@ -650,7 +647,7 @@ fn take_the_action(
 
 /// Whether `command` is indeterminate. A command without indeterminacy is not.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
-fn is_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
+pub(super) fn is_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
     if let Some(command) = command.inline_formatting_command() {
         return query_command_indeterm(main_thread, document, command);
     }
@@ -677,7 +674,7 @@ fn is_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRef, command
 
 /// The state of `command`. A command without a state has none that is true.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
-fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
+pub(super) fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
     if let Some(command) = command.inline_formatting_command() {
         return query_command_state(main_thread, document, command);
     }
@@ -700,7 +697,7 @@ fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCo
 
 /// The value of `command`. A command without a value has the empty string.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
-fn value(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> ak::Utf16String {
+pub(super) fn value(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> ak::Utf16String {
     if command.justify_alignment().is_some() {
         return ak::Utf16String::from_ascii(justify_value(main_thread, document).as_bytes());
     }
@@ -723,99 +720,4 @@ fn value(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCo
         EditingCommand::FormatBlock => format_block_value(main_thread, document),
         _ => ak::Utf16String::from_ascii(b""),
     }
-}
-
-/// What C++ learns of the command that it finds by name.
-#[repr(C)]
-pub struct EditingCommandFacts {
-    pub command: EditingCommand,
-    /// https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
-    pub preserves_overrides: bool,
-}
-
-/// Finds the command whose name is an ASCII case-insensitive match for the string whose raw word is `raw_name`, and
-/// answers whether there is one, which is whether it is supported. Where there is, `out` receives its facts.
-///
-/// # Safety
-///
-/// `raw_name` must be the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_find_command(raw_name: usize, out: &mut EditingCommandFacts) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(raw_name) };
-    let Some(command) = EditingCommand::named(name.as_units()) else {
-        return false;
-    };
-    *out = EditingCommandFacts {
-        command,
-        preserves_overrides: command.preserves_overrides(),
-    };
-    true
-}
-
-/// Takes the action for `command`, with the value whose raw word is `raw_value`, and answers what it returns.
-/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
-///
-/// # Safety
-///
-/// The document must be live, `raw_value` must be the raw word of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_command_action(
-    document: &NodeCell,
-    command: EditingCommand,
-    raw_value: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { ak::Utf16String::from_raw_borrowed(raw_value) };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    take_the_action(&mut main_thread, document, command, &value)
-}
-
-/// Whether `command` is indeterminate, as queryCommandIndeterm() answers.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_command_indeterminate(document: &NodeCell, command: EditingCommand) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    is_indeterminate(&mut main_thread, document, command)
-}
-
-/// The state of `command`, as queryCommandState() answers.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_command_state(document: &NodeCell, command: EditingCommand) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    state(&mut main_thread, document, command)
-}
-
-/// The value of `command`, as queryCommandValue() answers, as the raw word of a new string, which C++ adopts.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_command_value(document: &NodeCell, command: EditingCommand) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    value(&mut main_thread, document, command).into_raw()
 }

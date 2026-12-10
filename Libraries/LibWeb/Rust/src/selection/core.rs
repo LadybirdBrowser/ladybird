@@ -100,7 +100,7 @@ pub struct SelectionCore {
 
 /// The selection associated with `document`, whatever its browsing context, once C++ has made it as it initializes the
 /// document.
-fn selection_object_of(document: NodeRef) -> Option<&'static SelectionCore> {
+pub(crate) fn selection_object_of(document: NodeRef) -> Option<&'static SelectionCore> {
     let cell = document.document_core().selection_cell()?;
     // SAFETY: The cell is that of a Selection object of the Rust bindings, whose core starts SELECTION_CORE_OFFSET bytes
     //         into it, and which the document keeps alive for as long as it lives.

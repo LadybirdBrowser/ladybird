@@ -194,7 +194,7 @@ ffi_entry!(crate::html::constraint_validation::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
 ffi_entry!(crate::selection::caret_navigation::MainThreadFfiEntry);
 ffi_entry!(crate::editing::algorithms::MainThreadFfiEntry);
-ffi_entry!(crate::editing::command_table::MainThreadFfiEntry);
+ffi_entry!(crate::editing::exec_command::MainThreadFfiEntry);
 ffi_entry!(crate::editing::commands::MainThreadFfiEntry);
 ffi_entry!(crate::editing::history::MainThreadFfiEntry);
 ffi_entry!(crate::editing::replacement::MainThreadFfiEntry);

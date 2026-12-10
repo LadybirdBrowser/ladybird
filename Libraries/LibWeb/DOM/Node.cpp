@@ -5152,6 +5152,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_contextual_fragment = Editing::RustEditingHooks::create_contextual_fragment,
         .inline_style_without_redundant_declarations = Editing::RustEditingHooks::inline_style_without_redundant_declarations,
         .materialized_legacy_font_color = Editing::RustEditingHooks::materialized_legacy_font_color,
+        .script_edits_for_the_user = Editing::RustEditingHooks::script_edits_for_the_user,
+        .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
+        .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
+        .edit_text_control = Editing::RustEditingHooks::edit_text_control,
+        .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
     },
 };
 

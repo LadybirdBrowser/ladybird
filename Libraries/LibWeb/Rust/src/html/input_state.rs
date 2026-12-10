@@ -703,7 +703,7 @@ pub(crate) fn non_negative_attribute(element: Element<'_>, name: &str) -> i64 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
-fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u32) -> bool {
+pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u32) -> bool {
     // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-fe-mutable-3
     // An input element that is not disabled is mutable.
     // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute:concept-fe-mutable

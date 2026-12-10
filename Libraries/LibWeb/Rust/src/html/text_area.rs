@@ -313,7 +313,7 @@ pub(crate) fn cloning_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
-fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
+pub(crate) fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
     // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
     !is_disabled_form_control(main_thread, text_area) && !has_attribute(element(main_thread, text_area), "readonly")
 }
