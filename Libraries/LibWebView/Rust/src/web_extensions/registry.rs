@@ -1,0 +1,651 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The extensions that are loaded, each from an unpacked directory.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use super::extension_uuids::{ExtensionUuids, UuidError};
+use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
+use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
+use super::resource_path;
+use super::ui_text;
+
+/// The path of the page that an extension whose background is a list of scripts gets, which loads those scripts.
+pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.html";
+
+/// Why an extension could not be loaded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LoadError {
+    /// The directory does not exist, or is not a directory.
+    NotADirectory(String),
+    /// The directory has no manifest.json that can be read.
+    NoManifest,
+    InvalidManifest(ManifestError),
+    /// A file of _locales is missing or not valid.
+    InvalidLocale {
+        path: String,
+        message: String,
+    },
+    /// A file that the manifest names is missing, or outside of the extension's directory.
+    MissingFile {
+        key: String,
+        path: String,
+    },
+    /// An extension with the same ID is loaded.
+    AlreadyLoaded(String),
+    /// The UUID of the extension could not be kept.
+    Uuid(String),
+    /// The ID belongs to the extension that was first loaded from another directory.
+    IdOfAnotherDirectory {
+        id: String,
+        bound_directory: String,
+        directory: String,
+    },
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotADirectory(path) => write!(formatter, "{path} is not a directory"),
+            Self::NoManifest => formatter.write_str("The directory has no manifest.json"),
+            Self::InvalidManifest(error) => write!(formatter, "Invalid manifest.json: {error}"),
+            Self::InvalidLocale { path, message } => write!(formatter, "Invalid {path}: {message}"),
+            Self::MissingFile { key, path } => write!(formatter, "{key}: The file \"{path}\" does not exist"),
+            Self::AlreadyLoaded(id) => write!(formatter, "An extension with the ID {id} is loaded already"),
+            Self::Uuid(message) => formatter.write_str(message),
+            Self::IdOfAnotherDirectory {
+                id,
+                bound_directory,
+                directory,
+            } => write!(
+                formatter,
+                "The ID {id} belongs to the extension that was first loaded from {bound_directory}, so the one in \
+                 {directory} may not use it. If the extension moved there, start the browser once with \
+                 --forget-extension={id}, which deletes the data and the permissions of the extension with that ID, \
+                 and then loads it as a new one"
+            ),
+        }
+    }
+}
+
+/// A script or style sheet of a content script, read when the extension loads.
+#[derive(Clone, Debug)]
+pub struct ContentScriptFile {
+    /// The path of the file, relative to the extension's directory.
+    pub path: String,
+    pub contents: String,
+}
+
+/// An entry of content_scripts, with its files read.
+#[derive(Clone, Debug)]
+pub struct ContentScript {
+    pub entry: ContentScriptEntry,
+    pub js: Vec<ContentScriptFile>,
+    pub css: Vec<ContentScriptFile>,
+}
+
+#[derive(Debug)]
+pub struct Extension {
+    pub id: String,
+    pub uuid: String,
+    /// The canonical path of the extension's directory.
+    pub root: PathBuf,
+    pub manifest: Manifest,
+    /// The manifest as a JSON object, with its messages filled in, for runtime.getManifest().
+    pub manifest_json: Map<String, Value>,
+    pub messages: LocalizedMessages,
+    pub content_scripts: Vec<ContentScript>,
+    display_name: String,
+}
+
+// An ID for an extension whose manifest has none, which stays the same for as long as it is loaded from the same
+// directory. It is a 64-bit FNV-1a hash of the directory's path.
+fn id_for_directory(root: &Path) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in root.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}@unpacked-extension")
+}
+
+// Makes a path that the manifest names, which may start with "/", into the path of an extension URL.
+fn url_path_of(manifest_path: &str) -> String {
+    format!("/{}", manifest_path.trim_start_matches('/'))
+}
+
+fn read_text(root: &Path, manifest_path: &str, key: &str) -> Result<String, LoadError> {
+    let missing = || LoadError::MissingFile {
+        key: key.to_owned(),
+        path: manifest_path.to_owned(),
+    };
+    let resource = resource_path::resolve(root, &url_path_of(manifest_path)).map_err(|_| missing())?;
+    let contents = resource_path::read(&resource).map_err(|_| missing())?;
+    Ok(String::from_utf8_lossy(&contents).into_owned())
+}
+
+fn load_messages(
+    root: &Path,
+    default_locale: Option<&str>,
+    ui_locale: &str,
+    uuid: &str,
+) -> Result<LocalizedMessages, LoadError> {
+    let has_locales = root.join("_locales").is_dir();
+    let Some(default_locale) = default_locale else {
+        if has_locales {
+            return Err(LoadError::InvalidManifest(ManifestError {
+                key: "default_locale".to_owned(),
+                message: "Required, as the extension has a _locales directory".to_owned(),
+            }));
+        }
+        return Ok(LocalizedMessages::new(Vec::new(), ui_locale, uuid));
+    };
+    if !has_locales {
+        return Err(LoadError::InvalidManifest(ManifestError {
+            key: "default_locale".to_owned(),
+            message: "Given, but the extension has no _locales directory".to_owned(),
+        }));
+    }
+
+    let mut catalogs = Vec::new();
+    for locale in locale_fallback_chain(ui_locale, default_locale) {
+        let is_default_locale = locale.eq_ignore_ascii_case(&default_locale.replace('_', "-"));
+        let directory = locale.replace('-', "_");
+        let path = format!("_locales/{directory}/messages.json");
+        let text = match resource_path::resolve(root, &format!("/{path}"))
+            .and_then(|resource| resource_path::read(&resource))
+        {
+            Ok(contents) => String::from_utf8_lossy(&contents).into_owned(),
+            Err(_) if !is_default_locale => continue,
+            Err(_) => {
+                return Err(LoadError::InvalidLocale {
+                    path,
+                    message: "The messages of the default locale are missing".to_owned(),
+                });
+            }
+        };
+        let catalog = MessageCatalog::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
+            .map_err(|message| LoadError::InvalidLocale { path, message })?;
+        catalogs.push((locale, catalog));
+    }
+    Ok(LocalizedMessages::new(catalogs, ui_locale, uuid))
+}
+
+impl Extension {
+    /// Loads the extension in the directory, which gets its UUID from the UUIDs given. The messages of the extension
+    /// are those of the user's locale, such as "en-US", as far as the extension has them.
+    pub fn load(directory: &Path, uuids: &mut ExtensionUuids, ui_locale: &str) -> Result<Self, LoadError> {
+        let not_a_directory = || LoadError::NotADirectory(directory.display().to_string());
+        let root = std::fs::canonicalize(directory).map_err(|_| not_a_directory())?;
+        if !root.is_dir() {
+            return Err(not_a_directory());
+        }
+
+        let manifest_text = resource_path::resolve(&root, "/manifest.json")
+            .and_then(|resource| resource_path::read(&resource))
+            .map_err(|_| LoadError::NoManifest)?;
+        let manifest_text = String::from_utf8(manifest_text).map_err(|_| {
+            LoadError::InvalidManifest(ManifestError {
+                key: String::new(),
+                message: "The manifest is not UTF-8".to_owned(),
+            })
+        })?;
+        let object = manifest::parse_json(&manifest_text).map_err(LoadError::InvalidManifest)?;
+        let default_locale = manifest::default_locale(&object).map_err(LoadError::InvalidManifest)?;
+
+        // The ID is needed before the messages are, as @@extension_id names the UUID that the ID has.
+        let declared_id = ["browser_specific_settings", "applications"]
+            .iter()
+            .find_map(|key| object.get(*key)?.get("gecko")?.get("id")?.as_str());
+        // NB: This is the ID that the UUID is stored under, so it is checked here, before anything is stored for it.
+        if let Some(id) = declared_id
+            && !manifest::is_valid_extension_id(id)
+        {
+            return Err(LoadError::InvalidManifest(ManifestError {
+                key: "browser_specific_settings.gecko.id".to_owned(),
+                message: "Expected an ID such as \"name@example.com\" or a GUID in braces".to_owned(),
+            }));
+        }
+        let id = declared_id.map_or_else(|| id_for_directory(&root), str::to_owned);
+        // NB: The UUID is only kept once the extension has loaded, so that one that fails to load binds nothing.
+        let uuid = uuids.lookup(&id, &root).map_err(|error| match error {
+            UuidError::BoundToAnotherDirectory(bound_directory) => LoadError::IdOfAnotherDirectory {
+                id: id.clone(),
+                bound_directory,
+                directory: root.display().to_string(),
+            },
+            UuidError::Write(message) => LoadError::Uuid(message),
+        })?;
+
+        let messages = load_messages(&root, default_locale.as_deref(), ui_locale, &uuid)?;
+        let mut value = Value::Object(object);
+        manifest::localize(&mut value, &|text| messages.localize(text)).map_err(LoadError::InvalidManifest)?;
+        let Value::Object(object) = value else {
+            unreachable!("localizing keeps the object");
+        };
+        let manifest = Manifest::from_json(&object).map_err(LoadError::InvalidManifest)?;
+        let manifest_json = object;
+
+        let mut content_scripts = Vec::new();
+        for (index, entry) in manifest.content_scripts.iter().enumerate() {
+            let read_files = |paths: &[String], kind: &str| {
+                paths
+                    .iter()
+                    .enumerate()
+                    .map(|(file_index, path)| {
+                        Ok(ContentScriptFile {
+                            path: path.trim_start_matches('/').to_owned(),
+                            contents: read_text(
+                                &root,
+                                path,
+                                &format!("content_scripts[{index}].{kind}[{file_index}]"),
+                            )?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, LoadError>>()
+            };
+            content_scripts.push(ContentScript {
+                entry: entry.clone(),
+                js: read_files(&entry.js, "js")?,
+                css: read_files(&entry.css, "css")?,
+            });
+        }
+
+        // The files of the background are loaded when the background page is, but a missing one is reported now.
+        match &manifest.background {
+            Some(Background::Page { page, .. }) => {
+                read_text(&root, page, "background.page")?;
+            }
+            Some(Background::Scripts { scripts, .. }) => {
+                for (index, script) in scripts.iter().enumerate() {
+                    read_text(&root, script, &format!("background.scripts[{index}]"))?;
+                }
+            }
+            None => {}
+        }
+
+        uuids.bind(&id, &root, &uuid).map_err(LoadError::Uuid)?;
+        let display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
+        Ok(Self {
+            id,
+            uuid,
+            root,
+            manifest,
+            manifest_json,
+            messages,
+            content_scripts,
+            display_name,
+        })
+    }
+
+    /// The name of the extension, in the user's locale.
+    pub fn name(&self) -> &str {
+        &self.manifest.name
+    }
+
+    /// The name as the browser shows it in its own UI. See ui_text.rs.
+    pub fn display_name(&self) -> &str {
+        &self.display_name
+    }
+
+    /// The path of the extension URL that the background page has, if the extension has one.
+    pub fn background_page_url_path(&self) -> Option<String> {
+        match self.manifest.background.as_ref()? {
+            Background::Page { page, .. } => Some(url_path_of(page)),
+            Background::Scripts { .. } => Some(GENERATED_BACKGROUND_PAGE_PATH.to_owned()),
+        }
+    }
+
+    /// The page that loads the background scripts in order, for an extension whose background is a list of them.
+    pub fn generated_background_page(&self) -> Option<String> {
+        let Some(Background::Scripts { scripts, is_module, .. }) = &self.manifest.background else {
+            return None;
+        };
+        let mut page = String::from("<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body>\n");
+        for script in scripts {
+            let source = html_escape_attribute(&url_path_of(script));
+            if *is_module {
+                page.push_str(&format!("<script type=\"module\" src=\"{source}\"></script>\n"));
+            } else {
+                page.push_str(&format!("<script src=\"{source}\"></script>\n"));
+            }
+        }
+        page.push_str("</body>\n</html>\n");
+        Some(page)
+    }
+}
+
+fn html_escape_attribute(text: &str) -> String {
+    text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
+}
+
+/// The extensions that are loaded, and the UUIDs of the profile's extensions.
+#[derive(Debug)]
+pub struct ExtensionRegistry {
+    // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
+    uuids: Result<ExtensionUuids, String>,
+    loaded_ids: HashSet<String>,
+    ui_locale: String,
+}
+
+impl ExtensionRegistry {
+    pub fn new(uuids_path: Option<&Path>, ui_locale: &str) -> Self {
+        Self {
+            uuids: ExtensionUuids::load(uuids_path),
+            loaded_ids: HashSet::new(),
+            ui_locale: ui_locale.to_owned(),
+        }
+    }
+
+    pub fn pin_uuid(&mut self, id: &str, uuid: &str) -> Result<(), String> {
+        self.uuids.as_mut().map_err(|error| error.clone())?.pin(id, uuid)
+    }
+
+    /// Loads the extension in the directory, unless one with the same ID is loaded.
+    pub fn load(&mut self, directory: &Path) -> Result<Extension, LoadError> {
+        let uuids = self.uuids.as_mut().map_err(|error| LoadError::Uuid(error.clone()))?;
+        let extension = Extension::load(directory, uuids, &self.ui_locale)?;
+        if !self.loaded_ids.insert(extension.id.clone()) {
+            return Err(LoadError::AlreadyLoaded(extension.id));
+        }
+        Ok(extension)
+    }
+
+    pub fn did_unload(&mut self, id: &str) {
+        self.loaded_ids.remove(id);
+    }
+
+    /// Forgets the UUID of the extension with the ID and the directory it is bound to, which the user asked for. The
+    /// browser deletes the rest of what it kept for the ID, so that nothing passes to the extension that loads with
+    /// the ID next. Returns whether there was anything to forget.
+    pub fn forget(&mut self, id: &str) -> Result<bool, String> {
+        if self.loaded_ids.contains(id) {
+            return Err(format!("The extension with the ID {id} is loaded"));
+        }
+        self.uuids.as_mut().map_err(|error| error.clone())?.forget(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::resource_path::tests::TemporaryDirectory;
+    use super::*;
+
+    const UUID: &str = "00000000-0000-4000-8000-0000000000aa";
+
+    fn registry() -> ExtensionRegistry {
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        registry.pin_uuid("test@example.com", UUID).unwrap();
+        registry
+    }
+
+    fn extension_directory(manifest: &str) -> TemporaryDirectory {
+        let directory = TemporaryDirectory::new("extension");
+        directory.write("manifest.json", manifest);
+        directory
+    }
+
+    const MANIFEST: &str = r#"{
+        "manifest_version": 2,
+        "name": "__MSG_extName__",
+        "description": "__MSG_extDescription__",
+        "version": "1.0",
+        "default_locale": "en",
+        "browser_specific_settings": { "gecko": { "id": "test@example.com" } },
+        "background": { "scripts": ["/js/a.js", "js/b.js"] },
+        "content_scripts": [{ "matches": ["https://*/*"], "js": ["/cs.js"], "css": ["cs.css"], "run_at": "document_start" }],
+        "web_accessible_resources": ["/public/*"]
+    }"#;
+
+    fn full_extension() -> TemporaryDirectory {
+        let directory = extension_directory(MANIFEST);
+        directory.write(
+            "_locales/en/messages.json",
+            r#"{ "extName": { "message": "English" }, "extDescription": { "message": "Text in English" } }"#,
+        );
+        directory.write(
+            "_locales/en_US/messages.json",
+            r#"{ "extName": { "message": "American" } }"#,
+        );
+        directory.write("js/a.js", "a");
+        directory.write("js/b.js", "b");
+        directory.write("cs.js", "content script");
+        directory.write("cs.css", "body {}");
+        directory.write("public/war.txt", "war");
+        directory.write("private.txt", "private");
+        directory
+    }
+
+    #[test]
+    fn an_extension_loads_with_its_messages_and_files() {
+        let directory = full_extension();
+        let extension = registry().load(&directory.path).unwrap();
+        assert_eq!(extension.id, "test@example.com");
+        assert_eq!(extension.uuid, UUID);
+        assert_eq!(extension.name(), "American");
+        assert_eq!(extension.manifest.description.as_deref(), Some("Text in English"));
+        assert_eq!(extension.content_scripts.len(), 1);
+        assert_eq!(extension.content_scripts[0].js[0].path, "cs.js");
+        assert_eq!(extension.content_scripts[0].js[0].contents, "content script");
+        assert_eq!(extension.content_scripts[0].css[0].contents, "body {}");
+        assert_eq!(
+            extension.background_page_url_path().as_deref(),
+            Some(GENERATED_BACKGROUND_PAGE_PATH)
+        );
+        let page = extension.generated_background_page().unwrap();
+        assert!(page.contains("<script src=\"/js/a.js\"></script>\n<script src=\"/js/b.js\"></script>"));
+    }
+
+    #[test]
+    fn the_same_extension_loads_once() {
+        let directory = full_extension();
+        let mut registry = registry();
+        registry.load(&directory.path).unwrap();
+        assert_eq!(
+            registry.load(&directory.path).unwrap_err(),
+            LoadError::AlreadyLoaded("test@example.com".to_owned())
+        );
+        registry.did_unload("test@example.com");
+        registry.load(&directory.path).unwrap();
+    }
+
+    #[test]
+    fn an_id_stays_with_the_directory_it_was_first_loaded_from() {
+        let manifest = r#"{ "manifest_version": 2, "name": "T", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "bound@example.com" } } }"#;
+        let installed = extension_directory(manifest);
+        let impostor = extension_directory(manifest);
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        let first = registry.load(&installed.path).unwrap();
+        registry.did_unload(&first.id);
+
+        let error = registry.load(&impostor.path).unwrap_err();
+        let installed_root = std::fs::canonicalize(&installed.path).unwrap();
+        let impostor_root = std::fs::canonicalize(&impostor.path).unwrap();
+        assert_eq!(
+            error,
+            LoadError::IdOfAnotherDirectory {
+                id: "bound@example.com".to_owned(),
+                bound_directory: installed_root.display().to_string(),
+                directory: impostor_root.display().to_string(),
+            }
+        );
+        let message = error.to_string();
+        assert!(message.contains(&installed_root.display().to_string()), "{message}");
+        assert!(message.contains(&impostor_root.display().to_string()), "{message}");
+        assert!(message.contains("--forget-extension=bound@example.com"), "{message}");
+
+        // The extension still loads from its own directory.
+        let again = registry.load(&installed.path).unwrap();
+        assert_eq!(again.uuid, first.uuid);
+
+        // Only once the user had the ID forgotten does the other directory get it, as a new extension.
+        assert!(registry.forget("bound@example.com").is_err());
+        registry.did_unload(&again.id);
+        assert_eq!(registry.forget("bound@example.com"), Ok(true));
+        let moved = registry.load(&impostor.path).unwrap();
+        assert_eq!(moved.id, "bound@example.com");
+        assert_ne!(moved.uuid, first.uuid);
+    }
+
+    #[test]
+    fn an_extension_that_fails_to_load_binds_nothing() {
+        let manifest = |version: u32| {
+            format!(
+                r#"{{ "manifest_version": {version}, "name": "T", "version": "1",
+                    "browser_specific_settings": {{ "gecko": {{ "id": "broken@example.com" }} }} }}"#
+            )
+        };
+        let profile = TemporaryDirectory::new("extension-uuids-failed-load");
+        let uuids_path = profile.path.join("uuids.json");
+        let broken = extension_directory(&manifest(3));
+        let fixed = extension_directory(&manifest(2));
+
+        let mut registry = ExtensionRegistry::new(Some(&uuids_path), "en-US");
+        assert!(matches!(
+            registry.load(&broken.path).unwrap_err(),
+            LoadError::InvalidManifest(_)
+        ));
+        assert!(!uuids_path.exists());
+
+        // The ID is still free for an extension in another directory.
+        assert_eq!(registry.load(&fixed.path).unwrap().id, "broken@example.com");
+        assert!(uuids_path.exists());
+    }
+
+    #[test]
+    fn nothing_loads_while_the_uuids_cannot_be_read() {
+        let profile = TemporaryDirectory::new("extension-uuids-unreadable-file");
+        let uuids_path = profile.path.join("uuids.json");
+        std::fs::write(&uuids_path, "{ \"other@example.com\": ").unwrap();
+        let directory = extension_directory(MANIFEST);
+
+        let mut registry = ExtensionRegistry::new(Some(&uuids_path), "en-US");
+        assert!(matches!(
+            registry.load(&directory.path).unwrap_err(),
+            LoadError::Uuid(_)
+        ));
+        assert!(registry.forget("other@example.com").is_err());
+        assert_eq!(
+            std::fs::read_to_string(&uuids_path).unwrap(),
+            "{ \"other@example.com\": "
+        );
+    }
+
+    #[test]
+    fn an_extension_without_an_id_gets_one_from_its_directory() {
+        let directory = extension_directory(r#"{ "manifest_version": 2, "name": "T", "version": "1" }"#);
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        let first = registry.load(&directory.path).unwrap();
+        registry.did_unload(&first.id);
+        let second = registry.load(&directory.path).unwrap();
+        assert_eq!(first.id, second.id);
+        assert_eq!(first.uuid, second.uuid);
+        assert!(first.id.ends_with("@unpacked-extension"));
+    }
+
+    #[test]
+    fn missing_files_are_load_errors() {
+        let directory = full_extension();
+        std::fs::remove_file(directory.path.join("cs.js")).unwrap();
+        assert_eq!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::MissingFile {
+                key: "content_scripts[0].js[0]".to_owned(),
+                path: "/cs.js".to_owned()
+            }
+        );
+
+        let directory = full_extension();
+        std::fs::remove_file(directory.path.join("js/b.js")).unwrap();
+        assert!(matches!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::MissingFile { key, .. } if key == "background.scripts[1]"
+        ));
+
+        let directory = full_extension();
+        std::fs::remove_file(directory.path.join("_locales/en/messages.json")).unwrap();
+        assert!(matches!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::InvalidLocale { .. }
+        ));
+    }
+
+    #[test]
+    fn content_script_files_may_not_leave_the_directory() {
+        let directory = TemporaryDirectory::new("extension-escape");
+        directory.write("secret.js", "secret");
+        directory.write(
+            "extension/manifest.json",
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "content_scripts": [{ "matches": ["<all_urls>"], "js": ["../secret.js"] }] }"#,
+        );
+        assert!(matches!(
+            ExtensionRegistry::new(None, "en")
+                .load(&directory.path.join("extension"))
+                .unwrap_err(),
+            LoadError::MissingFile { .. }
+        ));
+    }
+
+    #[test]
+    fn directories_without_a_valid_manifest_are_load_errors() {
+        let directory = TemporaryDirectory::new("extension-empty");
+        let mut registry = registry();
+        assert_eq!(registry.load(&directory.path).unwrap_err(), LoadError::NoManifest);
+        assert!(matches!(
+            registry.load(&directory.path.join("missing")).unwrap_err(),
+            LoadError::NotADirectory(_)
+        ));
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 3, "name": "T", "version": "1" }"#,
+        );
+        assert!(matches!(
+            registry.load(&directory.path).unwrap_err(),
+            LoadError::InvalidManifest(ManifestError { key, .. }) if key == "manifest_version"
+        ));
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "default_locale": "en" }"#,
+        );
+        assert!(matches!(
+            registry.load(&directory.path).unwrap_err(),
+            LoadError::InvalidManifest(ManifestError { key, .. }) if key == "default_locale"
+        ));
+    }
+
+    #[test]
+    fn a_declared_id_is_checked_wherever_it_is_declared() {
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        for manifest in [
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": {},
+                 "applications": { "gecko": { "id": "not an ID" } } }"#,
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "applications": { "gecko": { "id": "__MSG_id__" } } }"#,
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "browser_specific_settings": { "gecko": { "id": "../../escape@example.com" } } }"#,
+        ] {
+            let directory = extension_directory(manifest);
+            assert!(
+                matches!(
+                    registry.load(&directory.path).unwrap_err(),
+                    LoadError::InvalidManifest(ManifestError { key, .. }) if key == "browser_specific_settings.gecko.id"
+                ),
+                "{manifest}"
+            );
+        }
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "applications": { "gecko": { "id": "ok@example.com" } } }"#,
+        );
+        assert_eq!(registry.load(&directory.path).unwrap().id, "ok@example.com");
+    }
+}

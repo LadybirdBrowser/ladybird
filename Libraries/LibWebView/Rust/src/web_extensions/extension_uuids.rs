@@ -171,45 +171,50 @@ impl ExtensionUuids {
     /// the directory, and gets a UUID, if it has none yet, which is written to the file. An ID that is bound to another
     /// directory gets none.
     pub fn uuid_for(&mut self, id: &str, directory: &Path) -> Result<String, UuidError> {
+        let uuid = self.lookup(id, directory)?;
+        self.bind(id, directory, &uuid).map_err(UuidError::Write)?;
+        Ok(uuid)
+    }
+
+    /// The UUID that the extension with the ID that is loaded from the directory, a canonical path, would get from
+    /// uuid_for(), without binding anything yet. A new UUID is only kept once bind() is called with it, as when the
+    /// extension has loaded.
+    pub fn lookup(&self, id: &str, directory: &Path) -> Result<String, UuidError> {
         if let Some(uuid) = self.pinned_uuids.get(id) {
             return Ok(uuid.clone());
         }
-        let directory = directory.as_os_str().as_encoded_bytes();
         if let Some(entry) = self.entries.get(id) {
-            match &entry.directory {
-                Some(bound) if bound.as_slice() == directory => return Ok(entry.uuid.clone()),
-                Some(bound) => return Err(UuidError::BoundToAnotherDirectory(display_of(bound))),
-                None => {
-                    let uuid = entry.uuid.clone();
-                    let mut entries = self.entries.clone();
-                    entries.insert(
-                        id.to_owned(),
-                        Entry {
-                            uuid: uuid.clone(),
-                            directory: Some(directory.to_vec()),
-                        },
-                    );
-                    self.commit(entries).map_err(UuidError::Write)?;
-                    return Ok(uuid);
+            return match &entry.directory {
+                Some(bound) if bound.as_slice() != directory.as_os_str().as_encoded_bytes() => {
+                    Err(UuidError::BoundToAnotherDirectory(display_of(bound)))
                 }
-            }
+                _ => Ok(entry.uuid.clone()),
+            };
         }
-        let uuid = loop {
+        Ok(loop {
             let uuid = generate_uuid();
             if !self.entries.values().any(|existing| existing.uuid == uuid) {
                 break uuid;
             }
+        })
+    }
+
+    /// Binds the ID to the directory with the UUID that lookup() gave, and writes it to the file if that is new. Keeps
+    /// nothing if the file cannot be written.
+    pub fn bind(&mut self, id: &str, directory: &Path, uuid: &str) -> Result<(), String> {
+        if self.pinned_uuids.contains_key(id) {
+            return Ok(());
+        }
+        let entry = Entry {
+            uuid: uuid.to_owned(),
+            directory: Some(directory.as_os_str().as_encoded_bytes().to_vec()),
         };
+        if self.entries.get(id) == Some(&entry) {
+            return Ok(());
+        }
         let mut entries = self.entries.clone();
-        entries.insert(
-            id.to_owned(),
-            Entry {
-                uuid: uuid.clone(),
-                directory: Some(directory.to_vec()),
-            },
-        );
-        self.commit(entries).map_err(UuidError::Write)?;
-        Ok(uuid)
+        entries.insert(id.to_owned(), entry);
+        self.commit(entries)
     }
 
     /// Forgets the UUID of the extension with the ID, and the directory the ID is bound to, so that the extension is
