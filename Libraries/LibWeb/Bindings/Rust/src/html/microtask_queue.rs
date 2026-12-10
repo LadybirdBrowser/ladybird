@@ -24,7 +24,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception;
-use crate::bindings::realm_data::realm_data;
+use crate::bindings::realm_data::{host_realm_may_see_frames_of_realm, realm_data};
 use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
@@ -652,6 +652,7 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     vm.set_host_resize_array_buffer(host_resize_array_buffer);
     vm.set_host_grow_shared_array_buffer(host_grow_shared_array_buffer);
     vm.set_host_console_will_print(crate::webdriver::bidi::console_steps);
+    vm.set_host_realm_may_see_frames_of_realm(Some(host_realm_may_see_frames_of_realm));
     install_diagnostic_hooks(vm);
     if let Some(async_wait_event_loop) = async_wait_event_loop {
         // SAFETY: Guaranteed by the caller.

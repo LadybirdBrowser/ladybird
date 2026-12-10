@@ -1,12 +1,12 @@
 main listener stack has main frames: true
-main listener stack has extension frames: true
-main listener stack frame count: 9
-main thrown error stack has extension frames: true
-main captureStackTrace has extension frames: true
+main listener stack has extension frames: false
+main listener stack frame count: 5
+main thrown error stack has extension frames: false
+main captureStackTrace has extension frames: false
 main listener caller: null
 extension listener stack has extension frames: true
-extension listener stack has main frames: true
-extension captureStackTrace has main frames: true
+extension listener stack has main frames: false
+extension captureStackTrace has main frames: false
 extension listener caller: null
-extension onerror stack has main frames: true
+extension onerror stack has main frames: false
 extension onerror stack has extension frames: true

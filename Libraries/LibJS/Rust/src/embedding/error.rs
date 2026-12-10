@@ -11,11 +11,12 @@ use core::ffi::c_void;
 
 use crate::embedding::abi_types::{
     JSErrorData, JSErrorDataCell, JSErrorKind, JSOwnedUtf16String, JSRealm, JSSourceCode, JSUtf16View, cell_from_abi,
-    cell_into_abi, completion_into_abi, error_data_from_abi, error_data_into_abi, error_kind_from_abi,
-    owned_utf16_string_from_abi, owned_utf16_string_into_abi, value_from_abi, vm_from_abi,
+    cell_into_abi, completion_into_abi, error_data_cell_from_abi, error_data_from_abi, error_data_into_abi,
+    error_kind_from_abi, owned_utf16_string_from_abi, owned_utf16_string_into_abi, value_from_abi, vm_from_abi,
 };
 use crate::embedding::source_code::source_code_into_abi;
 use crate::gc::class::GcCell;
+use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{JSCompletion, JSObject, JSVM, JSValue};
 use crate::layout::object::Object;
@@ -29,9 +30,18 @@ use crate::utf16::Utf16View;
 /// # Safety
 ///
 /// `error_data` must be null or the error data or error data cell of a cell that `object` keeps alive.
-pub unsafe fn error_data_from_host_hook(_object: &Object, error_data: *mut c_void) -> Option<&ErrorData> {
+pub unsafe fn error_data_from_host_hook(object: &Object, error_data: *mut c_void) -> Option<&ErrorData> {
+    if error_data.is_null() {
+        return None;
+    }
+    // NB: The objects of several realms may give the same error data cell, whose frames script of the realm of the
+    //     object may not see.
     // SAFETY: The caller guarantees that the object keeps the error data alive, as long as the object itself.
-    (!error_data.is_null()).then(|| unsafe { error_data_from_abi(error_data.cast_const().cast()) })
+    if let Some(cell) = unsafe { error_data_cell_from_abi(error_data.cast_const().cast()) } {
+        return Some(cell.error_data_for(Vm::of_cell(object), object.shape().realm()));
+    }
+    // SAFETY: As above.
+    Some(unsafe { error_data_from_abi(error_data.cast_const().cast()) })
 }
 
 /// Throws a new error of `kind` whose message is a copy of the code units `message` views, created the way the

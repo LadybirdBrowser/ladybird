@@ -172,7 +172,8 @@ impl ErrorConstructor {
             SkippedFrames::Count(1)
         };
 
-        let error_data = ErrorData::new_skipping(vm, skipped_frames);
+        // NB: The stack is that of the object's realm, whose script may read it, as for an error of that realm.
+        let error_data = ErrorData::new_skipping(vm, Some(object.shape().realm()), skipped_frames);
         let stack = if error_data.has_stack() {
             Value::from_string(PrimitiveString::create(vm, stack_string_of(vm, &object, &error_data)?))
         } else {
