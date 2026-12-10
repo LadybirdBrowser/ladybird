@@ -68,7 +68,7 @@
                     "HTML::HTMLProgressElement": ["shell", "insertion steps"],
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": {},
-                    "HTML::HTMLSelectElement": ["shell", "inlines", "insertion steps", "children changed steps", "activation behavior"],
+                    "HTML::HTMLSelectElement": ["shell", "inlines", "insertion steps", "removing steps", "children changed steps", "activation behavior"],
                     "HTML::HTMLSelectedContentElement": ["shell", "removing steps", "post-connection steps"],
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],

@@ -984,7 +984,7 @@ void Internals::choose_select_picker_item(Utf16String const& label)
         if (!chosen_item_id.has_value() && !option.disabled && option.label == label)
             chosen_item_id = option.id;
     });
-    page().select_dropdown_closed(chosen_item_id);
+    page().select_dropdown_closed(page().select_dropdown_request_id(), chosen_item_id);
 }
 
 WebIDL::UnsignedLong Internals::select_picker_item_id(Utf16String const& label)
@@ -995,6 +995,16 @@ WebIDL::UnsignedLong Internals::select_picker_item_id(Utf16String const& label)
             item_id = option.id;
     });
     return item_id;
+}
+
+WebIDL::UnsignedLongLong Internals::select_picker_request_id()
+{
+    return page().select_dropdown_request_id();
+}
+
+void Internals::complete_select_picker(WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id)
+{
+    page().select_dropdown_closed(request_id, item_id);
 }
 
 void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers)

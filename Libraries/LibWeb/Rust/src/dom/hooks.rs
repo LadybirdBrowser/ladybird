@@ -2831,6 +2831,8 @@ pub enum SelectStep {
     QueuePickerUpdate,
     /// Answers whether the node document of the element has a navigable and is fully active.
     IsInShownDocument,
+    /// Has the page close the drop-down box of the element, where it shows one, without a choice.
+    ClosePicker,
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,

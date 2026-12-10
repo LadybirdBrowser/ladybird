@@ -674,6 +674,11 @@ void View::forward_callbacks_to_ui(bool is_tab)
             ui->async_view_show_validation_message(view_id(), position, message);
     };
 
+    on_close_select_dropdown = [this] {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_close_select_dropdown(view_id());
+    };
+
     on_request_select_dropdown = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
