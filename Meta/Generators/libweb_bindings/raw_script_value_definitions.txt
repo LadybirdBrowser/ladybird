@@ -30,7 +30,6 @@ FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
 Global
-HTMLCanvasElement
 HTMLInputElement
 HTMLMediaElement
 IDBFactory
