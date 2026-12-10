@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<style>
+    .container {
+        position: relative;
+        display: flex;
+        width: 100px;
+        height: 100px;
+    }
+    .item {
+        flex-shrink: 0;
+        width: 300px;
+        height: 300px;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    // An item that overflows its container has its auto main-axis margins treated as 0,
+    // so it must still be aligned by justify-content and the flex direction.
+    test(() => {
+        const cases = [
+            ["column-reverse", "normal", "marginBottom"],
+            ["column-reverse", "normal", "marginTop"],
+            ["row-reverse", "normal", "marginLeft"],
+            ["column", "center", "marginBottom"],
+            ["column", "flex-end", "marginBottom"],
+            ["row", "center", "marginRight"],
+            ["row", "flex-end", "marginLeft"],
+        ];
+        for (const [flexDirection, justifyContent, marginProperty] of cases) {
+            const offsets = [];
+            for (const autoMargin of [false, true]) {
+                const container = document.createElement("div");
+                container.className = "container";
+                Object.assign(container.style, { flexDirection, justifyContent });
+                const item = document.createElement("div");
+                item.className = "item";
+                if (autoMargin)
+                    item.style[marginProperty] = "auto";
+                container.appendChild(item);
+                document.body.appendChild(container);
+                const vertical = flexDirection.startsWith("column");
+                offsets.push(vertical ? item.offsetTop : item.offsetLeft);
+                container.remove();
+            }
+            println(`${flexDirection} ${justifyContent} ${marginProperty}: ${offsets[0]} ${offsets[1]}`);
+        }
+    });
+</script>

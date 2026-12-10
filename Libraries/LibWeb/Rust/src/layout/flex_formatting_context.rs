@@ -2987,6 +2987,11 @@ impl<'pass> FlexFormattingContext<'pass> {
             used_main_space += self.main_gap() * item_count.wrapping_sub(1);
 
             let remaining = self.flex_lines[line_index].remaining_free_space;
+            // NB: Auto margins only take the free space when it is positive; otherwise they are treated as 0 and
+            //     justify-content aligns the items as usual. Without a known free space (under an intrinsic sizing
+            //     constraint), we keep justify-content out of lines with auto margins.
+            let auto_margins_absorb_free_space =
+                auto_margins > 0 && remaining.is_none_or(|value| value > CssPixels::default());
             if remaining.is_some_and(|value| value > CssPixels::default()) && auto_margins > 0 {
                 let distribution = SpaceDistribution::new(remaining.unwrap(), auto_margins, 0, 1);
                 let mut auto_margin_index = 0;
@@ -3019,7 +3024,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             let mut initial_offset = CssPixels::default();
             // NB: Where the cursor starts at the right or bottom, the items are placed backwards from there.
             let mut cursor_right = false;
-            if auto_margins == 0 && item_count > 0 {
+            if !auto_margins_absorb_free_space && item_count > 0 {
                 let inner_main_size = self.inner_main_size_used(&self.container_cells);
                 let justify = self
                     .container
