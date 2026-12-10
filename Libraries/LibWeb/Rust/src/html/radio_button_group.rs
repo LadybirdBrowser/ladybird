@@ -142,6 +142,10 @@ pub(crate) fn is_checked(input: NodeRef) -> bool {
     text_control_core(&input).has(INPUT_CHECKED)
 }
 
+pub(crate) fn is_indeterminate(input: NodeRef) -> bool {
+    text_control_core(&input).has(INPUT_INDETERMINATE)
+}
+
 /// The node a group holds.
 fn node(pointer: NodePointer) -> NodeRef {
     // SAFETY: The groups keep their members alive.
@@ -654,18 +658,6 @@ pub unsafe extern "C" fn rust_html_input_radio_button_required_state_changed(inp
     let (mut main_thread, input) = unsafe { input_entry(input) };
     let scope = registered_scope(input).expect("the radio button is registered with a group");
     required_state_changed(&mut main_thread, scope, input);
-}
-
-/// Sets the indeterminateness of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_indeterminateness(input: &NodeCell, indeterminate: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { input_entry(input) };
-    set_indeterminateness(&mut main_thread, input, indeterminate);
 }
 
 /// Runs the legacy-pre-activation behavior of `input`, an input element, for C++.
