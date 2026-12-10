@@ -8,9 +8,9 @@ checks the brand wherever the types name it, and this check keeps the code that 
 A file that is not on the list in libweb_raw_script_value_files.txt must not keep a raw script value in a struct or an
 enum, which would let it return the value to script of another world than the one that gave it. It keeps a value as
 StoredValue and a promise as StoredPromise instead. No file but the module of the brand converts values between
-worlds by hand or brands a raw value. No file loads a stored value while it holds a borrow of a cell: the load may
-run script, which can borrow the cell mutably. A stored value that a struct keeps on its own goes in a Cell rather
-than a GcRefCell. A file that is not on the list declares no type alias of a raw script value type either, as a
+worlds by hand or brands a raw value, and no file but the Internals object of tests hands script a value of another
+world on purpose. No file loads a stored value while it holds a borrow of a cell: the load may run script, which can
+borrow the cell mutably. A stored value that a struct keeps on its own goes in a Cell rather than a GcRefCell. A file that is not on the list declares no type alias of a raw script value type either, as a
 struct that kept a value of the alias would keep the raw type without naming it.
 
 The list only shrinks: a file on it that no longer keeps a raw script value, declares an alias of one, or settles a
@@ -71,6 +71,11 @@ RAW_SCRIPT_VALUE_TYPE = re.compile(
 
 # What only the module of the brand may name: the conversions between worlds, and the brand of a raw value.
 BRAND_INTERNALS = re.compile(r"(?<!\bmod )\bworld_value\b|\bargument_unchecked\b")
+
+# The value that an operation that is [ReturnsValuesOfOtherWorlds] hands script of any world as it is, which only the
+# module of the brand and the Internals object of tests, whose evaluateInWorld() reaches into another world, may name.
+VALUE_OF_OTHER_WORLDS = re.compile(r"\bValueOfOtherWorlds\b")
+VALUE_OF_OTHER_WORLDS_FILES = {f"{SOURCE_DIRECTORY}/internals/internals.rs"}
 
 # The start of an inherent impl block of a branded type of the module of the brand. Such a block must define no
 # coercion (`fn to_*`): a value is converted to its IDL type in the realm that it comes from, before it crosses into
@@ -555,6 +560,13 @@ def main():
                 f"{path}:{line}: `{match.group(0)}` is internal to crate::bindings::world. Keep a value that outlives "
                 "a call as StoredValue or StoredPromise, whose load() converts it for the world of the call."
             )
+        if path not in VALUE_OF_OTHER_WORLDS_FILES:
+            for match in VALUE_OF_OTHER_WORLDS.finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                failures.append(
+                    f"{path}:{line}: `ValueOfOtherWorlds` hands script a value of another world. Only the test hook "
+                    "Internals.evaluateInWorld() may, see [ReturnsValuesOfOtherWorlds] in REALM_POLICY.md."
+                )
         for line in loads_in_borrows(source):
             failures.append(
                 f"{path}:{line}: a stored value loads while a borrow of a cell is held. The load may run script, "
