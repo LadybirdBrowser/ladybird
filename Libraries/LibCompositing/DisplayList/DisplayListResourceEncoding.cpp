@@ -25,6 +25,12 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListFontDescription c
     TRY(encoder.encode(description.metrics_overrides.ascent));
     TRY(encoder.encode(description.metrics_overrides.descent));
     TRY(encoder.encode(description.metrics_overrides.line_gap));
+    TRY(encoder.encode(description.palette.index));
+    TRY(encoder.encode(description.palette.overrides.size()));
+    for (auto const& override : description.palette.overrides) {
+        TRY(encoder.encode(override.index));
+        TRY(encoder.encode(override.color));
+    }
     TRY(encoder.encode(description.is_invisible));
     return {};
 }
@@ -47,6 +53,18 @@ ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder& decoder)
         if (override->has_value() && (!__builtin_isfinite(**override) || **override < 0))
             return Error::from_string_literal("Invalid font metrics override");
     }
+    Gfx::FontPalette palette;
+    palette.index = TRY(decoder.decode<u16>());
+    auto override_count = TRY(decoder.decode<size_t>());
+    // NB: A palette has at most 65535 entries.
+    if (override_count > NumericLimits<u16>::max())
+        return Error::from_string_literal("Invalid font palette override count");
+    TRY(palette.overrides.try_ensure_capacity(override_count));
+    for (size_t i = 0; i < override_count; ++i) {
+        auto index = TRY(decoder.decode<u16>());
+        auto color = TRY(decoder.decode<Gfx::Color>());
+        palette.overrides.unchecked_append({ index, color });
+    }
     auto is_invisible = TRY(decoder.decode<bool>());
 
     return Compositing::DisplayListFontDescription {
@@ -56,6 +74,7 @@ ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder& decoder)
         .variation_settings = move(variation_settings),
         .synthesis = synthesis,
         .metrics_overrides = metrics_overrides,
+        .palette = move(palette),
         .is_invisible = is_invisible,
     };
 }

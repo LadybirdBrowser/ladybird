@@ -75,7 +75,7 @@ enum class SmallCapsSynthesis : u8 {
 
 class Font : public AtomicRefCounted<Font> {
 public:
-    Font(NonnullRefPtr<Typeface const>, float point_width, float point_height, FontVariationSettings const variations, ShapeFeatures const& features, FontSynthesis synthesis = {}, FontMetricsOverrides metrics_overrides = {});
+    Font(NonnullRefPtr<Typeface const>, float point_width, float point_height, FontVariationSettings const variations, ShapeFeatures const& features, FontSynthesis synthesis = {}, FontMetricsOverrides metrics_overrides = {}, FontPalette palette = {});
     ~Font();
 
     u64 id() const { return m_id; }
@@ -112,6 +112,9 @@ public:
     // How this font is drawn bolder or slanted than its face; weight() and slope() describe the face itself.
     FontSynthesis synthesis() const { return m_synthesis; }
     FontMetricsOverrides const& metrics_overrides() const { return m_metrics_overrides; }
+    FontPalette const& palette() const { return m_palette; }
+    // This font, drawn with another palette.
+    NonnullRefPtr<Font> with_palette(FontPalette) const;
 
     bool is_emoji_font() const;
 
@@ -153,6 +156,7 @@ private:
     ShapeFeatures m_shape_features;
     FontSynthesis m_synthesis;
     FontMetricsOverrides m_metrics_overrides;
+    FontPalette m_palette;
     FontPixelMetrics m_pixel_metrics;
     FaceStyle m_style;
 

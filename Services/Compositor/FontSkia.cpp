@@ -128,26 +128,39 @@ sk_sp<SkTypeface> make_platform_skia_typeface([[maybe_unused]] sk_sp<SkData> con
 #endif
 }
 
-sk_sp<SkTypeface> make_skia_typeface(Gfx::Typeface const& typeface)
+// The font data of a typeface, for Skia. Null for a typeface without font data.
+static sk_sp<SkData> skia_font_data(Gfx::Typeface const& typeface)
 {
-#ifdef AK_OS_MACOS
-    if (auto const* core_text_typeface = as_if<Gfx::TypefaceCoreText>(typeface))
-        return SkMakeTypefaceFromCTFont(core_text_typeface->core_text_font());
-#endif
     auto backing = typeface.font_data_backing();
     if (!backing)
         return nullptr;
 
     // Skia can keep a typeface in text blobs and glyph caches after the typeface is gone, so the data keeps its backing.
     auto bytes = typeface.font_data();
-    auto data = SkData::MakeWithProc(
+    return SkData::MakeWithProc(
         bytes.data(), bytes.size(), [](void const*, void* context) { static_cast<Gfx::Typeface::FontDataBacking*>(context)->unref(); }, backing.leak_ref());
+}
+
+static SkFontMgr& freetype_font_manager()
+{
+    static NeverDestroyed<sk_sp<SkFontMgr>> font_manager { SkFontMgr_New_Custom_Empty() };
+    return **font_manager;
+}
+
+sk_sp<SkTypeface> make_skia_typeface(Gfx::Typeface const& typeface)
+{
+#ifdef AK_OS_MACOS
+    if (auto const* core_text_typeface = as_if<Gfx::TypefaceCoreText>(typeface))
+        return SkMakeTypefaceFromCTFont(core_text_typeface->core_text_font());
+#endif
+    auto data = skia_font_data(typeface);
+    if (!data)
+        return nullptr;
     if (auto skia_typeface = make_platform_skia_typeface(data, typeface))
         return skia_typeface;
 
     // FreeType also loads some data that the font manager of the platform does not.
-    static NeverDestroyed<sk_sp<SkFontMgr>> font_manager { SkFontMgr_New_Custom_Empty() };
-    if (auto skia_typeface = (*font_manager)->makeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.collection_index()))))
+    if (auto skia_typeface = freetype_font_manager().makeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.collection_index()))))
         return skia_typeface;
 
     dbgln("Compositor: Skia does not load the typeface of family '{}'", typeface.family());
@@ -160,23 +173,40 @@ sk_sp<SkTypeface> const& skia_typeface(Gfx::Typeface const& typeface)
     return typeface.rasterizer_data([&] { return make<Gfx::TypefaceRasterizerData>(make_skia_typeface(typeface)); }).typeface;
 }
 
-// The typeface of the font's variations. Without variations, or if Skia cannot apply them, it is the typeface itself.
+// The typeface of the font's variations and palette. Without either, or if Skia cannot apply them, it is the typeface
+// itself.
 sk_sp<SkTypeface> typeface_with_variations(Gfx::Font const& font)
 {
     auto const& typeface = skia_typeface(font.typeface());
     if (!typeface)
         return nullptr;
     auto axes = font.variation_settings().to_sorted_list();
-    if (axes.is_empty())
+    auto const& palette = font.palette();
+    if (axes.is_empty() && palette.is_default())
         return typeface;
 
     Vector<SkFontArguments::VariationPosition::Coordinate> coordinates;
     coordinates.ensure_capacity(axes.size());
     for (auto const& axis : axes)
         coordinates.unchecked_append({ axis.tag.to_u32(), axis.value });
+    Vector<SkFontArguments::Palette::Override> palette_overrides;
+    palette_overrides.ensure_capacity(palette.overrides.size());
+    for (auto const& override : palette.overrides)
+        palette_overrides.unchecked_append({ override.index, override.color.value() });
     SkFontArguments arguments;
     arguments.setVariationDesignPosition({ coordinates.data(), static_cast<int>(coordinates.size()) });
+    arguments.setPalette({ palette.index, palette_overrides.data(), static_cast<int>(palette_overrides.size()) });
     arguments.setCollectionIndex(static_cast<int>(font.typeface().collection_index()));
+#ifdef AK_OS_MACOS
+    // NB: The CoreText typefaces of Skia ignore the palette of their arguments, so FreeType draws a font with another
+    //     palette, where the typeface has font data that it can load.
+    if (!palette.is_default()) {
+        if (auto data = skia_font_data(font.typeface())) {
+            if (auto freetype_typeface = freetype_font_manager().makeFromStream(std::make_unique<SkMemoryStream>(data), arguments))
+                return freetype_typeface;
+        }
+    }
+#endif
     if (auto clone = typeface->makeClone(arguments))
         return clone;
     return typeface;
