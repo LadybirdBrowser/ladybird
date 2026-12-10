@@ -1,0 +1,6 @@
+main world, while a listener of the extension runs: secret
+main world, in its own listener: true
+extension, while a listener of the main world runs: click
+extension, in its own listener: true
+extension, in its listener of an event of the page: true
+main world, after the dispatch: DOMContentLoaded
