@@ -11,7 +11,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/LegacyFontStyle.h>
@@ -50,7 +49,7 @@ static void materialize_single_run_legacy_font_style(DOM::Node& node, HTML::HTML
     //          one presentational wrapper, the wrapper is omitted and supplies CSS to the serialized content. A range
     //          which crosses multiple inline runs includes their elements directly, so their legacy markup remains.
     if (!font.has_children()) {
-        remove_node(font);
+        DOM::RustFFI::rust_editing_remove_node(&font);
         return;
     }
 
@@ -73,7 +72,7 @@ static void materialize_single_run_legacy_font_style(DOM::Node& node, HTML::HTML
             --trailing_whitespace_start;
         }
         if (trailing_whitespace_start > 0 && trailing_whitespace_start < data.length_in_code_units()) {
-            MUST(split_text(*text, trailing_whitespace_start));
+            DOM::RustFFI::rust_editing_split_text(&*text, trailing_whitespace_start);
             preserve_child_runs = true;
         }
     }
@@ -84,17 +83,17 @@ static void materialize_single_run_legacy_font_style(DOM::Node& node, HTML::HTML
         {
             // NB: The span is detached staging content. Its eventual insertion is recorded as a whole, so construction
             //     of its inline style must not be diagnosed as an unrecorded mutation of the edited document.
-            EditingHistory::ProxyMutationScope mutation_scope { span };
+            ProxyMutationScope mutation_scope { span };
             MUST(span.style()->set_property(CSS::PropertyID::Color, materialized_color));
         }
-        insert_node_before(span, node, font);
+        DOM::RustFFI::rust_editing_insert_node_before(&span, &node, &font);
         move_node_preserving_ranges(*font.first_child(), span, 0);
         if (!preserve_child_runs) {
             while (font.first_child())
                 move_node_preserving_ranges(*font.first_child(), span, span.child_count());
         }
     } while (font.first_child());
-    remove_node(font);
+    DOM::RustFFI::rust_editing_remove_node(&font);
 }
 
 void materialize_single_run_legacy_font_style(DOM::Node& node)

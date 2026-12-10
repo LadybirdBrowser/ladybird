@@ -15,7 +15,6 @@ use core::ptr::NonNull;
 
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
-use super::hooks::CHARACTER_DATA_NOTIFY_EDITING_HISTORY;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
 use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
@@ -38,6 +37,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use crate::css::style::dom_inputs;
+use crate::editing::history;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 
@@ -168,7 +168,7 @@ pub(crate) fn replace_data(
 
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if document_flags & DOCUMENT_HAS_EDITING_HISTORY != 0 {
-        steps |= CHARACTER_DATA_NOTIFY_EDITING_HISTORY;
+        history::notify_dom_mutation(node.document());
     }
     // OPTIMIZATION: Data replaced with the same data leaves the rest as it is.
     if data_changed {
@@ -284,7 +284,7 @@ pub(super) fn substring_data(
 
 /// Steps 3 and 4 of "substring data" of the data `data` with `offset`, which is at most its length, and `count`.
 /// https://dom.spec.whatwg.org/#concept-cd-substring
-pub(super) fn substring_of_data(data: &StringField, offset: usize, count: usize) -> ak::Utf16String {
+pub(crate) fn substring_of_data(data: &StringField, offset: usize, count: usize) -> ak::Utf16String {
     let units = data.units();
     let length = units.len();
     // 3. If offset + count is greater than length, return a string whose value is the code units from the offsetth
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn rust_dom_split_text(node: &NodeCell, offset: usize) -> 
 /// Steps 3 to 9 of splitting the Text node `node` at `offset`, which the caller checked against its length, see
 /// rust_dom_split_text(). Answers none where step 8 throws an IndexSizeError.
 /// https://dom.spec.whatwg.org/#concept-text-split
-pub(super) fn split_text_after_checking_offset(
+pub(crate) fn split_text_after_checking_offset(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     offset: usize,

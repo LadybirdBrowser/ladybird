@@ -37,6 +37,7 @@ use crate::editing::command_values::{
     is_simple_modifiable_element, specified_command_value, standard_inline_indeterminate, standard_inline_value,
     subscript_or_superscript_indeterminate,
 };
+use crate::editing::history;
 use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
 use crate::stage::MainThread;
@@ -1588,7 +1589,7 @@ pub(crate) fn canonicalize_whitespace(
         for index in 0..emptied_text_nodes.len() {
             let text = emptied_text_nodes.get(index);
             if text.parent().is_some() && text.read(main_thread).length() == 0 {
-                hooks::editing_remove_node(main_thread, text);
+                history::remove_node(main_thread, text);
             }
         }
     });
@@ -1722,7 +1723,7 @@ fn canonicalize_whitespace_steps(
                 //    code unit of end node's data is a space (0x0020): call deleteData(end offset, 1)
                 //    on end node, then continue this loop from the beginning.
                 if fix_collapsed_space && collapse_spaces && offset_code_unit == 0x20 {
-                    hooks::editing_delete_data(main_thread, end_node, end_offset as usize, 1);
+                    history::delete_data(main_thread, end_node, end_offset as usize, 1);
                     if length_of(main_thread, end_node) == 0 {
                         emptied_text_nodes.push(end_node);
                     }
@@ -1795,7 +1796,7 @@ fn canonicalize_whitespace_steps(
                 length -= 1;
 
                 // 3. Call deleteData(end offset, 1) on end node.
-                hooks::editing_delete_data(main_thread, end_node, end_offset as usize, 1);
+                history::delete_data(main_thread, end_node, end_offset as usize, 1);
                 if length_of(main_thread, end_node) == 0 {
                     emptied_text_nodes.push(end_node);
                 }
@@ -1863,10 +1864,10 @@ fn canonicalize_whitespace_steps(
             // 2. If element is not the same as the start offsetth code unit of start node's data:
             if element != code_unit_of(main_thread, start_node, start_offset as usize) {
                 // 1. Call insertData(start offset, element) on start node.
-                hooks::editing_insert_data(main_thread, start_node, start_offset as usize, &[element]);
+                history::insert_data(main_thread, start_node, start_offset as usize, &[element]);
 
                 // 2. Call deleteData(start offset + 1, 1) on start node.
-                hooks::editing_delete_data(main_thread, start_node, start_offset as usize + 1, 1);
+                history::delete_data(main_thread, start_node, start_offset as usize + 1, 1);
             }
 
             // 3. Add one to start offset.
@@ -1955,7 +1956,7 @@ pub(crate) fn remove_collapsed_spaces_in_text_node(
         while run_start > 0 && collapsed_offsets[run_start - 1] + 1 == collapsed_offsets[run_start] {
             run_start -= 1;
         }
-        hooks::editing_delete_data(main_thread, text, collapsed_offsets[run_start], run_end - run_start);
+        history::delete_data(main_thread, text, collapsed_offsets[run_start], run_end - run_start);
         run_end = run_start;
     }
     collapsed_offsets
@@ -2052,8 +2053,8 @@ pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>
         if code_unit_of(main_thread, text, index) == replacement {
             continue;
         }
-        hooks::editing_insert_data(main_thread, text, index, &[replacement]);
-        hooks::editing_delete_data(main_thread, text, index + 1, 1);
+        history::insert_data(main_thread, text, index, &[replacement]);
+        history::delete_data(main_thread, text, index + 1, 1);
     }
 }
 
@@ -2153,7 +2154,7 @@ pub(crate) fn remove_extraneous_line_breaks_at_the_end_of_node(main_thread: &mut
         }
 
         // 2. Remove ref from its parent.
-        hooks::editing_remove_node(main_thread, reference);
+        history::remove_node(main_thread, reference);
     }
 }
 
@@ -2181,7 +2182,7 @@ pub(crate) fn remove_extraneous_line_breaks_before_node(main_thread: &mut MainTh
 
     // 5. If ref is an editable extraneous line break, remove it from its parent.
     if editability::is_editable(main_thread, reference) && is_extraneous_line_break(main_thread, reference) {
-        hooks::editing_remove_node(main_thread, reference);
+        history::remove_node(main_thread, reference);
     }
 }
 

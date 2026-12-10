@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Page/Page.h>
@@ -128,8 +127,8 @@ void web_selection_range_did_change(Selection* selection, void* document_pointer
     // NB: Removing the selection ends typing coalescence in the editing history; changes to an associated range are
     //     handled in Range::update_associated_selection().
     if (!range) {
-        if (auto history = document.editing_history_if_exists())
-            history->selection_changed();
+        if (document.has_editing_history())
+            DOM::RustFFI::rust_editing_history_selection_changed(&document);
     }
 
     // https://developer.mozilla.org/en-US/docs/Web/API/Selection#behavior_of_selection_api_in_terms_of_editing_host_focus_changes

@@ -23,6 +23,7 @@ use super::weak_cells::WeakCellRegistryField;
 use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
+use crate::editing::history::EditingHistoryField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
@@ -483,6 +484,8 @@ pub struct DocumentCore {
     /// in too, see node_objects.rs. Rust writes it as it makes the document, and it never changes.
     #[gc(untraced = "the heap is no cell")]
     heap: usize,
+    /// The document's editing history, see editing/history.rs.
+    editing_history: EditingHistoryField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -520,6 +523,7 @@ impl DocumentCore {
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
+            editing_history: EditingHistoryField::null(),
         }
     }
 
@@ -538,6 +542,14 @@ impl DocumentCore {
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
         self.ids.release(main_thread);
         self.node_iterators.release();
+        // SAFETY: Nothing reads the history of a document that is being destroyed.
+        unsafe { self.editing_history.release() };
+    }
+
+    /// The field that owns the document's editing history.
+    #[inline(always)]
+    pub(crate) fn editing_history(&self) -> &EditingHistoryField {
+        &self.editing_history
     }
 
     /// The DOCUMENT_* flags.
@@ -548,7 +560,7 @@ impl DocumentCore {
 
     /// Sets the DOCUMENT_* flags `flags`.
     #[inline(always)]
-    pub(super) fn add_flags(&self, flags: u8) {
+    pub(crate) fn add_flags(&self, flags: u8) {
         self.flags.set(self.flags.get() | flags);
     }
 

@@ -1782,8 +1782,7 @@ public:
 
     // The history of user editing actions in this document, created lazily by the first
     // recorded editing command.
-    GC::Ptr<Editing::EditingHistory> editing_history_if_exists() const { return m_editing_history; }
-    GC::Ref<Editing::EditingHistory> editing_history();
+    bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
 
     // https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
     Utf16FlyString const& default_single_line_container_name() const { return m_default_single_line_container_name; }
@@ -2629,8 +2628,6 @@ private:
 
     GC::Ref<EditingHostManager> m_editing_host_manager;
     bool m_is_input_method_composing { false };
-
-    GC::Ptr<Editing::EditingHistory> m_editing_history;
 
     bool m_inside_exec_command { false };
     bool m_inside_script_edit_on_its_own { false };

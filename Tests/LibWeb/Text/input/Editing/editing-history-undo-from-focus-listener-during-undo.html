@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="a" contenteditable="true"></div>
+<div id="b" contenteditable="true"></div>
+<script>
+    test(() => {
+        const a = document.getElementById("a");
+        const b = document.getElementById("b");
+        a.focus();
+        getSelection().collapse(a, 0);
+        document.execCommand("insertText", false, "x");
+        // NB: Moving the selection ends the typing run, so the next edit is a step of its own.
+        getSelection().collapse(a, 0);
+        document.execCommand("insertText", false, "y");
+        println(`before: ${a.innerHTML}`);
+
+        b.focus();
+        getSelection().collapse(b, 0);
+        let nested = 0;
+        a.addEventListener("focus", () => {
+            if (nested++ === 0)
+                println(`nested undo: ${document.execCommand("undo")}`);
+        });
+        internals.sendKey(b, "Z", internals.MOD_CTRL | internals.MOD_SUPER);
+        println(`after: ${a.innerHTML}`);
+    });
+</script>

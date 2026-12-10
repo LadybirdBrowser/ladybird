@@ -19,7 +19,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/CommandNames.h>
 #include <LibWeb/Editing/Commands.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/ReplaceSelection.h>
@@ -308,9 +307,9 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
         auto delete_start = text.ptr() == start_text ? start.offset : 0;
         auto delete_end = text.ptr() == end_text ? end.offset : text->length();
         if (delete_end > delete_start)
-            MUST(delete_data(text, delete_start, delete_end - delete_start));
+            DOM::RustFFI::rust_editing_replace_data(&*text, delete_start, delete_end - delete_start, Utf16String {}.raw_identity());
         if (text.ptr() != start_text && text->length() == 0)
-            remove_node(text);
+            DOM::RustFFI::rust_editing_remove_node(&*text);
     }
 
     // Rebalance the white-space at the downstream equivalent of the deletion point.
@@ -330,7 +329,7 @@ static bool delete_character_in_text(DOM::Document& document, Selection& selecti
     if (start_text->length() == 0 && start_text->parent()) {
         auto parent = GC::Ref { *start_text->parent() };
         auto index = start_text->index();
-        remove_node(*start_text);
+        DOM::RustFFI::rust_editing_remove_node(&*start_text);
         MUST(selection.collapse(parent, index));
     } else {
         MUST(selection.collapse(*start_text, start.offset));
@@ -369,7 +368,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         //    node's previousSibling from its parent.
         if (auto* previous_sibling = node->previous_sibling()) {
             if (offset == 0 && previous_sibling->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*previous_sibling)) {
-                remove_node(*previous_sibling);
+                DOM::RustFFI::rust_editing_remove_node(&*previous_sibling);
                 continue;
             }
         }
@@ -377,7 +376,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         // 2. Otherwise, if node has a child with index offset − 1 and that child is an editable
         //    invisible node, remove that child from node, then subtract one from offset.
         if (offset_minus_one_child && offset_minus_one_child->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*offset_minus_one_child)) {
-            remove_node(*offset_minus_one_child);
+            DOM::RustFFI::rust_editing_remove_node(&*offset_minus_one_child);
             --offset;
             continue;
         }
@@ -519,7 +518,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         //    one, remove it from start node and subtract one from start offset.
         offset_minus_one_child = start_node->child_at_index(start_offset - 1);
         if (offset_minus_one_child && offset_minus_one_child->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*offset_minus_one_child)) {
-            remove_node(*offset_minus_one_child);
+            DOM::RustFFI::rust_editing_remove_node(&*offset_minus_one_child);
             --start_offset;
             continue;
         }
@@ -641,14 +640,14 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         GC::Ptr<DOM::Node> previous_item_last_child = previous_item->last_child();
         if (previous_item_last_child && DOM::RustFFI::rust_editing_is_inline_node(&*previous_item_last_child) && !is<HTML::HTMLBRElement>(*previous_item_last_child)) {
             auto br_element = MUST(DOM::create_element(previous_item->document(), HTML::TagNames::br, Namespace::HTML));
-            MUST(append_node(br_element, *previous_item));
+            DOM::RustFFI::rust_editing_append_node(&*br_element, &*previous_item);
         }
 
         // 3. If previous item's lastChild is an inline node, call createElement("br") on the
         //    context object and append the result as the last child of previous item.
         if (previous_item_last_child && DOM::RustFFI::rust_editing_is_inline_node(&*previous_item_last_child)) {
             auto br_element = MUST(DOM::create_element(previous_item->document(), HTML::TagNames::br, Namespace::HTML));
-            MUST(append_node(br_element, *previous_item));
+            DOM::RustFFI::rust_editing_append_node(&*br_element, &*previous_item);
         }
     }
 
@@ -694,7 +693,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         //    remove it from start node, then subtract one from start offset.
         offset_minus_one_child = start_node->child_at_index(start_offset - 1);
         if (offset_minus_one_child->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*offset_minus_one_child)) {
-            remove_node(*offset_minus_one_child);
+            DOM::RustFFI::rust_editing_remove_node(&*offset_minus_one_child);
             --start_offset;
         }
 
@@ -951,7 +950,7 @@ bool command_format_block_action(DOM::Document& document, Utf16View value)
             //         disappear given that Firefox and Opera did this at the time. We're going to follow their lead and
             //         remove the node if it has no children.
             if (!node_list.first()->has_children()) {
-                remove_node(*node_list.take_first());
+                DOM::RustFFI::rust_editing_remove_node(&*node_list.take_first());
                 continue;
             }
 
@@ -1148,7 +1147,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         //    nextSibling from its parent.
         if (offset == node->length() && node->next_sibling() && node->next_sibling()->is_editable()
             && DOM::RustFFI::rust_editing_is_invisible_node(&*node->next_sibling())) {
-            remove_node(*node->next_sibling());
+            DOM::RustFFI::rust_editing_remove_node(&*node->next_sibling());
             continue;
         }
 
@@ -1156,7 +1155,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         //    child from node.
         auto* child_at_offset = node->child_at_index(offset);
         if (child_at_offset && child_at_offset->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*child_at_offset)) {
-            remove_node(*child_at_offset);
+            DOM::RustFFI::rust_editing_remove_node(&*child_at_offset);
             continue;
         }
 
@@ -1251,7 +1250,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         // 2. Otherwise, if end node has an editable invisible child with index end offset, remove it from end node.
         if (auto child_at_offset = end_node->child_at_index(end_offset); child_at_offset && child_at_offset->is_editable()
             && DOM::RustFFI::rust_editing_is_invisible_node(&*child_at_offset)) {
-            remove_node(*child_at_offset);
+            DOM::RustFFI::rust_editing_remove_node(&*child_at_offset);
             continue;
         }
 
@@ -1298,7 +1297,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     while (auto child_at_offset = end_node->child_at_index(end_offset)) {
         // 1. If end node's child with index end offset is editable and invisible, remove it from end node.
         if (child_at_offset->is_editable() && DOM::RustFFI::rust_editing_is_invisible_node(&*child_at_offset)) {
-            remove_node(*child_at_offset);
+            DOM::RustFFI::rust_editing_remove_node(&*child_at_offset);
         }
 
         // 2. Otherwise, set end node to its child with index end offset and set end offset to zero.
@@ -1452,7 +1451,7 @@ bool command_insert_horizontal_rule_action(DOM::Document& document, Utf16View)
     auto hr = MUST(DOM::create_element(document, HTML::TagNames::hr, Namespace::HTML));
 
     // 11. Run insertNode(hr) on the active range.
-    MUST(insert_node_into_range(*active_range(document), hr));
+    DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*hr);
 
     // 12. Fix disallowed ancestors of hr.
     fix_disallowed_ancestors_of_node(hr);
@@ -1579,7 +1578,7 @@ static bool insert_html(DOM::Document& document, Variant<Utf16View, GC::Ref<DOM:
     auto create_fragment = [&](DOM::Range& range) -> GC::Ptr<DOM::DocumentFragment> {
         return value.visit(
             [&](Utf16View html) -> GC::Ptr<DOM::DocumentFragment> {
-                EditingHistory::ProxyMutationScope mutation_scope { *range.start_container() };
+                ProxyMutationScope mutation_scope { *range.start_container() };
                 auto result = range.create_contextual_fragment(html.to_utf8_but_should_be_ported_to_utf16());
                 if (result.is_exception())
                     return nullptr;
@@ -1657,13 +1656,13 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
     auto start_node = range->start_container();
     if (DOM::RustFFI::rust_editing_is_block_node(&*start_node) && start_node->child_count() == 1 && is<HTML::HTMLBRElement>(*start_node->first_child())
         && range->start_offset() == 0)
-        remove_node(*start_node->first_child());
+        DOM::RustFFI::rust_editing_remove_node(&*start_node->first_child());
 
     // 6. Let img be the result of calling createElement("img") on the context object.
     auto img = MUST(DOM::create_element(document, HTML::TagNames::img, Namespace::HTML));
 
     // 7. Run setAttribute("src", value) on img.
-    set_attribute_value(*img, HTML::AttributeNames::src, value);
+    DOM::RustFFI::rust_editing_set_attribute_value(&*img, HTML::AttributeNames::src.raw_identity(), Utf16String::from_utf16(value).raw_identity());
 
     // AD-HOC: Gecko/WebKit/Blink all split ancestor inline elements around the insertion point, instead of inserting
     //         the image into them as the spec's step 8 specifies. WPT expectations follow the Gecko/WebKit/Blink
@@ -1685,15 +1684,15 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
             size_t gap_offset = 0;
             if (auto* text = as_if<DOM::Text>(*current)) {
                 if (offset > 0 && offset < text->length())
-                    MUST(split_text(*text, offset));
+                    DOM::RustFFI::rust_editing_split_text(&*text, offset);
                 gap_offset = current->index() + (offset > 0 ? 1 : 0);
             } else if (!is<DOM::Element>(*current)) {
                 // Nodes that can't be split and can't contain children to redistribute — such as comments — are kept
                 // intact, and the gap is placed before them.
                 gap_offset = current->index();
             } else if (offset > 0 && offset < current->child_count()) {
-                auto left_part = MUST(clone_node_for_editing(current, false));
-                insert_node_before(left_part, parent, current);
+                auto left_part = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*current) };
+                DOM::RustFFI::rust_editing_insert_node_before(&*left_part, &*parent, current.ptr());
                 for (size_t i = 0; i < offset; ++i)
                     move_node_preserving_ranges(*current->first_child(), left_part, i);
                 gap_offset = current->index();
@@ -1701,7 +1700,7 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
                 gap_offset = current->index() + (offset > 0 ? 1 : 0);
             }
             if (current == topmost_inline_element) {
-                insert_node_before(img, parent, parent->child_at_index(gap_offset));
+                DOM::RustFFI::rust_editing_insert_node_before(&*img, &*parent, (parent->child_at_index(gap_offset)));
                 break;
             }
             current = parent;
@@ -1709,7 +1708,7 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
         }
     } else {
         // 8. Run insertNode(img) on range.
-        MUST(insert_node_into_range(*range, img));
+        DOM::RustFFI::rust_editing_insert_node_into_range(&*range, &*img);
     }
 
     // 9. Let selection be the result of calling getSelection() on the context object.
@@ -1771,12 +1770,12 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
     if (resolved_white_space_collapse.has_value() && first_is_one_of(resolved_white_space_collapse.value(), CSS::Keyword::Preserve, CSS::Keyword::PreserveBreaks, CSS::Keyword::BreakSpaces)
         && !white_space_is_from_default_style(*start_node)) {
         if (auto* text_node = as_if<DOM::Text>(*start_node)) {
-            MUST(insert_data(*text_node, start_offset, "\n"_utf16));
+            DOM::RustFFI::rust_editing_replace_data(&*text_node, start_offset, 0, "\n"_utf16.raw_identity());
             MUST(selection.collapse(start_node, start_offset + 1));
             if (active_range(document)->start_offset() == text_node->length()) {
                 MUST(selection.collapse(start_node->parent(), start_node->index() + 1));
                 auto br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-                MUST(insert_node_into_range(*active_range(document), br));
+                DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*br);
 
                 // NB: Inserting the br made the selection span it. Collapse it again after the newline.
                 MUST(selection.collapse(start_node, text_node->length()));
@@ -1786,7 +1785,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
         if (auto editing_host = start_node->editing_host(); is<HTML::HTMLElement>(editing_host.ptr())
             && as<HTML::HTMLElement>(*editing_host).content_editable_state() == HTML::ContentEditableState::PlaintextOnly) {
             auto text = document.create_text_node("\n"_utf16);
-            MUST(insert_node_into_range(*active_range(document), text));
+            DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*text);
             MUST(selection.collapse(text, 1));
             return true;
         }
@@ -1795,11 +1794,11 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
         //          also insert a <br> after it, so that the new line is visible.
         if (is<DOM::Element>(*start_node)) {
             auto text = document.create_text_node("\n"_utf16);
-            MUST(insert_node_into_range(range, text));
+            DOM::RustFFI::rust_editing_insert_node_into_range(&range, &*text);
             MUST(selection.collapse(text->parent(), text->index() + 1));
             if (!text->next_sibling()) {
                 auto br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-                MUST(insert_node_into_range(*active_range(document), br));
+                DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*br);
             }
             MUST(selection.collapse(text, 1));
             return true;
@@ -1811,7 +1810,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
 
     // 8. Call insertNode(br) on the active range.
     // NB: We use range from step 2 here; see the comment there for why.
-    MUST(insert_node_into_range(range, br));
+    DOM::RustFFI::rust_editing_insert_node_into_range(&range, &*br);
 
     // 9. Call collapse() on the context object's selection, with br's parent as the first argument and one plus br's
     //    index as the second argument.
@@ -1821,7 +1820,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
     //     result, then call insertNode(extra br) on the active range.
     if (DOM::RustFFI::rust_editing_is_collapsed_line_break(&*br)) {
         auto extra_br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-        MUST(insert_node_into_range(*active_range(document), extra_br));
+        DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*extra_br);
 
         // INTEROP: The range insertion leaves the range spanning extra br; Chromium keeps the caret collapsed
         //          between the two line breaks.
@@ -1913,7 +1912,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
 
     // 4. If node is a Text node, and offset is neither 0 nor the length of node, call splitText(offset) on node.
     if (is<DOM::Text>(*node) && offset != 0 && offset != node->length())
-        MUST(split_text(static_cast<DOM::Text&>(*node), offset));
+        DOM::RustFFI::rust_editing_split_text(node.ptr(), offset);
 
     // 5. If node is a Text node and offset is its length, set offset to one plus the index of node, then set node to
     //    its parent.
@@ -2037,10 +2036,10 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
             container = MUST(DOM::create_element(document, tag, Namespace::HTML));
 
             // 3. Call insertNode(container) on the active range.
-            MUST(insert_node_into_range(*active_range, *container));
+            DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range, &*container);
 
             // 4. Call createElement("br") on the context object, and append the result as the last child of container.
-            MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *container));
+            DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)).ptr(), &*container);
 
             // 5. Call collapse(container, 0) on the context object's selection.
             MUST(selection.collapse(container, 0));
@@ -2078,7 +2077,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         auto br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
 
         // 2. Call insertNode(br) on the active range.
-        MUST(insert_node_into_range(*active_range, br));
+        DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range, &*br);
 
         // 3. Call collapse(node, offset + 1) on the context object's selection.
         MUST(selection.collapse(node, offset + 1));
@@ -2091,7 +2090,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
             last_descendant = last_descendant->last_child();
         if (br == last_descendant) {
             br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-            MUST(insert_node_into_range(*active_range, br));
+            DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range, &*br);
         }
 
         // 5. Return true.
@@ -2109,7 +2108,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         // 2. If container has no children, call createElement("br") on the context object and append the result as the
         //    last child of container.
         if (!container->has_children())
-            MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *container));
+            DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)).ptr(), &*container);
 
         // 3. If container is a dd or dt, and it is not an allowed child of any of its ancestors in the same editing
         //    host, set the tag name of container to the default single-line container name and let container be the
@@ -2156,17 +2155,17 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     auto append_line_break = [&](DOM::Node& parent, GC::Ptr<DOM::Node> line_break) -> GC::Ref<DOM::Node> {
         GC::Ref<DOM::Node> innermost = parent;
         for (auto ancestor : inline_ancestors_to_clone) {
-            auto clone = MUST(clone_node_for_editing(ancestor, false));
+            auto clone = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*ancestor) };
             if (auto* clone_element = as_if<DOM::Element>(*clone)) {
-                EditingHistory::ProxyMutationScope mutation_scope { *clone };
+                ProxyMutationScope mutation_scope { *clone };
                 clone_element->remove_attribute(HTML::AttributeNames::id);
             }
-            MUST(append_node(clone, innermost));
+            DOM::RustFFI::rust_editing_append_node(&*clone, &*innermost);
             innermost = clone;
         }
         if (!line_break)
             line_break = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-        MUST(append_node(*line_break, innermost));
+        DOM::RustFFI::rust_editing_append_node(&*line_break, &*innermost);
         return innermost;
     };
 
@@ -2220,15 +2219,15 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
 
     // 23. Copy all attributes of container to new container.
     container_element.for_each_attribute([&new_container](Utf16FlyString const& name, Utf16View value) {
-        set_attribute_value(*new_container, name, value);
+        DOM::RustFFI::rust_editing_set_attribute_value(&*new_container, name.raw_identity(), Utf16String::from_utf16(value).raw_identity());
     });
 
     // 24. If new container has an id attribute, unset it.
     if (new_container->has_attribute(HTML::AttributeNames::id))
-        remove_attribute(*new_container, HTML::AttributeNames::id);
+        DOM::RustFFI::rust_editing_remove_attribute(&*new_container, HTML::AttributeNames::id.raw_identity());
 
     // 25. Insert new container into the parent of container immediately after container.
-    insert_node_before(*new_container, *container->parent(), container->next_sibling());
+    DOM::RustFFI::rust_editing_insert_node_before(&*new_container, &*container->parent(), container->next_sibling());
 
     // 26. Let contained nodes be all nodes contained in new line range.
     // 27. Let frag be the result of calling extractContents() on new line range.
@@ -2250,8 +2249,8 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     //         backwards range. INTEROP: Match Chromium for this case instead: the new paragraph becomes an empty block
     //         before the line, and the caret stays at the start of the existing content.
     if (start_node != container && !container->is_inclusive_ancestor_of(*start_node)) {
-        insert_node_before(*new_container, *container->parent(), container);
-        MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *new_container));
+        DOM::RustFFI::rust_editing_insert_node_before(&*new_container, &*container->parent(), container.ptr());
+        DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)).ptr(), &*new_container);
         MUST(selection.collapse(container, 0));
         return true;
     }
@@ -2262,21 +2261,21 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         if (auto* text = as_if<DOM::Text>(*start_node)) {
             // NB: Steps 15 and 16 lifted boundaries at the edges of the start node to its parent, so a remaining Text
             //     node boundary is strictly inside the node.
-            MUST(split_text(*text, start_offset));
+            DOM::RustFFI::rust_editing_split_text(&*text, start_offset);
         } else {
-            auto clone = MUST(clone_node_for_editing(*start_node, false));
+            auto clone = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*start_node) };
             // NB: The clone is not in the tree yet, so its final detached state is staging content. The recorded
             //     insertion below carries that complete state as one reversible mutation.
             if (auto* clone_element = as_if<DOM::Element>(*clone)) {
-                EditingHistory::ProxyMutationScope mutation_scope { *clone };
+                ProxyMutationScope mutation_scope { *clone };
                 clone_element->remove_attribute(HTML::AttributeNames::id);
             }
-            insert_node_before(clone, parent, start_node->next_sibling());
+            DOM::RustFFI::rust_editing_insert_node_before(&*clone, &*parent, start_node->next_sibling());
             GC::RootVector<GC::Ref<DOM::Node>> children_to_move;
             for (auto* child = start_node->child_at_index(start_offset); child; child = child->next_sibling())
                 children_to_move.append(*child);
             for (auto child_to_move : children_to_move)
-                MUST(append_node(child_to_move, clone));
+                DOM::RustFFI::rust_editing_append_node(&*child_to_move, &*clone);
         }
         start_offset = index + 1;
         start_node = parent;
@@ -2285,15 +2284,15 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     for (auto* child = container->child_at_index(start_offset); child; child = child->next_sibling())
         nodes_to_move.append(*child);
     for (auto node_to_move : nodes_to_move)
-        MUST(append_node(node_to_move, *new_container));
+        DOM::RustFFI::rust_editing_append_node(&*node_to_move, &*new_container);
 
     // INTEROP: Splitting an inline-level container does not start a new line. Browsers wrap the new container, and
     //          sometimes also container, in a new div in this case. Do this for both of them.
     if (auto display = resolved_display(*container); display.has_value() && display->is_inline_outside()) {
         for (GC::Ref<DOM::Node> node : { GC::Ref<DOM::Node> { *container }, GC::Ref<DOM::Node> { *new_container } }) {
             auto wrapper = MUST(DOM::create_element(document, HTML::TagNames::div, Namespace::HTML));
-            insert_node_before(wrapper, *node->parent(), node);
-            MUST(append_node(node, wrapper));
+            DOM::RustFFI::rust_editing_insert_node_before(&*wrapper, &*node->parent(), node.ptr());
+            DOM::RustFFI::rust_editing_append_node(&*node, &*wrapper);
         }
     }
 
@@ -2311,7 +2310,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
             return IterationDecision::Continue;
         });
         for (auto child : collapsed_white_space)
-            remove_node(child);
+            DOM::RustFFI::rust_editing_remove_node(&*child);
     }
     GC::Ptr<DOM::Node> last_descendant = container->last_child();
     while (last_descendant && last_descendant->last_child())
@@ -2534,7 +2533,7 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
     // 13. If node is a Text node:
     if (is<DOM::Text>(*node)) {
         // 1. Call insertData(offset, value) on node.
-        MUST(insert_data(static_cast<DOM::Text&>(*node), offset, value));
+        DOM::RustFFI::rust_editing_replace_data(node.ptr(), offset, 0, Utf16String::from_utf16(value).raw_identity());
 
         // 2. Call collapse(node, offset) on the context object's selection.
         MUST(selection.collapse(node, offset));
@@ -2547,13 +2546,13 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
     else {
         // 1. If node has only one child, which is a collapsed line break, remove its child from it.
         if (node->child_count() == 1 && DOM::RustFFI::rust_editing_is_collapsed_line_break(&*node->first_child()))
-            remove_node(*node->first_child());
+            DOM::RustFFI::rust_editing_remove_node(&*node->first_child());
 
         // 2. Let text be the result of calling createTextNode(value) on the context object.
         auto text = document.create_text_node(Utf16String::from_utf16(value));
 
         // 3. Call insertNode(text) on the active range.
-        MUST(insert_node_into_range(*active_range(document), text));
+        DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*text);
 
         // 4. Call collapse(text, 0) on the context object's selection.
         MUST(selection.collapse(text, 0));
@@ -2930,8 +2929,7 @@ bool command_redo_action(DOM::Document& document, Utf16View)
     // INTEROP: The UndoManager specification is defunct and never defined this, so we match Chromium: replay the most
     //          recently undone step, restore its ending selection, and fire a non-cancelable input event with inputType
     //          "historyRedo" at the step's editing host.
-    auto history = document.editing_history_if_exists();
-    return history && history->redo(document);
+    return DOM::RustFFI::rust_editing_history_apply(&document, DOM::RustFFI::HistoryAction::Redo);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
@@ -2953,7 +2951,7 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
             move_node_preserving_ranges(*element->first_child(), *element->parent(), element_index++);
 
         // 2. Remove element from its parent.
-        remove_node(*element);
+        DOM::RustFFI::rust_editing_remove_node(&*element);
     }
 
     // 3. If the active range's start node is an editable Text node, and its start offset is neither zero nor its start
@@ -2962,7 +2960,7 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
     auto range = active_range(document);
     auto start = range->start();
     if (start.node->is_editable() && is<DOM::Text>(*start.node) && start.offset != 0 && start.offset != start.node->length()) {
-        auto new_node = MUST(split_text(static_cast<DOM::Text&>(*start.node), start.offset));
+        auto new_node = GC::Ref { static_cast<DOM::Text&>(*DOM::RustFFI::rust_editing_split_text(start.node.ptr(), start.offset)) };
         MUST(range->set_start(new_node, 0));
     }
 
@@ -2970,7 +2968,7 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
     //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
     auto end = range->end();
     if (end.node->is_editable() && is<DOM::Text>(*end.node) && end.offset != 0 && end.offset != end.node->length())
-        MUST(split_text(static_cast<DOM::Text&>(*end.node), end.offset));
+        DOM::RustFFI::rust_editing_split_text(end.node.ptr(), end.offset);
 
     // 5. Let node list consist of all editable nodes effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -3131,8 +3129,7 @@ bool command_undo_action(DOM::Document& document, Utf16View)
     // INTEROP: The UndoManager specification is defunct and never defined this, so we match Chromium: unapply the most
     //          recent undo step, restore its starting selection, and fire a non-cancelable input event with inputType
     //          "historyUndo" at the step's editing host.
-    auto history = document.editing_history_if_exists();
-    return history && history->undo(document);
+    return DOM::RustFFI::rust_editing_history_apply(&document, DOM::RustFFI::HistoryAction::Undo);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-underline-command

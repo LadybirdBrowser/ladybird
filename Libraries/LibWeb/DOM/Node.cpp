@@ -74,7 +74,6 @@
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/FileAPI/FileList.h>
@@ -2631,10 +2630,6 @@ public:
     {
         auto& document = parent->document();
 
-        // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-        if (auto history = document.editing_history_if_exists())
-            history->notify_dom_mutation();
-
         // OPTIMIZATION: Geometry reads defer replayable selector facts, but a tree mutation changes
         //               authoritative relationships. Consume that style-change boundary while the old
         //               tree is still intact.
@@ -2829,13 +2824,7 @@ public:
     // https://dom.spec.whatwg.org/#concept-node-remove
     static RustFFI::ChildrenRemoval begin_removing_all_children(Node* parent)
     {
-        auto& document = parent->document();
-
-        // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-        if (auto history = document.editing_history_if_exists())
-            history->notify_dom_mutation();
-
-        document.flush_deferred_style_change_event();
+        parent->document().flush_deferred_style_change_event();
 
         RustFFI::ChildrenRemoval children_removal {};
         children_removal.a_child_holds_a_propagating_state_source = CSS::Invalidation::descendants_hold_a_propagating_state_source(*parent);
@@ -2868,13 +2857,8 @@ public:
         auto& document = node->document();
 
         // NB: The removal of all children did this for each of them, see begin_removing_all_children().
-        if (!children_removal) {
-            // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-            if (auto history = document.editing_history_if_exists())
-                history->notify_dom_mutation();
-
+        if (!children_removal)
             document.flush_deferred_style_change_event();
-        }
         RustFFI::RemovalFacts facts {};
         facts.was_connected = node->is_connected();
         facts.was_tracked_by_style_engine = node->is_tracked_by_style_engine();
@@ -3452,21 +3436,6 @@ public:
             return;
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static void editing_insert_data(Node* node, size_t offset, u16 const* data, size_t length)
-    {
-        MUST(Editing::insert_data(as<CharacterData>(*node), offset, Utf16View { reinterpret_cast<char16_t const*>(data), length }));
-    }
-
-    static void editing_delete_data(Node* node, size_t offset, size_t count)
-    {
-        MUST(Editing::delete_data(as<CharacterData>(*node), offset, count));
-    }
-
-    static void editing_remove_node(Node* node)
-    {
-        Editing::remove_node(*node);
     }
 
     static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
@@ -5170,9 +5139,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
     },
     .editing = {
-        .insert_data = RustDOMHooks::editing_insert_data,
-        .delete_data = RustDOMHooks::editing_delete_data,
-        .remove_node = RustDOMHooks::editing_remove_node,
+        .capture_document_selection = Editing::RustEditingHooks::capture_document_selection,
+        .restore_document_selection = Editing::RustEditingHooks::restore_document_selection,
+        .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
+        .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
+        .text_area_record_user_edit = Editing::RustEditingHooks::text_area_record_user_edit,
     },
 };
 

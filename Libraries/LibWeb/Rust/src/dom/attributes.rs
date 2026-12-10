@@ -34,7 +34,6 @@ use super::element_steps;
 use super::hooks;
 use super::hooks::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
 use super::hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
-use super::hooks::ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY;
 use super::hooks::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
 use super::hooks::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
 use super::hooks::ATTRIBUTE_CHANGE_STEPS;
@@ -79,6 +78,7 @@ use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
+use crate::editing::history;
 use crate::html::reflected_token_lists;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
@@ -209,7 +209,7 @@ fn find_by_qualified_name(main_thread: &mut MainThread<'_>, element: NodeRef, na
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
 #[inline(always)]
-pub(super) fn get_an_attribute_by_name(
+pub(crate) fn get_an_attribute_by_name(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,
@@ -546,7 +546,7 @@ fn handle_attribute_changes_of(
     }
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if element.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0 {
-        steps |= ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY;
+        history::notify_dom_mutation(element.document());
     }
 
     // SAFETY: The caller holds a reference to the name's parts.
@@ -2019,7 +2019,7 @@ unsafe fn element_get_attribute_by_raw_name(element: &NodeCell, qualified_name: 
 }
 
 /// The value of the attribute at `index` in the element's attribute list.
-fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
+pub(crate) fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
     element
         .element_core()
         .expect("only an element has attributes")

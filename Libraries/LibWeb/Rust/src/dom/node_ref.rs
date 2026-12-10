@@ -411,7 +411,7 @@ impl NodeRef {
     /// The core of the node's node document, read for as long as the reference is borrowed, during which nothing may
     /// call into C++.
     #[inline(always)]
-    pub(super) fn document_core(&self) -> &DocumentCore {
+    pub(crate) fn document_core(&self) -> &DocumentCore {
         // SAFETY: A live node keeps its node document alive.
         let document = unsafe { Self::decode(self.core().document()) };
         // SAFETY: Every document starts with a DocumentPrefix, which Document.cpp asserts, and the document lives for as

@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/CommandNames.h>
 #include <LibWeb/Editing/Commands.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/VisiblePosition.h>
@@ -40,15 +39,6 @@
 #include <LibWeb/UIEvents/InputTypes.h>
 
 namespace Web::DOM {
-
-GC::Ref<Editing::EditingHistory> Document::editing_history()
-{
-    if (!m_editing_history) {
-        m_editing_history = Editing::EditingHistory::create();
-        m_document_core.flags |= RustFFI::DOCUMENT_HAS_EDITING_HISTORY;
-    }
-    return *m_editing_history;
-}
 
 static bool command_is_enabled(Document&, Utf16FlyString const& command);
 
@@ -394,22 +384,22 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     //         end_recording() is a no-op if the guard below already ended the recording.
     bool is_cut_or_paste = user_input_type == UIEvents::InputTypes::deleteByCut || user_input_type == UIEvents::InputTypes::insertFromPaste;
     if (affected_editing_host) {
-        auto category = Editing::UndoStep::Category::Other;
+        auto category = RustFFI::UndoStepCategory::Other;
         // INTEROP: Cut and paste are standalone undo units in Chromium: they never coalesce with typing or deletion
         //          runs, so they categorize as Other even though they run the delete and insertText commands.
         if (!is_cut_or_paste && !deletion_range) {
             if (command_definition.command.is_one_of(Editing::CommandNames::insertText, Editing::CommandNames::insertLineBreak, Editing::CommandNames::insertParagraph))
-                category = Editing::UndoStep::Category::Insertion;
+                category = RustFFI::UndoStepCategory::Insertion;
             else if (command_definition.command == Editing::CommandNames::delete_)
-                category = Editing::UndoStep::Category::BackwardDeletion;
+                category = RustFFI::UndoStepCategory::BackwardDeletion;
             else if (command_definition.command == Editing::CommandNames::forwardDelete)
-                category = Editing::UndoStep::Category::ForwardDeletion;
+                category = RustFFI::UndoStepCategory::ForwardDeletion;
         }
-        editing_history()->begin_recording(*affected_editing_host, category);
+        RustFFI::rust_editing_history_begin_recording(this, affected_editing_host.ptr(), category);
     }
     ScopeGuard end_recording_guard = [&] {
-        if (auto history = editing_history_if_exists())
-            history->end_recording();
+        if (has_editing_history())
+            RustFFI::rust_editing_history_end_recording(this);
     };
 
     if (deletion_range) {
@@ -475,8 +465,8 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
 
     // NB: End the recording before dispatching the input event below, so that the undo step's ending selection is the
     //     selection produced by the command itself, not whatever an input event handler changed it to.
-    if (auto history = editing_history_if_exists())
-        history->end_recording();
+    if (has_editing_history())
+        RustFFI::rust_editing_history_end_recording(this);
 
     // 6. If the previous step returned false, return false.
     if (!command_result)
@@ -567,14 +557,10 @@ static bool command_is_enabled(Document& document, Utf16FlyString const& command
     // INTEROP: The spec lists undo and redo among the always-enabled miscellaneous commands, but in Chromium
     //          queryCommandEnabled("undo") is true only when there is a step to undo, and execCommand("undo") on an
     //          empty history returns false. Redo behaves symmetrically.
-    if (command.equals_ignoring_ascii_case(Editing::CommandNames::undo)) {
-        auto history = document.editing_history_if_exists();
-        return history && history->can_undo();
-    }
-    if (command.equals_ignoring_ascii_case(Editing::CommandNames::redo)) {
-        auto history = document.editing_history_if_exists();
-        return history && history->can_redo();
-    }
+    if (command.equals_ignoring_ascii_case(Editing::CommandNames::undo))
+        return RustFFI::rust_editing_history_has_step(&document, RustFFI::HistoryAction::Undo);
+    if (command.equals_ignoring_ascii_case(Editing::CommandNames::redo))
+        return RustFFI::rust_editing_history_has_step(&document, RustFFI::HistoryAction::Redo);
 
     // AD-HOC: selectAll requires a selection object to exist.
     if (command.equals_ignoring_ascii_case(Editing::CommandNames::selectAll))

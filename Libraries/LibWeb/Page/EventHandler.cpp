@@ -31,7 +31,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
@@ -2484,12 +2483,16 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
             return perform_cut_action();
         if (key == UIEvents::KeyCode::Key_V)
             return perform_paste_action(Clipboard::PasteMode::AllMimeTypes);
-        if (key == UIEvents::KeyCode::Key_Z)
-            return Editing::perform_history_action(*document, Editing::HistoryAction::Undo);
+        if (key == UIEvents::KeyCode::Key_Z) {
+            DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Undo);
+            return EventResult::Handled;
+        }
 #if !defined(AK_OS_MACOS)
         // INTEROP: Chromium redoes on Ctrl+Y on Windows and Linux; on macOS Cmd+Y is not a redo shortcut.
-        if (key == UIEvents::KeyCode::Key_Y)
-            return Editing::perform_history_action(*document, Editing::HistoryAction::Redo);
+        if (key == UIEvents::KeyCode::Key_Y) {
+            DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
+            return EventResult::Handled;
+        }
 #endif
     }
     if ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 && (modifiers & UIEvents::Mod_Shift) != 0 && key == UIEvents::KeyCode::Key_V) {
@@ -2504,7 +2507,8 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     }
     if ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 && (modifiers & UIEvents::Mod_Shift) != 0 && (modifiers & UIEvents::Mod_Alt) == 0
         && key == UIEvents::KeyCode::Key_Z) {
-        return Editing::perform_history_action(*document, Editing::HistoryAction::Redo);
+        DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
+        return EventResult::Handled;
     }
 
     if (auto* target = document->active_input_events_target()) {

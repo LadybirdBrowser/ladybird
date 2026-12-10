@@ -20,8 +20,6 @@
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
-#include <LibWeb/Editing/EditCommand.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -310,14 +308,10 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
 
         // NB: A selection change ends typing coalescence in the editing history, unless it was
         //     made by the recorded edit itself or by history application.
-        if (auto history = html_element.document().editing_history_if_exists())
-            history->selection_changed();
+        if (html_element.document().has_editing_history())
+            DOM::RustFFI::rust_editing_history_selection_changed(&html_element.document());
 
         selection_was_changed(source);
-        return;
-    case DOM::RustFFI::TextControlStep::EndTypingCoalescence:
-        if (auto history = html_element.document().editing_history_if_exists())
-            history->selection_changed();
         return;
     case DOM::RustFFI::TextControlStep::InvalidateStyleAfterDirectionalityChange:
         CSS::Invalidation::invalidate_style_after_directionality_change(html_element);
@@ -406,30 +400,14 @@ void FormAssociatedTextControlElement::handle_insert(Utf16FlyString const& input
     // coalesce with typing, like in the editing host path.
     auto& html_element = text_control_to_html_element();
     auto category = first_is_one_of(input_type, UIEvents::InputTypes::insertFromPaste, UIEvents::InputTypes::insertReplacementText)
-        ? Editing::UndoStep::Category::Other
-        : Editing::UndoStep::Category::Insertion;
-    auto history = html_element.document().editing_history();
-    history->begin_recording(html_element, category);
+        ? DOM::RustFFI::UndoStepCategory::Other
+        : DOM::RustFFI::UndoStepCategory::Insertion;
     auto old_value = relevant_value();
     auto old_text_node_data = text_node->data();
-    auto clamped_start = min(selection_start, old_value.length_in_code_units());
-    auto clamped_end = min(selection_end, old_value.length_in_code_units());
-    auto removed_data = Utf16String::from_utf16(old_value.substring_view(clamped_start, clamped_end - clamped_start));
-
-    {
-        Editing::EditingHistory::ProxyMutationScope proxy_scope { html_element };
-        MUST(set_range_text(data_for_insertion, selection_start, selection_end, Bindings::SelectionMode::End, SelectionSource::ValueChange));
-    }
-
-    if (auto step = history->undo_step_being_recorded(); step) {
-        if (removed_data.utf16_view() != data_for_insertion) {
-            step->add_command(html_element.heap().allocate<Editing::ReplaceDataCommand>(
-                *text_node, clamped_start, removed_data, Utf16String::from_utf16(data_for_insertion)));
-        }
-        if (input_type == UIEvents::InputTypes::insertLineBreak || input_type == UIEvents::InputTypes::insertParagraph)
-            step->set_closes_after_next_merge();
-    }
-    history->end_recording();
+    // INTEROP: Chromium's text controls end a typing unit one character into a new line, so a line break closes the
+    //          undo step after the next action that merges into it.
+    bool closes_after_next_merge = input_type == UIEvents::InputTypes::insertLineBreak || input_type == UIEvents::InputTypes::insertParagraph;
+    DOM::RustFFI::rust_editing_replace_text_control_range(&html_element, Utf16String::from_utf16(data_for_insertion).raw_identity(), selection_start, selection_end, category, closes_after_next_merge);
 
     // The input event's data attribute is only set for certain input types according to:
     // https://w3c.github.io/input-events/#overview
@@ -508,29 +486,14 @@ void FormAssociatedTextControlElement::handle_delete(Utf16FlyString const& input
     // forward deletion runs coalesce separately, and cuts never coalesce, like in the editing
     // host path.
     auto& html_element = text_control_to_html_element();
-    auto category = Editing::UndoStep::Category::Other;
+    auto category = DOM::RustFFI::UndoStepCategory::Other;
     if (input_type == UIEvents::InputTypes::deleteContentBackward)
-        category = Editing::UndoStep::Category::BackwardDeletion;
+        category = DOM::RustFFI::UndoStepCategory::BackwardDeletion;
     else if (input_type == UIEvents::InputTypes::deleteContentForward)
-        category = Editing::UndoStep::Category::ForwardDeletion;
-    auto history = html_element.document().editing_history();
-    history->begin_recording(html_element, category);
+        category = DOM::RustFFI::UndoStepCategory::ForwardDeletion;
     auto old_value = relevant_value();
     auto old_text_node_data = text_node->data();
-    auto clamped_start = min(selection_start, old_value.length_in_code_units());
-    auto clamped_end = min(selection_end, old_value.length_in_code_units());
-    auto removed_data = Utf16String::from_utf16(old_value.substring_view(clamped_start, clamped_end - clamped_start));
-
-    {
-        Editing::EditingHistory::ProxyMutationScope proxy_scope { html_element };
-        MUST(set_range_text({}, selection_start, selection_end, Bindings::SelectionMode::End, SelectionSource::ValueChange));
-    }
-
-    if (auto step = history->undo_step_being_recorded(); step && !removed_data.is_empty()) {
-        step->add_command(html_element.heap().allocate<Editing::ReplaceDataCommand>(
-            *text_node, clamped_start, removed_data, Utf16String {}));
-    }
-    history->end_recording();
+    DOM::RustFFI::rust_editing_replace_text_control_range(&html_element, Utf16String {}.raw_identity(), selection_start, selection_end, category, false);
 
     // NB: Deleting at the start or end of a control changes nothing. A listener for the input event may undo the edit,
     //     so this checks before it runs.
@@ -571,8 +534,8 @@ void FormAssociatedTextControlElement::move_selection_end_to(size_t offset, Text
         core.selection_direction = to_underlying(core.selection_end < core.selection_start ? SelectionDirection::Backward : SelectionDirection::Forward);
 
     // NB: Caret movement ends typing coalescence in the editing history.
-    if (auto history = text_control_to_html_element().document().editing_history_if_exists())
-        history->selection_changed();
+    if (auto& document = text_control_to_html_element().document(); document.has_editing_history())
+        DOM::RustFFI::rust_editing_history_selection_changed(&document);
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_after_edit()

@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/InsertedContent.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/ReplacementStyleCleanup.h>
@@ -107,12 +106,12 @@ void remove_redundant_styles_from_inserted_content(Layout::BegunRead const& read
         auto retained_style = CSS::CSSStyleProperties::create(move(retained_properties), inline_style->custom_properties());
         auto serialized_style = retained_style->serialized();
         if (!serialized_style.is_empty()) {
-            set_attribute_value(element, HTML::AttributeNames::style, serialized_style);
+            DOM::RustFFI::rust_editing_set_attribute_value(&*element, HTML::AttributeNames::style.raw_identity(), serialized_style.raw_identity());
             continue;
         }
 
         auto should_unwrap = is<HTML::HTMLSpanElement>(*element) && element->attribute_list_size() == 1 && element->has_children();
-        remove_attribute(element, HTML::AttributeNames::style);
+        DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::style.raw_identity());
         if (!should_unwrap)
             continue;
 

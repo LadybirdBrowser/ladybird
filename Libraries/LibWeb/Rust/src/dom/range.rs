@@ -148,7 +148,7 @@ pub struct RangeCell {
 
 impl RangeCell {
     #[inline(always)]
-    pub(super) fn core(&self) -> &RangeCore {
+    pub(crate) fn core(&self) -> &RangeCore {
         // SAFETY: Every range embeds its core RANGE_CORE_OFFSET bytes into its cell, which AbstractRange.cpp asserts.
         unsafe { &*(self as *const Self).byte_add(RANGE_CORE_OFFSET).cast::<RangeCore>() }
     }
@@ -661,7 +661,7 @@ pub(super) fn adjust_live_ranges_for_normalize(
 ///
 /// Answers which DOMException to throw, if one is thrown. The caller tells the range's document, selection and
 /// highlights of the change.
-pub(super) fn set_the_start_or_end(
+pub(crate) fn set_the_start_or_end(
     main_thread: &MainThread<'_>,
     range: &RangeCore,
     node: Node<'_>,
