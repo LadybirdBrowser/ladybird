@@ -1,0 +1,2 @@
+Tab: empty/BODY -> two/a1 -> two/b1 -> outer/ob -> outer/inner/ia -> after -> before
+Shift+Tab: after -> outer/inner/ia -> outer/ob -> two/b1 -> two/a1 -> empty/BODY -> before

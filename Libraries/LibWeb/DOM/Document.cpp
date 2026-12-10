@@ -4780,6 +4780,17 @@ void Document::run_focusing_steps(Node& new_focus_target, HTML::FocusTrigger foc
     RustFFI::rust_html_run_focusing_steps(&new_focus_target, nullptr, static_cast<RustFFI::FocusTrigger>(focus_trigger), RustFFI::ScrollIntoViewOnFocus::Yes, RustFFI::RequestedFocusVisibility::Unspecified);
 }
 
+void Document::navigate_focus_sequentially_into(bool forward)
+{
+    RustFFI::rust_html_navigate_focus_sequentially_into(this, forward);
+}
+
+void Document::navigate_focus_sequentially_from_container(Node& container, bool forward)
+{
+    VERIFY(&container.document() == this);
+    RustFFI::rust_html_navigate_focus_sequentially_from_container(&container, forward);
+}
+
 // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
 void Document::run_unfocusing_steps(Node& old_focus_target)
 {

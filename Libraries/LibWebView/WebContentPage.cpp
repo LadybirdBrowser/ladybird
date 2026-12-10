@@ -965,6 +965,21 @@ void WebContentPage::did_request_focusing_steps_for_navigable(Web::HTML::CrossPr
     endpoint->async_run_focusing_steps_for_navigable(navigable_id, focus_trigger);
 }
 
+void WebContentPage::did_request_sequential_focus_navigation_into_navigable(Web::HTML::CrossProcessId navigable_id, bool forward)
+{
+    auto navigable = traversable().find(navigable_id);
+    if (!navigable.has_value() || !holds_container_of(*navigable, "did_request_sequential_focus_navigation_into_navigable"sv))
+        return;
+    if (auto endpoint = endpoint_hosting_navigable_represented_by(navigable_id))
+        endpoint->async_navigate_focus_sequentially_into_navigable(navigable_id, forward);
+}
+
+void WebContentPage::did_request_sequential_focus_navigation_out_of_navigable(Web::HTML::CrossProcessId navigable_id, bool forward)
+{
+    if (auto host = page_hosting_container_of(navigable_id))
+        host->async_navigate_focus_sequentially_from_container_of(navigable_id, forward);
+}
+
 void WebContentPage::did_request_window_focus_of_navigable(Web::HTML::CrossProcessId navigable_id)
 {
     // window.focus() on a window another process hosts runs there.
