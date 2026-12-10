@@ -204,9 +204,9 @@ Two lists track the code that does not use the brand yet. Both only shrink:
 - `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that may
   still keep raw values in their structs and enums.
   `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
-  does, when a file on the list no longer names a raw value type, and when a file
-  outside `world.rs` uses the conversions of `world_value.rs` or brands a raw
-  value. It also rejects a type alias of a raw value type in a file that is not
+  does, when a file on the list no longer keeps a raw value or settles a promise
+  raw, and when a file outside `world.rs` uses the conversions of
+  `world_value.rs` or brands a raw value. It also rejects a type alias of a raw value type in a file that is not
   on the list. It reads text only, so it does not see a raw value that a struct
   keeps through an alias declared in a file on the list or in another crate.
 

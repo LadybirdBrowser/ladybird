@@ -13,7 +13,8 @@ run script, which can borrow the cell mutably. A stored value that a struct keep
 than a GcRefCell. A file that is not on the list declares no type alias of a raw script value type either, as a
 struct that kept a value of the alias would keep the raw type without naming it.
 
-The list only shrinks: a file on it that no longer names a raw script value type must leave it.
+The list only shrinks: a file on it that no longer keeps a raw script value, declares an alias of one, or settles a
+promise raw must leave it.
 
 The check reads the text of the files, without parsing them: it does not see a raw value that a struct keeps
 through a type alias of a file on the list or a type of another file, nor one in a `static`. Of the borrows that a
@@ -497,6 +498,29 @@ def listed_paths():
     return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
 
 
+def raw_script_values_kept(path, source, text):
+    """The failures of a file off the list, given as its path, its source and its text without comments and strings:
+    the promises that it settles raw, and the raw script values that its structs, its enums and its aliases keep."""
+    for match in RAW_SCRIPT_VALUE_DELIVERY.finditer(text):
+        line = text.count("\n", 0, match.start()) + 1
+        yield (
+            f"{path}:{line}: `{match.group(0)}` hands script a raw value without converting it for the world of "
+            "the script. Settle and react to the promise through StoredPromise, from crate::bindings::world."
+        )
+    for line, field in raw_script_value_fields(source):
+        yield (
+            f"{path}:{line}: a struct or an enum keeps the raw script value type `{field}`, which "
+            "the file could return to script of another wrapper world. Keep a value as StoredValue and a "
+            "promise as StoredPromise, from crate::bindings::world, and load() it with the context of the "
+            "call that returns it."
+        )
+    for line, aliased in raw_script_value_aliases(source):
+        yield (
+            f"{path}:{line}: a type alias names the raw script value type `{aliased}`, which hides it from this "
+            "check in the structs and the enums that use the alias. Name StoredValue or StoredPromise instead."
+        )
+
+
 def main():
     failures = self_test()
     if "--self-test" in sys.argv[1:]:
@@ -541,31 +565,15 @@ def main():
                 f"{path}:{line}: a stored value is kept on its own in a GcRefCell. Keep it in a Cell, whose get() "
                 "copies it out, so that no borrow is held when it loads."
             )
+        raw_value_failures = list(raw_script_values_kept(path, source, text))
         if path in listed:
-            if not any(pattern.search(text) for pattern in (RAW_SCRIPT_VALUE_TYPE, RAW_SCRIPT_VALUE_DELIVERY)):
+            if not raw_value_failures:
                 failures.append(
-                    f"{path}: the file names no raw script value type any more. Remove it from "
-                    f"{LIST_PATH.relative_to(REPO_ROOT)}, so that the bindings of its interfaces brand their values."
+                    f"{path}: the file keeps no raw script value and settles no promise raw any more. Remove it from "
+                    f"{LIST_PATH.relative_to(REPO_ROOT)}, so that it cannot start to again."
                 )
             continue
-        for match in RAW_SCRIPT_VALUE_DELIVERY.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            failures.append(
-                f"{path}:{line}: `{match.group(0)}` hands script a raw value without converting it for the world of "
-                "the script. Settle and react to the promise through StoredPromise, from crate::bindings::world."
-            )
-        for line, field in raw_script_value_fields(source):
-            failures.append(
-                f"{path}:{line}: a struct or an enum keeps the raw script value type `{field}`, which "
-                "the file could return to script of another wrapper world. Keep a value as StoredValue and a "
-                "promise as StoredPromise, from crate::bindings::world, and load() it with the context of the "
-                "call that returns it."
-            )
-        for line, aliased in raw_script_value_aliases(source):
-            failures.append(
-                f"{path}:{line}: a type alias names the raw script value type `{aliased}`, which hides it from this "
-                "check in the structs and the enums that use the alias. Name StoredValue or StoredPromise instead."
-            )
+        failures.extend(raw_value_failures)
 
     if failures:
         print("LibWeb's Rust bindings keep or convert raw script values outside of the brand of a wrapper world.")
