@@ -1,0 +1,5 @@
+content-box: width=140px height=100px
+border-box: width=140px height=100px
+clamped: width=134px height=44px
+rtl: width=140px height=100px
+vertical: width=100px height=110px

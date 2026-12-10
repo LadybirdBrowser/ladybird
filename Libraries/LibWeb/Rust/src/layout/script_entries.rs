@@ -552,6 +552,79 @@ pub(crate) fn layout_script_forced_break_ends_empty_line(
     })
 }
 
+/// The width and height that resizing the element whose box is in `slot` by its resizer sets in its style, as the
+/// pointer moves by `delta` from where it was pressed, given the size of the border box as the resize started. Answers
+/// false where the box has no committed box or does not resize.
+/// https://drafts.csswg.org/css-ui#resize
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_script_resized_size(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    initial_border_box_size: &FfiCssPixelSize,
+    delta: &FfiCssPixelPoint,
+    out: &mut FfiCssPixelSize,
+) -> bool {
+    use crate::css::css_enums::{box_sizing, resize, writing_mode};
+
+    read_rows(host, |rows| {
+        if !rows.paintable_row_is_populated(slot) {
+            return false;
+        }
+        let Some(style) = rows.node_style_if_live(slot) else {
+            return false;
+        };
+        let resize = style.box_values().resize;
+        if resize == resize::NONE {
+            return false;
+        }
+
+        let horizontal_writing_mode = style.writing_mode() == writing_mode::HORIZONTAL_TB;
+        let resize_x = resize == resize::BOTH
+            || resize == resize::HORIZONTAL
+            || (resize == resize::INLINE && horizontal_writing_mode)
+            || (resize == resize::BLOCK && !horizontal_writing_mode);
+        let resize_y = resize == resize::BOTH
+            || resize == resize::VERTICAL
+            || (resize == resize::INLINE && !horizontal_writing_mode)
+            || (resize == resize::BLOCK && horizontal_writing_mode);
+
+        let zero = CssPixels::from_raw(0);
+        let mut dx = if resize_x { delta.x } else { zero };
+        let dy = if resize_y { delta.y } else { zero };
+        if crate::painting::chrome_geometry::is_chrome_mirrored(rows, slot) {
+            dx = -dx;
+        }
+        // NB: The element stays at least as large as its resizer is without zoom, as ChromeMetrics sizes it.
+        let zoom_invariant_resize_gripper_size = CssPixels::from_integer(12);
+        let mut width = zoom_invariant_resize_gripper_size.max(initial_border_box_size.width + dx);
+        let mut height = zoom_invariant_resize_gripper_size.max(initial_border_box_size.height + dy);
+
+        if let Some(containing_block) = rows.node_containing_block_if_live(slot)
+            && rows.paintable_row_is_populated(containing_block)
+        {
+            let reference_basis =
+                crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, containing_block);
+            let (clamped_width, clamped_height) = crate::css::computed_values::clamp_size(
+                style.sizing(),
+                reference_basis.width.to_double(),
+                reference_basis.height.to_double(),
+                width.to_double(),
+                height.to_double(),
+            );
+            width = CssPixels::nearest_value_for(clamped_width);
+            height = CssPixels::nearest_value_for(clamped_height);
+        }
+        if style.box_sizing() == box_sizing::CONTENT_BOX {
+            let (_, padding, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, slot);
+            width -= padding.left + padding.right + style.border_left_width() + style.border_right_width();
+            height -= padding.top + padding.bottom + style.border_top_width() + style.border_bottom_width();
+        }
+
+        *out = FfiCssPixelSize { width, height };
+        true
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_script_paintable_box_model(
     host: &DocumentHost,

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    div {
+        overflow: auto;
+        resize: both;
+        width: 100px;
+        height: 80px;
+        padding: 5px;
+        border: 3px solid black;
+        margin: 10px;
+    }
+
+    #border-box {
+        box-sizing: border-box;
+    }
+
+    #clamped {
+        max-width: 150px;
+        min-height: 60px;
+    }
+
+    #rtl {
+        direction: rtl;
+    }
+
+    #vertical {
+        resize: vertical;
+    }
+</style>
+<div id="content-box"></div>
+<div id="border-box"></div>
+<div id="clamped"></div>
+<div id="rtl"></div>
+<div id="vertical"></div>
+<script>
+    // Drags the resizer in the bottom corner of the element by dx and dy, and tells the width and height that the
+    // element's style ends up with.
+    function dragResizer(id, dx, dy) {
+        const element = document.getElementById(id);
+        const box = element.getBoundingClientRect();
+        const x = getComputedStyle(element).direction === "rtl" ? box.left + 5 : box.right - 5;
+        const y = box.bottom - 5;
+        internals.mouseDown(x, y);
+        internals.mouseMove(x + dx / 2, y + dy / 2, 0, 1);
+        internals.mouseMove(x + dx, y + dy, 0, 1);
+        internals.mouseUp(x + dx, y + dy);
+        println(`${id}: width=${element.style.width} height=${element.style.height}`);
+    }
+
+    test(() => {
+        dragResizer("content-box", 40, 20);
+        dragResizer("border-box", 40, 20);
+        dragResizer("clamped", 100, -100);
+        dragResizer("rtl", -40, 20);
+        dragResizer("vertical", 40, 30);
+    });
+</script>
