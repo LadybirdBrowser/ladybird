@@ -26,7 +26,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
 use crate::dom::fullscreen::fullscreen_element;
-use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
@@ -45,7 +45,7 @@ use crate::html::focus::{
 };
 use crate::html::input_interaction::{step_for_range_key, step_for_user_interaction};
 use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
-use crate::html::select_rendering::{self, ListBoxKey};
+use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::text_control_core;
 use crate::html::text_control_editing;
 use crate::html::title::body_element;
@@ -1873,6 +1873,33 @@ impl KeyInput<'_, '_> {
         let focused_area = self.state.focused_area();
 
         if let Some(select) = focused_area.filter(|node| node.class_id().is_a(NodeClassId::HTMLSelectElement)) {
+            // A drop-down box takes the keys that open it, and those that move through its options.
+            let dropdown_modifiers = modifiers & !MOD_KEYPAD;
+            let is_vertical_arrow = is_key(key, KeyCode::Key_Down) || is_key(key, KeyCode::Key_Up);
+            // A space that continues a type-ahead search is part of the search.
+            let opens_the_picker = (is_key(key, KeyCode::Key_Space)
+                && dropdown_modifiers == 0
+                && !hooks::select_step(self.main_thread, select, SelectStep::TypeAheadIsSearching, None, false))
+                || (is_vertical_arrow && dropdown_modifiers == MOD_ALT)
+                || (cfg!(target_os = "macos") && is_vertical_arrow && dropdown_modifiers == 0);
+            let dropdown_key = match key {
+                _ if opens_the_picker => Some(DropDownKey::Open),
+                _ if dropdown_modifiers != 0 => None,
+                _ if is_key(key, KeyCode::Key_Down) || is_key(key, KeyCode::Key_Right) => Some(DropDownKey::Down),
+                _ if is_key(key, KeyCode::Key_Up) || is_key(key, KeyCode::Key_Left) => Some(DropDownKey::Up),
+                _ if is_key(key, KeyCode::Key_PageDown) => Some(DropDownKey::PageDown),
+                _ if is_key(key, KeyCode::Key_PageUp) => Some(DropDownKey::PageUp),
+                _ if is_key(key, KeyCode::Key_Home) => Some(DropDownKey::Home),
+                _ if is_key(key, KeyCode::Key_End) => Some(DropDownKey::End),
+                _ => None,
+            };
+            if let Some(dropdown_key) = dropdown_key
+                && Some(select) == focused_area_before_keydown
+                && select_rendering::handle_dropdown_key(self.main_thread, select, dropdown_key)
+            {
+                return EventResult::Handled;
+            }
+
             // NB: The default action of a key for the select element runs in Rust/src/html/select_rendering.rs. Only
             //     these keys, without a modifier key but Shift, move through the options of a list box.
             let list_box_modifiers = modifiers & !MOD_KEYPAD;

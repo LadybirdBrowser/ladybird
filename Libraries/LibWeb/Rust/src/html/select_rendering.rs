@@ -1082,6 +1082,86 @@ fn handle_list_box_key(main_thread: &mut MainThread<'_>, select: NodeRef, key: L
     true
 }
 
+/// A key that opens the drop-down box of a select element or moves through its options, see handle_dropdown_key().
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropDownKey {
+    Open,
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    Home,
+    End,
+}
+
+/// Opens the drop-down box of `select` or moves through its options with `key`, and answers whether `select` took it.
+pub(crate) fn handle_dropdown_key(main_thread: &mut MainThread<'_>, select: NodeRef, key: DropDownKey) -> bool {
+    if select::renders_as_list_box(main_thread, select)
+        || !is_mutable(main_thread, select)
+        || select::has_flag(select, SELECT_IS_OPEN)
+    {
+        return false;
+    }
+    if key == DropDownKey::Open {
+        show_the_picker_if_applicable(main_thread, select);
+        return true;
+    }
+
+    let options = select::list_of_options(select);
+    if options.is_empty() {
+        return true;
+    }
+    let count = options.len();
+    let current = (0..count).find(|&index| option::selectedness(options[index]));
+
+    // The keys skip the options the picker leaves out, as well as disabled ones.
+    let is_choosable = |main_thread: &MainThread<'_>, index: usize| {
+        let option = options[index];
+        if option::is_disabled(main_thread, option) || has_attribute_named(main_thread, option, "hidden") {
+            return false;
+        }
+        option.parent().is_none_or(|parent| {
+            parent.class_id() != NodeClassId::HTMLOptGroupElement || !has_attribute_named(main_thread, parent, "hidden")
+        })
+    };
+
+    // Moves by up to `steps` choosable options, and stops at the last one on the way.
+    const PAGE_SIZE: usize = 3;
+    let forward = |main_thread: &MainThread<'_>, from: Option<usize>, steps: usize| {
+        let start = from.map_or(0, |from| from + 1);
+        (start..count)
+            .filter(|&index| is_choosable(main_thread, index))
+            .take(steps)
+            .last()
+    };
+    // With nothing selected, moving back starts after the last option.
+    let backward = |main_thread: &MainThread<'_>, from: Option<usize>, steps: usize| {
+        (0..from.unwrap_or(count))
+            .rev()
+            .filter(|&index| is_choosable(main_thread, index))
+            .take(steps)
+            .last()
+    };
+    let target = match key {
+        DropDownKey::Open => unreachable!(),
+        DropDownKey::Down => forward(main_thread, current, 1),
+        DropDownKey::Up => backward(main_thread, current, 1),
+        DropDownKey::PageDown => forward(main_thread, current, PAGE_SIZE),
+        DropDownKey::PageUp => backward(main_thread, current, PAGE_SIZE),
+        DropDownKey::Home => forward(main_thread, None, 1),
+        DropDownKey::End => backward(main_thread, None, 1),
+    };
+
+    if let Some(target) = target
+        && !option::selectedness(options[target])
+    {
+        option::set_selected(main_thread, options[target], true);
+        clone_selected_option_into_select_button(main_thread, select);
+        send_select_update_notifications(main_thread, select);
+    }
+    true
+}
+
 /// The default action of `select` for a key that the user pressed while it is focused: moving through the options of
 /// its list box with `key`, if any, or the type-ahead search for `code_point`, if it types a character. Answers whether
 /// `select` took the key.

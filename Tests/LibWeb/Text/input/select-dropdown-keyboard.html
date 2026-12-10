@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<form id="form">
+<select id="steps"><option>One</option><option disabled>Two</option><option>Three</option><option>Four</option><option>Five</option><option>Six</option></select>
+<select id="space"><option>A</option><option>B</option></select>
+<select id="alt"><option>A</option><option>B</option></select>
+<select id="typed"><option>New York</option><option>Newark</option></select>
+<select id="empty"></select>
+<select id="mover"><option>A</option><option>B</option></select>
+<select id="target"><option>A</option><option>B</option></select>
+<select id="hidden"><option>A</option><option hidden>B</option><optgroup label="G" hidden><option>C</option></optgroup><option>D</option></select>
+</form>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        const events = [];
+        for (const type of ["input", "change"])
+            steps.addEventListener(type, () => events.push(type));
+
+        for (const key of ["Right", "Right", "Left", "Left", "PageDown", "PageUp", "End", "Home", "Home"]) {
+            internals.sendKey(steps, key);
+            await tick();
+            println(`${key}: value=${steps.value} events=${events.splice(0).join(",")} open=${steps.matches(":open")}`);
+        }
+
+        internals.sendKey(space, "Space");
+        await tick();
+        println(`Space: value=${space.value} open=${space.matches(":open")}`);
+
+        internals.sendKey(alt, "Down", internals.MOD_ALT);
+        await tick();
+        println(`Alt+Down: value=${alt.value} open=${alt.matches(":open")}`);
+
+        internals.sendText(typed, "new");
+        internals.sendKey(typed, "Space");
+        await tick();
+        println(`Space during type-ahead: open=${typed.matches(":open")}`);
+
+        for (const key of ["Home", "Right", "End"])
+            internals.sendKey(empty, key);
+        println(`empty select: value="${empty.value}"`);
+
+        internals.sendKey(hidden, "Right");
+        println(`Right past hidden options: value=${hidden.value}`);
+        internals.sendKey(hidden, "Left");
+        println(`Left past hidden options: value=${hidden.value}`);
+
+        mover.addEventListener("keydown", () => target.focus());
+        internals.sendKey(mover, "Right");
+        println(`Right that a keydown listener moved focus away from: mover=${mover.value} target=${target.value}`);
+
+        for (const key of ["Left", "Right"]) {
+            hidden.selectedIndex = -1;
+            internals.sendKey(hidden, key);
+            println(`${key} with nothing selected: value=${hidden.value}`);
+        }
+        done();
+    });
+</script>
