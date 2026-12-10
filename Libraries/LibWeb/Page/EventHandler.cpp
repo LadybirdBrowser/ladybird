@@ -5006,18 +5006,9 @@ bool EventHandler::initiate_paragraph_selection(DOM::Document& document, Paintin
     return true;
 }
 
-static constexpr bool context_menu_press_selects_text()
-{
-#if defined(AK_OS_MACOS)
-    return true;
-#else
-    return false;
-#endif
-}
-
 bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::Document& document, MouseEventCoordinates const& coordinates, DOM::Element const* link)
 {
-    if (!context_menu_press_selects_text())
+    if (!DOM::RustFFI::rust_html_context_menu_press_selects_text())
         return false;
 
     auto caret_position = document.caret_position_from_point(read, coordinates.visual_viewport_position);
@@ -5048,7 +5039,9 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
 
     // The caret position is merely the boundary closest to the pointer, so only select text if the pointer is on it,
     // which can also be the word ending at that boundary.
-    auto range = context_menu_url_token_range(*hit_node, caret_position->boundary.offset);
+    GC::Ptr<DOM::Range> range;
+    if (size_t token_start = 0, token_end = 0; DOM::RustFFI::rust_html_context_menu_url_token(hit_node, caret_position->boundary.offset, &token_start, &token_end))
+        range = DOM::Range::create(*hit_node, token_start, *hit_node, token_end);
     if (!range) {
         for (auto offset : { caret_position->boundary.offset, max(caret_position->boundary.offset, 1u) - 1 }) {
             auto word_range = hit_layout_text_node->word_range_at(offset);
@@ -5072,54 +5065,6 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
     }
     stop_updating_selection();
     return true;
-}
-
-GC::Ptr<DOM::Range> EventHandler::context_menu_url_token_range(DOM::Text& hit_node, size_t offset)
-{
-    if (hit_node.is_password_input())
-        return {};
-
-    auto const& text = hit_node.data();
-    auto length = text.length_in_code_units();
-    auto hit_index = min(offset, length);
-
-    auto is_url_code_unit = [](char16_t code_unit) {
-        if (code_unit > 0x7f)
-            return false;
-        if (is_ascii_space(code_unit))
-            return false;
-        return !first_is_one_of(code_unit, '"', '\'', '`', '<', '>');
-    };
-
-    auto is_url_leading_punctuation = [](char16_t code_unit) {
-        return first_is_one_of(code_unit, '"', '\'', '`', '(', '[', '{', '<');
-    };
-
-    auto is_url_trailing_punctuation = [](char16_t code_unit) {
-        return first_is_one_of(code_unit, '"', '\'', '`', '.', ',', ';', ':', '!', '?', ')', ']', '}', '>');
-    };
-
-    size_t token_start = hit_index;
-    while (token_start > 0 && is_url_code_unit(text.code_unit_at(token_start - 1)))
-        --token_start;
-
-    size_t token_end = hit_index;
-    while (token_end < length && is_url_code_unit(text.code_unit_at(token_end)))
-        ++token_end;
-
-    while (token_start < token_end && is_url_leading_punctuation(text.code_unit_at(token_start)))
-        ++token_start;
-    while (token_end > token_start && is_url_trailing_punctuation(text.code_unit_at(token_end - 1)))
-        --token_end;
-
-    if (token_start == token_end)
-        return {};
-
-    constexpr auto url_punctuation = Array<u32, 4> { '.', ':', '/', '@' };
-    if (!text.substring_view(token_start, token_end - token_start).contains_any_of(url_punctuation))
-        return {};
-
-    return DOM::Range::create(hit_node, token_start, hit_node, token_end);
 }
 
 static CSS::StyleNodeID style_node_of_text_or_element(DOM::Node const& node)
