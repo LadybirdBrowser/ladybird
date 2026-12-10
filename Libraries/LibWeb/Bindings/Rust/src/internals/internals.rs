@@ -21,7 +21,7 @@ use libweb_rust::dom::node::NodeCell;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::interface::Ref;
-use crate::bindings::world::ValueOfOtherWorlds;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
@@ -215,6 +215,11 @@ fn replace_node_ids(cx: &CallContext, object: Gc<Object>, node_keys: &[&str]) {
     }
 }
 
+/// The object of a report, which is of the realm of the call, as a value of its world.
+fn of_world_of_call<'w>(cx: &BrandedCallContext<'w>, report: Gc<Object>) -> world::Value<'w> {
+    Value::from_object(report).to_world_value(cx)
+}
+
 /// A scrolling state report as a script reads it, with the document it is the state of.
 fn scrolling_state_report(cx: &CallContext, report: Gc<Object>, document: *const NodeCell) -> Gc<Object> {
     // SAFETY: C++ returns a live node or null.
@@ -228,50 +233,59 @@ fn scrolling_state_report(cx: &CallContext, report: Gc<Object>, document: *const
     report
 }
 
-pub(crate) fn compare_layout_tree_with_full_rebuild(
+pub(crate) fn compare_layout_tree_with_full_rebuild<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
-) -> WebIdlResult<Gc<Object>> {
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report(cx, |context, steps| unsafe {
         web_internals_compare_layout_tree_with_full_rebuild(internals, context, steps);
     });
-    Ok(report)
+    Ok(of_world_of_call(cx, report))
 }
 
-pub(crate) fn style_engine_counters(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn style_engine_counters<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report(cx, |context, steps| unsafe {
         web_internals_style_engine_counters(internals, context, steps);
     });
-    Ok(report)
+    Ok(of_world_of_call(cx, report))
 }
 
-pub(crate) fn style_memory_report(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn style_memory_report<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report(cx, |context, steps| unsafe {
         web_internals_style_memory_report(internals, context, steps);
     });
-    Ok(report)
+    Ok(of_world_of_call(cx, report))
 }
 
-pub(crate) fn layout_memory_report(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn layout_memory_report<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report(cx, |context, steps| unsafe {
         web_internals_layout_memory_report(internals, context, steps);
     });
-    Ok(report)
+    Ok(of_world_of_call(cx, report))
 }
 
-pub(crate) fn compositor_scroll_state(
+pub(crate) fn compositor_scroll_state<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'w>,
     scroller: Option<CppInterface>,
-) -> WebIdlResult<Gc<Object>> {
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object and the scroller are live, and the steps outlive the call.
     let (report, document) = report(cx, |context, steps| unsafe {
@@ -282,69 +296,78 @@ pub(crate) fn compositor_scroll_state(
             steps,
         )
     });
-    Ok(scrolling_state_report(cx, report, document))
+    Ok(of_world_of_call(cx, scrolling_state_report(cx, report, document)))
 }
 
-pub(crate) fn recorded_async_scrolling_state(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn recorded_async_scrolling_state<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, document) = report(cx, |context, steps| unsafe {
         web_internals_recorded_async_scrolling_state(internals, context, steps)
     });
-    Ok(scrolling_state_report(cx, report, document))
+    Ok(of_world_of_call(cx, scrolling_state_report(cx, report, document)))
 }
 
 /// The keys of the input hooks' reports whose values are nodes.
 const INPUT_NODE_KEYS: &[&str] = &["scroller", "target", "document"];
 
-pub(crate) fn take_input_trace(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn take_input_trace<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
         web_internals_take_input_trace(internals, context, steps);
     });
-    Ok(report.as_object())
+    Ok(report.to_world_value(cx))
 }
 
-pub(crate) fn compositor_wheel_target_at(
+pub(crate) fn compositor_wheel_target_at<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'w>,
     x: f64,
     y: f64,
     delta_x: f64,
     delta_y: f64,
-) -> WebIdlResult<Gc<Object>> {
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
         web_internals_compositor_wheel_target_at(internals, x, y, delta_x, delta_y, context, steps);
     });
-    Ok(report.as_object())
+    Ok(report.to_world_value(cx))
 }
 
-pub(crate) fn recorded_display_list_wheel_target_at(
+pub(crate) fn recorded_display_list_wheel_target_at<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'w>,
     x: f64,
     y: f64,
     delta_x: f64,
     delta_y: f64,
-) -> WebIdlResult<Gc<Object>> {
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
         web_internals_recorded_display_list_wheel_target_at(internals, x, y, delta_x, delta_y, context, steps);
     });
-    Ok(report.as_object())
+    Ok(report.to_world_value(cx))
 }
 
-pub(crate) fn take_context_menu_request(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+pub(crate) fn take_context_menu_request<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<Option<world::Value<'w>>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report_value(cx, None, &["target"], |context, steps| unsafe {
         web_internals_take_context_menu_request(internals, context, steps);
     });
-    Ok(report.is_object().then(|| report.as_object()))
+    Ok(report.is_object().then(|| report.to_world_value(cx)))
 }
 
 /// The state of a media session as a script reads it, made of ordinary objects, or null.
@@ -353,36 +376,49 @@ fn media_session_state(cx: &CallContext, lend: impl FnOnce(*mut c_void, JsonNode
     report_value(cx, Some(prototype), &[], lend).0
 }
 
-pub(crate) fn active_media_session_state(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn active_media_session_state<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     Ok(media_session_state(cx, |context, steps| unsafe {
         web_internals_active_media_session_state(internals, context, steps);
-    }))
+    })
+    .to_world_value(cx))
 }
 
-pub(crate) fn now_playing_state_for_testing(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn now_playing_state_for_testing<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     Ok(media_session_state(cx, |context, steps| unsafe {
         web_internals_now_playing_state_for_testing(internals, context, steps);
-    }))
+    })
+    .to_world_value(cx))
 }
 
-pub(crate) fn hit_test(this: &CppInterface, cx: &mut CallContext, x: f64, y: f64) -> WebIdlResult<Option<Gc<Object>>> {
+pub(crate) fn hit_test<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<Option<world::Value<'w>>> {
     let internals = this.cell().as_ptr();
     // SAFETY: The Internals object is live, and the steps outlive the call.
     let (report, ()) = report_value(cx, None, &["node"], |context, steps| unsafe {
         web_internals_hit_test(internals, x, y, context, steps);
     });
-    Ok(report.is_object().then(|| report.as_object()))
+    Ok(report.is_object().then(|| report.to_world_value(cx)))
 }
 
-pub(crate) fn image_animation_state_for_url(
+pub(crate) fn image_animation_state_for_url<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'w>,
     url: UsvString,
-) -> WebIdlResult<Gc<Object>> {
+) -> WebIdlResult<world::Value<'w>> {
     let url = Utf16String::from(url);
     let internals = this.cell().as_ptr();
     let mut exception = HookException::new();
@@ -394,7 +430,7 @@ pub(crate) fn image_animation_state_for_url(
     if !succeeded {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
-    Ok(report.expect("C++ lends the report").as_object())
+    Ok(report.expect("C++ lends the report").to_world_value(cx))
 }
 
 /// The objects that the DevTools methods of an Internals object keep, which it keeps alive.
@@ -465,7 +501,12 @@ fn properties_text<F: FnMut(&DebuggerObjectProperties) -> PropertiesError>(
 }
 
 /// The grip that the DevTools console shows for a value, from a new table.
-pub(crate) fn devtools_grip(this: &CppInterface, cx: &mut CallContext, value: Value) -> WebIdlResult<Utf16String> {
+pub(crate) fn devtools_grip<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    value: world::Value<'w>,
+) -> WebIdlResult<Utf16String> {
+    let value = value.raw();
     let vm = cx.vm();
     let devtools_objects = devtools_objects(vm, this);
     devtools_objects.object_table.clear();
@@ -473,14 +514,15 @@ pub(crate) fn devtools_grip(this: &CppInterface, cx: &mut CallContext, value: Va
 }
 
 /// What DevTools lists when an object is expanded: the names of its own properties, and the class of its prototype.
-pub(crate) fn devtools_properties(
+pub(crate) fn devtools_properties<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
-    value: Value,
+    cx: &mut BrandedCallContext<'w>,
+    value: world::Value<'w>,
 ) -> WebIdlResult<Utf16String> {
-    if !value.is_object() {
+    let Some(object) = value.as_object() else {
         return Ok(Utf16String::from_utf8("not an object"));
-    }
+    };
+    let object = object.raw();
     let vm = cx.vm();
     let devtools_objects = devtools_objects(vm, this);
     devtools_objects.object_table.clear();
@@ -488,7 +530,7 @@ pub(crate) fn devtools_properties(
         |result| {
             devtools_objects
                 .object_table
-                .properties_for_new_object(vm, value.as_object(), result)
+                .properties_for_new_object(vm, object, result)
         },
         true,
     ))
@@ -498,14 +540,14 @@ pub(crate) fn devtools_properties(
 /// table across calls, as they do for a document's console.
 pub(crate) fn devtools_log(
     this: &CppInterface,
-    cx: &mut CallContext,
-    arguments: MarkedVec<'_, Value>,
+    cx: &mut BrandedCallContext<'_>,
+    arguments: MarkedVec<'_, StoredValue>,
 ) -> WebIdlResult<Utf16String> {
     let vm = cx.vm();
     let devtools_objects = devtools_objects(vm, this);
     let grips = devtools_objects
         .logged_objects
-        .serialize_message_arguments(vm, &arguments.values());
+        .serialize_message_arguments(vm, StoredValue::raw_values(&arguments.values()));
     Ok(json_text(&Json::Array(grips)))
 }
 
@@ -532,11 +574,12 @@ pub(crate) fn devtools_logged_properties(
 }
 
 /// The arguments of a console.table() message, from the rows and columns that the console made of the data.
-pub(crate) fn devtools_log_table(
+pub(crate) fn devtools_log_table<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
-    table_data: Gc<Object>,
+    cx: &mut BrandedCallContext<'w>,
+    table_data: world::Object<'w>,
 ) -> WebIdlResult<Utf16String> {
+    let table_data = table_data.raw();
     let vm = cx.vm();
     let devtools_objects = devtools_objects(vm, this);
     let arguments = devtools_objects
@@ -572,12 +615,12 @@ pub(crate) fn create_encoded_video_frame(
 }
 
 /// Whether the object is a wrapper that is preserved, so that it lives as long as the object it wraps.
-pub(crate) fn wrapper_is_preserved(
+pub(crate) fn wrapper_is_preserved<'w>(
     _this: &CppInterface,
-    cx: &mut CallContext,
-    object: Gc<Object>,
+    cx: &mut BrandedCallContext<'w>,
+    object: world::Object<'w>,
 ) -> WebIdlResult<bool> {
-    Ok(crate::bindings::wrapper::wrapper_is_preserved(cx.vm(), object))
+    Ok(crate::bindings::wrapper::wrapper_is_preserved(cx.vm(), object.raw()))
 }
 
 /// Clears the binding of the variable and has the next collection treat its current cell as garbage. This finds only
@@ -650,12 +693,13 @@ pub(crate) fn mark_as_garbage(
 
 /// Whether the object is an event target that has pending activity in the window of the document, if one is given,
 /// or else in its relevant global object.
-pub(crate) fn has_pending_activity(
+pub(crate) fn has_pending_activity<'w>(
     _this: &CppInterface,
-    _cx: &mut CallContext,
-    object: Gc<Object>,
+    _cx: &mut BrandedCallContext<'w>,
+    object: world::Object<'w>,
     document: Option<CppInterface>,
 ) -> WebIdlResult<bool> {
+    let object = object.raw();
     let Some(wrappable) = wrappable_of(&object) else {
         return Ok(false);
     };
@@ -668,12 +712,13 @@ pub(crate) fn has_pending_activity(
 }
 
 /// Whether both values are ECMAScript functions that run the same compiled code.
-pub(crate) fn functions_share_code(
+pub(crate) fn functions_share_code<'w>(
     _this: &CppInterface,
-    cx: &mut CallContext,
-    a: Value,
-    b: Value,
+    cx: &mut BrandedCallContext<'w>,
+    a: world::Value<'w>,
+    b: world::Value<'w>,
 ) -> WebIdlResult<bool> {
+    let (a, b) = (a.raw(), b.raw());
     if !a.is_function() || !b.is_function() {
         return Ok(false);
     }
@@ -681,11 +726,12 @@ pub(crate) fn functions_share_code(
 }
 
 /// Whether the object is in the realm of a window whose associated document has been destroyed.
-pub(crate) fn is_in_realm_of_destroyed_document(
+pub(crate) fn is_in_realm_of_destroyed_document<'w>(
     _this: &CppInterface,
-    cx: &mut CallContext,
-    object: Gc<Object>,
+    cx: &mut BrandedCallContext<'w>,
+    object: world::Object<'w>,
 ) -> WebIdlResult<bool> {
+    let object = object.raw();
     // An object in the empty realm, such as the WindowProxy of a navigable that another process hosts, is in the realm
     // of no document.
     let realm = object.shape().realm();
@@ -708,8 +754,12 @@ fn window_of_object(object: Gc<Object>) -> Option<NonNull<c_void>> {
 }
 
 /// The number of active timers of the window of the object, a WindowProxy or a Window.
-pub(crate) fn active_timer_count(this: &CppInterface, _cx: &mut CallContext, object: Gc<Object>) -> WebIdlResult<u64> {
-    let Some(window) = window_of_object(object) else {
+pub(crate) fn active_timer_count<'w>(
+    this: &CppInterface,
+    _cx: &mut BrandedCallContext<'w>,
+    object: world::Object<'w>,
+) -> WebIdlResult<u64> {
+    let Some(window) = window_of_object(object.raw()) else {
         return Ok(0);
     };
     // SAFETY: The Internals object and the window are live.
@@ -717,12 +767,12 @@ pub(crate) fn active_timer_count(this: &CppInterface, _cx: &mut CallContext, obj
 }
 
 /// The IDs of the active timers of the window of the object, a WindowProxy or a Window.
-pub(crate) fn active_timer_ids(
+pub(crate) fn active_timer_ids<'w>(
     this: &CppInterface,
-    _cx: &mut CallContext,
-    object: Gc<Object>,
+    _cx: &mut BrandedCallContext<'w>,
+    object: world::Object<'w>,
 ) -> WebIdlResult<Vec<i32>> {
-    let Some(window) = window_of_object(object) else {
+    let Some(window) = window_of_object(object.raw()) else {
         return Ok(Vec::new());
     };
     let internals = this.cell_ptr().as_ptr();
@@ -758,7 +808,7 @@ pub(crate) unsafe fn define_internals_property(realm: Gc<Realm>, internals: NonN
 /// [ReturnsValuesOfOtherWorlds] in Meta/Generators/libweb_bindings/REALM_POLICY.md.
 pub(crate) fn evaluate_in_world(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'_>,
     world_name: Utf16String,
     source: Utf16String,
 ) -> WebIdlResult<ValueOfOtherWorlds> {
