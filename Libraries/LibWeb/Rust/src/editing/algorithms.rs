@@ -32,7 +32,6 @@ use crate::dom::range::{
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
-use crate::editing::command_values::is_indentation_element;
 use crate::editing::history;
 use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
@@ -48,11 +47,11 @@ pub(crate) fn is_br(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLBRElement)
 }
 
-fn is_img(node: NodeRef) -> bool {
+pub(crate) fn is_img(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLImageElement)
 }
 
-fn is_li(node: NodeRef) -> bool {
+pub(crate) fn is_li(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLLIElement)
 }
 
@@ -3469,17 +3468,6 @@ pub(crate) fn legacy_font_size_index_of(
         .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#indentation-element
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_indentation_element(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_indentation_element) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#preserving-ranges
 ///
 /// # Safety
@@ -3554,20 +3542,4 @@ pub unsafe extern "C" fn rust_editing_split_the_parent_of_nodes(nodes: *const No
         let active_range = active_range(main_thread, node_list.get(0).document());
         split_the_parent_of_nodes(main_thread, active_range, node_list.as_slice());
     });
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_normalize_sublists_in_node(item: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(item, |main_thread, item| {
-            let active_range = active_range(main_thread, item.document());
-            normalize_sublists_in_node(main_thread, active_range, item);
-        });
-    }
 }

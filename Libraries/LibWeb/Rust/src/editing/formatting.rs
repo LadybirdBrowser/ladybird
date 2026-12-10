@@ -3147,17 +3147,6 @@ pub unsafe extern "C" fn rust_editing_element_changes_formatting(element: &NodeC
     unsafe { with_node(element, element_changes_formatting) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#outdent
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_outdent(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, outdent) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 ///
 /// # Safety
