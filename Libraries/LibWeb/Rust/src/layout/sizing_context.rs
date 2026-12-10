@@ -1862,7 +1862,10 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> Option<TransferredInlineSizeLimits> {
         let node = sized.node;
         let facts = self.facts(node);
-        if !self.should_treat_inline_size_as_auto(sized, available_space) {
+        // NB: An intrinsic size keyword asks for the box's intrinsic size, which these limits apply to.
+        if !self.should_treat_inline_size_as_auto(sized, available_space)
+            && !self.style(node).width().is_intrinsic_sizing_constraint()
+        {
             return None;
         }
         let ratio = facts.preferred_aspect_ratio()?;
