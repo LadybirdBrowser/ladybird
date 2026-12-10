@@ -32,14 +32,6 @@ static Error open_error_from_windows_error()
     }
 }
 
-static i64 unix_time_from_filetime(FILETIME file_time)
-{
-    // Seconds between the Windows epoch (1601-01-01) and the Unix epoch (1970-01-01).
-    static constexpr i64 windows_to_unix_epoch_offset_seconds = 11'644'473'600;
-    auto hundreds_of_nanoseconds = static_cast<i64>((static_cast<u64>(file_time.dwHighDateTime) << 32) | file_time.dwLowDateTime);
-    return hundreds_of_nanoseconds / 10'000'000 - windows_to_unix_epoch_offset_seconds;
-}
-
 ErrorOr<void> File::open_path(StringView filename, mode_t)
 {
     VERIFY(!m_handle.is_valid());
@@ -265,9 +257,9 @@ static struct stat stat_from_file_information(DWORD attributes, u64 file_size, F
         st.st_mode = S_IFREG | ((attributes & FILE_ATTRIBUTE_READONLY) ? 0444 : 0644);
     st.st_size = static_cast<decltype(st.st_size)>(file_size);
     st.st_nlink = 1;
-    st.st_atime = unix_time_from_filetime(last_access_time);
-    st.st_mtime = unix_time_from_filetime(last_write_time);
-    st.st_ctime = unix_time_from_filetime(creation_time);
+    st.st_atime = UnixDateTime::from_windows_file_time(last_access_time).seconds_since_epoch();
+    st.st_mtime = UnixDateTime::from_windows_file_time(last_write_time).seconds_since_epoch();
+    st.st_ctime = UnixDateTime::from_windows_file_time(creation_time).seconds_since_epoch();
     return st;
 }
 

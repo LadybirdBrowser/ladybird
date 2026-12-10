@@ -439,8 +439,6 @@ ErrorOr<u64> size_from_stat(StringView path)
 
 ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
 {
-    static constexpr i64 HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH = 116'444'736'000'000'000;
-
     auto wide_path = TRY(to_wide_string(path));
     auto file = Core::Handle::adopt(CreateFileW(
         wide_path.data(),
@@ -453,11 +451,7 @@ ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
     if (!file.is_valid())
         return Error::from_windows_error();
 
-    auto hundreds_of_nanoseconds = static_cast<u64>(time.nanoseconds_since_epoch() / 100 + HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH);
-    FILETIME modification_time {
-        .dwLowDateTime = static_cast<DWORD>(hundreds_of_nanoseconds),
-        .dwHighDateTime = static_cast<DWORD>(hundreds_of_nanoseconds >> 32),
-    };
+    auto modification_time = time.to_windows_file_time();
     if (!SetFileTime(file.native(), nullptr, nullptr, &modification_time))
         return Error::from_windows_error();
     return {};

@@ -107,9 +107,6 @@ struct ReportFileStatus {
 
 #if defined(AK_OS_WINDOWS)
 
-static constexpr i64 windows_epoch_offset_in_100_nanoseconds = 116'444'736'000'000'000;
-static constexpr i64 windows_epoch_offset_in_seconds = 11'644'473'600;
-
 static Error error_from_file_operation()
 {
     auto error = GetLastError();
@@ -192,10 +189,7 @@ static Optional<ReportFileStatus> regular_file_status(DWORD attributes, FILETIME
 {
     if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
         return {};
-    auto ticks = (static_cast<u64>(modified.dwHighDateTime) << 32) | modified.dwLowDateTime;
-    auto seconds = static_cast<i64>(ticks / 10'000'000) - windows_epoch_offset_in_seconds;
-    auto modified_time = UnixDateTime::from_seconds_since_epoch(seconds) + AK::Duration::from_nanoseconds(static_cast<i64>(ticks % 10'000'000) * 100);
-    return ReportFileStatus { modified_time, (static_cast<u64>(size_high) << 32) | size_low };
+    return ReportFileStatus { UnixDateTime::from_windows_file_time(modified), (static_cast<u64>(size_high) << 32) | size_low };
 }
 
 static Optional<ReportFileStatus> owned_regular_file_at(Core::Directory const& directory, StringView name)
@@ -250,7 +244,9 @@ static ErrorOr<void> move_file(Core::Directory const& from, Core::Directory cons
 static ErrorOr<void> finish_report_file(Core::File& file, UnixDateTime crashed_at)
 {
     FILE_BASIC_INFO information {};
-    information.LastWriteTime.QuadPart = crashed_at.nanoseconds_since_epoch() / 100 + windows_epoch_offset_in_100_nanoseconds;
+    auto last_write_time = crashed_at.to_windows_file_time();
+    information.LastWriteTime.LowPart = last_write_time.dwLowDateTime;
+    information.LastWriteTime.HighPart = static_cast<LONG>(last_write_time.dwHighDateTime);
     information.FileAttributes = FILE_ATTRIBUTE_READONLY;
     if (!SetFileInformationByHandle(file.handle().native(), FileBasicInfo, &information, sizeof(information)))
         return Error::from_windows_error();
