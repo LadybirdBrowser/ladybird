@@ -595,11 +595,32 @@ impl RetainedState {
                 );
             }
             let mut length = self.record_length_resolution_context(view.payloads, view.dependency_flags)?;
+            let mut root_metrics_zoom = document.root_effective_zoom;
             if let Some(root_font) = records.root_font() {
                 (
                     length.root_font_metrics,
                     length.root_font_metrics_depend_on_viewport_metrics,
                 ) = root_font.font_metrics();
+                root_metrics_zoom = root_font.effective_zoom();
+            }
+            // NB: The container's size is laid out with its effective zoom applied, and so are its font metrics, so
+            //     the query's lengths resolve with that zoom too, as the container's own lengths do. That compares
+            //     them in CSS pixels, as if neither were zoomed.
+            let zoom = f64::from(view.longhands().effective_zoom());
+            if self.projection.adjustment_facts(candidate) & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0 {
+                length.zoom = zoom;
+                // NB: The root font metrics are zoomed by the zoom of the record they come from.
+                let root_zoom = if root_metrics_zoom > 0.0 {
+                    zoom / root_metrics_zoom
+                } else {
+                    zoom
+                };
+                let root = &mut length.root_font_metrics;
+                root.font_size *= root_zoom;
+                root.x_height *= root_zoom;
+                root.cap_height *= root_zoom;
+                root.zero_advance *= root_zoom;
+                root.line_height *= root_zoom;
             }
             // A container-relative length in the query resolves against the container's own query
             // container, the nearest above it eligible for the axis, or the viewport.
