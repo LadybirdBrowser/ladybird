@@ -15,7 +15,8 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
 };
-use crate::bindings::promise::{promise_from_abi, promise_realm, resolve_promise};
+use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcsdptype
@@ -107,8 +108,8 @@ pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_i
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let cx = CallContext::new(vm, promise_realm(promise));
+    let promise = StoredPromise::from(unsafe { promise_from_abi(promise) });
+    let cx = CallContext::new(vm, promise.realm());
     // NB: The object has its type before its sdp, unlike that of a converted dictionary, whose members are in
     //     lexicographical order.
     let init = create_dictionary_object(&cx);
@@ -122,5 +123,5 @@ pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_i
     set_dictionary_member(&cx, init, &PropertyKey::from_utf8("type"), type_value).must();
     let sdp_value = sdp.to_js(&cx).must();
     set_dictionary_member(&cx, init, &PropertyKey::from_utf8("sdp"), sdp_value).must();
-    resolve_promise(vm, promise, Value::from_object(init));
+    promise.resolve(vm, Value::from_object(init));
 }

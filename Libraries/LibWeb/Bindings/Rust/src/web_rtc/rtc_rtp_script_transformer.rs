@@ -18,7 +18,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
     Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper, wrap,
 };
-use crate::bindings::promise::{WebIdlPromise, create_resolved_promise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::structured_deserialize_with_transfer;
@@ -82,7 +82,7 @@ pub(crate) struct RTCRtpScriptTransformer {
     /// stage of the pipeline. The host sets it right after creating the transformer.
     write_encoded_data: GcRefCell<Option<CppCell>>,
     // [[options]]
-    options: Value,
+    options: StoredValue,
     /// The TransformStream whose readable side is [[readable]].
     readable_source: Ref<TransformStream>,
     // [[readable]]
@@ -135,7 +135,7 @@ impl RTCRtpScriptTransformer {
             event_target: CppEventTarget::new(),
             realm: cx.realm(),
             write_encoded_data: GcRefCell::new(None),
-            options,
+            options: options.into(),
             readable_source,
             readable: readable_source.readable_stream(),
             writable,
@@ -162,7 +162,7 @@ impl RTCRtpScriptTransformer {
     }
 
     /// The writeAlgorithm of [[writable]], which runs writeEncodedData given the frame.
-    pub(crate) fn write_algorithm(&self, cx: &CallContext, frame: Value) -> WebIdlPromise {
+    pub(crate) fn write_algorithm(&self, cx: &CallContext, frame: Value) -> StoredPromise {
         // writeEncodedData step: hand the transformed frame to [[frameSource]] for
         // continued pipeline processing (decode, playback, or send-out for senders).
         let write_encoded_data = self.write_encoded_data.borrow().clone();
@@ -179,7 +179,7 @@ impl RTCRtpScriptTransformer {
             // SAFETY: The algorithm is a live WriteEncodedDataAlgorithm, and the frame is null or live.
             unsafe { web_rtc_rtp_script_transformer_write_encoded_data(write_encoded_data.as_ptr(), kind, cell) };
         }
-        create_resolved_promise(cx.vm(), self.realm, Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), self.realm, world::Value::UNDEFINED)
     }
 
     /// The realm of the transformer, in which the frames that enter its script transform are created.
@@ -223,8 +223,8 @@ impl RTCRtpScriptTransformer {
         Ok(self.writable)
     }
 
-    pub(crate) fn options(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.options)
+    pub(crate) fn options<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.options.load(cx))
     }
 }
 
