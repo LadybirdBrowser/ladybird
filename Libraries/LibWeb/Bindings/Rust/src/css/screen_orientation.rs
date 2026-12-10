@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// The enumeration OrientationType of CSS/ScreenOrientation.idl.
@@ -75,7 +75,11 @@ impl ScreenOrientation {
     }
 
     // https://w3c.github.io/screen-orientation/#lock-method
-    pub(crate) fn lock(&self, _: &mut CallContext, _: OrientationLockType) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn lock<'w>(
+        &self,
+        _: &mut BrandedCallContext<'w>,
+        _: OrientationLockType,
+    ) -> WebIdlResult<world::Promise<'w>> {
         Err(Exception::Dom(
             "NotSupportedError",
             Utf16String::from_utf8("FIXME: ScreenOrientation::lock() is not implemented"),

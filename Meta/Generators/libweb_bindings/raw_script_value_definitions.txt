@@ -16,7 +16,6 @@ IDBIndex
 IDBObjectStore
 Internals
 OffscreenCanvas
-ScreenOrientation
 ShadowRoot
 WebGL2RenderingContext
 WebGLRenderingContext
