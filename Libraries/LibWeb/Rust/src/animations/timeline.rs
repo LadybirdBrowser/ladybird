@@ -185,6 +185,7 @@ pub(crate) struct FollowedScroller {
     pub(crate) scroll_node: ScrollNodeStableId,
     pub(crate) scroller_style_node: u32,
     pub(crate) vertical: bool,
+    pub(crate) reversed: bool,
     pub(crate) scroll_offset: f64,
     pub(crate) max_scroll_offset: f64,
 }
@@ -195,12 +196,14 @@ pub(crate) struct ScrollerMetrics {
     pub(crate) scroll_node: Option<ScrollNodeStableId>,
     pub(crate) scroller_style_node: u32,
     pub(crate) is_vertical: bool,
+    /// Whether the scroll origin is at the right or bottom end of the axis, as `computed_scroll_axis` decides.
+    pub(crate) is_reversed: bool,
     pub(crate) scroll_offset: f64,
     pub(crate) max_scroll_offset: f64,
     /// Where the scrollport starts in the coordinates the boxes inside it are laid out in, and its size.
     pub(crate) scrollport_start: f64,
     pub(crate) scrollport_size: f64,
-    /// The scroll padding at the start and at the end of the scrollport.
+    /// The scroll padding at the start and at the end of the scrollport, from the scroll origin's end of the axis.
     pub(crate) scroll_padding_start: f64,
     pub(crate) scroll_padding_end: f64,
 }
@@ -217,7 +220,7 @@ fn along(vertical: bool, vertical_length: CssPixels, horizontal_length: CssPixel
 
 impl ScrollerMetrics {
     /// The scroll container whose box `arena` lays out in `scroller`, along the vertical axis where `vertical`, and
-    /// along the horizontal one otherwise, where its box has scrollable overflow. Its scroll padding is measured only
+    /// along the horizontal one otherwise, reversed where `reversed`, where its box has scrollable overflow. Its scroll padding is measured only
     /// where `with_scroll_padding`. `scroll_node` and `scroller_style_node` name it as `FollowedScroller` does.
     pub(crate) fn measure(
         arena: &LayoutNodeArena,
@@ -225,6 +228,7 @@ impl ScrollerMetrics {
         scroll_node: Option<ScrollNodeStableId>,
         scroller_style_node: u32,
         vertical: bool,
+        reversed: bool,
         with_scroll_padding: bool,
     ) -> Option<Self> {
         if !has_scrollable_overflow(arena, scroller) {
@@ -241,19 +245,29 @@ impl ScrollerMetrics {
             scrollport
         };
 
-        // FIXME: Scroll offset is currently incorrect as it is always relative to the top left of the scrollable
-        //        overflow rect when it should instead be relative to the scroll origin.
-
-        // FIXME: Support the case where the computed scroll axis is reversed
-
+        // NB: The scroll offset is measured from the scroll origin, so it is negative along an axis that scrolls
+        //     leftward or upward, as in direction: rtl or writing-mode: vertical-rl. Progress is the distance from the
+        //     scroll origin.
         let scroll_offset = arena.row_scroll_offset(scroller);
         let bottom = |rect: CssPixelRect| rect.y + rect.height;
         let right = |rect: CssPixelRect| rect.x + rect.width;
+        let mut scroll_padding_start = along(vertical, snapport.y - scrollport.y, snapport.x - scrollport.x);
+        let mut scroll_padding_end = along(
+            vertical,
+            bottom(scrollport) - bottom(snapport),
+            right(scrollport) - right(snapport),
+        );
+        // NB: Along a reversed axis, scrolling away from the scroll origin moves toward the physical start, so the
+        //     scroll padding at the start of the axis is the one at its physical end.
+        if reversed {
+            std::mem::swap(&mut scroll_padding_start, &mut scroll_padding_end);
+        }
         Some(Self {
             scroll_node,
             scroller_style_node,
             is_vertical: vertical,
-            scroll_offset: along(vertical, scroll_offset.y, scroll_offset.x),
+            is_reversed: reversed,
+            scroll_offset: along(vertical, scroll_offset.y, scroll_offset.x).abs(),
             max_scroll_offset: if vertical {
                 scrollable_overflow_rect.height.to_double() - content_size.height.to_double()
             } else {
@@ -261,12 +275,8 @@ impl ScrollerMetrics {
             },
             scrollport_start: along(vertical, scrollport.y, scrollport.x),
             scrollport_size: along(vertical, scrollport.height, scrollport.width),
-            scroll_padding_start: along(vertical, snapport.y - scrollport.y, snapport.x - scrollport.x),
-            scroll_padding_end: along(
-                vertical,
-                bottom(scrollport) - bottom(snapport),
-                right(scrollport) - right(snapport),
-            ),
+            scroll_padding_start,
+            scroll_padding_end,
         })
     }
 
@@ -275,6 +285,7 @@ impl ScrollerMetrics {
             scroll_node: self.scroll_node?,
             scroller_style_node: self.scroller_style_node,
             vertical: self.is_vertical,
+            reversed: self.is_reversed,
             scroll_offset: self.scroll_offset,
             max_scroll_offset: self.max_scroll_offset,
         })
@@ -290,50 +301,49 @@ pub(crate) struct SubjectMetrics {
 }
 
 impl SubjectMetrics {
-    /// The subject whose box `arena` lays out in `subject`, along the vertical axis where `vertical`, and along the
-    /// horizontal one otherwise, where it has a box.
-    pub(crate) fn measure(arena: &LayoutNodeArena, subject: NodeSlotId, vertical: bool) -> Option<Self> {
+    /// The subject whose box `arena` lays out in `subject`, along the axis of `scroller`, where it has a box.
+    pub(crate) fn measure(arena: &LayoutNodeArena, subject: NodeSlotId, scroller: &ScrollerMetrics) -> Option<Self> {
         if !arena.paintable_row_is_populated(subject) {
             return None;
         }
         // NB: The border box is laid out where the scroll container's scrolled content is at its scroll origin, with
         //     transforms ignored and relative positioning accounted for, as the view progress timeline ranges ask.
         let border_box = first_fragment_border_box_rect(arena, subject);
-        Some(Self {
-            start: along(vertical, border_box.y, border_box.x),
-            size: along(vertical, border_box.height, border_box.width),
-        })
+        let vertical = scroller.is_vertical;
+        let start = along(vertical, border_box.y, border_box.x);
+        let size = along(vertical, border_box.height, border_box.width);
+        // NB: Along a reversed axis, scrolling away from the scroll origin moves toward the physical start, so the
+        //     subject is placed from the physical end of the scrollport, mirrored into the coordinates it starts in.
+        let start = if scroller.is_reversed {
+            2.0 * scroller.scrollport_start + scroller.scrollport_size - (start + size)
+        } else {
+            start
+        };
+        Some(Self { start, size })
     }
 }
 
 /// Whether the scroll axis `axis`, the host's `ScrollAxis`, of a scroll container whose computed `writing-mode` and
-/// `direction` are `writing_mode` and `direction` is vertical, and whether it is reversed.
-fn computed_scroll_axis(axis: u8, writing_mode: u8, direction: u8) -> (bool, bool) {
+/// used `direction` are `writing_mode` and `used_direction` is vertical, and whether that physical axis is reversed: whether its
+/// scroll origin is at its right or bottom end, so that scrolling away from it scrolls leftward or upward.
+fn computed_scroll_axis(axis: u8, writing_mode: u8, used_direction: u8) -> (bool, bool) {
     // NB: This is based on the table specified here: https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical
-
-    // FIXME: Note: The used direction depends on the computed writing-mode and text-orientation: in vertical writing
-    //              modes, a text-orientation value of upright forces the used direction to ltr.
-    let used_direction = direction;
-
-    match axis {
-        SCROLL_AXIS_BLOCK => match writing_mode {
-            writing_mode::HORIZONTAL_TB => (true, false),
-            writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL => (false, true),
-            writing_mode::VERTICAL_LR | writing_mode::SIDEWAYS_LR => (false, false),
-            _ => unreachable!("a writing mode the style engine computes"),
-        },
-        SCROLL_AXIS_INLINE => match writing_mode {
-            writing_mode::HORIZONTAL_TB => (false, used_direction == direction::RTL),
-            writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL | writing_mode::VERTICAL_LR => {
-                (true, used_direction == direction::RTL)
-            }
-            writing_mode::SIDEWAYS_LR => (true, used_direction == direction::LTR),
-            _ => unreachable!("a writing mode the style engine computes"),
-        },
-        SCROLL_AXIS_X => (false, false),
-        SCROLL_AXIS_Y => (true, false),
+    let horizontal_writing_mode = writing_mode == writing_mode::HORIZONTAL_TB;
+    let vertical = match axis {
+        SCROLL_AXIS_BLOCK => horizontal_writing_mode,
+        SCROLL_AXIS_INLINE => !horizontal_writing_mode,
+        SCROLL_AXIS_X => false,
+        SCROLL_AXIS_Y => true,
         _ => unreachable!("the host names a scroll axis it knows"),
-    }
+    };
+    let reversed = match writing_mode {
+        writing_mode::HORIZONTAL_TB => !vertical && used_direction == direction::RTL,
+        writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL => !vertical || used_direction == direction::RTL,
+        writing_mode::VERTICAL_LR => vertical && used_direction == direction::RTL,
+        writing_mode::SIDEWAYS_LR => vertical && used_direction == direction::LTR,
+        _ => unreachable!("a writing mode the style engine computes"),
+    };
+    (vertical, reversed)
 }
 
 /// The host's `ScrollAxis`.
@@ -573,13 +583,14 @@ impl ScrollTimelineState {
         else {
             return (None, None);
         };
-        let (vertical, _reversed) = computed_scroll_axis(self.axis, style.writing_mode(), style.direction());
+        let (vertical, reversed) = computed_scroll_axis(self.axis, style.writing_mode(), style.used_direction());
         let Some(scroller) = ScrollerMetrics::measure(
             arena,
             boxes.scroller,
             boxes.scroll_node,
             boxes.scroller_style_node,
             vertical,
+            reversed,
             self.view.is_some(),
         ) else {
             return (None, None);
@@ -587,7 +598,7 @@ impl ScrollTimelineState {
         let subject = self
             .view
             .as_ref()
-            .and_then(|_| SubjectMetrics::measure(arena, boxes.subject, vertical));
+            .and_then(|_| SubjectMetrics::measure(arena, boxes.subject, &scroller));
         (Some(scroller), subject)
     }
 
@@ -670,6 +681,7 @@ impl ScrollTimelineSnapshot {
             Some(self.scroller.scroll_node),
             self.scroller.scroller_style_node,
             self.scroller.vertical,
+            self.scroller.reversed,
             self.view.is_some(),
         ) else {
             return;
@@ -681,8 +693,7 @@ impl ScrollTimelineSnapshot {
         let Some(view) = &mut self.view else {
             return;
         };
-        let Some(subject) = SubjectMetrics::measure(arena, arena.bound_row(view.subject), self.scroller.vertical)
-        else {
+        let Some(subject) = SubjectMetrics::measure(arena, arena.bound_row(view.subject), &scroller) else {
             return;
         };
         let metrics = ViewTimelineMetrics::new(
@@ -1448,6 +1459,7 @@ mod tests {
             }),
             scroller_style_node: 2,
             is_vertical: true,
+            is_reversed: false,
             scroll_offset,
             max_scroll_offset,
             scrollport_start: 0.0,
@@ -1554,7 +1566,11 @@ mod tests {
         );
         assert_eq!(
             computed_scroll_axis(SCROLL_AXIS_Y, writing_mode::VERTICAL_LR, direction::RTL),
-            (true, false)
+            (true, true)
+        );
+        assert_eq!(
+            computed_scroll_axis(SCROLL_AXIS_X, writing_mode::HORIZONTAL_TB, direction::RTL),
+            (false, true)
         );
     }
 }

@@ -97,7 +97,9 @@ fn position_in(timeline: &ScrollTimelineSnapshot, scroll_offsets: &[FfiScrollOff
         .iter()
         .find(|offset| offset.scroller == scroller.scroll_node.node_id)
         .map_or(scroller.scroll_offset, |offset| {
-            if scroller.vertical { offset.y } else { offset.x }
+            // NB: Like the offset the host measured, a progress position is the distance from the scroll origin, which
+            //     the compositor's offset is negative from along an axis that scrolls leftward or upward.
+            (if scroller.vertical { offset.y } else { offset.x }).abs()
         });
     position.min(scroller.max_scroll_offset)
 }
