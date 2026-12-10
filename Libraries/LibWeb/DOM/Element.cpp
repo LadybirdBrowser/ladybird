@@ -2922,8 +2922,8 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     //     document that may never be laid out.
     auto answer_committed_box = [&](UpdateLayoutReason reason) {
         Layout::ForcedReadScope begun_read { document };
-        if (auto const* layout_node = document.box_whose_committed_size_answers_read(element(), reason, begun_read))
-            facts->committed_box = Layout::Node::slot_id(layout_node).index;
+        if (auto slot = document.box_whose_committed_size_answers_read(element(), reason, begun_read); slot.has_value())
+            facts->committed_box = slot->index;
     };
     switch (read) {
     case RustFFI::GeometryRead::DocumentState:
@@ -2993,8 +2993,8 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         //     visual context.
         CSSPixelPoint viewport_scroll_offset_to_take_off;
         Layout::ForcedReadScope begun_read { document };
-        if (auto const* layout_node = document.box_whose_committed_rect_answers_read(element(), begun_read, viewport_scroll_offset_to_take_off)) {
-            facts->committed_box = Layout::Node::slot_id(layout_node).index;
+        if (auto slot = document.box_whose_committed_rect_answers_read(element(), begun_read, viewport_scroll_offset_to_take_off); slot.has_value()) {
+            facts->committed_box = slot->index;
             facts->committed_rect_scroll_offset_x = viewport_scroll_offset_to_take_off.x().raw_value();
             facts->committed_rect_scroll_offset_y = viewport_scroll_offset_to_take_off.y().raw_value();
         }

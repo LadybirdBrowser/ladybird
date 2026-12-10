@@ -2867,76 +2867,78 @@ bool Document::pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u3
     return false;
 }
 
-// The box that the committed layout left for the element, where layout work is pending that a read of its geometry may
-// leave to the next rendering update. Otherwise null, with layout brought up to date for the read as
+// The slot of the box that the committed layout left for the element, where layout work is pending that a read of its
+// geometry may leave to the next rendering update. Otherwise empty, with layout brought up to date for the read as
 // update_layout_if_needed_for_node() does for `reason`. Fills the two chains as collect_elements_box_is_laid_out_in()
-// does.
-Layout::NodeWithStyle const* Document::committed_box_of_element(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
+// does. It makes no layout node, so a read leaves the layout nodes as they were.
+Optional<Compositing::RustFFI::NodeSlotId> Document::committed_box_of_element(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
 {
     auto layout = prepare_geometry_read(element, read);
     if (layout == LayoutForGeometryRead::UpToDate)
-        return nullptr;
+        return {};
     if (layout == LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate) {
         // NB: The style is up to date now, so update_layout_if_needed_for_node() may find nothing pending.
         update_layout(reason, ThrottledAnimationSamplingScope::Element);
-        return nullptr;
+        return {};
     }
     if (layout == LayoutForGeometryRead::Pending && collect_elements_box_is_laid_out_in(element, inherited_from, laid_out_in)
         && !pending_tree_build_may_reconcile_stale_list_above(inherited_from)) {
         // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
         //     caller asks for checks that it is still the box of the element.
-        auto const* layout_node = element.unsafe_layout_node(read);
-        if (layout_node && Painting::has_committed_box(*layout_node))
-            return layout_node;
+        if (auto* arena = layout_node_arena_if_created()) {
+            auto slot = Layout::RustFFI::layout_row_bound_to_style_node(arena->host(), &read, element.style_node_id().value());
+            if (slot.index != Compositing::RustFFI::INVALID_NODE_SLOT_INDEX && Layout::RustFFI::render_state_has_paintable_row(arena->host(), slot))
+                return slot;
+        }
     }
     update_layout_if_needed_for_node(element, reason);
-    return nullptr;
+    return {};
 }
 
 // OPTIMIZATION: Layout says which sizes of a box follow from its style and its layout input alone, and which boxes have
 //               a change pending. Where the size of the box of an element holds whatever the pending layout does, the
 //               committed layout answers a read of the size, and the pending layout waits for the next rendering
 //               update.
-Layout::NodeWithStyle const* Document::box_whose_committed_size_answers_read(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read)
+Optional<Compositing::RustFFI::NodeSlotId> Document::box_whose_committed_size_answers_read(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read)
 {
     auto const reads_block_size = reason == UpdateLayoutReason::ElementClientHeight || reason == UpdateLayoutReason::HTMLElementOffsetHeight;
     VERIFY(reads_block_size || reason == UpdateLayoutReason::ElementClientWidth || reason == UpdateLayoutReason::HTMLElementOffsetWidth);
     Vector<u32, 32> inherited_from;
     Vector<u32, 32> laid_out_in;
-    auto const* layout_node = committed_box_of_element(element, reason, read, inherited_from, laid_out_in);
-    if (!layout_node)
-        return nullptr;
+    auto slot = committed_box_of_element(element, reason, read, inherited_from, laid_out_in);
+    if (!slot.has_value())
+        return {};
     auto viewport = viewport_rect();
     auto navigable = this->navigable();
     auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
-    if (!Layout::RustFFI::render_state_committed_box_size_holds(m_layout_node_arena->host(), &read, Layout::Node::slot_id(layout_node),
+    if (!Layout::RustFFI::render_state_committed_box_size_holds(m_layout_node_arena->host(), &read, *slot,
             laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
             viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), reads_block_size)) {
         update_layout_if_needed_for_node(element, reason);
-        return nullptr;
+        return {};
     }
-    return layout_node;
+    return slot;
 }
 
 // OPTIMIZATION: Layout also says which boxes keep their place whatever changes after them or inside them. The committed
 //               layout answers a read of the client rects of an element where its border box holds with its place, the
 //               viewport keeps its scroll offset, and no other box transforms or scrolls it.
-Layout::NodeWithStyle const* Document::box_whose_committed_rect_answers_read(Element const& element, Layout::BegunRead const& read, CSSPixelPoint& viewport_scroll_offset_to_take_off)
+Optional<Compositing::RustFFI::NodeSlotId> Document::box_whose_committed_rect_answers_read(Element const& element, Layout::BegunRead const& read, CSSPixelPoint& viewport_scroll_offset_to_take_off)
 {
     Vector<u32, 32> inherited_from;
     Vector<u32, 32> laid_out_in;
-    auto const* layout_node = committed_box_of_element(element, UpdateLayoutReason::ElementGetClientRects, read, inherited_from, laid_out_in);
-    if (!layout_node)
-        return nullptr;
+    auto slot = committed_box_of_element(element, UpdateLayoutReason::ElementGetClientRects, read, inherited_from, laid_out_in);
+    if (!slot.has_value())
+        return {};
     auto navigable = this->navigable();
     auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
     auto viewport = viewport_rect();
     bool place_is_in_scrolled_document = false;
-    if (!Layout::RustFFI::render_state_committed_box_rect_holds(m_layout_node_arena->host(), &read, Layout::Node::slot_id(layout_node),
+    if (!Layout::RustFFI::render_state_committed_box_rect_holds(m_layout_node_arena->host(), &read, *slot,
             laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
             viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), &place_is_in_scrolled_document)) {
         update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
-        return nullptr;
+        return {};
     }
     // NB: The committed rect is the place of the box in the document. A scrolled viewport shows it moved by the offset,
     //     which the usual mapping snaps to device pixels. So the offset has to be a whole number of those.
@@ -2944,11 +2946,11 @@ Layout::NodeWithStyle const* Document::box_whose_committed_rect_answers_read(Ele
         auto offset_in_device_pixels = viewport_scroll_offset.y().to_double() * page().client().device_pixels_per_css_pixel();
         if (offset_in_device_pixels != AK::floor(offset_in_device_pixels)) {
             update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
-            return nullptr;
+            return {};
         }
         viewport_scroll_offset_to_take_off = viewport_scroll_offset;
     }
-    return layout_node;
+    return slot;
 }
 
 void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutReason reason)

@@ -1,0 +1,27 @@
+<!doctype html>
+<body>
+<div>first</div>
+<div id="rects">rects</div>
+<div id="width">width</div>
+<div id="height">height</div>
+<script src="../../include.js"></script>
+<script>
+    // A read that the committed layout answers while layout work is pending adds no layout node.
+    // NB: The page's first box of text already has a layout node before any read, so the reads skip it.
+    asyncTest(async done => {
+        for (const [id, read] of [
+            ["rects", element => element.getBoundingClientRect()],
+            ["width", element => element.clientWidth],
+            ["height", element => element.offsetHeight],
+        ]) {
+            await animationFrame();
+            await animationFrame();
+            const before = internals.layoutMemoryReport().layoutNodes;
+            document.body.appendChild(document.createElement("div"));
+            read(document.getElementById(id));
+            const after = internals.layoutMemoryReport().layoutNodes;
+            println(`${id}: ${after - before} layout nodes added`);
+        }
+        done();
+    });
+</script>
