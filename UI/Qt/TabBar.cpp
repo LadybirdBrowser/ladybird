@@ -3949,6 +3949,7 @@ void TabWidget::set_vertical_tabs_expanded(bool expanded)
             m_tab_bar->refresh_tab_layout();
             float_sidebar_buttons_while_toggling();
             slide_page_with_toggling_sidebar();
+            place_sidebar_toggle_in_corner();
             update_vertical_tabs_content_overlay();
         });
         connect(m_vertical_tabs_toggle_animation, &QVariantAnimation::finished, this, [this] {
@@ -5084,22 +5085,45 @@ void TabWidget::place_sidebar_toggle_in_corner()
     // Hover expansion keeps the toolbar in its row, so the sidebar places its bookmarks button itself.
     if (m_bookmarks_menu_button->parentWidget() != m_vertical_tab_bar_column)
         return;
-    auto bookmarks_x = (VERTICAL_TABS_COLLAPSED_WIDTH - m_bookmarks_menu_button->width()) / 2;
-    if (m_show_sidebar_button) {
-        if (vertical_tabs_effectively_expanded())
-            bookmarks_x = m_vertical_tabs_toggle_button->geometry().right() + 1;
-        else
-            center_y -= footer_height;
+    auto collapsed_x = (VERTICAL_TABS_COLLAPSED_WIDTH - m_bookmarks_menu_button->width()) / 2;
+    auto collapsed_center_y = m_show_sidebar_button ? center_y - footer_height : center_y;
+    auto bookmarks_x = collapsed_x;
+    auto bookmarks_center_y = collapsed_center_y;
+    if (toggle_moves_toolbar()) {
+        // While the sidebar opens or closes, the button travels between its place above the toggle and its place in
+        // the footer, after the all-tabs button.
+        auto open_x = sidebar_first_footer_button_x();
+        if (m_show_all_tabs_button)
+            open_x += m_all_tabs_button->width() + m_toolbar->sidebar_footer().layout()->spacing();
+        auto openness = 1 - vertical_tabs_toggle_collapsedness();
+        bookmarks_x += qRound((open_x - collapsed_x) * openness);
+        bookmarks_center_y += qRound((center_y - collapsed_center_y) * openness);
+    } else if (m_show_sidebar_button && vertical_tabs_effectively_expanded()) {
+        bookmarks_x = m_vertical_tabs_toggle_button->geometry().right() + 1;
+        bookmarks_center_y = center_y;
     }
-    m_bookmarks_menu_button->move(bookmarks_x, center_y - m_bookmarks_menu_button->height() / 2);
+    m_bookmarks_menu_button->move(bookmarks_x, bookmarks_center_y - m_bookmarks_menu_button->height() / 2);
     m_bookmarks_menu_button->raise();
+}
+
+// The first footer button follows the toggle in the corner. With the toggle hidden, it is centered where the toggle
+// would be.
+int TabWidget::sidebar_first_footer_button_x() const
+{
+    if (m_show_sidebar_button)
+        return m_vertical_tabs_toggle_button->geometry().right() + 1;
+    return (VERTICAL_TABS_COLLAPSED_WIDTH - ALL_TABS_BUTTON_SIZE.width()) / 2;
 }
 
 // With everything in the open sidebar, the all-tabs and bookmarks buttons start its footer. On the right the all-tabs
 // button stays beside the sidebar toggle, and everywhere else it sits beside the Ladybird button.
 void TabWidget::place_all_tabs_and_sidebar_toggle()
 {
-    if (!toolbar_is_in_sidebar() && m_bookmarks_menu_button->parentWidget() != m_vertical_tab_bar_column)
+    // While the sidebar opens or closes, the bookmarks button stays out of the footer, which fades. As it passes over
+    // the sidebar toggle, clicks go through it to the toggle.
+    auto bookmarks_travel = toggle_moves_toolbar();
+    m_bookmarks_menu_button->setAttribute(Qt::WA_TransparentForMouseEvents, bookmarks_travel);
+    if ((!toolbar_is_in_sidebar() || bookmarks_travel) && m_bookmarks_menu_button->parentWidget() != m_vertical_tab_bar_column)
         m_bookmarks_menu_button->setParent(m_vertical_tab_bar_column);
 
     if (m_tab_bar->tab_layout() != TabLayout::Horizontal && vertical_tabs_are_on_right()) {
@@ -5127,11 +5151,7 @@ void TabWidget::place_all_tabs_and_sidebar_toggle()
         m_vertical_tabs_toggle_button->set_size(COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE);
         m_vertical_tabs_toggle_button->setVisible(m_show_sidebar_button);
         place_sidebar_toggle_in_corner();
-        // With the toggle hidden, center the first footer button where the toggle would be.
-        auto first_footer_button_x = m_show_sidebar_button
-            ? m_vertical_tabs_toggle_button->geometry().right() + 1
-            : (VERTICAL_TABS_COLLAPSED_WIDTH - ALL_TABS_BUTTON_SIZE.width()) / 2;
-        m_toolbar->set_sidebar_footer_leading_room(first_footer_button_x - vertical_tabs_side_margin(true));
+        m_toolbar->set_sidebar_footer_leading_room(sidebar_first_footer_button_x() - vertical_tabs_side_margin(true));
     }
 
     if (!toolbar_is_in_sidebar()) {
@@ -5151,7 +5171,7 @@ void TabWidget::place_all_tabs_and_sidebar_toggle()
         footer_layout->insertWidget(0, m_all_tabs_button, 0, Qt::AlignVCenter);
     }
 
-    if (m_bookmarks_menu_button->parentWidget() != &footer) {
+    if (!bookmarks_travel && m_bookmarks_menu_button->parentWidget() != &footer) {
         m_bookmarks_menu_button->setParent(&footer);
         footer_layout->insertWidget(1, m_bookmarks_menu_button, 0, Qt::AlignVCenter);
     }
