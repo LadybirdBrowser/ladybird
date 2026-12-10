@@ -22,8 +22,15 @@ public:
 private:
     ResizeHandle(Layout::NodeArena&, Compositing::RustFFI::NodeSlotId);
 
+    // https://drafts.csswg.org/css-ui#resize
+    struct ResizeAction {
+        AK_ALLOC_WITH_KMALLOC;
+        CSSPixelPoint pointer_down_origin;
+        CSSPixelSize initial_border_box_size;
+    };
+
     GC::Weak<DOM::Element> m_element;
-    OwnPtr<ElementResizeAction> m_resize_action;
+    OwnPtr<ResizeAction> m_resize_action;
 };
 
 }
