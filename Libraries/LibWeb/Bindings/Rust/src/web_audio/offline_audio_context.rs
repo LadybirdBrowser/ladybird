@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, PromiseCapability, Trace, Value, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, PromiseCapability, Trace, Vm};
 use libweb_rust::web_audio::rendering::offline_audio_renderer::{OfflineAudioRenderer, OfflineAudioRendererClient};
 
 use super::audio_array::overwrite_float32_array;
@@ -24,15 +24,13 @@ use super::audio_destination_node::AudioDestinationNode;
 use super::audio_listener::AudioListener;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
 use super::offline_audio_completion_event::OfflineAudioCompletionEvent;
-use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{WebIdlPromise, promise_realm, reject_promise_with_exception, resolve_promise};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 pub(crate) struct OfflineAudioContextOptions {
@@ -53,7 +51,7 @@ pub(crate) struct OfflineAudioContext {
     renderer: RefCell<Option<Arc<OfflineAudioRenderer>>>,
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-suspend, keyed by suspend frame.
-    suspend_promises: GcRefCell<Vec<(u64, WebIdlPromise)>>,
+    suspend_promises: GcRefCell<Vec<(u64, StoredPromise)>>,
 }
 
 impl Inherits<BaseAudioContext> for OfflineAudioContext {
@@ -96,7 +94,7 @@ impl OfflineAudioRendererClient for RendererClient {
     fn rendering_completed(&self, rendered_channels: &[Vec<f32>]) {
         self.context
             .cell()
-            .finish_rendering(self.vm(), self.promise.cell(), rendered_channels);
+            .finish_rendering(self.vm(), StoredPromise::from(self.promise.cell()), rendered_channels);
     }
 
     fn sources_ended(&self, nodes: &[u64]) {
@@ -190,7 +188,6 @@ impl OfflineAudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-startrendering
     pub(crate) fn start_rendering(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -214,9 +211,8 @@ impl OfflineAudioContext {
         // 4. If the OfflineAudioContext’s length is not null and [[committed frames]] is greater than or equal to OfflineAudioContext’s length, reject promise with InvalidStateError and abort these steps.
         // NB: One-shot rendering commits the entire length on success.
         if self.rendering_started.get() {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 cx.vm(),
-                promise,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_ascii(b"Rendering is already started"),
@@ -246,7 +242,7 @@ impl OfflineAudioContext {
         let buffer = match buffer_result {
             Ok(buffer) => buffer,
             Err(error) => {
-                reject_promise_with_exception(cx.vm(), promise, error);
+                promise.reject_with_exception(cx.vm(), error);
                 return Ok(());
             }
         };
@@ -270,7 +266,7 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#begin-offline-rendering
-    fn begin_offline_rendering(&self, vm: &Vm, promise: WebIdlPromise) {
+    fn begin_offline_rendering(&self, vm: &Vm, promise: StoredPromise) {
         // 1. Given the current connections and scheduled changes, start rendering buffer’s length sample-frames of audio into buffer.
         // 2. For every render quantum, check and suspend rendering if necessary.
         // 3. If a suspended context is resumed, continue to render the buffer.
@@ -286,7 +282,8 @@ impl OfflineAudioContext {
         renderer.set_client(Some(Rc::new(RendererClient {
             vm: NonNull::from(vm),
             context: CellRoot::new(self.this()),
-            promise: CellRoot::new(promise),
+            // NB: The root keeps the stored promise alive while the renderer holds the client.
+            promise: CellRoot::new(promise.raw()),
         })));
         for (frame, _) in &*self.suspend_promises.borrow() {
             renderer.request_suspend(*frame);
@@ -300,7 +297,7 @@ impl OfflineAudioContext {
         renderer.start_rendering();
     }
 
-    fn finish_rendering(&self, vm: &Vm, promise: WebIdlPromise, rendered_channels: &[Vec<f32>]) {
+    fn finish_rendering(&self, vm: &Vm, promise: StoredPromise, rendered_channels: &[Vec<f32>]) {
         // NB: Copy the rendered samples into [[rendered buffer]].
         let buffer = self.rendered_buffer.get().expect("offline rendering has a buffer");
         let mut cx = CallContext::new(vm, self.context.realm());
@@ -322,18 +319,12 @@ impl OfflineAudioContext {
         // 4. Once the rendering is complete, queue a media element task to execute the following steps:
         self.context
             .queue_a_media_element_task(vm, (self.this(), promise), |vm, (context, promise)| {
-                let realm = promise_realm(promise);
+                let realm = promise.realm();
                 with_temporary_execution_context_and_callbacks(realm, || {
                     let buffer = context.rendered_buffer.get().unwrap();
 
                     // 4.1. Resolve the promise created by startRendering() with buffer.
-                    resolve_promise(
-                        vm,
-                        promise,
-                        buffer
-                            .to_js(&CallContext::new(vm, realm))
-                            .expect("an AudioBuffer wraps"),
-                    );
+                    promise.resolve(vm, buffer);
 
                     // 4.2. Remove the promise from [[pending promises]].
                     context
@@ -390,7 +381,7 @@ impl OfflineAudioContext {
             |vm, (context, suspend_promise)| {
                 with_temporary_execution_context_and_callbacks(context.context.realm(), || {
                     if let Some(promise) = suspend_promise {
-                        resolve_promise(vm, promise, Value::UNDEFINED);
+                        promise.resolve(vm, world::Value::UNDEFINED);
                     }
                     context.context.dispatch_statechange();
                 });
@@ -406,15 +397,13 @@ impl OfflineAudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-resume
     pub(crate) fn resume(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // FIXME: 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         // 2. Let promise be a new Promise.
         // NB: The binding creates promise before calling this method.
         // 3. Abort these steps and reject promise with InvalidStateError when any of following conditions is true:
         if self.renderer.borrow().is_none() || self.context.state_value() != AudioContextState::Suspended {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 cx.vm(),
-                promise,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_ascii(b"The OfflineAudioContext is not suspended"),
@@ -431,7 +420,7 @@ impl OfflineAudioContext {
         self.queue_a_statechange_event(cx.vm());
 
         // 5. Queue a control message to resume the OfflineAudioContext.
-        resolve_promise(cx.vm(), promise, Value::UNDEFINED);
+        promise.resolve(cx.vm(), world::Value::UNDEFINED);
 
         // 6. Return promise.
         Ok(())
@@ -439,7 +428,6 @@ impl OfflineAudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-suspend
     pub(crate) fn suspend(&self, cx: &mut CallContext, promise: StoredPromise, suspend_time: f64) -> WebIdlResult<()> {
-        let promise = promise.raw();
         if !suspend_time.is_finite() || suspend_time < 0. {
             return Err(Exception::range_error(
                 "Suspend time must be a finite, non-negative number",

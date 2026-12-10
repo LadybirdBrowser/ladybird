@@ -72,8 +72,8 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, pending_steps, run_pending_steps};
-use crate::bindings::promise::{create_promise, exception_value, promise_realm, reject_promise, resolve_promise};
+use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::html::exception_reporting::report_the_exception;
@@ -97,7 +97,7 @@ impl Drop for MediaElementTaskSource {
 pub(crate) struct BaseAudioContext {
     event_target: CppEventTarget,
     pub(crate) destination: Cell<Option<Ref<AudioDestinationNode>>>,
-    pub(crate) pending_promises: GcRefCell<Vec<WebIdlPromise>>,
+    pub(crate) pending_promises: GcRefCell<Vec<StoredPromise>>,
     next_node_id: Cell<u64>,
     sample_rate: Cell<f32>,
     pub(crate) listener: Cell<Option<Ref<AudioListener>>>,
@@ -775,7 +775,7 @@ impl Drop for DecodedAudioData {
 #[derive(Trace)]
 struct DecodingOperation {
     context: AnyBaseAudioContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     success_callback: Option<CallbackFunction>,
     error_callback: Option<CallbackFunction>,
     #[gc(untraced)]
@@ -792,7 +792,7 @@ impl EmbedderValue for DecodingOperation {
 struct DetachedAudioDataError {
     realm: Gc<Realm>,
     callback: CallbackFunction,
-    error: Value,
+    error: StoredValue,
 }
 
 static DETACHED_AUDIO_DATA_ERROR_CLASS: EmbedderClass<DetachedAudioDataError> =
@@ -815,23 +815,23 @@ unsafe extern "C" {
 
 impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-decodeaudiodata
-    pub(crate) fn decode_audio_data(
+    pub(crate) fn decode_audio_data<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         audio_data: Gc<ArrayBuffer>,
         success_callback: Option<Option<CallbackFunction>>,
         error_callback: Option<Option<CallbackFunction>>,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
         // NB: The promise and the decoded buffer are of the realm of the call, which is that of the world of the caller.
-        let promise = create_promise(vm, cx.realm());
+        let promise = StoredPromise::create(vm, cx.realm());
         if audio_data.is_detached() {
-            let error = exception_value(
+            let error = StoredValue::from(exception_value(
                 vm,
-                promise_realm(promise),
+                promise.realm(),
                 Exception::Dom("DataCloneError", Utf16String::from_ascii(b"Audio data is detached.")),
-            );
-            reject_promise(vm, promise, error);
+            ));
+            promise.reject(vm, error);
             if let Some(callback) = error_callback.flatten() {
                 let state = DETACHED_AUDIO_DATA_ERROR_CLASS.allocate(vm, |_| DetachedAudioDataError {
                     realm: cx.realm(),
@@ -844,7 +844,7 @@ impl BaseAudioContext {
                     }
                 });
             }
-            return Ok(promise);
+            return Ok(promise.load(cx));
         }
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(audio_data.byte_length()).map_err(|_| {
@@ -877,7 +877,7 @@ impl BaseAudioContext {
             decoded: RefCell::new(None),
         });
         self.queue_a_decoding_operation(vm, operation, &bytes);
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-decodeaudiodata
@@ -904,14 +904,14 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
     operation
         .context
         .queue_a_media_element_task(vm, operation, |vm, operation| {
-            let realm = promise_realm(operation.promise);
+            let realm = operation.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
-                let error = exception_value(
+                let error = StoredValue::from(exception_value(
                     vm,
                     realm,
                     Exception::Dom("EncodingError", Utf16String::from_ascii(b"Unable to decode.")),
-                );
-                reject_promise(vm, operation.promise, error);
+                ));
+                operation.promise.reject(vm, error);
                 {
                     let mut pending = operation.context.pending_promises.borrow_mut(vm);
                     if let Some(index) = pending.iter().position(|promise| *promise == operation.promise) {
@@ -978,12 +978,9 @@ pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c
                 let source = unsafe { ak::slice_from_raw_parts(samples.as_ptr().cast::<u8>(), byte_length) };
                 destination[..byte_length].copy_from_slice(source);
             }
-            let realm = promise_realm(operation.promise);
+            let realm = operation.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
-                let value = buffer
-                    .to_js(&CallContext::new(vm, realm))
-                    .expect("an AudioBuffer wraps");
-                resolve_promise(vm, operation.promise, value);
+                operation.promise.resolve(vm, buffer);
                 {
                     let mut pending = operation.context.pending_promises.borrow_mut(vm);
                     if let Some(index) = pending.iter().position(|promise| *promise == operation.promise) {
@@ -991,7 +988,7 @@ pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c
                     }
                 }
                 if let Some(callback) = &operation.success_callback {
-                    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (value,)) {
+                    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (buffer,)) {
                         report_the_exception(vm, error.value(), realm);
                     }
                 }

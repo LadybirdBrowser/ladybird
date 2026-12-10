@@ -237,17 +237,8 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/table.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/tag.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/analyser_node.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_context.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_node.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_param_map.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_global_scope.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_node.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/base_audio_context.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/biquad_filter_node.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/iir_filter_node.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/offline_audio_context.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_assertion_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_attestation_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_response.rs
