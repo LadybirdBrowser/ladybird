@@ -36,7 +36,9 @@
 // - Support Firefox less permissive punctuation but more permissive punctuation
 //   syntax.
 
-use crate::runtime::date::{days_since_epoch, time_clip, utc_time};
+use ak::time::days_since_epoch;
+
+use crate::runtime::date::{time_clip, utc_time};
 use crate::utf16::Utf16View;
 
 /// A hard failure, after which the parse returns NaN.
@@ -1091,12 +1093,10 @@ impl DateParser {
         }
 
         // local time
-        // AK::UnixDateTime::from_unix_time_parts(), whose year is an i32.
-        let year = year as i32;
         let days = days_since_epoch(
             year,
-            i32::from(self.month.unwrap_or(1)),
-            i32::from(self.day.unwrap_or(1)),
+            u32::from(self.month.unwrap_or(1)),
+            i64::from(self.day.unwrap_or(1)),
         );
         let seconds_since_epoch = days * 86_400
             + i64::from(self.hours.unwrap_or(0)) * 3_600

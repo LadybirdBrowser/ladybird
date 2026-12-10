@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
+use ak::time::days_since_epoch;
 use libgc_api::Trace;
 use num_integer::Integer;
 use num_traits::{FromPrimitive, ToPrimitive};
@@ -820,58 +821,6 @@ pub fn is_within_u8_range(value: f64) -> bool {
     (0.0..256.0).contains(&value) && f64::from(value as u8) == value
 }
 
-// Integer division rounding towards negative infinity, as AK::Detail::floor_div_by does.
-fn floor_div_by(dividend: i64, divisor: i64) -> i64 {
-    let is_negative = i64::from(dividend < 0);
-    (dividend + is_negative) / divisor - is_negative
-}
-
-// Counts how many integers n are in the interval [begin, end) with n % positive_mod == 0, as
-// AK::Detail::mod_zeros_in_range does.
-fn mod_zeros_in_range(begin: i64, end: i64, positive_mod: i64) -> i64 {
-    floor_div_by(end - 1, positive_mod) - floor_div_by(begin - 1, positive_mod)
-}
-
-/// AK::is_leap_year.
-fn is_leap_year(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-/// AK::years_to_days_since_epoch.
-fn years_to_days_since_epoch(year: i32) -> i64 {
-    let (begin_year, end_year, leap_sign) = if year < 1970 {
-        (i64::from(year), 1970, -1)
-    } else {
-        (1970, i64::from(year), 1)
-    };
-    let days = 365 * (i64::from(year) - 1970);
-    let mut extra_leap_days = 0;
-    extra_leap_days += mod_zeros_in_range(begin_year, end_year, 4);
-    extra_leap_days -= mod_zeros_in_range(begin_year, end_year, 100);
-    extra_leap_days += mod_zeros_in_range(begin_year, end_year, 400);
-    days + extra_leap_days * leap_sign
-}
-
-/// AK::day_of_year, with a month in [1, 12].
-fn day_of_year(year: i32, month: i32, day: i32) -> i64 {
-    const SEEK_TABLE: [i64; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-
-    if !(1..=12).contains(&month) {
-        return 0;
-    }
-
-    let mut day_of_year = SEEK_TABLE[(month - 1) as usize] + i64::from(day) - 1;
-    if is_leap_year(year) && month >= 3 {
-        day_of_year += 1;
-    }
-    day_of_year
-}
-
-/// AK::days_since_epoch.
-pub(crate) fn days_since_epoch(year: i32, month: i32, day: i32) -> i64 {
-    years_to_days_since_epoch(year) + day_of_year(year, month, day)
-}
-
 // 21.4.1.28 MakeDay ( year, month, date ), https://tc39.es/ecma262/#sec-makeday
 pub fn make_day(year: f64, month: f64, date: f64) -> f64 {
     // 1. If year is not finite or month is not finite or date is not finite, return NaN.
@@ -898,7 +847,7 @@ pub fn make_day(year: f64, month: f64, date: f64) -> f64 {
     if !is_within_i32_range(ym) || !is_within_i32_range(mn + 1.0) {
         return f64::NAN;
     }
-    let t = days_since_epoch(ym as i32, mn as i32 + 1, 1) as f64 * MS_PER_DAY;
+    let t = days_since_epoch(ym as i64, mn as u32 + 1, 1) as f64 * MS_PER_DAY;
 
     // 9. Return Day(t) + dt - 1𝔽.
     day(t) + dt - 1.0
