@@ -18,6 +18,7 @@ use libjs_rust::api::{
 use super::predefined_color_space::PredefinedColorSpace;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
@@ -64,7 +65,7 @@ fn can_hold_pixels(data: &TypedArrayBase, width: u32, height: u32) -> bool {
 impl ImageData {
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata
     pub(crate) fn construct_with_size(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         sw: u32,
         sh: u32,
         settings: ImageDataSettings,
@@ -83,7 +84,7 @@ impl ImageData {
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-with-data
     pub(crate) fn construct_with_data(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         data: Gc<TypedArrayBase>,
         sw: u32,
         sh: Option<u32>,
@@ -139,7 +140,7 @@ impl ImageData {
     /// A new ImageData of the size, with transparent black pixels, as the 2D contexts create them: steps 2 to 4 of
     /// createImageData() and steps 3 to 4 of getImageData().
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         width: u32,
         height: u32,
         settings: Option<&ImageDataSettings>,
@@ -151,7 +152,7 @@ impl ImageData {
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#initialize-an-imagedata-object
     fn initialize(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         rows: u32,
         pixels_per_row: u32,
         settings: Option<&ImageDataSettings>,
@@ -217,17 +218,17 @@ impl ImageData {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-width
-    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn width(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.width)
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-height
-    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn height(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.height)
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-data
-    pub(crate) fn data(&self, cx: &CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
+    pub(crate) fn data(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<TypedArrayBase>> {
         // NB: Script of the world that created the data gets the array itself, and script of another world a copy of
         //     it in the realm of the call, as StoredValue::load() makes it, or an empty array if the buffer is detached,
         //     which the realm then keeps in place of the copy. Writes to a copy do not reach the pixels.
@@ -255,7 +256,7 @@ impl ImageData {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-colorspace
-    pub(crate) fn color_space(&self, _: &CallContext) -> WebIdlResult<PredefinedColorSpace> {
+    pub(crate) fn color_space(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<PredefinedColorSpace> {
         Ok(self.color_space)
     }
 

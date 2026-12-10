@@ -13,9 +13,10 @@ use super::authenticator_response::{
     AuthenticatorResponse, array_buffer_for_world_of_call, array_buffer_from_bytes, array_buffer_of,
     stored_array_buffer,
 };
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct AuthenticatorAttestationResponse {
@@ -81,24 +82,24 @@ impl AuthenticatorAttestationResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-attestationobject
-    pub(crate) fn attestation_object(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn attestation_object(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         array_buffer_for_world_of_call(cx, self.attestation_object)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-gettransports
-    pub(crate) fn get_transports(&self, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    pub(crate) fn get_transports(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
         // This operation returns the value of [[transports]].
         Ok(self.transports.clone())
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-getauthenticatordata
-    pub(crate) fn get_authenticator_data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn get_authenticator_data(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         // This operation returns the authenticator data contained within attestationObject.
         Ok(array_buffer_from_bytes(cx.vm(), cx.realm(), &self.authenticator_data))
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-getpublickey
-    pub(crate) fn get_public_key(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
+    pub(crate) fn get_public_key(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
         // This operation returns the DER SubjectPublicKeyInfo of the new credential, or null if this is not available.
         Ok(self
             .public_key
@@ -107,7 +108,7 @@ impl AuthenticatorAttestationResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-getpublickeyalgorithm
-    pub(crate) fn get_public_key_algorithm(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn get_public_key_algorithm(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         // This operation returns the COSEAlgorithmIdentifier of the new credential.
         Ok(self.public_key_algorithm)
     }

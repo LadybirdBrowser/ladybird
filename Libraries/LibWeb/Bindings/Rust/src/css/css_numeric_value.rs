@@ -30,6 +30,7 @@ use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// The enumeration CSSNumericBaseType of CSS/CSSNumericValue.idl.
@@ -508,7 +509,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-add
     pub(crate) fn add(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         self.this().add(cx.vm(), &values)
@@ -517,7 +518,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-sub
     pub(crate) fn sub(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         initial_values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         // 1. Replace each item of values with the result of rectifying a numberish value for the item, then negating
@@ -537,7 +538,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-mul
     pub(crate) fn mul(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         self.this().mul(cx.vm(), &values)
@@ -546,7 +547,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-div
     pub(crate) fn div(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         initial_values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         // 1. Replace each item of values with the result of rectifying a numberish value for the item, then inverting
@@ -566,7 +567,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-min
     pub(crate) fn min(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         initial_values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         let vm = cx.vm();
@@ -595,7 +596,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-max
     pub(crate) fn max(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         initial_values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<AnyCSSNumericValue> {
         let vm = cx.vm();
@@ -624,7 +625,7 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-equals
     pub(crate) fn equals_for_bindings(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         values: MarkedVec<'_, CSSNumberish>,
     ) -> WebIdlResult<bool> {
         // The equals(...values) method, when called on a CSSNumericValue this, must perform the following steps:
@@ -644,12 +645,12 @@ impl CSSNumericValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-to
-    pub(crate) fn to(&self, cx: &CallContext, unit: UsvString) -> WebIdlResult<Ref<CSSUnitValue>> {
+    pub(crate) fn to(&self, cx: &BrandedCallContext<'_>, unit: UsvString) -> WebIdlResult<Ref<CSSUnitValue>> {
         let unit = typed_om::to_rust_string(&unit.into_utf16_string());
         self.this().to_unit(cx.vm(), &unit)
     }
 
-    pub(crate) fn type_for_bindings(&self, _: &CallContext) -> WebIdlResult<CSSNumericType> {
+    pub(crate) fn type_for_bindings(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumericType> {
         let mut result = CSSNumericType::default();
         for (base_type, power) in self.numeric_type.exponents.iter().enumerate() {
             let Some(power) = power.filter(|power| *power != 0) else {
@@ -675,7 +676,7 @@ impl CSSNumericValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-parse
-    pub(crate) fn parse(cx: &CallContext, css_text: UsvString) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn parse(cx: &BrandedCallContext<'_>, css_text: UsvString) -> WebIdlResult<AnyCSSNumericValue> {
         // The parse(cssText) method, when called, must perform the following steps:
         let value = parse_a_numeric_value(&css_text.into_utf16_string()).ok_or_else(|| {
             Exception::syntax_error(Utf16String::from_utf8("Input is not a numeric component value."))

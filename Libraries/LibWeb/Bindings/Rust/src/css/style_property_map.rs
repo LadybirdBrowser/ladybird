@@ -19,7 +19,8 @@ use super::typed_om::{comma_separated_style_value_list, parse_values, to_rust_st
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_style_value::PerformTypeCheck;
 
 unsafe extern "C" {
@@ -302,7 +303,7 @@ impl StylePropertyMap {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-set
     pub(crate) fn set(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         property: UsvString,
         values: MarkedVec<'_, CSSStyleValueOrUSVString>,
     ) -> WebIdlResult<()> {
@@ -400,7 +401,7 @@ impl StylePropertyMap {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-append
     pub(crate) fn append(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         property: UsvString,
         values: MarkedVec<'_, CSSStyleValueOrUSVString>,
     ) -> WebIdlResult<()> {
@@ -492,7 +493,7 @@ impl StylePropertyMap {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-delete
-    pub(crate) fn delete(&self, _: &CallContext, property: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn delete(&self, _: &BrandedCallContext<'_>, property: UsvString) -> WebIdlResult<()> {
         // The delete(property) method, when called on a StylePropertyMap this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -507,7 +508,7 @@ impl StylePropertyMap {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-clear
-    pub(crate) fn clear(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The clear() method, when called on a StylePropertyMap this, must perform the following steps:
 
         // 1. Remove all of the declarations in this’s [[declarations]] internal slot.

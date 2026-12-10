@@ -15,6 +15,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
@@ -22,7 +23,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::wrapper::wrap_rust_interface_object;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
@@ -68,7 +68,7 @@ impl CustomEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: CustomEventInit,
     ) -> WebIdlResult<Ref<CustomEvent>> {

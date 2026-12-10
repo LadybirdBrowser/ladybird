@@ -16,7 +16,8 @@ use libweb_rust::{NativeRule, RuleInsertionResult, RuleRemovalResult};
 use super::css_rule::CSSRule;
 use super::css_rule_list::CSSRuleList;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_grouping_rule_parse_rule(
@@ -105,12 +106,12 @@ impl CSSGroupingRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssgroupingrule-cssrules
-    pub(crate) fn css_rules(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSRuleList>> {
+    pub(crate) fn css_rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSRuleList>> {
         Ok(self.child_rules(cx.vm()))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssgroupingrule-insertrule
-    pub(crate) fn insert_rule(&self, cx: &CallContext, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
+    pub(crate) fn insert_rule(&self, cx: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
         // The insertRule(rule, index) method must return the result of invoking insert a CSS rule rule into the child
         // CSS rules at index, with the nested flag set.
         let vm = cx.vm();
@@ -159,7 +160,7 @@ impl CSSGroupingRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssgroupingrule-deleterule
-    pub(crate) fn delete_rule(&self, cx: &CallContext, index: u32) -> WebIdlResult<()> {
+    pub(crate) fn delete_rule(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
         // The deleteRule(index) method must remove a CSS rule from the child CSS rules at index.
         let vm = cx.vm();
         let rules = self.child_rules(vm);

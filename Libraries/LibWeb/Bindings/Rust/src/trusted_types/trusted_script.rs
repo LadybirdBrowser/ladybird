@@ -12,8 +12,9 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::trusted_types::trusted_type_policy::{TrustedType, TrustedTypeOrString};
 
 /// (TrustedScript or DOMString), the script text that the members of HTMLScriptElement take and return.
@@ -49,13 +50,13 @@ impl TrustedScript {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedscript-stringification-behavior
-    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         Ok(self.data.clone())
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedscript-tojson
-    pub(crate) fn to_json(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_json(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         self.to_string(cx)
     }

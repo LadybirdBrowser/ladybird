@@ -9,14 +9,15 @@
 
 use ak::Utf16String;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{
     DomNode, LegacyFactoryFunctionElement, create_element_for_legacy_factory_function,
     current_global_object_associated_document, set_an_attribute_value,
 };
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-audio
-pub(crate) fn audio(cx: &CallContext, src: Option<Utf16String>) -> WebIdlResult<DomNode> {
+pub(crate) fn audio(cx: &BrandedCallContext<'_>, src: Option<Utf16String>) -> WebIdlResult<DomNode> {
     // 1. Let document be the current global object's associated Document.
     let document = current_global_object_associated_document(cx);
 

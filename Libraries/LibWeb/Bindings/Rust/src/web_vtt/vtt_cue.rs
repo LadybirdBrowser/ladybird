@@ -17,7 +17,8 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::text_track_cue::TextTrackCue;
 use crate::web_vtt::vtt_region::VTTRegion;
 
@@ -200,7 +201,7 @@ impl VTTCue {
 
     // https://w3c.github.io/webvtt/#dom-vttcue-vttcue
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         start_time: f64,
         end_time: f64,
         text: Utf16String,
@@ -209,18 +210,18 @@ impl VTTCue {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-region
-    pub(crate) fn region(&self, _: &CallContext) -> WebIdlResult<Option<Ref<VTTRegion>>> {
+    pub(crate) fn region(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<VTTRegion>>> {
         Ok(self.region.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-region
-    pub(crate) fn set_region(&self, _: &CallContext, value: Option<Ref<VTTRegion>>) -> WebIdlResult<()> {
+    pub(crate) fn set_region(&self, _: &BrandedCallContext<'_>, value: Option<Ref<VTTRegion>>) -> WebIdlResult<()> {
         self.region.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-vertical
-    pub(crate) fn vertical(&self, _: &CallContext) -> WebIdlResult<DirectionSetting> {
+    pub(crate) fn vertical(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<DirectionSetting> {
         Ok(match self.writing_direction.get() {
             WritingDirection::Horizontal => DirectionSetting::Empty,
             WritingDirection::VerticalGrowingLeft => DirectionSetting::Rl,
@@ -229,7 +230,7 @@ impl VTTCue {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-vertical
-    pub(crate) fn set_vertical(&self, _: &CallContext, value: DirectionSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_vertical(&self, _: &BrandedCallContext<'_>, value: DirectionSetting) -> WebIdlResult<()> {
         self.writing_direction.set(match value {
             DirectionSetting::Empty => WritingDirection::Horizontal,
             DirectionSetting::Rl => WritingDirection::VerticalGrowingLeft,
@@ -239,45 +240,45 @@ impl VTTCue {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-snaptolines
-    pub(crate) fn snap_to_lines(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn snap_to_lines(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.snap_to_lines.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-snaptolines
-    pub(crate) fn set_snap_to_lines(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_snap_to_lines(&self, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         self.snap_to_lines.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-line
-    pub(crate) fn line(&self, _: &CallContext) -> WebIdlResult<LineAndPositionSetting> {
+    pub(crate) fn line(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<LineAndPositionSetting> {
         Ok(self.line.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-line
-    pub(crate) fn set_line(&self, _: &CallContext, value: LineAndPositionSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_line(&self, _: &BrandedCallContext<'_>, value: LineAndPositionSetting) -> WebIdlResult<()> {
         self.line.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-linealign
-    pub(crate) fn line_align(&self, _: &CallContext) -> WebIdlResult<LineAlignSetting> {
+    pub(crate) fn line_align(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<LineAlignSetting> {
         Ok(self.line_alignment.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-linealign
-    pub(crate) fn set_line_align(&self, _: &CallContext, value: LineAlignSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_line_align(&self, _: &BrandedCallContext<'_>, value: LineAlignSetting) -> WebIdlResult<()> {
         self.line_alignment.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-position
-    pub(crate) fn position(&self, _: &CallContext) -> WebIdlResult<LineAndPositionSetting> {
+    pub(crate) fn position(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<LineAndPositionSetting> {
         Ok(self.position.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-position
-    pub(crate) fn set_position(&self, _: &CallContext, value: LineAndPositionSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_position(&self, _: &BrandedCallContext<'_>, value: LineAndPositionSetting) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if let LineAndPositionSetting::Double(position) = value
             && !(0.0..=100.0).contains(&position)
@@ -294,23 +295,27 @@ impl VTTCue {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-positionalign
-    pub(crate) fn position_align(&self, _: &CallContext) -> WebIdlResult<PositionAlignSetting> {
+    pub(crate) fn position_align(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<PositionAlignSetting> {
         Ok(self.position_alignment.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-positionalign
-    pub(crate) fn set_position_align(&self, _: &CallContext, value: PositionAlignSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_position_align(
+        &self,
+        _: &BrandedCallContext<'_>,
+        value: PositionAlignSetting,
+    ) -> WebIdlResult<()> {
         self.position_alignment.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-size
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.size.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-size
-    pub(crate) fn set_size(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_size(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -324,29 +329,29 @@ impl VTTCue {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-align
-    pub(crate) fn align(&self, _: &CallContext) -> WebIdlResult<AlignSetting> {
+    pub(crate) fn align(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AlignSetting> {
         Ok(self.text_alignment.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-align
-    pub(crate) fn set_align(&self, _: &CallContext, value: AlignSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_align(&self, _: &BrandedCallContext<'_>, value: AlignSetting) -> WebIdlResult<()> {
         self.text_alignment.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-getcueashtml
-    pub(crate) fn get_cue_as_html(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn get_cue_as_html(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let text = self.text.borrow().clone();
         Ok(super::cue_text::create_fragment(cx, &text))
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-text
-    pub(crate) fn text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.text.borrow().clone())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-text
-    pub(crate) fn set_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_text(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         *self.text.borrow_mut() = value;
         Ok(())
     }

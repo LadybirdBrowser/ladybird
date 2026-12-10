@@ -15,9 +15,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 
 use crate::animations::animation::Animation;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://drafts.csswg.org/css-transitions-2/#the-CSSTransition-interface
 pub(crate) struct CSSTransition {
@@ -67,7 +68,7 @@ impl CSSTransition {
     }
 
     // https://drafts.csswg.org/css-transitions-2/#dom-csstransition-transitionproperty
-    pub(crate) fn transition_property(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn transition_property(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.animation.record().css_transition_property())
     }
 }

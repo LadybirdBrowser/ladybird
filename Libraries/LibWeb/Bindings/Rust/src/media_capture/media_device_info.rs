@@ -11,12 +11,12 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{PropertyKey, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     InterfaceCell, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
 };
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/mediacapture-main/#dom-mediadevicekind
 #[repr(u8)]
@@ -55,22 +55,22 @@ impl Wrappable for MediaDeviceInfo {}
 
 impl MediaDeviceInfo {
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-deviceid
-    pub(crate) fn device_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn device_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.device_id.clone())
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-kind
-    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<MediaDeviceKind> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<MediaDeviceKind> {
         Ok(self.kind)
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-label
-    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.label.clone())
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-groupid
-    pub(crate) fn group_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn group_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.group_id.clone())
     }
 

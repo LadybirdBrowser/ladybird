@@ -13,9 +13,10 @@ use ak::Utf16FlyString;
 use libjs_rust::api::Trace;
 use libweb_rust::parse_svg_view_box;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::geometry::dom_rect::DOMRect;
 use crate::svg::reflection::reflected_object;
@@ -63,11 +64,11 @@ impl SVGAnimatedRect {
         self.anim_val.set(x, y, width, height);
     }
 
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRect>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRect>> {
         Ok(self.anim_val)
     }
 }

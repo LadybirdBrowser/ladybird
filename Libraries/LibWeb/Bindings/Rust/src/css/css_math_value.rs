@@ -12,8 +12,9 @@ use libweb_rust::typed_om::{NumericType, SumValue};
 use super::css_numeric_value::{
     AnyCSSNumericValue, CSSNumberish, CSSNumericValue, SerializationParams, rectify_a_numberish_value,
 };
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The enumeration CSSMathOperator of CSS/CSSMathValue.idl.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -51,7 +52,7 @@ impl CSSMathValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathvalue-operator
-    pub(crate) fn operator(&self, _: &CallContext) -> WebIdlResult<CSSMathOperator> {
+    pub(crate) fn operator(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSMathOperator> {
         Ok(self.operator)
     }
 }

@@ -14,7 +14,8 @@ use libweb_rust::typed_om::{CalcNode, NumericType, SumValue, SumValueItem};
 use super::css_math_value::*;
 use super::css_numeric_value::{AnyCSSNumericValue, CSSNumberish, rectify_a_numberish_value};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct CSSMathClamp {
@@ -52,7 +53,7 @@ impl CSSMathClamp {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-cssmathclamp
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         lower: CSSNumberish,
         value: CSSNumberish,
         upper: CSSNumberish,
@@ -82,19 +83,19 @@ impl CSSMathClamp {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-lower
-    pub(crate) fn lower(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn lower(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.lower)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.value)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-upper
-    pub(crate) fn upper(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn upper(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.upper)
     }

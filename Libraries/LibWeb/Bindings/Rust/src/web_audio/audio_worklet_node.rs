@@ -43,6 +43,7 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_port::MessagePort;
@@ -184,7 +185,7 @@ impl AudioWorkletNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-audioworkletnode-audioworkletnode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         name: Utf16String,
         options: AudioWorkletNodeOptions,
@@ -832,11 +833,11 @@ impl AudioWorkletNode {
         };
     }
 
-    pub(crate) fn parameters(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParamMap>> {
+    pub(crate) fn parameters(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParamMap>> {
         Ok(self.parameter_map)
     }
 
-    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MessagePort>> {
         Ok(self.port)
     }
 

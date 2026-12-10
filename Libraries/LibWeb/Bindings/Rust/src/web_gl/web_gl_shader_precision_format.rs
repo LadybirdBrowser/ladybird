@@ -8,8 +8,9 @@
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct WebGLShaderPrecisionFormat {
@@ -32,15 +33,15 @@ impl WebGLShaderPrecisionFormat {
         })
     }
 
-    pub(crate) fn range_min(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn range_min(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.range_min)
     }
 
-    pub(crate) fn range_max(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn range_max(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.range_max)
     }
 
-    pub(crate) fn precision(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn precision(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.precision)
     }
 }

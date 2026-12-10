@@ -25,8 +25,9 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::node_message::OverSampleType;
 
@@ -82,7 +83,7 @@ pub(crate) struct WaveShaperOptions {
 
 impl WaveShaperNode {
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &WaveShaperOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -129,7 +130,7 @@ impl WaveShaperNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-waveshapernode-waveshapernode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: WaveShaperOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -137,7 +138,11 @@ impl WaveShaperNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-waveshapernode-curve
-    pub(crate) fn set_curve(&self, _: &CallContext, new_curve: Option<Gc<TypedArrayBase>>) -> WebIdlResult<()> {
+    pub(crate) fn set_curve(
+        &self,
+        _: &BrandedCallContext<'_>,
+        new_curve: Option<Gc<TypedArrayBase>>,
+    ) -> WebIdlResult<()> {
         // A InvalidStateError MUST be thrown if this attribute is set with a Float32Array that has a length less than 2.
         if new_curve.is_some_and(|curve| float32_array_length(&curve) < 2) {
             return Err(Exception::Dom(
@@ -176,7 +181,7 @@ impl WaveShaperNode {
         Ok(())
     }
 
-    pub(crate) fn curve(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
+    pub(crate) fn curve(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
         // NB: Script of another world than that of the curve gets a copy of it in its own realm, as load() clones it.
         let curve = self.curve.get();
         let curve = cx.with_brand(|cx| curve.load(cx).raw());
@@ -188,12 +193,12 @@ impl WaveShaperNode {
         }))
     }
 
-    pub(crate) fn oversample(&self, _: &CallContext) -> WebIdlResult<OverSampleType> {
+    pub(crate) fn oversample(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<OverSampleType> {
         Ok(self.oversample.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-waveshapernode-oversample
-    pub(crate) fn set_oversample(&self, _: &CallContext, value: OverSampleType) -> WebIdlResult<()> {
+    pub(crate) fn set_oversample(&self, _: &BrandedCallContext<'_>, value: OverSampleType) -> WebIdlResult<()> {
         self.oversample.set(value);
         self.send_parameters_to_render_node();
         Ok(())

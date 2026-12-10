@@ -30,6 +30,7 @@ use libwasm_engine::types::{AddressType, Limits, MemoryType};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_if_abi};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_assembly::{Agent, EntityRef, PAGE_SIZE, host_object, set_host_object};
 
@@ -58,7 +59,7 @@ fn detach_key(vm: &Vm) -> Value {
 
 impl Memory {
     // https://webassembly.github.io/spec/js-api/#dom-memory-memory
-    pub(crate) fn construct(cx: &CallContext, descriptor: MemoryDescriptor) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, descriptor: MemoryDescriptor) -> WebIdlResult<Ref<Self>> {
         // https://webassembly.github.io/threads/js-api/index.html#dom-memory-memory
         // 1. Let initial be descriptor["initial"].
         let initial = descriptor.initial;
@@ -276,7 +277,7 @@ impl Memory {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-memory-grow
-    pub(crate) fn grow(this: &Ref<Self>, cx: &CallContext, delta: u32) -> WebIdlResult<u32> {
+    pub(crate) fn grow(this: &Ref<Self>, cx: &BrandedCallContext<'_>, delta: u32) -> WebIdlResult<u32> {
         // 1. Let memaddr be this.[[Memory]].
         Self::grow_the_memory_buffer(*this, cx.vm(), u64::from(delta))
     }
@@ -299,7 +300,10 @@ impl Memory {
     }
 
     // https://webassembly.github.io/threads/js-api/index.html#dom-memory-tofixedlengthbuffer
-    pub(crate) fn to_fixed_length_buffer(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn to_fixed_length_buffer(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Gc<ArrayBuffer>> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -345,7 +349,7 @@ impl Memory {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-memory-toresizablebuffer
-    pub(crate) fn to_resizable_buffer(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn to_resizable_buffer(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -386,7 +390,7 @@ impl Memory {
     }
 
     // https://webassembly.github.io/threads/js-api/#dom-memory-buffer
-    pub(crate) fn buffer(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn buffer(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         let vm = cx.vm();
         let realm = cx.realm();
 

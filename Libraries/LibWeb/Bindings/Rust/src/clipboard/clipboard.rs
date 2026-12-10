@@ -25,6 +25,7 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, spin_until_promise_is_settled};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard_item::{ClipboardItem, Representation};
@@ -445,7 +446,7 @@ impl Clipboard {
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-read
     pub(crate) fn read(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         formats: ClipboardUnsanitizedFormats,
     ) -> WebIdlResult<()> {
@@ -504,7 +505,7 @@ impl Clipboard {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-readtext
-    pub(crate) fn read_text(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn read_text(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -549,7 +550,7 @@ impl Clipboard {
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-write
     pub(crate) fn write(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         data: MarkedVec<'_, Ref<ClipboardItem>>,
     ) -> WebIdlResult<()> {
@@ -591,7 +592,12 @@ impl Clipboard {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-writetext
-    pub(crate) fn write_text(&self, cx: &CallContext, promise: StoredPromise, data: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn write_text(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        promise: StoredPromise,
+        data: Utf16String,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
         let realm = cx.realm();
 

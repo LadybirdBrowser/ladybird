@@ -12,11 +12,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 // https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
@@ -34,7 +35,7 @@ impl Wrappable for RTCTransformEvent {
 
 impl RTCTransformEvent {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtctransformevent-transformer
-    pub(crate) fn transformer(&self, _: &CallContext) -> WebIdlResult<Ref<RTCRtpScriptTransformer>> {
+    pub(crate) fn transformer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<RTCRtpScriptTransformer>> {
         Ok(self.transformer)
     }
 }

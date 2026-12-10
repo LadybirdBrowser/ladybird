@@ -13,6 +13,7 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, 
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
@@ -81,7 +82,7 @@ impl RTCEncodedFrameMetadata {
 
 /// The result of CloneArrayBuffer(data, 0, data.[[ArrayBufferByteLength]]), the data of a frame that is constructed
 /// from one with the data.
-pub(crate) fn clone_frame_data(cx: &CallContext, data: Gc<ArrayBuffer>) -> WebIdlResult<Gc<ArrayBuffer>> {
+pub(crate) fn clone_frame_data(cx: &BrandedCallContext<'_>, data: Gc<ArrayBuffer>) -> WebIdlResult<Gc<ArrayBuffer>> {
     // AD-HOC: CloneArrayBuffer is given a buffer that isn't detached, which script can do to a frame's data.
     if data.is_detached() {
         return Err(Exception::TypeError(Utf16String::from_ascii(
@@ -93,7 +94,7 @@ pub(crate) fn clone_frame_data(cx: &CallContext, data: Gc<ArrayBuffer>) -> WebId
 
 /// The data of a frame as script of the world of the call sees it: the buffer itself if it is of a realm of that world,
 /// and else a copy of it in the realm of the call, as StoredValue::load() makes it.
-pub(crate) fn frame_data_for_world_of_call(cx: &CallContext, data: Gc<ArrayBuffer>) -> Gc<ArrayBuffer> {
+pub(crate) fn frame_data_for_world_of_call(cx: &BrandedCallContext<'_>, data: Gc<ArrayBuffer>) -> Gc<ArrayBuffer> {
     let vm = cx.vm();
     // NB: A detached buffer cannot be cloned, and script of another world gets an empty buffer for it. The data is the
     //     current buffer, so this holds even if that script read a copy of the buffer before it was detached, which
@@ -152,7 +153,7 @@ impl Wrappable for RTCEncodedVideoFrame {}
 impl RTCEncodedVideoFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-constructor
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         original_frame: Ref<RTCEncodedVideoFrame>,
         options: RTCEncodedVideoFrameOptions,
     ) -> WebIdlResult<Self> {
@@ -195,16 +196,16 @@ impl RTCEncodedVideoFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-data
-    pub(crate) fn data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn data(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
-    pub(crate) fn set_data(&self, _: &CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
+    pub(crate) fn set_data(&self, _: &BrandedCallContext<'_>, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
         self.data.set(value);
         Ok(())
     }
 
-    pub(crate) fn get_metadata(&self, _: &CallContext) -> WebIdlResult<RTCEncodedVideoFrameMetadata> {
+    pub(crate) fn get_metadata(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCEncodedVideoFrameMetadata> {
         Ok(self.metadata.clone())
     }
 }

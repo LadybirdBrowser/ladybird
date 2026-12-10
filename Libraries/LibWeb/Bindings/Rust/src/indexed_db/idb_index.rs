@@ -85,13 +85,13 @@ impl IDBIndex {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this’s name.
         Ok(self.name.borrow().clone())
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-name
-    pub(crate) fn set_name(&self, cx: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_name(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let name be the given value.
@@ -161,7 +161,7 @@ impl IDBIndex {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-objectstore
-    pub(crate) fn object_store(&self, _: &CallContext) -> WebIdlResult<Ref<IDBObjectStore>> {
+    pub(crate) fn object_store(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<IDBObjectStore>> {
         // The objectStore getter steps are to return this’s object store handle.
         Ok(self.object_store_handle)
     }
@@ -199,13 +199,13 @@ impl IDBIndex {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-multientry
-    pub(crate) fn multi_entry(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn multi_entry(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The multiEntry getter steps are to return this’s index’s multiEntry flag.
         Ok(self.index.multi_entry())
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-unique
-    pub(crate) fn unique(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn unique(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The unique getter steps are to return this’s index’s unique flag.
         Ok(self.index.unique())
     }
@@ -537,7 +537,7 @@ impl IDBIndex {
     // https://w3c.github.io/IndexedDB/#dom-idbindex-getallrecords
     pub(crate) fn get_all_records(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         options: IDBGetAllOptions,
     ) -> WebIdlResult<Ref<IDBRequest>> {
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this,

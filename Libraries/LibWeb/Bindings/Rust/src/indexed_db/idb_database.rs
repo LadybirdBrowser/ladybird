@@ -17,7 +17,8 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 use crate::bindings::conversions::DOMStringOrDOMStringSequence;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::dom_string_list::DOMStringList;
 use crate::indexed_db::cpp::current_event_loop;
 use crate::indexed_db::idb_object_store::{
@@ -226,16 +227,16 @@ impl IDBDatabase {
         transactions.remove(position);
     }
 
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 
-    pub(crate) fn version(&self, _: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn version(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         Ok(self.version.get())
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbdatabase-close
-    pub(crate) fn close(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. Run close a database connection with this connection.
         close_a_database_connection(cx.vm(), *this, None, false);
         Ok(())
@@ -244,7 +245,7 @@ impl IDBDatabase {
     // https://w3c.github.io/IndexedDB/#dom-idbdatabase-createobjectstore
     pub(crate) fn create_object_store(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         name: Utf16String,
         options: IDBObjectStoreParameters,
     ) -> WebIdlResult<Ref<IDBObjectStore>> {
@@ -335,7 +336,7 @@ impl IDBDatabase {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbdatabase-objectstorenames
-    pub(crate) fn object_store_names(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMStringList>> {
+    pub(crate) fn object_store_names(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMStringList>> {
         // 1. Let names be a list of the names of the object stores in this's object store set.
         let names = self
             .object_store_set
@@ -349,7 +350,7 @@ impl IDBDatabase {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbdatabase-deleteobjectstore
-    pub(crate) fn delete_object_store(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn delete_object_store(&self, cx: &BrandedCallContext<'_>, name: Utf16String) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let database be this's associated database.
@@ -413,7 +414,7 @@ impl IDBDatabase {
     // https://w3c.github.io/IndexedDB/#dom-idbdatabase-transaction
     pub(crate) fn transaction(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         store_names: DOMStringOrDOMStringSequence,
         mode: IDBTransactionMode,
         options: IDBTransactionOptions,

@@ -29,7 +29,8 @@ use crate::bindings::event_target::CppEvent;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#ScriptProcessorNode
 #[derive(Trace)]
@@ -104,7 +105,7 @@ impl ScriptProcessorNode {
     pub(crate) const DEFAULT_BUFFER_SIZE: i32 = 1024;
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         buffer_size: i32,
         number_of_input_channels: u32,
@@ -269,7 +270,7 @@ impl ScriptProcessorNode {
         Ok(())
     }
 
-    pub(crate) fn buffer_size(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn buffer_size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.buffer_size.get())
     }
 
@@ -282,7 +283,7 @@ impl ScriptProcessorNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, _: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(&self, _: &BrandedCallContext<'_>, _: u32) -> WebIdlResult<()> {
         // ScriptProcessorNode: The channel count cannot be changed, and an NotSupportedError exception MUST be thrown for
         // any attempt to change the value.
         Err(Exception::Dom(
@@ -293,7 +294,7 @@ impl ScriptProcessorNode {
 
     pub(crate) fn set_channel_count_mode_override(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         channel_count_mode: ChannelCountMode,
     ) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints

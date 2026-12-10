@@ -17,9 +17,10 @@ use super::audio_node::{
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://webaudio.github.io/web-audio-api/#GainNode
 #[derive(Trace)]
@@ -62,7 +63,7 @@ pub(crate) struct GainOptions {
 impl GainNode {
     // https://webaudio.github.io/web-audio-api/#dom-gainnode-gainnode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: GainOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -70,7 +71,7 @@ impl GainNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &GainOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -111,7 +112,7 @@ impl GainNode {
         Ok(node)
     }
 
-    pub(crate) fn gain(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn gain(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.gain)
     }
 }

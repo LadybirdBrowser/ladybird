@@ -10,8 +10,9 @@ use super::css_condition_rule::CSSConditionRule;
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -103,7 +104,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-containername
-    pub(crate) fn container_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn container_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The containerName attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
@@ -120,7 +121,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-containerquery
-    pub(crate) fn container_query(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn container_query(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The containerQuery attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
@@ -137,7 +138,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-conditions
-    pub(crate) fn conditions(&self, _: &CallContext) -> WebIdlResult<Vec<CSSContainerCondition>> {
+    pub(crate) fn conditions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<CSSContainerCondition>> {
         // The conditions attribute, on getting, must return a value as follows:
 
         // 1. Let result be an empty list.

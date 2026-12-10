@@ -13,8 +13,9 @@ use libweb_rust::typed_om::{CalcNode, SumValue};
 
 use super::css_math_value::*;
 use super::css_numeric_value::{AnyCSSNumericValue, CSSNumberish, rectify_a_numberish_value};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct CSSMathInvert {
@@ -41,7 +42,7 @@ impl CSSMathInvert {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathinvert-cssmathinvert
-    pub(crate) fn construct(cx: &CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
         // The CSSMathInvert(arg) constructor is defined identically to the above, except that in the last step it
         // returns a new CSSMathInvert object.
         // 1. Replace arg with the result of rectifying a numberish value for arg.
@@ -61,7 +62,7 @@ impl CSSMathInvert {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathinvert-value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(self.value)
     }
 

@@ -25,6 +25,7 @@ use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
@@ -327,7 +328,7 @@ impl MediaCapabilities {
     // https://w3c.github.io/media-capabilities/#dom-mediacapabilities-decodinginfo
     pub(crate) fn decoding_info(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         configuration: MediaDecodingConfiguration,
     ) -> WebIdlResult<()> {

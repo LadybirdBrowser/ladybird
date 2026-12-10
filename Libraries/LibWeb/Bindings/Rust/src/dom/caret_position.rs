@@ -10,10 +10,11 @@ use core::ffi::c_void;
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::geometry::dom_rect::DOMRect;
 
@@ -49,17 +50,17 @@ impl Wrappable for CaretPosition {}
 
 impl CaretPosition {
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-offsetnode
-    pub(crate) fn offset_node(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn offset_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.offset_node))
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-offset
-    pub(crate) fn offset(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn offset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.offset)
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-getclientrect
-    pub(crate) fn get_client_rect(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMRect>>> {
+    pub(crate) fn get_client_rect(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DOMRect>>> {
         Ok(self.client_rect.map(|rect| {
             allocate(cx.vm(), |_| {
                 DOMRect::new(

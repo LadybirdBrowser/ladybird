@@ -22,7 +22,8 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::element::CppElement;
 
 #[derive(Trace)]
@@ -94,13 +95,13 @@ impl DOMTokenList {
         self.needs_sync.set(true);
     }
 
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         self.ensure_synced();
         Ok(u32::try_from(self.token_set.borrow().len()).expect("a token list has fewer than 2^32 tokens"))
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Utf16String>> {
         self.ensure_synced();
         let token_set = self.token_set.borrow();
         let index = index as usize;
@@ -115,12 +116,12 @@ impl DOMTokenList {
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-contains
-    pub(crate) fn contains(&self, _: &CallContext, token: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn contains(&self, _: &BrandedCallContext<'_>, token: Utf16String) -> WebIdlResult<bool> {
         self.ensure_synced();
         Ok(self.token_set.borrow().contains(&token))
     }
 
-    pub(crate) fn add(&self, _: &CallContext, tokens: Vec<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn add(&self, _: &BrandedCallContext<'_>, tokens: Vec<Utf16String>) -> WebIdlResult<()> {
         self.add_tokens(&tokens)
     }
 
@@ -145,7 +146,7 @@ impl DOMTokenList {
         Ok(())
     }
 
-    pub(crate) fn remove(&self, _: &CallContext, tokens: Vec<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn remove(&self, _: &BrandedCallContext<'_>, tokens: Vec<Utf16String>) -> WebIdlResult<()> {
         self.remove_tokens(&tokens)
     }
 
@@ -170,7 +171,12 @@ impl DOMTokenList {
         Ok(())
     }
 
-    pub(crate) fn toggle(&self, _: &CallContext, token: Utf16String, force: Option<bool>) -> WebIdlResult<bool> {
+    pub(crate) fn toggle(
+        &self,
+        _: &BrandedCallContext<'_>,
+        token: Utf16String,
+        force: Option<bool>,
+    ) -> WebIdlResult<bool> {
         self.toggle_token(token, force)
     }
 
@@ -207,7 +213,12 @@ impl DOMTokenList {
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-replace
-    pub(crate) fn replace(&self, _: &CallContext, token: Utf16String, new_token: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn replace(
+        &self,
+        _: &BrandedCallContext<'_>,
+        token: Utf16String,
+        new_token: Utf16String,
+    ) -> WebIdlResult<bool> {
         // 1. If either token or newToken is the empty string, then throw a "SyntaxError" DOMException.
         validate_token_not_empty(&token)?;
         validate_token_not_empty(&new_token)?;
@@ -238,7 +249,7 @@ impl DOMTokenList {
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-supports
-    pub(crate) fn supports(&self, _: &CallContext, token: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn supports(&self, _: &BrandedCallContext<'_>, token: Utf16String) -> WebIdlResult<bool> {
         // 1. Let result be the return value of validation steps called with token.
         // 2. Return result.
         self.run_validation_steps(Utf16View::of_string(&token))
@@ -318,7 +329,7 @@ impl DOMTokenList {
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self
             .associated_element
             .get_attribute_ns(None, &self.associated_attribute)
@@ -326,7 +337,7 @@ impl DOMTokenList {
     }
 
     // https://dom.spec.whatwg.org/#ref-for-concept-element-attributes-set-value%E2%91%A2
-    pub(crate) fn set_value(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         self.associated_element
             .set_attribute_value(&self.associated_attribute, value);
         Ok(())

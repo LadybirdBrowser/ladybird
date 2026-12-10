@@ -19,7 +19,8 @@ use super::audio_node::AudioNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#AudioScheduledSourceNode
 #[derive(Trace)]
@@ -71,7 +72,7 @@ impl AudioScheduledSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioscheduledsourcenode-start
-    pub(crate) fn start(&self, cx: &CallContext, when: f64) -> WebIdlResult<()> {
+    pub(crate) fn start(&self, cx: &BrandedCallContext<'_>, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is true, an InvalidStateError exception MUST be thrown.
         if self.source_started() {
             return Err(Exception::Dom(
@@ -119,7 +120,7 @@ impl AudioScheduledSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioscheduledsourcenode-stop
-    pub(crate) fn stop(&self, _: &CallContext, when: f64) -> WebIdlResult<()> {
+    pub(crate) fn stop(&self, _: &BrandedCallContext<'_>, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is not true, an InvalidStateError exception MUST be thrown.
         if !self.source_started.get() {
             return Err(Exception::Dom(

@@ -117,7 +117,7 @@ impl WritableStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ws-default-controller-signal
-    pub(crate) fn signal(&self, _: &CallContext) -> WebIdlResult<Ref<AbortSignal>> {
+    pub(crate) fn signal(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AbortSignal>> {
         Ok(self.abort_signal())
     }
 
@@ -271,7 +271,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
 
 // https://streams.spec.whatwg.org/#set-up-writable-stream-default-controller-from-underlying-sink
 pub(crate) fn set_up_writable_stream_default_controller_from_underlying_sink(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
     underlying_sink: Value,
     underlying_sink_dict: UnderlyingSink,

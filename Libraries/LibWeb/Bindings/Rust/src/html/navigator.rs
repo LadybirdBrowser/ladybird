@@ -121,7 +121,7 @@ struct RequestMediaKeySystemAccessCaptures {
 // https://w3c.github.io/encrypted-media/#navigator-extension-requestmediakeysystemaccess
 pub(crate) fn request_media_key_system_access(
     this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     promise: StoredPromise,
     key_system: Utf16String,
     supported_configurations: Vec<MediaKeySystemConfiguration>,
@@ -245,83 +245,83 @@ fn settings_of(navigator: &CppInterface) -> CppEnvironmentSettingsObject {
     relevant_settings_object(window_of(navigator).realm().global_object())
 }
 
-pub(crate) fn app_code_name(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn app_code_name(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::app_code_name())
 }
 
-pub(crate) fn app_name(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn app_name(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::app_name())
 }
 
-pub(crate) fn app_version(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn app_version(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::app_version(&settings_of(this)))
 }
 
-pub(crate) fn platform(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn platform(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::platform())
 }
 
-pub(crate) fn product(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn product(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::product())
 }
 
-pub(crate) fn product_sub(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn product_sub(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::product_sub())
 }
 
-pub(crate) fn user_agent(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn user_agent(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::user_agent(&settings_of(this)))
 }
 
-pub(crate) fn vendor(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn vendor(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::vendor())
 }
 
-pub(crate) fn vendor_sub(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn vendor_sub(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::vendor_sub())
 }
 
-pub(crate) fn taint_enabled(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn taint_enabled(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(navigator_mixins::taint_enabled())
 }
 
-pub(crate) fn oscpu(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn oscpu(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::oscpu(&settings_of(this)))
 }
 
-pub(crate) fn build_id(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn build_id(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::build_id())
 }
 
-pub(crate) fn language(_: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn language(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     Ok(navigator_mixins::language())
 }
 
-pub(crate) fn languages(_: &CppInterface, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
+pub(crate) fn languages(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
     Ok(navigator_mixins::languages())
 }
 
-pub(crate) fn on_line(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn on_line(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(navigator_mixins::on_line())
 }
 
-pub(crate) fn hardware_concurrency(_: &CppInterface, _: &CallContext) -> WebIdlResult<u64> {
+pub(crate) fn hardware_concurrency(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
     Ok(navigator_mixins::hardware_concurrency())
 }
 
-pub(crate) fn device_memory(_: &CppInterface, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn device_memory(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(navigator_mixins::device_memory())
 }
 
-pub(crate) fn storage(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<StorageManager>> {
+pub(crate) fn storage(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<StorageManager>> {
     Ok(navigator_mixins::storage(&settings_of(this)))
 }
 
-pub(crate) fn locks(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<LockManager>> {
+pub(crate) fn locks(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<LockManager>> {
     Ok(navigator_mixins::locks(&settings_of(this)))
 }
 
-pub(crate) fn global_privacy_control(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn global_privacy_control(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(navigator_mixins::global_privacy_control())
 }
 
@@ -343,44 +343,50 @@ fn navigator_boolean(this: &CppInterface, which: NavigatorBoolean) -> bool {
 }
 
 /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
-pub(crate) fn clipboard(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<Clipboard>> {
+pub(crate) fn clipboard(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Clipboard>> {
     Ok(navigator_rust_object(this, NavigatorObject::Clipboard))
 }
 
 /// https://w3c.github.io/geolocation/#navigator_interface
-pub(crate) fn geolocation(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<Geolocation>> {
+pub(crate) fn geolocation(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Geolocation>> {
     Ok(navigator_rust_object(this, NavigatorObject::Geolocation))
 }
 
 /// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
-pub(crate) fn max_touch_points(_: &CppInterface, _: &CallContext) -> WebIdlResult<i32> {
+pub(crate) fn max_touch_points(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     // FIXME: Implement this for touch-capable devices.
     // NB: Navigator::max_touch_points() answers the same for LibWeb's C++ code.
     Ok(0)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
-pub(crate) fn user_activation(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<UserActivation>> {
+pub(crate) fn user_activation(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<UserActivation>> {
     Ok(navigator_rust_object(this, NavigatorObject::UserActivation))
 }
 
 /// https://w3c.github.io/ServiceWorker/#navigator-serviceworker
-pub(crate) fn service_worker(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
+pub(crate) fn service_worker(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
     Ok(navigator_rust_object(this, NavigatorObject::ServiceWorker))
 }
 
 /// https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-pub(crate) fn media_capabilities(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<MediaCapabilities>> {
+pub(crate) fn media_capabilities(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<MediaCapabilities>> {
     Ok(navigator_rust_object(this, NavigatorObject::MediaCapabilities))
 }
 
 /// https://w3c.github.io/mediasession/#dom-navigator-mediasession
-pub(crate) fn media_session(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<MediaSession>> {
+pub(crate) fn media_session(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaSession>> {
     Ok(navigator_rust_object(this, NavigatorObject::MediaSession))
 }
 
 /// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-pub(crate) fn media_devices(this: &CppInterface, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn media_devices(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // SAFETY: LibWeb returns a live MediaDevices.
     Ok(
         unsafe { wrapped_cpp_object(cx, navigator_object(this, NavigatorObject::MediaDevices)) }
@@ -389,7 +395,7 @@ pub(crate) fn media_devices(this: &CppInterface, cx: &CallContext) -> WebIdlResu
 }
 
 /// https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-pub(crate) fn credentials(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<CredentialsContainer>> {
+pub(crate) fn credentials(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CredentialsContainer>> {
     Ok(navigator_rust_object(this, NavigatorObject::Credentials))
 }
 
@@ -430,38 +436,38 @@ pub(crate) fn get_battery<'w>(
 }
 
 /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-pub(crate) fn permissions(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<Permissions>> {
+pub(crate) fn permissions(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Permissions>> {
     Ok(navigator_rust_object(this, NavigatorObject::Permissions))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-cookieenabled
-pub(crate) fn cookie_enabled(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn cookie_enabled(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // FIXME: Hook up to Agent level state
     Ok(true)
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
-pub(crate) fn plugins(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<PluginArray>> {
+pub(crate) fn plugins(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PluginArray>> {
     Ok(navigator_rust_object(this, NavigatorObject::Plugins))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
-pub(crate) fn mime_types(this: &CppInterface, _: &CallContext) -> WebIdlResult<Ref<MimeTypeArray>> {
+pub(crate) fn mime_types(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MimeTypeArray>> {
     Ok(navigator_rust_object(this, NavigatorObject::MimeTypes))
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-javaenabled
-pub(crate) fn java_enabled(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn java_enabled(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(false)
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-pdfviewerenabled
-pub(crate) fn pdf_viewer_enabled(this: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn pdf_viewer_enabled(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(navigator_boolean(this, NavigatorBoolean::PdfViewerEnabled))
 }
 
 /// https://w3c.github.io/webdriver/#dom-navigatorautomationinformation-webdriver
-pub(crate) fn webdriver(this: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn webdriver(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(navigator_boolean(this, NavigatorBoolean::Webdriver))
 }
 
@@ -487,7 +493,7 @@ pub(crate) fn get_gamepads<'vm>(
 /// https://w3c.github.io/beacon/#sendbeacon-method
 pub(crate) fn send_beacon(
     this: &CppInterface,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     url: UsvString,
     data: Option<BodyInit>,
 ) -> WebIdlResult<bool> {

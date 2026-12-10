@@ -15,8 +15,9 @@ use libgfx_rust::text_layout::glyph_run_ink_bounding_box;
 use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint};
 
 use super::text_metrics::{InkMeasurements, TextMeasurements, TextMetrics};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::canvas_2d::context::{CanvasKind, ContextState, RenderingContext2D, paint_of};
 use crate::canvas_2d::float;
 use crate::canvas_2d::text::{
@@ -58,7 +59,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filltext
     pub(crate) fn fill_text(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         text: Utf16String,
         x: f64,
         y: f64,
@@ -139,7 +140,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-stroketext
     pub(crate) fn stroke_text(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         text: Utf16String,
         x: f64,
         y: f64,
@@ -157,7 +158,11 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-measuretext
-    pub(crate) fn measure_text(&self, cx: &CallContext, text: Utf16String) -> WebIdlResult<Ref<TextMetrics>> {
+    pub(crate) fn measure_text(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        text: Utf16String,
+    ) -> WebIdlResult<Ref<TextMetrics>> {
         // The measureText(text) method steps are to run the text preparation algorithm, passing it text and the object
         // implementing the CanvasText interface, and then using the returned inline box return a new TextMetrics
         // object with members behaving as described in the following list:

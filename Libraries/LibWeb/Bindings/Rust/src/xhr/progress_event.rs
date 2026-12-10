@@ -14,9 +14,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 // https://xhr.spec.whatwg.org/#dictdef-progresseventinit
@@ -68,7 +69,7 @@ impl ProgressEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: ProgressEventInit,
     ) -> WebIdlResult<Ref<ProgressEvent>> {
@@ -79,15 +80,15 @@ impl ProgressEvent {
         &self.event
     }
 
-    pub(crate) fn length_computable(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn length_computable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.length_computable)
     }
 
-    pub(crate) fn loaded(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn loaded(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.loaded)
     }
 
-    pub(crate) fn total(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn total(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.total)
     }
 }

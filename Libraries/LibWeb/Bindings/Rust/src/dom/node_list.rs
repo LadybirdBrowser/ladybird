@@ -12,9 +12,10 @@ use core::ptr::NonNull;
 use libjs_rust::api::wrappable_of;
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The steps of the members of NodeList that the classes implementing it run in C++, as web_dom_node_list_steps()
 /// takes them.
@@ -36,7 +37,7 @@ fn list(this: &CppInterface) -> NonNull<c_void> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-nodelist-length
-pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     // The length attribute must return the number of nodes represented by the collection.
     // SAFETY: The wrapper keeps the list alive.
     let length = unsafe { web_dom_node_list_steps(list(this), NodeListSteps::Length, 0) };
@@ -44,7 +45,7 @@ pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> 
 }
 
 /// https://dom.spec.whatwg.org/#dom-nodelist-item
-pub(crate) fn item(this: &CppInterface, _: &CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn item(this: &CppInterface, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
     // The item(index) method must return the indexth node in the collection. If there is no indexth node in the
     // collection, then the method must return null.
     // SAFETY: The wrapper keeps the list alive.

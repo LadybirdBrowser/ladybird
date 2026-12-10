@@ -8,18 +8,19 @@
 
 use ak::Utf16String;
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
 use crate::canvas_2d::drawing_state::serialize_color;
 use crate::canvas_2d::float;
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-shadowoffsetx
-    pub(crate) fn shadow_offset_x(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn shadow_offset_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(f64::from(self.drawing_state().shadow_offset_x))
     }
 
-    pub(crate) fn set_shadow_offset_x(&self, cx: &CallContext, offset_x: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_shadow_offset_x(&self, cx: &BrandedCallContext<'_>, offset_x: f64) -> WebIdlResult<()> {
         let offset_x = float(offset_x);
         if offset_x.is_finite() {
             self.drawing_state_mut(cx.vm()).shadow_offset_x = offset_x;
@@ -28,11 +29,11 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-shadowoffsety
-    pub(crate) fn shadow_offset_y(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn shadow_offset_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(f64::from(self.drawing_state().shadow_offset_y))
     }
 
-    pub(crate) fn set_shadow_offset_y(&self, cx: &CallContext, offset_y: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_shadow_offset_y(&self, cx: &BrandedCallContext<'_>, offset_y: f64) -> WebIdlResult<()> {
         let offset_y = float(offset_y);
         if offset_y.is_finite() {
             self.drawing_state_mut(cx.vm()).shadow_offset_y = offset_y;
@@ -41,11 +42,11 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-shadowblur
-    pub(crate) fn shadow_blur(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn shadow_blur(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(f64::from(self.drawing_state().shadow_blur))
     }
 
-    pub(crate) fn set_shadow_blur(&self, cx: &CallContext, blur_radius: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_shadow_blur(&self, cx: &BrandedCallContext<'_>, blur_radius: f64) -> WebIdlResult<()> {
         // On setting, the attribute must be set to the new value, except if the value is negative, infinite or NaN,
         // in which case the new value must be ignored.
         let blur_radius = float(blur_radius);
@@ -57,11 +58,11 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-shadowcolor
-    pub(crate) fn shadow_color(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn shadow_color(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(serialize_color(self.drawing_state().shadow_color.srgb))
     }
 
-    pub(crate) fn set_shadow_color(&self, cx: &CallContext, color: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_shadow_color(&self, cx: &BrandedCallContext<'_>, color: Utf16String) -> WebIdlResult<()> {
         // 1. Let context be this's canvas attribute's value, if that is an element; otherwise null.
 
         // 2. Let parsedValue be the result of parsing the given value with context if non-null.

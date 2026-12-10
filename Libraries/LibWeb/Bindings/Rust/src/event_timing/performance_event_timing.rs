@@ -13,10 +13,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::paint_timing::paint_timing::is_exposed_for_paint_timing;
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
@@ -101,20 +102,20 @@ impl PerformanceEventTiming {
         copy
     }
 
-    pub(crate) fn processing_start(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn processing_start(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.processing_start)
     }
 
-    pub(crate) fn processing_end(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn processing_end(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.processing_end.get())
     }
 
-    pub(crate) fn cancelable(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn cancelable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.cancelable)
     }
 
     // https://w3c.github.io/event-timing/#dom-performanceeventtiming-target
-    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         let event_target = self.event_target.borrow();
 
         // 1. If this's eventTarget is not exposed for paint timing given null, return null.
@@ -129,11 +130,11 @@ impl PerformanceEventTiming {
         Ok(Some(wrap_cpp_cell(cx, event_target)))
     }
 
-    pub(crate) fn target_selector(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn target_selector(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.target_selector.borrow().clone())
     }
 
-    pub(crate) fn interaction_id(&self, _: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn interaction_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         Ok(self.interaction_id.get())
     }
 

@@ -87,7 +87,7 @@ impl ScreenOrientation {
     }
 
     // https://w3c.github.io/screen-orientation/#unlock-method
-    pub(crate) fn unlock(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn unlock(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // FIXME: Implement this.
         Ok(())
     }
@@ -99,7 +99,7 @@ impl ScreenOrientation {
     }
 
     // https://w3c.github.io/screen-orientation/#angle-attribute
-    pub(crate) fn angle(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // FIXME: Implement this.
         Ok(0)
     }

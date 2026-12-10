@@ -13,13 +13,14 @@ use super::credential::CredentialData;
 use super::password_credential::{PasswordCredential, PasswordCredentialData};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::html_form_element::CppHTMLFormElement;
 use crate::xhr::form_data::{FormData, FormDataEntryValue};
 
 /// https://w3c.github.io/webappsec-credential-management/#abstract-opdef-create-a-passwordcredential-from-an-htmlformelement
 pub(crate) fn create_password_credential_from_form(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     form: CppHTMLFormElement,
     origin: Origin,
 ) -> WebIdlResult<Ref<PasswordCredential>> {

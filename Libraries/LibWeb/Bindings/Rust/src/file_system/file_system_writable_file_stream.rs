@@ -110,7 +110,7 @@ fn nullable_to_js<T>(value: Option<T>, to_js: impl FnOnce(T) -> ThrowCompletionO
     value.map_or(Ok(Value::NULL), to_js)
 }
 
-fn blob_part_to_js(cx: &CallContext, data: BlobPart) -> ThrowCompletionOr<Value> {
+fn blob_part_to_js(cx: &BrandedCallContext<'_>, data: BlobPart) -> ThrowCompletionOr<Value> {
     match data {
         BlobPart::BufferSource(buffer_source) => buffer_source_to_js(buffer_source),
         BlobPart::Blob(blob) => blob.to_js(cx),
@@ -131,7 +131,7 @@ fn buffer_source_to_js(buffer_source: BufferSource) -> ThrowCompletionOr<Value> 
 }
 
 /// A FileSystemWriteChunkType converted to a JS value, which a chunk that is written to a writer is.
-fn chunk_to_js(cx: &CallContext, chunk: FileSystemWriteChunkType) -> ThrowCompletionOr<Value> {
+fn chunk_to_js(cx: &BrandedCallContext<'_>, chunk: FileSystemWriteChunkType) -> ThrowCompletionOr<Value> {
     let params = match chunk {
         FileSystemWriteChunkType::BufferSource(buffer_source) => return buffer_source_to_js(buffer_source),
         FileSystemWriteChunkType::Blob(blob) => return blob.to_js(cx),
@@ -446,7 +446,7 @@ impl FileSystemWritableFileStream {
     /// truncate() do.
     fn write_chunk_to_a_writer(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         chunk: FileSystemWriteChunkType,
     ) -> WebIdlResult<StoredPromise> {
         let chunk = chunk_to_js(cx, chunk)?;
@@ -489,7 +489,7 @@ impl FileSystemWritableFileStream {
     }
 
     // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
-    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<FileSystemWritableFileStreamMode> {
+    pub(crate) fn mode(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<FileSystemWritableFileStreamMode> {
         Ok(self.mode)
     }
 

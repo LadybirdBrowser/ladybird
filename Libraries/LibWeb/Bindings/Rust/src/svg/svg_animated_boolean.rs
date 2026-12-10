@@ -9,9 +9,10 @@
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 
@@ -59,12 +60,12 @@ impl SVGAnimatedBoolean {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedBoolean__baseVal
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.base_or_anim_value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedBoolean__baseVal
-    pub(crate) fn set_base_val(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         // On setting baseVal, the reflected attribute is set to "true" if the value is true, and "false" otherwise.
         let value: &[u8] = if value { b"true" } else { b"false" };
         self.element
@@ -73,7 +74,7 @@ impl SVGAnimatedBoolean {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedBoolean__animVal
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.base_or_anim_value())
     }
 }

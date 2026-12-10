@@ -137,7 +137,7 @@ pub(crate) struct CryptoKey {
 
 impl Wrappable for CryptoKey {}
 
-fn create_key_algorithm_object(cx: &CallContext, name: &Utf16String) -> WebIdlResult<Gc<Object>> {
+fn create_key_algorithm_object(cx: &BrandedCallContext<'_>, name: &Utf16String) -> WebIdlResult<Gc<Object>> {
     let object = create_dictionary_object(cx);
     object.create_data_property_or_throw(
         cx.vm(),
@@ -147,7 +147,7 @@ fn create_key_algorithm_object(cx: &CallContext, name: &Utf16String) -> WebIdlRe
     Ok(object)
 }
 
-fn create_algorithm_object(cx: &CallContext, algorithm: &InternalAlgorithmData) -> WebIdlResult<Gc<Object>> {
+fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgorithmData) -> WebIdlResult<Gc<Object>> {
     let vm = cx.vm();
     match algorithm {
         InternalAlgorithmData::Key { name } => create_key_algorithm_object(cx, name),
@@ -303,11 +303,11 @@ impl CryptoKey {
             .expect("the key type is initialized before it is read")
     }
 
-    pub(crate) fn extractable(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn extractable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.extractable.get())
     }
 
-    pub(crate) fn bindings_type(&self, _: &CallContext) -> WebIdlResult<KeyType> {
+    pub(crate) fn bindings_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<KeyType> {
         Ok(self.key_type())
     }
 

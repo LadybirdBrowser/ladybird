@@ -14,7 +14,7 @@ use libjs_rust::api::{Trace, Value, Vm, is_host_instance_of};
 
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::indexed_db::internal::algorithms::{convert_a_key_to_a_value, convert_a_value_to_a_key};
 use crate::indexed_db::internal::key::Key;
 
@@ -112,13 +112,13 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-loweropen
-    pub(crate) fn lower_open(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn lower_open(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The lowerOpen getter steps are to return this’s lower open flag.
         Ok(self.lower_open)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-upperopen
-    pub(crate) fn upper_open(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn upper_open(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The upperOpen getter steps are to return this’s upper open flag.
         Ok(self.upper_open)
     }

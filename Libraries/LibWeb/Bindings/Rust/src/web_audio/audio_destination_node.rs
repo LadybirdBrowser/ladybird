@@ -21,7 +21,8 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#AudioDestinationNode
 #[derive(Trace)]
@@ -55,7 +56,7 @@ impl GetTheParent for AudioDestinationNode {
 
 impl AudioDestinationNode {
     // https://webaudio.github.io/web-audio-api/#dom-audiodestinationnode-maxchannelcount
-    pub(crate) fn max_channel_count(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn max_channel_count(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.max_channel_count_value())
     }
 
@@ -75,7 +76,7 @@ impl AudioDestinationNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         channel_count: u32,
     ) -> WebIdlResult<Ref<Self>> {
@@ -105,7 +106,11 @@ impl AudioDestinationNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        channel_count: u32,
+    ) -> WebIdlResult<()> {
         if channel_count == self.node.channel_count_value() {
             return Ok(());
         }

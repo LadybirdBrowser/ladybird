@@ -17,7 +17,7 @@ use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
 /// The dictionary ExtendableEventInit of ServiceWorker/ExtendableEvent.idl.
@@ -147,7 +147,7 @@ impl ExtendableEvent {
 
     // https://w3c.github.io/ServiceWorker/#dom-extendableevent-extendableevent
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: ExtendableEventInit,
     ) -> WebIdlResult<Ref<Self>> {

@@ -19,7 +19,8 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#DynamicsCompressorNode
 #[derive(Trace)]
@@ -81,7 +82,7 @@ pub(crate) struct DynamicsCompressorOptions {
 impl DynamicsCompressorNode {
     // https://webaudio.github.io/web-audio-api/#dom-dynamicscompressornode-dynamicscompressornode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: DynamicsCompressorOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -89,7 +90,7 @@ impl DynamicsCompressorNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &DynamicsCompressorOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -176,32 +177,36 @@ impl DynamicsCompressorNode {
         Ok(node)
     }
 
-    pub(crate) fn threshold(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn threshold(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.threshold)
     }
 
-    pub(crate) fn knee(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn knee(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.knee)
     }
 
-    pub(crate) fn ratio(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn ratio(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.ratio)
     }
 
-    pub(crate) fn attack(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn attack(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.attack)
     }
 
-    pub(crate) fn release(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn release(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.release)
     }
 
-    pub(crate) fn reduction(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn reduction(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.reduction)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        channel_count: u32,
+    ) -> WebIdlResult<()> {
         if channel_count > 2 {
             return Err(Exception::Dom(
                 "NotSupportedError",
@@ -213,7 +218,11 @@ impl DynamicsCompressorNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn set_channel_count_mode_override(&self, _: &CallContext, mode: ChannelCountMode) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_mode_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        mode: ChannelCountMode,
+    ) -> WebIdlResult<()> {
         if mode == ChannelCountMode::Max {
             // Return a NotSupportedError if 'max' is used
             return Err(Exception::Dom(

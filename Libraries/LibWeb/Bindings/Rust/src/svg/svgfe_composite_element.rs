@@ -7,9 +7,10 @@
 //! The members of SVGFECompositeElement that are implemented in Rust,
 //! https://drafts.fxtf.org/filter-effects/#InterfaceSVGFECompositeElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_number::SVGAnimatedNumber;
 use crate::svg::svg_animated_string::SVGAnimatedString;
@@ -30,36 +31,36 @@ static OPERATOR_KEYWORDS: [Keyword; 7] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-in1
-pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-in2
-pub(crate) fn in2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in2(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in2", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-operator
-pub(crate) fn operator(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn operator(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "operator", &OPERATOR_KEYWORDS, 1))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-k1
-pub(crate) fn k1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn k1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "k1", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-k2
-pub(crate) fn k2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn k2(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "k2", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-k3
-pub(crate) fn k3(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn k3(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "k3", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-k4
-pub(crate) fn k4(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn k4(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "k4", 0.0, None))
 }

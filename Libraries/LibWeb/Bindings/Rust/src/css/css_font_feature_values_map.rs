@@ -17,6 +17,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::maplike::context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 // NB: VibratePattern is the only typedef of (unsigned long or sequence<unsigned long>), so the bindings name the union
 //     after it.
@@ -77,7 +78,7 @@ impl CSSFontFeatureValuesMap {
     // https://drafts.csswg.org/css-fonts-4/#cssfontfeaturevaluesmap
     pub(crate) fn set(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         feature_value_name: Utf16String,
         values: VibratePattern,
     ) -> WebIdlResult<()> {

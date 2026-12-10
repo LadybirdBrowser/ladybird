@@ -18,13 +18,13 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
@@ -152,7 +152,7 @@ unsafe extern "C" {
 /// result of the function. The unique ID of a node at one of the node keys of the report, or of an item of it, stands
 /// for the node, which C++ keeps alive while it lends the report.
 pub(crate) fn report_value<R>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     prototype: Option<Gc<Object>>,
     node_keys: &[&str],
     lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R,
@@ -163,7 +163,7 @@ pub(crate) fn report_value<R>(
 
 /// As report_value(), but for a C++ function that may lend no report.
 fn lent_report<R>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     prototype: Option<Gc<Object>>,
     node_keys: &[&str],
     lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R,
@@ -194,13 +194,13 @@ fn lent_report<R>(
 
 /// The report that the given C++ function lends, as a script reads it: made of objects without a prototype, with the
 /// result of the function.
-fn report<R>(cx: &CallContext, lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R) -> (Gc<Object>, R) {
+fn report<R>(cx: &BrandedCallContext<'_>, lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R) -> (Gc<Object>, R) {
     let (report, result) = report_value(cx, None, &[], lend);
     (report.as_object(), result)
 }
 
 /// The value of a property of an object of a report, which reading does not run script.
-fn get_own(cx: &CallContext, object: Gc<Object>, key: &PropertyKey) -> Value {
+fn get_own(cx: &BrandedCallContext<'_>, object: Gc<Object>, key: &PropertyKey) -> Value {
     object
         .get(cx.vm(), key)
         .expect("Get does not throw on the objects of a report")
@@ -208,7 +208,7 @@ fn get_own(cx: &CallContext, object: Gc<Object>, key: &PropertyKey) -> Value {
 
 /// Replaces the unique ID of a node at each of the keys of the object of a report with the node, or with null if the
 /// node is gone.
-fn replace_node_ids(cx: &CallContext, object: Gc<Object>, node_keys: &[&str]) {
+fn replace_node_ids(cx: &BrandedCallContext<'_>, object: Gc<Object>, node_keys: &[&str]) {
     for key in node_keys {
         let key = PropertyKey::from_utf8(key);
         let node_id = get_own(cx, object, &key);
@@ -232,7 +232,7 @@ fn of_world_of_call<'w>(cx: &BrandedCallContext<'w>, report: Gc<Object>) -> worl
 }
 
 /// A scrolling state report as a script reads it, with the document it is the state of.
-fn scrolling_state_report(cx: &CallContext, report: Gc<Object>, document: *const NodeCell) -> Gc<Object> {
+fn scrolling_state_report(cx: &BrandedCallContext<'_>, report: Gc<Object>, document: *const NodeCell) -> Gc<Object> {
     // SAFETY: C++ returns a live node or null.
     let document = match unsafe { document.as_ref() } {
         Some(document) => Value::from_object(wrap_node_in_realm(cx.realm(), document)),
@@ -382,7 +382,7 @@ pub(crate) fn take_context_menu_request<'w>(
 }
 
 /// The state of a media session as a script reads it, made of ordinary objects, or null.
-fn media_session_state(cx: &CallContext, lend: impl FnOnce(*mut c_void, JsonNodeSteps)) -> Value {
+fn media_session_state(cx: &BrandedCallContext<'_>, lend: impl FnOnce(*mut c_void, JsonNodeSteps)) -> Value {
     let prototype = cx.realm().intrinsics().object_prototype(cx.vm());
     report_value(cx, Some(prototype), &[], lend).0
 }
@@ -565,7 +565,7 @@ pub(crate) fn devtools_log(
 /// The names of the own properties of a logged object, if it's still kept.
 pub(crate) fn devtools_logged_properties(
     this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     object_id: u64,
 ) -> WebIdlResult<Utf16String> {
     let vm = cx.vm();
@@ -602,7 +602,7 @@ pub(crate) fn devtools_log_table<'w>(
 /// A new RTCEncodedAudioFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
 pub(crate) fn create_encoded_audio_frame(
     _this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     bytes: Vec<u8>,
 ) -> WebIdlResult<Ref<RTCEncodedAudioFrame>> {
     Ok(rtc_encoded_audio_frame::create_frame_of_bytes(
@@ -615,7 +615,7 @@ pub(crate) fn create_encoded_audio_frame(
 /// A new RTCEncodedVideoFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
 pub(crate) fn create_encoded_video_frame(
     _this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     bytes: Vec<u8>,
 ) -> WebIdlResult<Ref<RTCEncodedVideoFrame>> {
     Ok(rtc_encoded_video_frame::create_frame_of_bytes(
@@ -636,12 +636,20 @@ pub(crate) fn wrapper_is_preserved<'w>(
 
 /// Clears the binding of the variable and has the next collection treat its current cell as garbage. This finds only
 /// bindings of environments, not values that the bytecode generator keeps in optimized locals or registers.
-pub(crate) fn set_long_stack_traces_enabled(_this: &CppInterface, cx: &CallContext, enabled: bool) -> WebIdlResult<()> {
+pub(crate) fn set_long_stack_traces_enabled(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<()> {
     cx.vm().set_keeps_long_stack_traces(enabled);
     Ok(())
 }
 
-pub(crate) fn mark_as_garbage(_this: &CppInterface, cx: &CallContext, variable_name: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn mark_as_garbage(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    variable_name: Utf16String,
+) -> WebIdlResult<()> {
     let vm = cx.vm();
     let variable_name = Utf16FlyString::from_utf16_string(&variable_name);
 

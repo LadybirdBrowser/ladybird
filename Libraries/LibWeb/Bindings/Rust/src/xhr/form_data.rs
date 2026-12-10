@@ -17,6 +17,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
@@ -113,7 +114,7 @@ impl FormData {
 
     // https://xhr.spec.whatwg.org/#dom-formdata
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         form: Option<CppInterface>,
         submitter: Option<CppInterface>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -148,7 +149,7 @@ impl FormData {
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-append
-    pub(crate) fn append(&self, cx: &CallContext, name: UsvString, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn append(&self, cx: &BrandedCallContext<'_>, name: UsvString, value: UsvString) -> WebIdlResult<()> {
         // 1. Let value be value if given; otherwise blobValue.
         // 2. Let entry be the result of creating an entry with name, value, and filename if given.
         let entry = create_an_entry(
@@ -166,7 +167,7 @@ impl FormData {
     // https://xhr.spec.whatwg.org/#dom-formdata-append-blob
     pub(crate) fn append_blob(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         name: UsvString,
         blob_value: AnyBlob,
         filename: Option<UsvString>,
@@ -186,7 +187,7 @@ impl FormData {
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-delete
-    pub(crate) fn delete(&self, cx: &CallContext, name: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn delete(&self, cx: &BrandedCallContext<'_>, name: UsvString) -> WebIdlResult<()> {
         // The delete(name) method steps are to remove all entries whose name is name from this’s entry list.
         self.entry_list
             .borrow_mut(cx.vm())
@@ -230,13 +231,13 @@ impl FormData {
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-has
-    pub(crate) fn has(&self, _: &CallContext, name: UsvString) -> WebIdlResult<bool> {
+    pub(crate) fn has(&self, _: &BrandedCallContext<'_>, name: UsvString) -> WebIdlResult<bool> {
         // The has(name) method steps are to return true if there is an entry whose name is name in this’s entry list; otherwise false.
         Ok(self.value_named(&name).is_some())
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-set
-    pub(crate) fn set(&self, cx: &CallContext, name: UsvString, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set(&self, cx: &BrandedCallContext<'_>, name: UsvString, value: UsvString) -> WebIdlResult<()> {
         // 1. Let value be value if given; otherwise blobValue.
         // 2. Let entry be the result of creating an entry with name, value, and filename if given.
         let entry = create_an_entry(
@@ -252,7 +253,7 @@ impl FormData {
     // https://xhr.spec.whatwg.org/#dom-formdata-set-blob
     pub(crate) fn set_blob(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         name: UsvString,
         blob_value: AnyBlob,
         filename: Option<UsvString>,

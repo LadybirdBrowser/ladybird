@@ -26,7 +26,7 @@ use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_on_screen_context;
 use crate::file_api::blob::Blob;
@@ -353,7 +353,10 @@ pub(crate) fn get_context(
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-transfercontroltooffscreen
-pub(crate) fn transfer_control_to_offscreen(this: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<OffscreenCanvas>> {
+pub(crate) fn transfer_control_to_offscreen(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<OffscreenCanvas>> {
     // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
     let mut state = CanvasElementContext {
         mode: CanvasContextMode::None,

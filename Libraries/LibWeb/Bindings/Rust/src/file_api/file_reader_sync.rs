@@ -12,8 +12,9 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Trace};
 
 use super::blob::AnyBlob;
 use super::file_reader::{PackagedData, Type, package_data};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/FileAPI/#FileReaderSync
 #[derive(Trace)]
@@ -22,12 +23,16 @@ pub(crate) struct FileReaderSync;
 impl Wrappable for FileReaderSync {}
 
 impl FileReaderSync {
-    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         Ok(Self)
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsArrayBufferSync
-    pub(crate) fn read_as_array_buffer(&self, cx: &CallContext, blob: AnyBlob) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn read_as_array_buffer(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        blob: AnyBlob,
+    ) -> WebIdlResult<Gc<ArrayBuffer>> {
         Ok(ArrayBuffer::create_from_bytes(
             cx.vm(),
             cx.realm(),
@@ -37,14 +42,14 @@ impl FileReaderSync {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsBinaryStringSync
-    pub(crate) fn read_as_binary_string(&self, _: &CallContext, blob: AnyBlob) -> WebIdlResult<Utf16String> {
+    pub(crate) fn read_as_binary_string(&self, _: &BrandedCallContext<'_>, blob: AnyBlob) -> WebIdlResult<Utf16String> {
         Ok(read_as(&blob, Type::BinaryString, None))
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsTextSync
     pub(crate) fn read_as_text(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         blob: AnyBlob,
         encoding: Option<Utf16String>,
     ) -> WebIdlResult<Utf16String> {
@@ -52,7 +57,7 @@ impl FileReaderSync {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-readAsDataURLSync
-    pub(crate) fn read_as_data_url(&self, _: &CallContext, blob: AnyBlob) -> WebIdlResult<Utf16String> {
+    pub(crate) fn read_as_data_url(&self, _: &BrandedCallContext<'_>, blob: AnyBlob) -> WebIdlResult<Utf16String> {
         Ok(read_as(&blob, Type::DataURL, None))
     }
 }

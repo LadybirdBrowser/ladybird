@@ -13,11 +13,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, window_proxy_object};
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://svgwg.org/specs/animations/#InterfaceTimeEvent
 #[derive(Trace)]
@@ -38,18 +39,18 @@ impl TimeEvent {
         &self.event
     }
 
-    pub(crate) fn view(&self, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn view(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.view.get())
     }
 
-    pub(crate) fn detail(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn detail(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.detail.get())
     }
 
     // https://svgwg.org/specs/animations/#__svg__TimeEvent__initTimeEvent
     pub(crate) fn init_time_event(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         type_arg: Utf16String,
         view_arg: Option<CppInterface>,
         detail_arg: i32,

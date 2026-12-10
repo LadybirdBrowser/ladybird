@@ -16,6 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use super::cache::{CacheQueryOptions, construct_request};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::RequestInfo;
@@ -151,7 +152,7 @@ impl CacheStorage {
     // https://w3c.github.io/ServiceWorker/#cache-storage-has
     pub(crate) fn has(
         _: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
@@ -175,7 +176,7 @@ impl CacheStorage {
     // https://w3c.github.io/ServiceWorker/#cache-storage-open
     pub(crate) fn open(
         _: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
@@ -205,7 +206,7 @@ impl CacheStorage {
     // https://w3c.github.io/ServiceWorker/#cache-storage-delete
     pub(crate) fn delete(
         _: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
@@ -231,7 +232,7 @@ impl CacheStorage {
     }
 
     // https://w3c.github.io/ServiceWorker/#cache-storage-keys
-    pub(crate) fn keys(_: &Ref<Self>, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn keys(_: &Ref<Self>, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. Let promise be a new promise.
         // 2. Run the following substeps in parallel:
         //    1. Let cacheKeys be the result of getting the keys of the relevant name to cache map.

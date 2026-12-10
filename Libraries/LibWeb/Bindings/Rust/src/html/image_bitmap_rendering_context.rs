@@ -14,7 +14,8 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, Realm, Trace};
 
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
 use crate::html::image_bitmap::ImageBitmap;
 use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCanvas;
@@ -89,7 +90,7 @@ impl ImageBitmapRenderingContext {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-canvas
-    pub(crate) fn canvas(&self, cx: &CallContext) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
+    pub(crate) fn canvas(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
         // The canvas attribute must return the value it was initialized to when the object was created.
         Ok(HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(
             self.canvas.element_wrapper(cx.realm()),
@@ -99,7 +100,7 @@ impl ImageBitmapRenderingContext {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-transferfromimagebitmap
     pub(crate) fn transfer_from_image_bitmap(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         bitmap: Option<Ref<ImageBitmap>>,
     ) -> WebIdlResult<()> {
         // 1. Let bitmapContext be the ImageBitmapRenderingContext object on which the transferFromImageBitmap() method

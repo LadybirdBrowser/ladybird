@@ -210,13 +210,13 @@ impl TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ts-readable
-    pub(crate) fn readable(&self, _: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn readable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         // 1. Return this.[[readable]].
         Ok(self.readable_stream())
     }
 
     // https://streams.spec.whatwg.org/#ts-writable
-    pub(crate) fn writable(&self, _: &CallContext) -> WebIdlResult<Ref<WritableStream>> {
+    pub(crate) fn writable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<WritableStream>> {
         // 1. Return this.[[writable]].
         Ok(self.writable_stream())
     }

@@ -22,10 +22,11 @@ use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use super::event_modifier::EventModifierInit;
 use super::touch::Touch;
 use super::touch_list::TouchList;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, UIEventKind};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_ui_events_set_touch_target_list(event: *mut c_void, touch_targets: ak::Span<'_, *mut c_void>);
@@ -120,7 +121,7 @@ impl TouchEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: TouchEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -218,31 +219,31 @@ impl TouchEvent {
         self.changed_touches.set(changed_touches);
     }
 
-    pub(crate) fn touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn touches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.touches.get())
     }
 
-    pub(crate) fn target_touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn target_touches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.target_touches.get())
     }
 
-    pub(crate) fn changed_touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn changed_touches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.changed_touches.get())
     }
 
-    pub(crate) fn alt_key(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn alt_key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.modifiers.alt_key)
     }
 
-    pub(crate) fn meta_key(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn meta_key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.modifiers.meta_key)
     }
 
-    pub(crate) fn ctrl_key(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ctrl_key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.modifiers.ctrl_key)
     }
 
-    pub(crate) fn shift_key(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn shift_key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.modifiers.shift_key)
     }
 }

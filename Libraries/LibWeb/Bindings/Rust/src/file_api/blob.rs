@@ -478,7 +478,7 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#ref-for-dom-blob-blob
     pub(crate) fn construct(
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         blob_parts: Option<MarkedVec<'_, BlobPart>>,
         options: BlobPropertyBag,
     ) -> WebIdlResult<Self> {
@@ -503,7 +503,7 @@ impl Blob {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-size
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         Ok(self.raw_bytes().len() as u64)
     }
 
@@ -515,7 +515,7 @@ impl Blob {
     // https://w3c.github.io/FileAPI/#dfn-slice
     pub(crate) fn slice(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         start: Option<i64>,
         end: Option<i64>,
         content_type: Option<Utf16String>,
@@ -629,7 +629,7 @@ impl Blob {
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-textstream
-    pub(crate) fn text_stream(&self, cx: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn text_stream(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         // 1. Let stream be the result of calling get stream on this.
         let stream = self.stream(cx)?;
 

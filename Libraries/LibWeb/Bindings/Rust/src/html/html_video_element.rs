@@ -17,6 +17,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, create_dictionary_object, report_an_exception};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::video_playback_quality::VideoPlaybackQuality;
 
@@ -51,7 +52,10 @@ unsafe extern "C" {
 }
 
 /// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality
-pub(crate) fn get_video_playback_quality(this: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<VideoPlaybackQuality>> {
+pub(crate) fn get_video_playback_quality(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<VideoPlaybackQuality>> {
     // SAFETY: The node is a live video element.
     let values = unsafe { web_html_video_element_playback_quality_values(this.as_ptr()) };
     let clamp_count = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);

@@ -158,7 +158,7 @@ impl TrustedTypePolicy {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 
@@ -680,7 +680,7 @@ pub(crate) fn process_value_with_a_default_policy(
 /// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
 pub(crate) fn get_trusted_type_compliant_string_for_script(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     expected_type: TrustedTypeName,
     input: TrustedTypeOrString,
     sink: &str,

@@ -13,6 +13,7 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, 
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_rtc::rtc_encoded_video_frame::{
     RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, frame_data_for_world_of_call, override_present_field,
@@ -51,7 +52,7 @@ fn data_clone_error(message: &[u8]) -> Exception {
 impl RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedaudioframe-rtcencodedaudioframe
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         original_frame: Ref<RTCEncodedAudioFrame>,
         options: RTCEncodedAudioFrameOptions,
     ) -> WebIdlResult<Self> {
@@ -75,16 +76,16 @@ impl RTCEncodedAudioFrame {
         })
     }
 
-    pub(crate) fn data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn data(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
-    pub(crate) fn set_data(&self, _: &CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
+    pub(crate) fn set_data(&self, _: &BrandedCallContext<'_>, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
         self.data.set(value);
         Ok(())
     }
 
-    pub(crate) fn get_metadata(&self, _: &CallContext) -> WebIdlResult<RTCEncodedAudioFrameMetadata> {
+    pub(crate) fn get_metadata(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCEncodedAudioFrameMetadata> {
         Ok(self.metadata.clone())
     }
 }

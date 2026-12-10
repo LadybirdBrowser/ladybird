@@ -10,8 +10,9 @@
 use libjs_rust::api::{DeferGc, Trace};
 
 use super::speech_grammar::SpeechGrammar;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechGrammarList {
@@ -29,17 +30,17 @@ impl SpeechGrammarList {
         Self { grammars: Vec::new() }
     }
 
-    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         Ok(allocate(cx.vm(), Self::new))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechgrammarlist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.grammars.len()).expect("a list has fewer than 2^32 grammars"))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechgrammarlist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<SpeechGrammar>>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<SpeechGrammar>>> {
         Ok(self.grammars.get(index as usize).copied())
     }
 }

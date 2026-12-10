@@ -11,9 +11,10 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::web_rtc::rtcs_frame_sender_transform::SFrameTransformOptions;
 
 // https://w3c.github.io/webrtc-encoded-transform/#sframedecrypterstream
@@ -37,7 +38,7 @@ impl GetTheParent for SFrameDecrypterStream {
 
 impl SFrameDecrypterStream {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _options: SFrameTransformOptions,
     ) -> WebIdlResult<Ref<SFrameDecrypterStream>> {
         let object = allocate(cx.vm(), |_| SFrameDecrypterStream {

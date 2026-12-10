@@ -21,7 +21,8 @@ use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, active_windows, relevant_global_object, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::storage_event::{StorageEvent, StorageEventInit};
 use crate::storage_api::storage_bottle::StorageBottle;
@@ -238,13 +239,13 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The length getter steps are to return this's map's size.
         Ok(u32::try_from(self.map.size()).expect("the quota keeps a map below 2^32 entries"))
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-key
-    pub(crate) fn key(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn key(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Utf16String>> {
         // 1. If index is greater than or equal to this's map's size, then return null.
         // 2. Let keys be the result of running get the keys on this's map.
         // NB: We combine these steps so we don't have to do two IPC calls and cause a race condition if the storage bottle
@@ -256,7 +257,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-getitem
-    pub(crate) fn get_item(&self, _: &CallContext, key: Utf16String) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn get_item(&self, _: &BrandedCallContext<'_>, key: Utf16String) -> WebIdlResult<Option<Utf16String>> {
         // 1. If this's map[key] does not exist, then return null.
         // 2. Return this's map[key].
         Ok(self.map.get(&key))
@@ -265,7 +266,7 @@ impl Storage {
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-setitem
     pub(crate) fn set_item(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         key: Utf16String,
         value: Utf16String,
     ) -> WebIdlResult<()> {
@@ -304,7 +305,7 @@ impl Storage {
         Ok(())
     }
 
-    fn quota_exceeded_error(&self, cx: &CallContext) -> Exception {
+    fn quota_exceeded_error(&self, cx: &BrandedCallContext<'_>) -> Exception {
         let quota = self.map.quota().expect("a bottle that refuses a value has a quota");
         let fields = QuotaExceededErrorFields {
             dom_exception: DOMExceptionFields {
@@ -321,7 +322,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-removeitem
-    pub(crate) fn remove_item(this: &Ref<Self>, cx: &CallContext, key: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn remove_item(this: &Ref<Self>, cx: &BrandedCallContext<'_>, key: Utf16String) -> WebIdlResult<()> {
         // 1. If this's map[key] does not exist, then return.
         // 2. Set oldValue to this's map[key].
         let Some(old_value) = this.map.get(&key) else {
@@ -342,7 +343,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-clear
-    pub(crate) fn clear(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this's map is empty, then return.
         if this.map.size() == 0 {
             return Ok(());
@@ -402,7 +403,7 @@ impl Storage {
         );
     }
 
-    pub(crate) fn supported_property_names(&self, _: &CallContext) -> Vec<Utf16String> {
+    pub(crate) fn supported_property_names(&self, _: &BrandedCallContext<'_>) -> Vec<Utf16String> {
         // The supported property names on a Storage object storage are the result of running get the keys on storage's
         // map.
         self.map.keys()

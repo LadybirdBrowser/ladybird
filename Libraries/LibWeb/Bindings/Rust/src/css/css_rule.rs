@@ -45,6 +45,7 @@ use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_into_abi, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
@@ -179,38 +180,38 @@ impl CSSRule {
 
     /// The object of an interface implemented in Rust that owns the CSSStyleDeclaration of the rule, which the `style`
     /// attribute of the rule returns.
-    pub(crate) fn declarations_object<T: Interface>(&self, cx: &CallContext) -> Ref<T> {
+    pub(crate) fn declarations_object<T: Interface>(&self, cx: &BrandedCallContext<'_>) -> Ref<T> {
         let declarations = self.declarations(cx.vm());
         // SAFETY: The cell is that of a live CSSStyleDeclaration, whose owner is an object of the interface of the rule.
         unsafe { cell_from_abi(web_css_declaration_owner(declarations.as_ptr())) }
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-csstext
-    pub(crate) fn css_text(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn css_text(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The cssText attribute must return a serialization of the CSS rule.
         Ok(self.object().serialized(cx.vm()))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-csstext
-    pub(crate) fn set_css_text(&self, _: &CallContext, _: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_css_text(&self, _: &BrandedCallContext<'_>, _: Utf16String) -> WebIdlResult<()> {
         // On setting the cssText attribute must do nothing.
         Ok(())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-parentrule
-    pub(crate) fn parent_rule(&self, _: &CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn parent_rule(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyCSSRule>> {
         Ok(self.parent_rule_object())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-parentstylesheet
-    pub(crate) fn parent_style_sheet(&self, _: &CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn parent_style_sheet(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         let sheet = self.parent_style_sheet.borrow();
         // SAFETY: The cell is that of a live CSSStyleSheet.
         Ok(sheet.as_ref().map(|sheet| unsafe { cell_from_abi(sheet.as_ptr()) }))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-type
-    pub(crate) fn type_for_bindings(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn type_for_bindings(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // NB: Types that aren't defined in the spec must return 0.
         //     To do this, we arbitrarily make non-spec ones start at 100.
         let rule_type = self.native_rule.cssom_type() as u16;

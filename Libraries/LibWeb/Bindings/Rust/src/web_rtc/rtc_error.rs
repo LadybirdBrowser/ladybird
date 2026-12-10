@@ -11,8 +11,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::ConstructedCppCell;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_rtc_error_create_for_constructor() -> *mut c_void;
@@ -42,7 +43,11 @@ pub(crate) struct RTCErrorInit {
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcerror-constructor
-pub(crate) fn construct(_: &CallContext, _: RTCErrorInit, _: Utf16String) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(
+    _: &BrandedCallContext<'_>,
+    _: RTCErrorInit,
+    _: Utf16String,
+) -> WebIdlResult<ConstructedCppCell> {
     // FIXME: RTCError is a stub. Populate errorDetail, sdpLineNumber and the others from init, and use the message.
     // SAFETY: LibWeb creates a new RTCError.
     let error = unsafe { web_rtc_error_create_for_constructor() };

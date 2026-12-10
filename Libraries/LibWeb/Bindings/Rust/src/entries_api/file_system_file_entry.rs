@@ -9,10 +9,11 @@
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::file_system_entry::{EntryType, FileSystemEntry};
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::file_api::blob::{Blob, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
 
@@ -43,7 +44,7 @@ impl FileSystemFileEntry {
     // https://wicg.github.io/entries-api/#dom-filesystemfileentry-file
     pub(crate) fn file(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         success_callback: CallbackFunction,
         _error_callback: Option<CallbackFunction>,
     ) -> WebIdlResult<()> {

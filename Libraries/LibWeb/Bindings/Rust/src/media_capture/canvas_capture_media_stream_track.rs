@@ -14,9 +14,10 @@ use core::ffi::c_void;
 
 use libjs_rust::api::wrappable_of;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The steps that web_canvas_capture_media_stream_track_steps() runs.
 #[derive(Clone, Copy)]
@@ -42,14 +43,14 @@ fn steps(this: &CppInterface, steps: CanvasCaptureMediaStreamTrackSteps) -> *mut
 }
 
 /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-canvas
-pub(crate) fn canvas(this: &CppInterface, _: &CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn canvas(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     let canvas = steps(this, CanvasCaptureMediaStreamTrackSteps::Canvas);
     // SAFETY: C++ returns the canvas of the track, which the track keeps alive.
     Ok(unsafe { DomNode::from_ptr(canvas) }.expect("a canvas capture track has a canvas"))
 }
 
 /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-requestframe
-pub(crate) fn request_frame(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn request_frame(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     steps(this, CanvasCaptureMediaStreamTrackSteps::RequestFrame);
     Ok(())
 }

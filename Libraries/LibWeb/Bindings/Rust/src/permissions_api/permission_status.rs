@@ -14,12 +14,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_store::register_status;
 use crate::permissions_api::permissions::{PermissionDescriptor, permission_query_algorithm, permission_state};
@@ -113,7 +114,7 @@ impl PermissionStatus {
     }
 
     // https://w3c.github.io/permissions/#dom-permissionstatus-state
-    pub(crate) fn state(&self, _: &CallContext) -> WebIdlResult<PermissionState> {
+    pub(crate) fn state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<PermissionState> {
         Ok(self.state.get())
     }
 
@@ -122,7 +123,7 @@ impl PermissionStatus {
     }
 
     // https://w3c.github.io/permissions/#dom-permissionstatus-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 

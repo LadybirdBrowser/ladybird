@@ -10,8 +10,9 @@
 use libjs_rust::api::Trace;
 
 use super::speech_recognition_alternative::SpeechRecognitionAlternative;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechRecognitionResult {
@@ -27,17 +28,21 @@ impl Wrappable for SpeechRecognitionResult {}
 )]
 impl SpeechRecognitionResult {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionresult-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.alternatives.len()).expect("a result has fewer than 2^32 alternatives"))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionresult-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<SpeechRecognitionAlternative>>> {
+    pub(crate) fn item(
+        &self,
+        _: &BrandedCallContext<'_>,
+        index: u32,
+    ) -> WebIdlResult<Option<Ref<SpeechRecognitionAlternative>>> {
         Ok(self.alternatives.get(index as usize).copied())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionresult-isfinal
-    pub(crate) fn is_final(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_final(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.is_final)
     }
 }

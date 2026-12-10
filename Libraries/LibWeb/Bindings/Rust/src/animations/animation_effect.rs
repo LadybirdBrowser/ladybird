@@ -24,6 +24,7 @@ use super::keyframe_effect::KeyframeEffect;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::interface::{Inherits, Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
 use core::ops::Deref;
@@ -137,7 +138,7 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-gettiming
-    pub(crate) fn get_timing(&self, _cx: &CallContext) -> WebIdlResult<EffectTiming> {
+    pub(crate) fn get_timing(&self, _cx: &BrandedCallContext<'_>) -> WebIdlResult<EffectTiming> {
         self.update_style_if_needed();
 
         // Returns the specified timing properties for this animation effect.
@@ -163,7 +164,7 @@ impl AnimationEffect {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-getcomputedtiming
     // https://drafts.csswg.org/web-animations-2/#dom-animationeffect-getcomputedtiming
-    pub(crate) fn get_computed_timing(&self, cx: &CallContext) -> WebIdlResult<ComputedEffectTiming> {
+    pub(crate) fn get_computed_timing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<ComputedEffectTiming> {
         let vm = cx.vm();
         self.update_style_if_needed();
 
@@ -230,7 +231,7 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-updatetiming
-    pub(crate) fn update_timing(&self, _cx: &CallContext, timing: OptionalEffectTiming) -> WebIdlResult<()> {
+    pub(crate) fn update_timing(&self, _cx: &BrandedCallContext<'_>, timing: OptionalEffectTiming) -> WebIdlResult<()> {
         self.update_the_timing_properties(timing)
     }
 

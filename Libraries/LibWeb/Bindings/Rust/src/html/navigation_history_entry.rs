@@ -14,12 +14,12 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::session_history_entry::SessionHistoryEntry;
 use crate::html::structured_serialize::structured_deserialize_for_storage;
 
@@ -71,7 +71,7 @@ impl NavigationHistoryEntry {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<Option<UsvString>> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<UsvString>> {
         // The url getter steps are:
         // 1. Let document be this's relevant global object's associated Document.
         let document = self.window.associated_document();
@@ -133,22 +133,22 @@ impl NavigationHistoryEntry {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-key
-    pub(crate) fn key(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.key_of())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.id_of())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-index
-    pub(crate) fn index(&self, cx: &CallContext) -> WebIdlResult<i64> {
+    pub(crate) fn index(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<i64> {
         Ok(self.index_of(cx.vm()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-samedocument
-    pub(crate) fn same_document(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn same_document(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The sameDocument getter steps are:
         // 1. Let document be this's relevant global object's associated Document.
         let document = self.window.associated_document();

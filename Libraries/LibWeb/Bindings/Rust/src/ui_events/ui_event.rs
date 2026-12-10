@@ -29,11 +29,12 @@ mod members {
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
     use super::UIEventInit;
+    use crate::bindings::WebIdlResult;
     use crate::bindings::conversions::{CppInterface, window_proxy_cell, window_proxy_object};
     use crate::bindings::dom_event::DomEvent;
     use crate::bindings::event_target::current_high_resolution_time;
     use crate::bindings::interface::ConstructedCppCell;
-    use crate::bindings::{CallContext, WebIdlResult};
+    use crate::bindings::world::BrandedCallContext;
 
     unsafe extern "C" {
         #[allow(clippy::too_many_arguments, reason = "the members of the dictionary pass one by one")]
@@ -65,7 +66,7 @@ mod members {
     }
 
     /// https://w3c.github.io/uievents/#dom-uievent-view
-    pub(crate) fn view(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn view(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // The view attribute identifies the Window from which the event was generated.
         // NB: C++ keeps the view, and the bindings convert it to the WindowProxy of the realm of the call.
         // SAFETY: The event is a live UIEvent.
@@ -75,13 +76,13 @@ mod members {
     }
 
     /// https://w3c.github.io/uievents/#dom-uievent-detail
-    pub(crate) fn detail(this: &CppInterface, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn detail(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         // SAFETY: The event is a live UIEvent.
         Ok(unsafe { dom_bindings::ui_event_detail(event(this).cell()) })
     }
 
     /// https://w3c.github.io/uievents/#dom-uievent-which
-    pub(crate) fn which(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn which(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // NB: The interfaces that inherit from UIEvent answer this in C++, see the overrides of UIEvent::which().
         // SAFETY: The event is a live UIEvent.
         Ok(unsafe { web_ui_events_ui_event_which(event(this).as_ptr()) })
@@ -90,7 +91,7 @@ mod members {
     /// https://w3c.github.io/uievents/#dom-uievent-inituievent
     pub(crate) fn init_ui_event(
         this: &CppInterface,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         type_arg: Utf16String,
         bubbles_arg: bool,
         cancelable_arg: bool,
@@ -124,7 +125,7 @@ mod members {
 
     /// https://dom.spec.whatwg.org/#concept-event-constructor
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: UIEventInit,
     ) -> WebIdlResult<ConstructedCppCell> {

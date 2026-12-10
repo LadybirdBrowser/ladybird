@@ -8,10 +8,11 @@
 
 use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::copy_of_bytes_of_buffer;
 use crate::bindings::interface::Wrappable;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// A new ArrayBuffer of the realm that holds a copy of the bytes.
 pub(crate) fn array_buffer_from_bytes(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> Gc<ArrayBuffer> {
@@ -38,7 +39,10 @@ pub(crate) fn array_buffer_of(buffer: StoredValue) -> Gc<ArrayBuffer> {
 }
 
 /// The buffer that a getter returns to script of the realm of the call.
-pub(crate) fn array_buffer_for_world_of_call(cx: &CallContext, buffer: StoredValue) -> WebIdlResult<Gc<ArrayBuffer>> {
+pub(crate) fn array_buffer_for_world_of_call(
+    cx: &BrandedCallContext<'_>,
+    buffer: StoredValue,
+) -> WebIdlResult<Gc<ArrayBuffer>> {
     // NB: Script of the world that created the buffer gets the buffer itself, and script of another world a copy of it
     //     in the realm of the call, as StoredValue::load() makes it, or an empty buffer if script detached it, which
     //     the realm then keeps as the copy, since the attributes are [SameObject].
@@ -75,7 +79,7 @@ impl AuthenticatorResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorresponse-clientdatajson
-    pub(crate) fn client_data_json(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn client_data_json(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         array_buffer_for_world_of_call(cx, self.client_data_json)
     }
 }

@@ -13,11 +13,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::history::history_state;
 
@@ -66,7 +66,7 @@ impl PopStateEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: PopStateEventInit,
     ) -> WebIdlResult<Ref<PopStateEvent>> {
@@ -88,7 +88,7 @@ impl PopStateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-hasuavisualtransition
-    pub(crate) fn has_ua_visual_transition(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn has_ua_visual_transition(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_ua_visual_transition)
     }
 }

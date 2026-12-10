@@ -15,7 +15,8 @@ use libweb_rust::{MediaListDeleteResult, NativeMediaList};
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_media_list_changed(style_sheet: *mut c_void, rule: *mut c_void);
@@ -70,29 +71,29 @@ impl MediaList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-mediatext
-    pub(crate) fn media_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn media_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.media.media_text())
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-mediatext
-    pub(crate) fn set_media_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_media_text(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         self.media.set_media_text(value.as_units());
         self.media_changed();
         Ok(())
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.media.length()).expect("a list has fewer than 2^32 media queries"))
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.media.item(index as usize))
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-appendmedium
-    pub(crate) fn append_medium(&self, _: &CallContext, medium: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn append_medium(&self, _: &BrandedCallContext<'_>, medium: Utf16String) -> WebIdlResult<()> {
         if self.media.append_medium(medium.as_units()) {
             self.media_changed();
         }
@@ -100,7 +101,7 @@ impl MediaList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-deletemedium
-    pub(crate) fn delete_medium(&self, _: &CallContext, medium: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn delete_medium(&self, _: &BrandedCallContext<'_>, medium: Utf16String) -> WebIdlResult<()> {
         match self.media.delete_medium(medium.as_units()) {
             MediaListDeleteResult::Invalid => Ok(()),
             MediaListDeleteResult::NotFound => Err(Exception::Dom(

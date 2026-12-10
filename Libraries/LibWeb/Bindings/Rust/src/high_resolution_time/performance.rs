@@ -19,6 +19,7 @@ use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::event_timing::event_counts::EventCounts;
 use crate::html::window_or_worker_global_scope::structured_clone;
@@ -101,12 +102,12 @@ impl Performance {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performance-timing
-    pub(crate) fn timing(&self, cx: &CallContext) -> WebIdlResult<Ref<PerformanceTiming>> {
+    pub(crate) fn timing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PerformanceTiming>> {
         Ok(self.timing_object(cx.vm()))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performance-navigation
-    pub(crate) fn navigation(&self, cx: &CallContext) -> WebIdlResult<Ref<PerformanceNavigation>> {
+    pub(crate) fn navigation(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PerformanceNavigation>> {
         if let Some(navigation) = self.navigation.get() {
             return Ok(navigation);
         }
@@ -117,21 +118,21 @@ impl Performance {
     }
 
     // https://w3c.github.io/event-timing/#dom-performance-eventcounts
-    pub(crate) fn event_counts(&self, cx: &CallContext) -> WebIdlResult<Ref<EventCounts>> {
+    pub(crate) fn event_counts(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<EventCounts>> {
         // The eventCounts attribute's getter returns this's relevant global object's eventCounts.
         let window = self.window().expect("only a Window has eventCounts");
         Ok(window.event_timing_state(cx.vm()).event_counts(cx.vm()))
     }
 
     // https://w3c.github.io/event-timing/#dom-performance-interactioncount
-    pub(crate) fn interaction_count(&self, cx: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn interaction_count(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         // The interactionCount attribute's getter returns this's relevant global object's interactionCount.
         let window = self.window().expect("only a Window has an interactionCount");
         Ok(window.event_timing_state(cx.vm()).interaction_count())
     }
 
     // https://w3c.github.io/hr-time/#timeorigin-attribute
-    pub(crate) fn time_origin(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn time_origin(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // The timeOrigin attribute MUST return the number of milliseconds in the duration returned by get time origin timestamp for the relevant global object of this.
         // SAFETY: The global object is live.
         Ok(unsafe {
@@ -142,7 +143,7 @@ impl Performance {
     }
 
     // https://w3c.github.io/hr-time/#now-method
-    pub(crate) fn now(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn now(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // The now() method MUST return the number of milliseconds in the current high resolution time given this's relevant global object (a duration).
         // SAFETY: The global object is live.
         Ok(unsafe {
@@ -155,7 +156,7 @@ impl Performance {
     // https://w3c.github.io/user-timing/#mark-method
     pub(crate) fn mark(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         mark_name: Utf16String,
         mark_options: PerformanceMarkOptions,
     ) -> WebIdlResult<Ref<PerformanceMark>> {
@@ -175,7 +176,7 @@ impl Performance {
         Ok(entry)
     }
 
-    pub(crate) fn clear_marks(&self, cx: &CallContext, mark_name: Option<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn clear_marks(&self, cx: &BrandedCallContext<'_>, mark_name: Option<Utf16String>) -> WebIdlResult<()> {
         let vm = cx.vm();
         let timeline = self.performance_timeline(vm);
         let entry_type = Utf16String::from_utf8("mark");
@@ -232,7 +233,7 @@ impl Performance {
     }
 
     // https://w3c.github.io/user-timing/#dfn-convert-a-mark-to-a-timestamp
-    fn convert_mark_to_timestamp(&self, cx: &CallContext, mark: &DOMStringOrDouble) -> WebIdlResult<f64> {
+    fn convert_mark_to_timestamp(&self, cx: &BrandedCallContext<'_>, mark: &DOMStringOrDouble) -> WebIdlResult<f64> {
         let mark_time_stamp = match mark {
             DOMStringOrDouble::DOMString(mark_string) => {
                 // 1. If mark is a DOMString and it has the same name as a read only attribute in the PerformanceTiming interface, let end
@@ -280,7 +281,7 @@ impl Performance {
     // https://w3c.github.io/user-timing/#dom-performance-measure
     pub(crate) fn measure(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         measure_name: Utf16String,
         start_or_measure_options: DOMStringOrPerformanceMeasureOptions,
         end_mark: Option<Utf16String>,
@@ -421,7 +422,11 @@ impl Performance {
     }
 
     // https://w3c.github.io/user-timing/#dom-performance-clearmeasures
-    pub(crate) fn clear_measures(&self, cx: &CallContext, measure_name: Option<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn clear_measures(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        measure_name: Option<Utf16String>,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
         let timeline = self.performance_timeline(vm);
         let entry_type = Utf16String::from_utf8("measure");
@@ -440,7 +445,7 @@ impl Performance {
     }
 
     // https://w3c.github.io/resource-timing/#dom-performance-clearresourcetimings
-    pub(crate) fn clear_resource_timings(&self, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear_resource_timings(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. Remove all PerformanceResourceTiming objects in the performance entry buffer.
         // 2. Set resource timing buffer current size to 0.
         self.performance_timeline(cx.vm())
@@ -449,7 +454,11 @@ impl Performance {
     }
 
     // https://w3c.github.io/resource-timing/#dom-performance-setresourcetimingbuffersize
-    pub(crate) fn set_resource_timing_buffer_size(&self, cx: &CallContext, max_size: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_resource_timing_buffer_size(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        max_size: u32,
+    ) -> WebIdlResult<()> {
         // 1. Set resource timing buffer size limit to the maxSize parameter. If the maxSize parameter is less than
         //    resource timing buffer current size, no PerformanceResourceTiming objects are to be removed from the
         //    performance entry buffer.

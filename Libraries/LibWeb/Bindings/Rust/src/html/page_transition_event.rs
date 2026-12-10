@@ -13,10 +13,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 /// The dictionary PageTransitionEventInit of HTML/PageTransitionEvent.idl.
@@ -61,7 +62,7 @@ impl PageTransitionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: PageTransitionEventInit,
     ) -> WebIdlResult<Ref<PageTransitionEvent>> {
@@ -78,7 +79,7 @@ impl PageTransitionEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted
-    pub(crate) fn persisted(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn persisted(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.persisted)
     }
 }

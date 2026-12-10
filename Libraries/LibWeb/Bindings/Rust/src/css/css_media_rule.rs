@@ -11,9 +11,10 @@ use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
 use super::media_list::MediaList;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::GcRefCell;
 use libjs_rust::api::{Trace, Vm};
@@ -51,7 +52,7 @@ impl CSSMediaRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssmediarule-media
-    pub(crate) fn media(&self, cx: &CallContext) -> WebIdlResult<Ref<MediaList>> {
+    pub(crate) fn media(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
         if let Some(media) = *self.media.borrow() {
             return Ok(media);
         }
@@ -65,7 +66,7 @@ impl CSSMediaRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-cssmediarule-matches
-    pub(crate) fn matches(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn matches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.rule().native_rule().media_list().matches())
     }
 

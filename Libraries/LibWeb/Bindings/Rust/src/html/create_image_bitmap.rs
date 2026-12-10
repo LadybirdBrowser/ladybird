@@ -23,8 +23,9 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{TaskSource, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::CanvasImageSourceKind;
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_pattern::read_back_current_video_frame;
@@ -110,7 +111,7 @@ fn invalid_state_error(message: &str) -> Exception {
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
 pub(crate) fn create_image_bitmap(
     _: &DomEventTarget,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     promise: StoredPromise,
     image: ImageBitmapSource,
     options: ImageBitmapOptions,
@@ -123,7 +124,7 @@ pub(crate) fn create_image_bitmap(
 #[expect(clippy::too_many_arguments, reason = "the operation has these arguments")]
 pub(crate) fn create_image_bitmap_with_source_rectangle(
     _: &DomEventTarget,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     promise: StoredPromise,
     image: ImageBitmapSource,
     sx: i32,

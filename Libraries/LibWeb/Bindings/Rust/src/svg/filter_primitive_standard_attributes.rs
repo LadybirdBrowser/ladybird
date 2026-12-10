@@ -7,15 +7,16 @@
 //! The members of the SVGFilterPrimitiveStandardAttributes mixin, which the interfaces of the filter primitive elements
 //! include, https://drafts.fxtf.org/filter-effects/#InterfaceSVGFilterPrimitiveStandardAttributes
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_animated_string::SVGAnimatedString;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-x
-pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -25,7 +26,7 @@ pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-y
-pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -35,7 +36,7 @@ pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-width
-pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -45,7 +46,7 @@ pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-height
-pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",
@@ -55,6 +56,6 @@ pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-result
-pub(crate) fn result(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn result(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "result", false))
 }

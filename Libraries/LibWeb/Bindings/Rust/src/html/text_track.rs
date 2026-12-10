@@ -20,12 +20,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::deferred_invoke;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::text_track_cue::AnyTextTrackCue;
 use crate::html::text_track_cue_list::TextTrackCueList;
 use crate::html::text_track_list::{TextTrackList, TimeMarchesOnReason};
@@ -450,38 +451,38 @@ impl TextTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-kind
-    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<TextTrackKind> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<TextTrackKind> {
         Ok(self.kind.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-label
-    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.label.borrow().clone())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-language
-    pub(crate) fn language(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.language.borrow().clone())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.id.borrow().clone())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-mode
-    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<TextTrackMode> {
+    pub(crate) fn mode(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<TextTrackMode> {
         Ok(self.mode.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-mode
-    pub(crate) fn set_mode(&self, cx: &CallContext, value: TextTrackMode) -> WebIdlResult<()> {
+    pub(crate) fn set_mode(&self, cx: &BrandedCallContext<'_>, value: TextTrackMode) -> WebIdlResult<()> {
         self.set_mode_value(cx.vm(), value);
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-cues
-    pub(crate) fn cues(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<TextTrackCueList>>> {
+    pub(crate) fn cues(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<TextTrackCueList>>> {
         // 1. If this's mode is the text track disabled mode, then return null.
         if self.mode.get() == TextTrackMode::Disabled {
             return Ok(None);
@@ -500,7 +501,7 @@ impl TextTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-activecues
-    pub(crate) fn active_cues(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<TextTrackCueList>>> {
+    pub(crate) fn active_cues(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<TextTrackCueList>>> {
         // 1. If this's mode is the text track disabled mode, then return null.
         if self.mode.get() == TextTrackMode::Disabled {
             return Ok(None);
@@ -518,13 +519,13 @@ impl TextTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-addcue
-    pub(crate) fn add_cue(&self, cx: &CallContext, cue: AnyTextTrackCue) -> WebIdlResult<()> {
+    pub(crate) fn add_cue(&self, cx: &BrandedCallContext<'_>, cue: AnyTextTrackCue) -> WebIdlResult<()> {
         self.add_cue_to_list(cx.vm(), cue);
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-removecue
-    pub(crate) fn remove_cue(&self, cx: &CallContext, cue: AnyTextTrackCue) -> WebIdlResult<()> {
+    pub(crate) fn remove_cue(&self, cx: &BrandedCallContext<'_>, cue: AnyTextTrackCue) -> WebIdlResult<()> {
         // 1. If the given cue is not in this's text track list of cues, then throw a "NotFoundError" DOMException.
         let index = self.list_of_cues.borrow().iter().position(|entry| entry.ptr_eq(&cue));
         let Some(index) = index else {

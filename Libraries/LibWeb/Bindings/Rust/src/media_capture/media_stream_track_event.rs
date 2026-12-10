@@ -12,11 +12,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 
@@ -60,7 +61,7 @@ impl MediaStreamTrackEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: MediaStreamTrackEventInit,
     ) -> WebIdlResult<Ref<MediaStreamTrackEvent>> {
@@ -78,7 +79,7 @@ impl MediaStreamTrackEvent {
         &self.event
     }
 
-    pub(crate) fn track(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn track(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.track))
     }
 }

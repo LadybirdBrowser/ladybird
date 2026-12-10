@@ -14,10 +14,10 @@ use libjs_rust::api::{Trace, Vm};
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::structured_serialize::structured_deserialize_for_storage;
 
@@ -80,13 +80,13 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The url getter steps are to return this's URL, serialized.
         Ok(UsvString::from_utf8(self.url.borrow().serialize(ExcludeFragment::No)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-key
-    pub(crate) fn key(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The key getter steps are:
         // 1. If this's entry is null, then return the empty string.
         // 2. Return this's entry's key.
@@ -94,7 +94,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The id getter steps are:
         // 1. If this's entry is null, then return the empty string.
         // 2. Return this's entry's ID.
@@ -102,7 +102,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-index
-    pub(crate) fn index(&self, cx: &CallContext) -> WebIdlResult<i64> {
+    pub(crate) fn index(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<i64> {
         // The index getter steps are:
         // 1. If this's entry is null, then return -1.
         // 2. Return this's entry's index.
@@ -110,7 +110,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-samedocument
-    pub(crate) fn same_document(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn same_document(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The sameDocument getter steps are to return this's is same document.
         Ok(self.is_same_document.get())
     }

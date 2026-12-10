@@ -15,9 +15,10 @@ use libjs_rust::api::{
     typed_array_byte_length,
 };
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::encoding::utf8::{self, EncodeIntoProgress};
 
 /// A TextEncoder has no state: it always encodes UTF-8.
@@ -49,19 +50,19 @@ const MAX_UTF8_BYTES_PER_CODE_UNIT: usize = 3;
 )]
 impl TextEncoder {
     // https://encoding.spec.whatwg.org/#dom-textencoder
-    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         // The new TextEncoder() constructor steps are to do nothing.
         Ok(Self)
     }
 
     // https://encoding.spec.whatwg.org/#dom-textencoder-encoding
-    pub(crate) fn encoding(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn encoding(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The encoding getter steps are to return "utf-8".
         Ok(Utf16String::from_ascii(b"utf-8"))
     }
 
     // https://encoding.spec.whatwg.org/#dom-textencoder-encode
-    pub(crate) fn encode(&self, cx: &CallContext, input: UsvString) -> WebIdlResult<Gc<TypedArrayBase>> {
+    pub(crate) fn encode(&self, cx: &BrandedCallContext<'_>, input: UsvString) -> WebIdlResult<Gc<TypedArrayBase>> {
         // 1. Convert input to an I/O queue of scalar values.
         // 2. Let output be the I/O queue of bytes « end-of-queue ».
         // 3. While true:
@@ -89,7 +90,7 @@ impl TextEncoder {
     // https://encoding.spec.whatwg.org/#dom-textencoder-encodeinto
     pub(crate) fn encode_into(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         source: UsvString,
         destination: Gc<TypedArrayBase>,
     ) -> WebIdlResult<TextEncoderEncodeIntoResult> {

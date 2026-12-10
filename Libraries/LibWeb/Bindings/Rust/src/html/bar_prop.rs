@@ -10,10 +10,11 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{Gc, Realm, Trace};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_html_bar_prop_window_browsing_context(window: *mut c_void) -> *mut c_void;
@@ -33,7 +34,7 @@ impl Wrappable for BarProp {
 
 impl BarProp {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-barprop-visible
-    pub(crate) fn visible(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn visible(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // 1. Let browsingContext be this's relevant global object's browsing context.
         // SAFETY: The Window is live.
         let browsing_context = unsafe { web_html_bar_prop_window_browsing_context(self.window.as_ptr()) };

@@ -13,7 +13,7 @@ use libwasm_engine::types::{GlobalType, HeapType, RefType, ValType};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_assembly::values::{default_webassembly_value, to_js_value, to_webassembly_value};
 use crate::web_assembly::{Agent, EntityRef, host_object, implementation_of_value, set_host_object};
 
@@ -135,7 +135,7 @@ impl Global {
     }
 
     // https://webassembly.github.io/spec/js-api/#getglobalvalue
-    fn get_global_value(&self, cx: &CallContext) -> WebIdlResult<Value> {
+    fn get_global_value(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         // 1. Let store be the current agent’s associated store.
         // 2. Let globaladdr be global.[[Global]].
         // 3. Let globaltype be global_type(store, globaladdr).

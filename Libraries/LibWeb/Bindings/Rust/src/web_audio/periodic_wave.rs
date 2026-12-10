@@ -20,7 +20,8 @@ use libweb_rust::web_audio::rendering::audio_data::PeriodicWaveData;
 
 use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) struct PeriodicWaveConstraints {
     pub(crate) disable_normalization: bool,
@@ -80,7 +81,7 @@ fn zeroed_float_vector(vm: &Vm, size: usize) -> WebIdlResult<Vec<f32>> {
 
 impl PeriodicWave {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _context: AnyBaseAudioContext,
         options: PeriodicWaveOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -88,7 +89,7 @@ impl PeriodicWave {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-periodicwave-periodicwave
-    pub(crate) fn create(cx: &CallContext, options: PeriodicWaveOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn create(cx: &BrandedCallContext<'_>, options: PeriodicWaveOptions) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
         // 1. Let p be a new PeriodicWave object. Let [[real]] and [[imag]] be two internal slots of type Float32Array, and let [[normalize]] be an internal slot.

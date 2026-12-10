@@ -49,7 +49,7 @@ impl Inherits<PerformanceEntry> for PerformanceMark {
 
 impl PerformanceMark {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         mark_name: Utf16String,
         mark_options: PerformanceMarkOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -66,7 +66,7 @@ impl PerformanceMark {
 
 /// https://w3c.github.io/user-timing/#dfn-performancemark-constructor
 pub(crate) fn run_the_performance_mark_constructor(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     relevant_realm: Gc<Realm>,
     mark_name: Utf16String,
     mark_options: &PerformanceMarkOptions,

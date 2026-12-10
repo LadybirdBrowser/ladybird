@@ -11,9 +11,10 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, Realm, Trace};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::web_rtc::rtcs_frame_sender_transform::SFrameTransformOptions;
 
 // https://w3c.github.io/webrtc-encoded-transform/#rtcsframereceivertransform
@@ -41,7 +42,7 @@ impl GetTheParent for RTCSFrameReceiverTransform {
 
 impl RTCSFrameReceiverTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframereceivertransform-rtcsframereceivertransform
-    pub(crate) fn construct(cx: &CallContext, _: SFrameTransformOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, _: SFrameTransformOptions) -> WebIdlResult<Ref<Self>> {
         // FIXME: RTCSFrameReceiverTransform is a stub. Wire up the options once SFrame transforms are implemented.
         let transform = allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),

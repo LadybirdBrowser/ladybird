@@ -16,6 +16,7 @@ use libtextcodec_rust::{DecodingFailed, StreamingDecoder, encoding_for_label};
 use crate::bindings::conversions::{BufferSourceRules, UsvString, to_buffer_source};
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::Wrappable;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::encoding::text_decoder::TextDecoderOptions;
 use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
@@ -44,7 +45,11 @@ impl Wrappable for TextDecoderStream {}
 )]
 impl TextDecoderStream {
     // https://encoding.spec.whatwg.org/#dom-textdecoderstream
-    pub(crate) fn construct(cx: &CallContext, label: Utf16String, options: TextDecoderOptions) -> WebIdlResult<Self> {
+    pub(crate) fn construct(
+        cx: &BrandedCallContext<'_>,
+        label: Utf16String,
+        options: TextDecoderOptions,
+    ) -> WebIdlResult<Self> {
         // 1. Let encoding be the result of getting an encoding from label.
         // 2. If encoding is failure or replacement, then throw a RangeError.
         let encoding = encoding_for_label(label.as_units())
@@ -57,7 +62,12 @@ impl TextDecoderStream {
     }
 
     // https://encoding.spec.whatwg.org/#set-up-a-text-decoder-stream
-    pub(crate) fn set_up(cx: &CallContext, encoding: &'static Encoding, fatal: bool, ignore_bom: bool) -> Self {
+    pub(crate) fn set_up(
+        cx: &BrandedCallContext<'_>,
+        encoding: &'static Encoding,
+        fatal: bool,
+        ignore_bom: bool,
+    ) -> Self {
         // 1. Assert: encoding is not replacement.
         assert!(
             encoding != encoding_rs::REPLACEMENT,
@@ -95,32 +105,32 @@ impl TextDecoderStream {
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-encoding
-    pub(crate) fn encoding(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn encoding(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The encoding getter steps are to return this's encoding's name, ASCII lowercased.
         let name = self.encoding.name().to_ascii_lowercase();
         Ok(Utf16String::from_ascii(name.as_bytes()))
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-fatal
-    pub(crate) fn fatal(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn fatal(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The fatal getter steps are to return true if this's error mode is "fatal", otherwise false.
         Ok(self.fatal)
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-ignorebom
-    pub(crate) fn ignore_bom(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ignore_bom(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The ignoreBOM getter steps are to return this's ignore BOM.
         Ok(self.ignore_bom)
     }
 
     // https://streams.spec.whatwg.org/#dom-generictransformstream-readable
-    pub(crate) fn readable(&self, _: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn readable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         // The readable getter steps are to return this's transform.[[readable]].
         Ok(self.transform.readable_stream())
     }
 
     // https://streams.spec.whatwg.org/#dom-generictransformstream-writable
-    pub(crate) fn writable(&self, _: &CallContext) -> WebIdlResult<Ref<WritableStream>> {
+    pub(crate) fn writable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<WritableStream>> {
         // The writable getter steps are to return this's transform.[[writable]].
         Ok(self.transform.writable_stream())
     }

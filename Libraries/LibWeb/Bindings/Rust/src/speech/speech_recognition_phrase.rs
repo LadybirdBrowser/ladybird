@@ -10,7 +10,8 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct SpeechRecognitionPhrase {
@@ -26,7 +27,7 @@ impl Wrappable for SpeechRecognitionPhrase {}
 )]
 impl SpeechRecognitionPhrase {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-speechrecognitionphrase
-    pub(crate) fn construct(_: &CallContext, phrase: Utf16String, boost: f32) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, phrase: Utf16String, boost: f32) -> WebIdlResult<Self> {
         // 1. If boost is smaller than 0.0 or greater than 10.0, throw a SyntaxError and abort these steps.
         if !(0.0..=10.0).contains(&boost) {
             return Err(Exception::Dom(
@@ -43,12 +44,12 @@ impl SpeechRecognitionPhrase {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-phrase
-    pub(crate) fn phrase(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn phrase(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.phrase.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-boost
-    pub(crate) fn boost(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn boost(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.boost)
     }
 }

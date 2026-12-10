@@ -28,7 +28,8 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The node that the wrapper of a Node, which the bindings converted the value to, wraps.
 pub(super) fn node_of_wrapper(node: CppInterface) -> DomNode {
@@ -40,7 +41,7 @@ pub(super) fn node_of_wrapper(node: CppInterface) -> DomNode {
 pub(crate) type NodeFilter = TypedCallbackInterface<u16>;
 
 /// The wrapper of the node, which `_holder` keeps alive.
-pub(super) fn node_to_js<T>(cx: &CallContext, _holder: &T, node: &NodeCell) -> CppInterface {
+pub(super) fn node_to_js<T>(cx: &BrandedCallContext<'_>, _holder: &T, node: &NodeCell) -> CppInterface {
     // SAFETY: The holder keeps the node alive, and the wrapper is a wrapper of a Node.
     unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from_cell(node))) }
 }
@@ -48,7 +49,7 @@ pub(super) fn node_to_js<T>(cx: &CallContext, _holder: &T, node: &NodeCell) -> C
 /// https://dom.spec.whatwg.org/#concept-traversal-filter
 /// NB: Script of a wrapper world other than that of the filter gets null, as it must never get an object of another
 ///     world, which would give it the global of that world.
-pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&NodeFilter>) -> Option<Gc<Object>> {
+pub(super) fn filter_to_js(cx: &BrandedCallContext<'_>, filter: Option<&NodeFilter>) -> Option<Gc<Object>> {
     let filter = filter?.callback_object();
     if is_of_another_world(cx.vm(), cx.realm(), filter.shape().realm()) {
         return None;
@@ -60,7 +61,7 @@ pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&NodeFilter>) -> Opt
 /// throws: an "InvalidStateError" DOMException with `active_error_message` if the traverser is active, or what the
 /// filter throws.
 pub(super) fn traverse_with_filter(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     filter: Option<&NodeFilter>,
     active_error_message: &str,
     traversal: impl FnOnce(&mut Filter<'_>) -> Result<Option<NonNull<NodeCell>>, TraversalError>,
@@ -131,7 +132,12 @@ impl Wrappable for NodeIterator {}
 
 impl NodeIterator {
     // https://dom.spec.whatwg.org/#dom-document-createnodeiterator
-    pub(crate) fn create(cx: &CallContext, root: DomNode, what_to_show: u32, filter: Option<NodeFilter>) -> Ref<Self> {
+    pub(crate) fn create(
+        cx: &BrandedCallContext<'_>,
+        root: DomNode,
+        what_to_show: u32,
+        filter: Option<NodeFilter>,
+    ) -> Ref<Self> {
         // 1. Let iterator be a new NodeIterator object.
         // 2. Set iterator’s root and iterator’s reference to root.
         // 3. Set iterator’s pointer before reference to true.
@@ -154,31 +160,35 @@ impl NodeIterator {
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-root
-    pub(crate) fn root(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn root(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         Ok(node_to_js(cx, self, traversal::traverser_root(self.traverser())))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-referencenode
-    pub(crate) fn reference_node(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn reference_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         Ok(node_to_js(cx, self, self.core.reference_node()))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-pointerbeforereferencenode
-    pub(crate) fn pointer_before_reference_node(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pointer_before_reference_node(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.core.pointer_before_reference_node())
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-whattoshow
-    pub(crate) fn what_to_show(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn what_to_show(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(traversal::traverser_what_to_show(self.traverser()))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-filter
-    pub(crate) fn filter(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+    pub(crate) fn filter(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<Object>>> {
         Ok(filter_to_js(cx, self.filter.as_ref()))
     }
 
-    fn traverse(&self, cx: &CallContext, direction: NodeIteratorDirection) -> WebIdlResult<Option<CppInterface>> {
+    fn traverse(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        direction: NodeIteratorDirection,
+    ) -> WebIdlResult<Option<CppInterface>> {
         traverse_with_filter(cx, self.filter.as_ref(), "NodeIterator is already active", |filter| {
             // SAFETY: The caller keeps the iterator alive, and the bindings run on the main thread.
             unsafe { traversal::node_iterator_traverse(&self.core, filter, direction) }
@@ -186,17 +196,17 @@ impl NodeIterator {
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-nextnode
-    pub(crate) fn next_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn next_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         self.traverse(cx, NodeIteratorDirection::Next)
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-previousnode
-    pub(crate) fn previous_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn previous_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         self.traverse(cx, NodeIteratorDirection::Previous)
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-detach
-    pub(crate) fn detach(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn detach(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The detach() method steps are to do nothing.
         // NOTE: Its functionality (disabling a NodeIterator object) was removed, but the method itself is preserved
         //       for compatibility.

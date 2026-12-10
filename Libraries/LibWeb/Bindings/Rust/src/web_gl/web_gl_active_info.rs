@@ -10,6 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
@@ -29,7 +30,7 @@ impl WebGLActiveInfo {
         allocate(vm, |_| Self { name, r#type, size })
     }
 
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.size)
     }
 
@@ -37,7 +38,7 @@ impl WebGLActiveInfo {
         Ok(self.r#type)
     }
 
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 }

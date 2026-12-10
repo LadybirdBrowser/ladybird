@@ -16,6 +16,7 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
 };
 use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -59,7 +60,7 @@ impl Wrappable for RTCSessionDescription {}
 impl RTCSessionDescription {
     // https://w3c.github.io/webrtc-pc/#dom-sessiondescription
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         description_init_dict: RTCSessionDescriptionInit,
     ) -> WebIdlResult<Ref<Self>> {
         Ok(allocate(cx.vm(), |_| Self {
@@ -74,12 +75,12 @@ impl RTCSessionDescription {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-sdp
-    pub(crate) fn sdp(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn sdp(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.sdp.clone())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-tojson
-    pub(crate) fn to_json(&self, _: &CallContext) -> WebIdlResult<RTCSessionDescriptionInit> {
+    pub(crate) fn to_json(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCSessionDescriptionInit> {
         Ok(RTCSessionDescriptionInit {
             r#type: self.r#type,
             sdp: self.sdp.clone(),

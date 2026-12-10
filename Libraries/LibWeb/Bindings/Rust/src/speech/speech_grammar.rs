@@ -12,8 +12,9 @@ use core::cell::{Cell, RefCell};
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechGrammar {
@@ -29,7 +30,7 @@ impl Wrappable for SpeechGrammar {}
     reason = "the bindings call every method of an implementation for its WebIDL result, whether or not it can fail"
 )]
 impl SpeechGrammar {
-    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         Ok(Self {
             src: RefCell::new(Utf16String::default()),
             weight: Cell::new(1.0),
@@ -37,21 +38,21 @@ impl SpeechGrammar {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechgrammar-src
-    pub(crate) fn src(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn src(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.src.borrow().clone())
     }
 
-    pub(crate) fn set_src(&self, _: &CallContext, src: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_src(&self, _: &BrandedCallContext<'_>, src: Utf16String) -> WebIdlResult<()> {
         *self.src.borrow_mut() = src;
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechgrammar-weight
-    pub(crate) fn weight(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn weight(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.weight.get())
     }
 
-    pub(crate) fn set_weight(&self, _: &CallContext, weight: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_weight(&self, _: &BrandedCallContext<'_>, weight: f32) -> WebIdlResult<()> {
         self.weight.set(weight);
         Ok(())
     }

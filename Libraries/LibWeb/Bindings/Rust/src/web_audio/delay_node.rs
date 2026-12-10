@@ -20,7 +20,8 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#DelayNode
 #[derive(Trace)]
@@ -79,7 +80,7 @@ impl DelayNode {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: DelayOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -88,7 +89,7 @@ impl DelayNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &DelayOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -129,7 +130,7 @@ impl DelayNode {
         Ok(node)
     }
 
-    pub(crate) fn delay_time(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn delay_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.delay_time)
     }
 }

@@ -11,9 +11,10 @@ use core::cell::{Cell, RefCell};
 use libjs_rust::api::{Gc, Realm, Trace};
 
 use super::state::{ContextRef, ContextState};
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 pub(crate) struct InvalidOperation;
 
@@ -48,11 +49,11 @@ impl WebGLObject {
         }
     }
 
-    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.label.borrow().clone())
     }
 
-    pub(crate) fn set_label(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_label(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         self.label.replace(value);
         Ok(())
     }

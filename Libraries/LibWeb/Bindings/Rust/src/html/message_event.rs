@@ -17,12 +17,12 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, rooted_sequence_to_js};
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::message_port::MessagePort;
 use crate::service_worker::service_worker::ServiceWorker;
@@ -186,7 +186,7 @@ impl MessageEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: MessageEventInit<'_>,
     ) -> WebIdlResult<Ref<MessageEvent>> {
@@ -208,7 +208,7 @@ impl MessageEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/comms.html#dom-messageevent-origin
-    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(match &self.state.borrow().origin {
             // 1. If this's origin is an origin, then return the serialization of this's origin.
             MessageEventOrigin::Origin(origin) => UsvString::from_utf8(&origin.serialize()),
@@ -219,11 +219,11 @@ impl MessageEvent {
         })
     }
 
-    pub(crate) fn last_event_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn last_event_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.state.borrow().last_event_id.clone())
     }
 
-    pub(crate) fn source(&self, _: &CallContext) -> WebIdlResult<Option<MessageEventSource>> {
+    pub(crate) fn source(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<MessageEventSource>> {
         Ok(self.state.borrow().source)
     }
 

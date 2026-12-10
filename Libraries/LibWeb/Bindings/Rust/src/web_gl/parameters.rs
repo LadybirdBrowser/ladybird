@@ -85,7 +85,7 @@ use crate::bindings::interface::{NavigatorCompatibilityMode, navigator_compatibi
 /// VENDOR, RENDERER, VERSION, and SHADING_LANGUAGE_VERSION name the browser's WebGL implementation rather than the
 /// GPU, whose own strings are only behind WEBGL_debug_renderer_info. Each engine words them its own way, so the answer
 /// follows the navigator compatibility mode.
-fn masked_string_parameter(context: &ContextState, cx: &CallContext, pname: u32) -> Value {
+fn masked_string_parameter(context: &ContextState, cx: &BrandedCallContext<'_>, pname: u32) -> Value {
     let mode = navigator_compatibility_mode();
     let webgl2 = context.is_webgl2();
     let text: &str = match (pname, mode) {
@@ -113,7 +113,7 @@ fn masked_string_parameter(context: &ContextState, cx: &CallContext, pname: u32)
 
 /// The unmasked vendor: the GPU's, except that a navigator claiming WebKit on macOS answers as that engine does there,
 /// and one claiming Gecko answers with the vendor's bare name.
-fn unmasked_vendor(context: &ContextState, cx: &CallContext) -> Value {
+fn unmasked_vendor(context: &ContextState, cx: &BrandedCallContext<'_>) -> Value {
     let vendor = context.proxy.get_string(GL_VENDOR);
     let text: Option<&str> = match navigator_compatibility_mode() {
         NavigatorCompatibilityMode::WebKit if cfg!(target_os = "macos") => Some("Apple Inc."),
@@ -128,7 +128,7 @@ fn unmasked_vendor(context: &ContextState, cx: &CallContext) -> Value {
 
 /// The unmasked renderer: the GPU's, except that a navigator claiming WebKit on macOS answers as that engine does
 /// there, and one claiming Gecko answers with a representative device of the GPU's family.
-fn unmasked_renderer(context: &ContextState, cx: &CallContext) -> Value {
+fn unmasked_renderer(context: &ContextState, cx: &BrandedCallContext<'_>) -> Value {
     match navigator_compatibility_mode() {
         NavigatorCompatibilityMode::WebKit if cfg!(target_os = "macos") => {
             string_value(cx, Utf16String::from_ascii(b"Apple GPU"))
@@ -177,9 +177,9 @@ fn sanitized_renderer(context: &ContextState) -> Utf16String {
     text.push_str(", or similar");
     Utf16String::from_utf8(&text)
 }
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 
 fn is_cube_map_face(target: u32) -> bool {
     (GL_TEXTURE_CUBE_MAP_POSITIVE_X..=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z).contains(&target)
@@ -222,7 +222,11 @@ fn boolean_parameter(context: &ContextState, pname: u32) -> bool {
     u32::from(result[0]) == GL_TRUE
 }
 
-fn int32_array_parameter<const LENGTH: usize>(context: &ContextState, cx: &CallContext, pname: u32) -> Value {
+fn int32_array_parameter<const LENGTH: usize>(
+    context: &ContextState,
+    cx: &BrandedCallContext<'_>,
+    pname: u32,
+) -> Value {
     let mut result = [0; LENGTH];
     context
         .proxy
@@ -230,7 +234,11 @@ fn int32_array_parameter<const LENGTH: usize>(context: &ContextState, cx: &CallC
     context.int32_array(cx, &result)
 }
 
-fn float32_array_parameter<const LENGTH: usize>(context: &ContextState, cx: &CallContext, pname: u32) -> Value {
+fn float32_array_parameter<const LENGTH: usize>(
+    context: &ContextState,
+    cx: &BrandedCallContext<'_>,
+    pname: u32,
+) -> Value {
     let mut result = [0.0; LENGTH];
     context
         .proxy
@@ -238,7 +246,7 @@ fn float32_array_parameter<const LENGTH: usize>(context: &ContextState, cx: &Cal
     context.float32_array(cx, &result)
 }
 
-fn string_parameter(context: &ContextState, cx: &CallContext, name: u32) -> Value {
+fn string_parameter(context: &ContextState, cx: &BrandedCallContext<'_>, name: u32) -> Value {
     string_value(cx, utf16_string_from_gl_string(&context.proxy.get_string(name)))
 }
 
@@ -258,7 +266,7 @@ fn integer_vertex_attrib(context: &ContextState, index: u32, pname: u32) -> i32 
     result[0]
 }
 
-fn parameter_of_either_version(context: &ContextState, cx: &CallContext, pname: u32) -> Option<Value> {
+fn parameter_of_either_version(context: &ContextState, cx: &BrandedCallContext<'_>, pname: u32) -> Option<Value> {
     Some(match pname {
         GL_ACTIVE_TEXTURE
         | GL_ALPHA_BITS
@@ -425,7 +433,7 @@ fn parameter_of_either_version(context: &ContextState, cx: &CallContext, pname: 
     })
 }
 
-fn parameter_of_webgl2(context: &ContextState, cx: &CallContext, pname: u32) -> Option<Value> {
+fn parameter_of_webgl2(context: &ContextState, cx: &BrandedCallContext<'_>, pname: u32) -> Option<Value> {
     Some(match pname {
         GL_MAX_SAMPLES
         | GL_MAX_3D_TEXTURE_SIZE
@@ -499,7 +507,7 @@ impl RenderingContext<WebGL2> {
         Ok(self.get_indexed_parameter_steps(cx, target, index)?.to_world_value(cx))
     }
 
-    fn get_indexed_parameter_steps(&self, cx: &CallContext, target: u32, index: u32) -> WebIdlResult<Value> {
+    fn get_indexed_parameter_steps(&self, cx: &BrandedCallContext<'_>, target: u32, index: u32) -> WebIdlResult<Value> {
         let count_of_indices = match target {
             GL_TRANSFORM_FEEDBACK_BUFFER_BINDING
             | GL_TRANSFORM_FEEDBACK_BUFFER_SIZE
@@ -544,7 +552,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(self.get_buffer_parameter_steps(cx, target, pname)?.to_world_value(cx))
     }
 
-    fn get_buffer_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+    fn get_buffer_parameter_steps(&self, _: &BrandedCallContext<'_>, target: u32, pname: u32) -> WebIdlResult<Value> {
         match pname {
             GL_BUFFER_SIZE | GL_BUFFER_USAGE => {
                 let mut result = [0];
@@ -564,7 +572,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(self.get_parameter_steps(cx, pname)?.to_world_value(cx))
     }
 
-    fn get_parameter_steps(&self, cx: &CallContext, pname: u32) -> WebIdlResult<Value> {
+    fn get_parameter_steps(&self, cx: &BrandedCallContext<'_>, pname: u32) -> WebIdlResult<Value> {
         if let Some(value) = parameter_of_either_version(self, cx, pname) {
             return Ok(value);
         }
@@ -590,7 +598,7 @@ impl<V: Version> RenderingContext<V> {
 
     fn get_framebuffer_attachment_parameter_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: u32,
         attachment: u32,
         pname: u32,
@@ -660,7 +668,7 @@ impl<V: Version> RenderingContext<V> {
 
     fn get_program_parameter_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         program: Ref<WebGLProgram>,
         pname: u32,
     ) -> WebIdlResult<Value> {
@@ -699,7 +707,12 @@ impl<V: Version> RenderingContext<V> {
             .to_world_value(cx))
     }
 
-    fn get_renderbuffer_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+    fn get_renderbuffer_parameter_steps(
+        &self,
+        _: &BrandedCallContext<'_>,
+        target: u32,
+        pname: u32,
+    ) -> WebIdlResult<Value> {
         match pname {
             GL_RENDERBUFFER_WIDTH
             | GL_RENDERBUFFER_HEIGHT
@@ -730,7 +743,12 @@ impl<V: Version> RenderingContext<V> {
         Ok(self.get_shader_parameter_steps(cx, shader, pname)?.to_world_value(cx))
     }
 
-    fn get_shader_parameter_steps(&self, _: &CallContext, shader: Ref<WebGLShader>, pname: u32) -> WebIdlResult<Value> {
+    fn get_shader_parameter_steps(
+        &self,
+        _: &BrandedCallContext<'_>,
+        shader: Ref<WebGLShader>,
+        pname: u32,
+    ) -> WebIdlResult<Value> {
         let Some(shader_handle) = self.handle_of_program_or_shader(shader) else {
             return Ok(Value::NULL);
         };
@@ -755,7 +773,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(self.get_tex_parameter_steps(cx, target, pname)?.to_world_value(cx))
     }
 
-    fn get_tex_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+    fn get_tex_parameter_steps(&self, _: &BrandedCallContext<'_>, target: u32, pname: u32) -> WebIdlResult<Value> {
         if !self.has_texture_bound_to(target, TextureTargets::Texture) {
             return Ok(Value::NULL);
         }
@@ -813,7 +831,7 @@ impl<V: Version> RenderingContext<V> {
 
     fn get_uniform_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         program: Ref<WebGLProgram>,
         location: Ref<WebGLUniformLocation>,
     ) -> WebIdlResult<Value> {
@@ -896,7 +914,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(self.get_vertex_attrib_steps(cx, index, pname)?.to_world_value(cx))
     }
 
-    fn get_vertex_attrib_steps(&self, cx: &CallContext, index: u32, pname: u32) -> WebIdlResult<Value> {
+    fn get_vertex_attrib_steps(&self, cx: &BrandedCallContext<'_>, index: u32, pname: u32) -> WebIdlResult<Value> {
         match pname {
             GL_CURRENT_VERTEX_ATTRIB => Ok(match self.current_vertex_attrib_value_type(index) {
                 VertexAttribValueType::Float => {

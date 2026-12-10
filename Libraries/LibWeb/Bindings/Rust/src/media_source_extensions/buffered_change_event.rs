@@ -13,9 +13,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::html::time_ranges::TimeRanges;
 
@@ -42,7 +43,7 @@ impl Wrappable for BufferedChangeEvent {
 
 impl BufferedChangeEvent {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: BufferedChangeEventInit,
     ) -> WebIdlResult<Ref<BufferedChangeEvent>> {

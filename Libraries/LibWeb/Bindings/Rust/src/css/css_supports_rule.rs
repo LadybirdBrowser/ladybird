@@ -10,8 +10,9 @@ use super::css_condition_rule::CSSConditionRule;
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{AnyCSSRule, CSSRule, RuleText};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -46,7 +47,7 @@ impl CSSSupportsRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csssupportsrule-matches
-    pub(crate) fn matches(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn matches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.rule().native_rule().supports_condition_matches())
     }
 

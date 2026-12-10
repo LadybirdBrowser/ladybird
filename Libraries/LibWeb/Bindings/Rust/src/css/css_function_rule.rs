@@ -9,8 +9,9 @@
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialized_rules};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -52,12 +53,12 @@ impl CSSFunctionRule {
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().function_name())
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-getparameters
-    pub(crate) fn get_parameters(&self, _: &CallContext) -> WebIdlResult<Vec<FunctionParameter>> {
+    pub(crate) fn get_parameters(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<FunctionParameter>> {
         Ok(self
             .rule()
             .native_rule()
@@ -72,7 +73,7 @@ impl CSSFunctionRule {
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-returntype
-    pub(crate) fn return_type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn return_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().function_return_type())
     }
 

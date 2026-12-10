@@ -9,9 +9,10 @@
 use ak::{Utf16FlyString, Utf16String, utf16_short_string_raw};
 use libweb_rust::dom::attributes::element_set_attribute_value;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_angle::SVGAngle;
 use crate::svg::svg_animated_angle::SVGAnimatedAngle;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
@@ -43,14 +44,18 @@ fn set_orient(element: &DomNode, value: Utf16String) {
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__setOrientToAuto
-pub(crate) fn set_orient_to_auto(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn set_orient_to_auto(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // When setOrientToAuto() is called, the ‘orient’ attribute is simply set to 'auto'.
     set_orient(this, Utf16String::from_ascii(b"auto"));
     Ok(())
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__setOrientToAngle
-pub(crate) fn set_orient_to_angle(this: &DomNode, cx: &CallContext, angle: Ref<SVGAngle>) -> WebIdlResult<()> {
+pub(crate) fn set_orient_to_angle(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    angle: Ref<SVGAngle>,
+) -> WebIdlResult<()> {
     // When setOrientToAngle(angle) is called, the ‘orient’ attribute is reserialized using angle as the value.
     let value = angle.value_as_string(cx)?;
     set_orient(this, value);
@@ -58,7 +63,7 @@ pub(crate) fn set_orient_to_angle(this: &DomNode, cx: &CallContext, angle: Ref<S
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refX
-pub(crate) fn ref_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn ref_x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "refX",
@@ -68,7 +73,7 @@ pub(crate) fn ref_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refY
-pub(crate) fn ref_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn ref_y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "refY",
@@ -78,7 +83,7 @@ pub(crate) fn ref_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerUnits
-pub(crate) fn marker_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn marker_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "markerUnits",
@@ -88,7 +93,7 @@ pub(crate) fn marker_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerWidth
-pub(crate) fn marker_width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn marker_width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "markerWidth",
@@ -98,7 +103,7 @@ pub(crate) fn marker_width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerHeight
-pub(crate) fn marker_height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn marker_height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "markerHeight",
@@ -108,7 +113,7 @@ pub(crate) fn marker_height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientType
-pub(crate) fn orient_type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn orient_type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     // The numeric type values for ‘orient’ are as follows:
     // auto: SVG_MARKER_ORIENT_AUTO
     // auto-start-reverse: SVG_MARKER_ORIENT_AUTO_START_REVERSE
@@ -117,6 +122,6 @@ pub(crate) fn orient_type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<S
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientAngle
-pub(crate) fn orient_angle(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedAngle>> {
+pub(crate) fn orient_angle(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedAngle>> {
     Ok(SVGAnimatedAngle::reflect_orient(this))
 }

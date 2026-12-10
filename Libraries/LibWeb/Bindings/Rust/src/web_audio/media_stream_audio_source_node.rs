@@ -25,7 +25,8 @@ use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::media_capture::media_stream::{MediaStream, TrackKind};
 
 // https://webaudio.github.io/web-audio-api/#MediaStreamAudioSourceNode
@@ -96,7 +97,7 @@ unsafe extern "C" {
 impl MediaStreamAudioSourceNode {
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiosourcenode-mediastreamaudiosourcenode
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         options: &MediaStreamAudioSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -162,7 +163,7 @@ impl MediaStreamAudioSourceNode {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         options: MediaStreamAudioSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -217,7 +218,7 @@ impl MediaStreamAudioSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiosourcenode-mediastream
-    pub(crate) fn media_stream(&self, _: &CallContext) -> WebIdlResult<Ref<MediaStream>> {
+    pub(crate) fn media_stream(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaStream>> {
         Ok(self.media_stream)
     }
 }

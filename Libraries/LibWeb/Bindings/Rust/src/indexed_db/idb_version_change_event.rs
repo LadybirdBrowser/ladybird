@@ -13,9 +13,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 /// The dictionary IDBVersionChangeEventInit of IndexedDB/IDBVersionChangeEvent.idl.
@@ -63,7 +64,7 @@ impl IDBVersionChangeEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: IDBVersionChangeEventInit,
     ) -> WebIdlResult<Ref<IDBVersionChangeEvent>> {
@@ -74,11 +75,11 @@ impl IDBVersionChangeEvent {
         &self.event
     }
 
-    pub(crate) fn old_version(&self, _: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn old_version(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         Ok(self.old_version)
     }
 
-    pub(crate) fn new_version(&self, _: &CallContext) -> WebIdlResult<Option<u64>> {
+    pub(crate) fn new_version(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<u64>> {
         Ok(self.new_version)
     }
 }

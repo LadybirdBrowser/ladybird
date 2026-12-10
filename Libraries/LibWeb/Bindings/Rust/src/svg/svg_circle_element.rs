@@ -7,9 +7,10 @@
 //! The members of SVGCircleElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/shapes.html#InterfaceSVGCircleElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
@@ -18,7 +19,7 @@ use crate::svg::svg_length::{Directionality, LengthValue};
 //         https://github.com/w3c/svgwg/issues/1153
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGCircleElement__cx
-pub(crate) fn cx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cx",
@@ -28,7 +29,7 @@ pub(crate) fn cx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimate
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGCircleElement__cy
-pub(crate) fn cy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cy(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cy",
@@ -38,7 +39,7 @@ pub(crate) fn cy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimate
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGCircleElement__r
-pub(crate) fn r(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn r(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "r",

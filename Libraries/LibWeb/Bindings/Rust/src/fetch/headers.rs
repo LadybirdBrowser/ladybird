@@ -17,6 +17,7 @@ use libjs_rust::api::{Gc, Object, Trace, Vm};
 use crate::bindings::conversions::ByteString;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 
@@ -144,7 +145,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers
-    pub(crate) fn construct(_: &CallContext, init: Option<HeadersInit>) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, init: Option<HeadersInit>) -> WebIdlResult<Self> {
         // The new Headers(init) constructor steps are:
         // 1. Set this’s guard to "none".
         let headers = Self {
@@ -161,13 +162,13 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-append
-    pub(crate) fn append(&self, _: &CallContext, name: ByteString, value: ByteString) -> WebIdlResult<()> {
+    pub(crate) fn append(&self, _: &BrandedCallContext<'_>, name: ByteString, value: ByteString) -> WebIdlResult<()> {
         // The append(name, value) method steps are to append (name, value) to this.
         self.append_header(name.as_bytes(), value.as_bytes())
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-delete
-    pub(crate) fn delete(&self, _: &CallContext, name: ByteString) -> WebIdlResult<()> {
+    pub(crate) fn delete(&self, _: &BrandedCallContext<'_>, name: ByteString) -> WebIdlResult<()> {
         let name = name.as_bytes();
 
         // The delete(name) method steps are:
@@ -205,7 +206,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-get
-    pub(crate) fn get(&self, _: &CallContext, name: ByteString) -> WebIdlResult<Option<ByteString>> {
+    pub(crate) fn get(&self, _: &BrandedCallContext<'_>, name: ByteString) -> WebIdlResult<Option<ByteString>> {
         // The get(name) method steps are:
 
         // 1. If name is not a header name, then throw a TypeError.
@@ -218,7 +219,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-getsetcookie
-    pub(crate) fn get_set_cookie(&self, _: &CallContext) -> WebIdlResult<Vec<ByteString>> {
+    pub(crate) fn get_set_cookie(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<ByteString>> {
         // The getSetCookie() method steps are:
         // 1. If this’s header list does not contain `Set-Cookie`, then return « ».
         // 2. Return the values of all headers in this’s header list whose name is a byte-case-insensitive match for
@@ -232,7 +233,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-has
-    pub(crate) fn has(&self, _: &CallContext, name: ByteString) -> WebIdlResult<bool> {
+    pub(crate) fn has(&self, _: &BrandedCallContext<'_>, name: ByteString) -> WebIdlResult<bool> {
         // The has(name) method steps are:
 
         // 1. If name is not a header name, then throw a TypeError.
@@ -245,7 +246,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#dom-headers-set
-    pub(crate) fn set(&self, _: &CallContext, name: ByteString, value: ByteString) -> WebIdlResult<()> {
+    pub(crate) fn set(&self, _: &BrandedCallContext<'_>, name: ByteString, value: ByteString) -> WebIdlResult<()> {
         let name = name.as_bytes();
 
         // The set(name, value) method steps are:

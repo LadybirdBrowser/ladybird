@@ -15,10 +15,11 @@ use super::credential_user_data::CredentialUserData;
 use super::password_credential_operations::{
     create_password_credential_from_data, create_password_credential_from_form,
 };
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::html_form_element::CppHTMLFormElement;
 
 /// https://w3c.github.io/webappsec-credential-management/#dictdef-passwordcredentialdata
@@ -56,7 +57,7 @@ impl Inherits<Credential> for PasswordCredential {
     }
 }
 
-fn current_settings_object_origin(cx: &CallContext) -> Origin {
+fn current_settings_object_origin(cx: &BrandedCallContext<'_>) -> Origin {
     relevant_settings_object(cx.realm().global_object()).origin()
 }
 
@@ -74,7 +75,7 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-passwordcredential
-    pub(crate) fn construct_from_form(cx: &CallContext, form: CppInterface) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_form(cx: &BrandedCallContext<'_>, form: CppInterface) -> WebIdlResult<Ref<Self>> {
         // 1. Let origin be the current settings object’s origin.
         let origin = current_settings_object_origin(cx);
 
@@ -86,7 +87,10 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-passwordcredential-data
-    pub(crate) fn construct_from_data(cx: &CallContext, data: PasswordCredentialData) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_data(
+        cx: &BrandedCallContext<'_>,
+        data: PasswordCredentialData,
+    ) -> WebIdlResult<Ref<Self>> {
         let origin = current_settings_object_origin(cx);
 
         // 1. Let r be the result of executing Create a PasswordCredential from PasswordCredentialData on data.
@@ -95,17 +99,17 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-password
-    pub(crate) fn password(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn password(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.password.clone())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.user_data.name())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-iconurl
-    pub(crate) fn icon_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn icon_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.user_data.icon_url())
     }
 }

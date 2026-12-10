@@ -17,6 +17,7 @@ use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, implementation_of,
     set_dictionary_member,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::media_session::media_metadata::MediaMetadata;
 
@@ -131,11 +132,15 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-metadata
-    pub(crate) fn metadata(&self, _: &CallContext) -> WebIdlResult<Option<Ref<MediaMetadata>>> {
+    pub(crate) fn metadata(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<MediaMetadata>>> {
         Ok(*self.metadata.borrow())
     }
 
-    pub(crate) fn set_metadata(&self, cx: &CallContext, value: Option<Ref<MediaMetadata>>) -> WebIdlResult<()> {
+    pub(crate) fn set_metadata(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        value: Option<Ref<MediaMetadata>>,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. If the MediaSession's metadata is not null, set its media session to null.
@@ -157,11 +162,15 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-playbackstate
-    pub(crate) fn playback_state(&self, _: &CallContext) -> WebIdlResult<MediaSessionPlaybackState> {
+    pub(crate) fn playback_state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<MediaSessionPlaybackState> {
         Ok(self.playback_state.get())
     }
 
-    pub(crate) fn set_playback_state(&self, _: &CallContext, value: MediaSessionPlaybackState) -> WebIdlResult<()> {
+    pub(crate) fn set_playback_state(
+        &self,
+        _: &BrandedCallContext<'_>,
+        value: MediaSessionPlaybackState,
+    ) -> WebIdlResult<()> {
         // On setting, the user agent MUST set the IDL attribute to the new value if it is a valid
         // MediaSessionPlaybackState value.
         self.playback_state.set(value);
@@ -175,7 +184,7 @@ impl MediaSession {
     // https://w3c.github.io/mediasession/#update-action-handler-algorithm
     pub(crate) fn set_action_handler(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         action: MediaSessionAction,
         handler: Option<CallbackFunction>,
     ) -> WebIdlResult<()> {
@@ -202,7 +211,7 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-setpositionstate
-    pub(crate) fn set_position_state(&self, _: &CallContext, state: MediaPositionState) -> WebIdlResult<()> {
+    pub(crate) fn set_position_state(&self, _: &BrandedCallContext<'_>, state: MediaPositionState) -> WebIdlResult<()> {
         // 1. If state is an empty dictionary, clear the position state and abort these steps.
         if state.duration.is_none() && state.position.is_none() && state.playback_rate.is_none() {
             self.position_state.set(None);

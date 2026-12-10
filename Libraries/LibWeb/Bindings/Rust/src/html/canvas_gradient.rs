@@ -17,7 +17,8 @@ use libweb_rust::canvas_values;
 use super::color_stops::ColorStopList;
 use super::predefined_color_space::PredefinedColorSpace;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// Where the colors of a gradient go, which the method of the context that created it decides. The points and the
 /// radii are in the coordinates that a draw is transformed from.
@@ -172,7 +173,12 @@ impl CanvasGradient {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvasgradient-addcolorstop
-    pub(crate) fn add_color_stop(&self, _: &CallContext, offset: f64, color: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn add_color_stop(
+        &self,
+        _: &BrandedCallContext<'_>,
+        offset: f64,
+        color: Utf16String,
+    ) -> WebIdlResult<()> {
         // 1. If the offset is less than 0 or greater than 1, then throw an "IndexSizeError" DOMException.
         if !(0.0..=1.0).contains(&offset) {
             return Err(Exception::index_size_error(Utf16String::from_ascii(

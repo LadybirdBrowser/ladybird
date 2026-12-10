@@ -19,13 +19,14 @@ use super::document_resize_observers::{register_resize_observer, unregister_resi
 use super::element_registrations;
 use super::resize_observation::ResizeObservation;
 use super::resize_observer_entry::ResizeObserverEntry;
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::{CppDocument, WeakCppDocument};
 
 unsafe extern "C" {
@@ -93,7 +94,7 @@ fn element_of(target: CppInterface) -> CppCell {
 
 impl ResizeObserver {
     // https://drafts.csswg.org/resize-observer/#dom-resizeobserver-resizeobserver
-    pub(crate) fn construct(cx: &CallContext, callback: CallbackFunction) -> WebIdlResult<Self> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, callback: CallbackFunction) -> WebIdlResult<Self> {
         let window =
             window_from_global_object(cx.realm().global_object()).expect("ResizeObserver is exposed to Window");
         let document = window.associated_document();
@@ -134,7 +135,7 @@ impl ResizeObserver {
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserver-observe
     pub(crate) fn observe(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: CppInterface,
         options: ResizeObserverOptions,
     ) -> WebIdlResult<()> {
@@ -187,7 +188,7 @@ impl ResizeObserver {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserver-unobserve
-    pub(crate) fn unobserve(this: &Ref<Self>, cx: &CallContext, target: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn unobserve(this: &Ref<Self>, cx: &BrandedCallContext<'_>, target: CppInterface) -> WebIdlResult<()> {
         Self::unobserve_element(this, cx.vm(), &element_of(target));
         Ok(())
     }
@@ -213,7 +214,7 @@ impl ResizeObserver {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         Self::disconnect_observer(this, cx.vm());
         Ok(())
     }

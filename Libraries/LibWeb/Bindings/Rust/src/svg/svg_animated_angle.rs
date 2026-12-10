@@ -8,9 +8,10 @@
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::reflection::reflected_object;
 use crate::svg::svg_angle::{SVGAngle, create_reflected_attribute};
 
@@ -24,11 +25,11 @@ pub(crate) struct SVGAnimatedAngle {
 impl Wrappable for SVGAnimatedAngle {}
 
 impl SVGAnimatedAngle {
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGAngle>> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAngle>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGAngle>> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAngle>> {
         Ok(self.anim_val)
     }
 }

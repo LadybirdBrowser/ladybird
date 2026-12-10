@@ -8,8 +8,9 @@
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/webrtc-encoded-transform/#enumdef-sframeciphersuite
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,7 +68,7 @@ impl Wrappable for RTCSFrameSenderTransform {}
 
 impl RTCSFrameSenderTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframesendertransform-rtcsframesendertransform
-    pub(crate) fn construct(_: &CallContext, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<Self> {
         // FIXME: RTCSFrameSenderTransform is a stub. Wire up the options once SFrame transforms are implemented.
         Ok(Self)
     }

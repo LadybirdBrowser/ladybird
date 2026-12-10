@@ -18,6 +18,7 @@ use super::drag_data_store::{DragDataStore, Mode};
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::file_api::file::File;
@@ -48,7 +49,7 @@ impl DataTransferItem {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitem-kind
-    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The kind attribute must return the empty string if the DataTransferItem object is in the disabled mode; otherwise
         // it must return the string given in the cell from the second column of the following table from the row whose cell
         // in the first column contains the drag data item kind of the item represented by the DataTransferItem object:
@@ -76,7 +77,11 @@ impl DataTransferItem {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitem-getasstring
-    pub(crate) fn get_as_string(&self, cx: &CallContext, callback: Option<CallbackFunction>) -> WebIdlResult<()> {
+    pub(crate) fn get_as_string(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        callback: Option<CallbackFunction>,
+    ) -> WebIdlResult<()> {
         // 1. If the callback is null, return.
         let Some(callback) = callback else {
             return Ok(());
@@ -113,7 +118,7 @@ impl DataTransferItem {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitem-getasfile
-    pub(crate) fn get_as_file(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<File>>> {
+    pub(crate) fn get_as_file(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<File>>> {
         // 1. If the DataTransferItem object is not in the read/write mode or the read-only mode, then return null.
         let Some((store, index)) = self
             .store_and_index()
@@ -133,7 +138,7 @@ impl DataTransferItem {
     }
 
     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
-    pub(crate) fn webkit_get_as_entry(&self, cx: &CallContext) -> WebIdlResult<Option<AnyFileSystemEntry>> {
+    pub(crate) fn webkit_get_as_entry(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyFileSystemEntry>> {
         // 1. Let store be this's DataTransfer object’s drag data store.
 
         // 2. If store’s drag data store mode is not read/write mode or read-only mode, return null and abort these steps

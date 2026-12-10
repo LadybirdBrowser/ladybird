@@ -14,10 +14,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::html::audio_track::AudioTrack;
 use crate::html::text_track::TextTrack;
@@ -72,7 +73,7 @@ impl TrackEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: TrackEventInit,
     ) -> WebIdlResult<Ref<TrackEvent>> {
@@ -90,7 +91,7 @@ impl TrackEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-trackevent-track
-    pub(crate) fn track(&self, _: &CallContext) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
+    pub(crate) fn track(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
         Ok(self.track)
     }
 }

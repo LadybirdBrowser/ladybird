@@ -13,8 +13,9 @@ use libjs_rust::api::{Gc, Object, Trace, TypedArrayBase, Value};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::readable_byte_stream_controller::{
     ReadableByteStreamController, readable_byte_stream_controller_respond,
     readable_byte_stream_controller_respond_with_new_view,
@@ -57,7 +58,7 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-view
-    pub(crate) fn view(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
+    pub(crate) fn view(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
         // 1. Return this.[[view]].
         // NB: Script of another world than that of the view gets a copy of it in its own realm, as load() clones it.
         let Some(view) = self.current_view() else {
@@ -81,7 +82,7 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-respond
-    pub(crate) fn respond(this: &Ref<Self>, cx: &CallContext, bytes_written: u64) -> WebIdlResult<()> {
+    pub(crate) fn respond(this: &Ref<Self>, cx: &BrandedCallContext<'_>, bytes_written: u64) -> WebIdlResult<()> {
         // 1. If this.[[controller]] is undefined, throw a TypeError exception.
         let Some(controller) = this.controller() else {
             return Err(Exception::type_error("Controller is undefined"));
@@ -106,7 +107,11 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-respond-with-new-view
-    pub(crate) fn respond_with_new_view(this: &Ref<Self>, cx: &CallContext, view: ArrayBufferView) -> WebIdlResult<()> {
+    pub(crate) fn respond_with_new_view(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        view: ArrayBufferView,
+    ) -> WebIdlResult<()> {
         // 1. If this.[[controller]] is undefined, throw a TypeError exception.
         let Some(controller) = this.controller() else {
             return Err(Exception::type_error("Controller is undefined"));

@@ -21,6 +21,7 @@ use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, implementation_if, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::style_property_map::StylePropertyMap;
 
@@ -245,7 +246,11 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-get
-    pub(crate) fn get(&self, cx: &CallContext, property: UsvString) -> WebIdlResult<Option<AnyCSSStyleValue>> {
+    pub(crate) fn get(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        property: UsvString,
+    ) -> WebIdlResult<Option<AnyCSSStyleValue>> {
         // The get(property) method, when called on a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -279,7 +284,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-has
-    pub(crate) fn has(&self, _: &CallContext, property: UsvString) -> WebIdlResult<bool> {
+    pub(crate) fn has(&self, _: &BrandedCallContext<'_>, property: UsvString) -> WebIdlResult<bool> {
         // The has(property) method, when called on a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -294,7 +299,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-size
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The size attribute, on getting from a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. Return the size of the value of this’s [[declarations]] internal slot.

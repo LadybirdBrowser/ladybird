@@ -17,10 +17,11 @@ use libjs_rust::api::{GcRefCell, Must, Object, Trace, Utf16View, Value, Vm};
 use super::data_transfer_item::DataTransferItem;
 use super::data_transfer_item_list::DataTransferItemList;
 use super::drag_data_store::{DragDataStore, DragImage, Mode};
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs, frozen_array_to_js, sequence_to_js};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::setlike::WorldEntries;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::file_api::file_list::FileList;
 
 #[derive(Trace)]
@@ -64,7 +65,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer
-    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         // 1. Set the drag data store's item list to be an empty list.
         // 2. Set the drag data store's mode to read/write mode.
         let store = DragDataStore::create();
@@ -78,11 +79,11 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-dropeffect
-    pub(crate) fn drop_effect(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn drop_effect(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from(&*self.drop_effect.borrow()))
     }
 
-    pub(crate) fn set_drop_effect(&self, _: &CallContext, effect: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_drop_effect(&self, _: &BrandedCallContext<'_>, effect: Utf16String) -> WebIdlResult<()> {
         self.set_drop_effect_value(Utf16FlyString::from_utf16_string(&effect));
         Ok(())
     }
@@ -97,11 +98,11 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-effectallowed
-    pub(crate) fn effect_allowed(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn effect_allowed(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from(&*self.effect_allowed.borrow()))
     }
 
-    pub(crate) fn set_effect_allowed(&self, _: &CallContext, effect: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_effect_allowed(&self, _: &BrandedCallContext<'_>, effect: Utf16String) -> WebIdlResult<()> {
         // On setting, if the drag data store's mode is the read/write mode and the new value is one of "none", "copy",
         // "copyLink", "copyMove", "link", "linkMove", "move", "all", or "uninitialized", then the attribute's current
         // value must be set to the new value. Otherwise, it must be left unchanged.
@@ -139,7 +140,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-items
-    pub(crate) fn items(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Ref<DataTransferItemList>> {
+    pub(crate) fn items(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DataTransferItemList>> {
         // The items attribute must return a DataTransferItemList object associated with the DataTransfer object.
         Ok(this.items.get().unwrap_or_else(|| {
             let items = DataTransferItemList::create(cx.vm(), *this);
@@ -149,7 +150,13 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-setdragimage
-    pub(crate) fn set_drag_image(&self, _: &CallContext, image: CppInterface, x: i32, y: i32) -> WebIdlResult<()> {
+    pub(crate) fn set_drag_image(
+        &self,
+        _: &BrandedCallContext<'_>,
+        image: CppInterface,
+        x: i32,
+        y: i32,
+    ) -> WebIdlResult<()> {
         // 1. If the DataTransfer object is no longer associated with a drag data store, return. Nothing happens.
         let store = self.store.borrow();
         let Some(store) = store.as_ref() else {
@@ -198,7 +205,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-types
-    pub(crate) fn types(&self, cx: &CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn types(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         // The types attribute must return this DataTransfer object's types array.
         let array = self.types_arrays.get_or_create(cx, || {
             let types = self.types.borrow().clone();
@@ -209,7 +216,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-getdata
-    pub(crate) fn get_data(&self, _: &CallContext, format: Utf16String) -> WebIdlResult<Utf16String> {
+    pub(crate) fn get_data(&self, _: &BrandedCallContext<'_>, format: Utf16String) -> WebIdlResult<Utf16String> {
         // 1. If the DataTransfer object is no longer associated with a drag data store, then return the empty string.
         let store = self.store.borrow();
         let Some(store) = store.as_ref() else {
@@ -251,7 +258,7 @@ impl DataTransfer {
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-setdata
     pub(crate) fn set_data(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         format: Utf16String,
         data: Utf16String,
     ) -> WebIdlResult<()> {
@@ -290,7 +297,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-cleardata
-    pub(crate) fn clear_data(&self, cx: &CallContext, format: Option<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn clear_data(&self, cx: &BrandedCallContext<'_>, format: Option<Utf16String>) -> WebIdlResult<()> {
         // 1. If the DataTransfer object is no longer associated with a drag data store, return. Nothing happens.
         let store = self.store.borrow();
         let Some(store) = store.as_ref() else {
@@ -322,7 +329,7 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-files
-    pub(crate) fn files(&self, cx: &CallContext) -> WebIdlResult<Ref<FileList>> {
+    pub(crate) fn files(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FileList>> {
         let vm = cx.vm();
 
         // 1. Start with an empty list L.

@@ -10,8 +10,9 @@
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::text_track::TextTrack;
 use crate::html::text_track_cue::AnyTextTrackCue;
 
@@ -36,7 +37,7 @@ impl TextTrackCueList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcuelist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The length attribute must return the number of cues in the list represented by the TextTrackCueList object.
         Ok(u32::try_from(
             self.track
@@ -48,7 +49,7 @@ impl TextTrackCueList {
         .expect("a track has fewer cues than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<AnyTextTrackCue> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<AnyTextTrackCue> {
         // To determine the value of an indexed property for a given index index, the user agent must return the
         // indexth text track cue in the list represented by the TextTrackCueList object.
         let cues = self.track.list_of_cues();
@@ -57,7 +58,11 @@ impl TextTrackCueList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcuelist-getcuebyid
-    pub(crate) fn get_cue_by_id(&self, _: &CallContext, id: Utf16String) -> WebIdlResult<Option<AnyTextTrackCue>> {
+    pub(crate) fn get_cue_by_id(
+        &self,
+        _: &BrandedCallContext<'_>,
+        id: Utf16String,
+    ) -> WebIdlResult<Option<AnyTextTrackCue>> {
         // The getCueById(id) method, when called with an argument other than the empty string, must return the first
         // text track cue in the list represented by the TextTrackCueList object whose text track cue identifier is id,
         // if any, or null otherwise. If the argument is the empty string, then the method must return null.

@@ -9,9 +9,10 @@
 
 use core::ffi::c_void;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::text_track::{ReadinessState, TextTrack};
 
 unsafe extern "C" {
@@ -25,7 +26,7 @@ fn text_track(this: &DomNode) -> Ref<TextTrack> {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-track-readystate
-pub(crate) fn ready_state(this: &DomNode, _: &CallContext) -> WebIdlResult<u16> {
+pub(crate) fn ready_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
     // The readyState attribute must return the numeric value corresponding to the text track readiness state of the
     // track element's text track, as defined by the following list:
     // NONE (numeric value 0)
@@ -45,7 +46,7 @@ pub(crate) fn ready_state(this: &DomNode, _: &CallContext) -> WebIdlResult<u16> 
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-track-track
-pub(crate) fn track(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<TextTrack>> {
+pub(crate) fn track(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TextTrack>> {
     // The track getter steps are to return this's text track.
     Ok(text_track(this))
 }

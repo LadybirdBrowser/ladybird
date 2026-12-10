@@ -16,12 +16,13 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace};
 use liburl_rust::RustUrl;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::fetch::request::RequestCredentials;
 use crate::html::message_port::MessagePort;
 use crate::html::worker::{WorkerOptions, WorkerType, web_html_run_a_worker};
@@ -72,7 +73,7 @@ impl GetTheParent for SharedWorker {
 impl SharedWorker {
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         script_url: TrustedScriptURLOrUSVString,
         options: DOMStringOrSharedWorkerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -154,7 +155,7 @@ impl SharedWorker {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker-port
-    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MessagePort>> {
         // The port getter steps are to return this's port.
         Ok(self.port)
     }

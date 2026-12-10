@@ -17,7 +17,8 @@ use super::css_unparsed_value::CSSUnparsedValue;
 use super::typed_om;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct CSSVariableReferenceValue {
@@ -45,7 +46,7 @@ impl CSSVariableReferenceValue {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssvariablereferencevalue-cssvariablereferencevalue
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         variable: UsvString,
         fallback: Option<Ref<CSSUnparsedValue>>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -66,14 +67,14 @@ impl CSSVariableReferenceValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssvariablereferencevalue-variable
-    pub(crate) fn variable(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn variable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The getter for the variable attribute of a CSSVariableReferenceValue this must return its variable internal
         // slot.
         Ok(self.variable.borrow().clone())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssvariablereferencevalue-variable
-    pub(crate) fn set_variable(&self, _: &CallContext, variable: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_variable(&self, _: &BrandedCallContext<'_>, variable: UsvString) -> WebIdlResult<()> {
         // The variable attribute of a CSSVariableReferenceValue this must, on setting a variable variable, perform the
         // following steps:
         // 1. If variable is not a custom property name string, throw a TypeError.
@@ -88,7 +89,7 @@ impl CSSVariableReferenceValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssvariablereferencevalue-fallback
-    pub(crate) fn fallback(&self, _: &CallContext) -> WebIdlResult<Option<Ref<CSSUnparsedValue>>> {
+    pub(crate) fn fallback(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSUnparsedValue>>> {
         // AD-HOC: No spec algorithm, see https://github.com/w3c/css-houdini-drafts/issues/1146#issuecomment-3188550133
         Ok(self.raw_fallback())
     }

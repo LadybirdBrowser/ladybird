@@ -26,6 +26,7 @@ use crate::bindings::event_target::{CppEvent, CppEventTarget};
 use crate::bindings::interface::{
     Interface, Ref, implementation_if, implementation_of, with_temporary_execution_context_and_callbacks,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::file_api::blob::{AnyBlob, Blob};
@@ -1794,7 +1795,7 @@ pub(crate) fn cleanup_indexed_database_transactions(vm: &Vm, event_loop: &CppCel
 }
 
 // https://w3c.github.io/IndexedDB/#is-a-potentially-valid-key-range
-pub(crate) fn is_a_potentially_valid_key_range(cx: &CallContext, value: Value) -> bool {
+pub(crate) fn is_a_potentially_valid_key_range(cx: &BrandedCallContext<'_>, value: Value) -> bool {
     // 1. If value is a key range, return true.
     if key_range_from_value(value).is_some() {
         return true;
@@ -1865,7 +1866,7 @@ fn retrieve_multiple_items_remote_operation(
 
 // https://w3c.github.io/IndexedDB/#create-a-request-to-retrieve-multiple-items
 pub(crate) fn create_a_request_to_retrieve_multiple_items(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     source_handle: IDBRequestSource,
     kind: RecordKind,
     query_or_options: Value,
@@ -1964,7 +1965,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
 
 // https://w3c.github.io/IndexedDB/#create-a-request-to-retrieve-multiple-items
 pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     source_handle: IDBRequestSource,
     kind: RecordKind,
     options: &IDBGetAllOptions,
@@ -2024,7 +2025,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     ))
 }
 
-pub(crate) fn convert_a_key_path_to_a_value(cx: &CallContext, key_path: &KeyPath) -> Value {
+pub(crate) fn convert_a_key_path_to_a_value(cx: &BrandedCallContext<'_>, key_path: &KeyPath) -> Value {
     let vm = cx.vm();
     match key_path {
         KeyPath::String(value) => Value::from_string(PrimitiveString::create(vm, value.clone())),

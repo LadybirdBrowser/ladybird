@@ -11,9 +11,10 @@ use core::ffi::c_void;
 use libjs_rust::api::Trace;
 
 use super::css_style_sheet::CSSStyleSheet;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_style_sheet_list_length(scope: *mut c_void) -> u32;
@@ -37,13 +38,13 @@ impl StyleSheetList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // SAFETY: The node keeps its scope alive.
         Ok(unsafe { web_css_style_sheet_list_length(self.scope) })
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         // SAFETY: The node keeps its scope alive.
         let sheet = unsafe { web_css_style_sheet_list_item(self.scope, index) };
         // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.

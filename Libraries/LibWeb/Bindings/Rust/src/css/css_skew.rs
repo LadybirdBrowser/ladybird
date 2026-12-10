@@ -15,7 +15,8 @@ use super::css_transform_component::{
     AnyCSSTransformComponent, CSSTransformComponent, Is2D, argument_style_value, create_dom_matrix, matches_angle,
 };
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
@@ -47,7 +48,7 @@ impl CSSSkew {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssskew-cssskew
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         ax: AnyCSSNumericValue,
         ay: AnyCSSNumericValue,
     ) -> WebIdlResult<Ref<Self>> {
@@ -66,15 +67,15 @@ impl CSSSkew {
         Ok(Self::create(cx.vm(), ax, ay))
     }
 
-    pub(crate) fn ax(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn ax(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.ax.borrow())
     }
 
-    pub(crate) fn ay(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn ay(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.ay.borrow())
     }
 
-    pub(crate) fn set_ax(&self, cx: &CallContext, ax: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_ax(&self, cx: &BrandedCallContext<'_>, ax: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_angle(&ax) {
@@ -84,7 +85,7 @@ impl CSSSkew {
         Ok(())
     }
 
-    pub(crate) fn set_ay(&self, cx: &CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_ay(&self, cx: &BrandedCallContext<'_>, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_angle(&ay) {

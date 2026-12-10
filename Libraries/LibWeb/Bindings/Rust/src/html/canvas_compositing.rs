@@ -8,19 +8,20 @@
 
 use ak::Utf16String;
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
 use crate::canvas_2d::drawing_state::{composite_operation_name, composite_operation_named};
 use crate::canvas_2d::float;
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-globalalpha
-    pub(crate) fn global_alpha(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn global_alpha(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(f64::from(self.drawing_state().global_alpha))
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-globalalpha
-    pub(crate) fn set_global_alpha(&self, cx: &CallContext, alpha: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_global_alpha(&self, cx: &BrandedCallContext<'_>, alpha: f64) -> WebIdlResult<()> {
         let alpha = float(alpha);
         // 1. If the given value is either infinite, NaN, or not in the range 0.0 to 1.0, then return.
         if !alpha.is_finite() || !(0.0..=1.0).contains(&alpha) {
@@ -32,7 +33,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-globalcompositeoperation
-    pub(crate) fn global_composite_operation(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn global_composite_operation(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         let operator = self.drawing_state().current_compositing_and_blending_operator;
         Ok(Utf16String::from_ascii(composite_operation_name(operator).as_bytes()))
     }
@@ -40,7 +41,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-globalcompositeoperation
     pub(crate) fn set_global_composite_operation(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         global_composite_operation: Utf16String,
     ) -> WebIdlResult<()> {
         // 1. If the given value is not identical to any of the values that the <blend-mode> or the <composite-mode>

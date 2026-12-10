@@ -9,7 +9,8 @@
 use libgfx_rust::path::Path;
 use libgfx_rust::{FloatPoint, FloatRect, WindingRule};
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
 use crate::canvas_2d::float;
 
@@ -29,7 +30,7 @@ fn rect_path(x: f32, y: f32, width: f32, height: f32) -> Path {
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-clearrect
-    pub(crate) fn clear_rect(&self, _: &CallContext, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
+    pub(crate) fn clear_rect(&self, _: &BrandedCallContext<'_>, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
         let (x, y, w, h) = (float(x), float(y), float(w), float(h));
 
         // 1. If any of the arguments are infinite or NaN, then return.
@@ -45,13 +46,13 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fillrect
-    pub(crate) fn fill_rect(&self, _: &CallContext, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
+    pub(crate) fn fill_rect(&self, _: &BrandedCallContext<'_>, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
         self.fill_internal(&rect_path(float(x), float(y), float(w), float(h)), WindingRule::EvenOdd);
         Ok(())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-strokerect
-    pub(crate) fn stroke_rect(&self, _: &CallContext, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
+    pub(crate) fn stroke_rect(&self, _: &BrandedCallContext<'_>, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
         let (x, y, w, h) = (float(x), float(y), float(w), float(h));
 
         // 1. If any of the arguments are infinite or NaN, then return.

@@ -14,9 +14,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 
 use crate::animations::animation::Animation;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://drafts.csswg.org/css-animations-2/#cssanimation
 pub(crate) struct CSSAnimation {
@@ -66,7 +67,7 @@ impl CSSAnimation {
     }
 
     // https://drafts.csswg.org/css-animations-2/#dom-cssanimation-animationname
-    pub(crate) fn animation_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn animation_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.animation.record().css_animation_name())
     }
 }

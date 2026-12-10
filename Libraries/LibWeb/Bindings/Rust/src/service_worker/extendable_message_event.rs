@@ -13,7 +13,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 
-use crate::bindings::CallContext;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{UsvString, frozen_array_to_js, rooted_sequence_to_js};
 use crate::bindings::event_target::CppEvent;
@@ -116,7 +115,7 @@ impl ExtendableMessageEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: ExtendableMessageEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -146,7 +145,7 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-origin
-    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(match &self.origin {
             // 1. If this's origin is an origin, then return the serialization of this's origin.
             ExtendableMessageEventOrigin::Origin(origin) => UsvString::from_utf8(&origin.serialize()),
@@ -167,13 +166,16 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-lasteventid
-    pub(crate) fn last_event_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn last_event_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The lastEventId attribute must return the value it was initialized to.
         Ok(self.last_event_id.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-source
-    pub(crate) fn source(&self, _: &CallContext) -> WebIdlResult<Option<ClientOrServiceWorkerOrMessagePort>> {
+    pub(crate) fn source(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Option<ClientOrServiceWorkerOrMessagePort>> {
         // The source attribute must return the value it was initialized to.
         Ok(self.source.clone())
     }

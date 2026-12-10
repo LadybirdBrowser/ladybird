@@ -10,8 +10,9 @@ use core::cell::{Cell, RefCell};
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The measurements of a text, in CSS pixels, as the members of TextMetrics describe them.
 #[derive(Clone, Copy, Debug, Default)]
@@ -93,51 +94,51 @@ impl TextMetrics {
         measured
     }
 
-    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.width)
     }
 
-    pub(crate) fn actual_bounding_box_left(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_left(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_left)
     }
 
-    pub(crate) fn actual_bounding_box_right(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_right(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_right)
     }
 
-    pub(crate) fn font_bounding_box_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn font_bounding_box_ascent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.font_bounding_box_ascent)
     }
 
-    pub(crate) fn font_bounding_box_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn font_bounding_box_descent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.font_bounding_box_descent)
     }
 
-    pub(crate) fn actual_bounding_box_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_ascent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_ascent)
     }
 
-    pub(crate) fn actual_bounding_box_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_descent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_descent)
     }
 
-    pub(crate) fn em_height_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn em_height_ascent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.em_height_ascent)
     }
 
-    pub(crate) fn em_height_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn em_height_descent(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.em_height_descent)
     }
 
-    pub(crate) fn hanging_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn hanging_baseline(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.hanging_baseline)
     }
 
-    pub(crate) fn alphabetic_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn alphabetic_baseline(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.alphabetic_baseline)
     }
 
-    pub(crate) fn ideographic_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn ideographic_baseline(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.measurements.ideographic_baseline)
     }
 }

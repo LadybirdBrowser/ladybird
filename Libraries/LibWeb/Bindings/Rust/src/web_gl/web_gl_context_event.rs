@@ -14,9 +14,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 pub(crate) struct WebGLContextEventInit {
@@ -59,7 +60,7 @@ impl WebGLContextEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init: WebGLContextEventInit,
     ) -> WebIdlResult<Ref<WebGLContextEvent>> {
@@ -70,7 +71,7 @@ impl WebGLContextEvent {
         &self.event
     }
 
-    pub(crate) fn status_message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn status_message(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.status_message.clone())
     }
 }

@@ -13,8 +13,9 @@ use libweb_rust::typed_om::{CalcNode, SumValue};
 
 use super::css_math_value::*;
 use super::css_numeric_value::{AnyCSSNumericValue, CSSNumberish, rectify_a_numberish_value};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct CSSMathNegate {
@@ -41,7 +42,7 @@ impl CSSMathNegate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathnegate-cssmathnegate
-    pub(crate) fn construct(cx: &CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
         // The CSSMathNegate(arg) constructor must, when called, perform the following steps:
         // 1. Replace arg with the result of rectifying a numberish value for arg.
         let vm = cx.vm();
@@ -60,7 +61,7 @@ impl CSSMathNegate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathnegate-value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(self.value)
     }
 

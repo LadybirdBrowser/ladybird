@@ -9,8 +9,9 @@
 use super::css_function_descriptors::CSSFunctionDescriptors;
 use super::css_rule::CSSRule;
 use super::css_rule::impl_rule_wrappable;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -41,7 +42,7 @@ impl CSSFunctionDeclarations {
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctiondeclarations-style
-    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFunctionDescriptors>> {
+    pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFunctionDescriptors>> {
         Ok(self.rule.declarations_object(cx))
     }
 

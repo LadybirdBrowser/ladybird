@@ -9,8 +9,9 @@
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, selector_list_text, serialize_block_of_rules};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -67,12 +68,12 @@ impl CSSScopeRule {
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-start
-    pub(crate) fn start(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn start(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.start_text())
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-end
-    pub(crate) fn end(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn end(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.end_text())
     }
 

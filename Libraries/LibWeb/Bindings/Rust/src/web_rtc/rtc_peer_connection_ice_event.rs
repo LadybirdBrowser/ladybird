@@ -12,11 +12,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::web_rtc::rtc_ice_candidate::{RTCIceCandidate, RTCIceCandidateInit};
 
@@ -66,7 +67,7 @@ impl RTCPeerConnectionIceEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-constructor
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: RTCPeerConnectionIceEventInit,
     ) -> WebIdlResult<Ref<RTCPeerConnectionIceEvent>> {
@@ -78,12 +79,12 @@ impl RTCPeerConnectionIceEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-candidate
-    pub(crate) fn candidate(&self, _: &CallContext) -> WebIdlResult<Option<Ref<RTCIceCandidate>>> {
+    pub(crate) fn candidate(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<RTCIceCandidate>>> {
         Ok(self.candidate)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.url.clone())
     }
 }

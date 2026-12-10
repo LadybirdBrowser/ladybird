@@ -180,7 +180,11 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-response
-    pub(crate) fn construct(cx: &CallContext, body: Option<BodyInit>, init: ResponseInit) -> WebIdlResult<Self> {
+    pub(crate) fn construct(
+        cx: &BrandedCallContext<'_>,
+        body: Option<BodyInit>,
+        init: ResponseInit,
+    ) -> WebIdlResult<Self> {
         // 1. Set this’s response to a new response.
         // 2. Set this’s headers to a new Headers object with this’s relevant realm, whose header list is this’s
         //    response’s header list and guard is "response".
@@ -196,14 +200,14 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-error
-    pub(crate) fn error(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn error(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         // The static error() method steps are to return the result of creating a Response object, given a new network
         // error, "immutable", and the current realm.
         Ok(Self::create(cx.vm(), CppResponseView::create_error(), Guard::Immutable))
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-redirect
-    pub(crate) fn redirect(cx: &CallContext, url: UsvString, status: u16) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn redirect(cx: &BrandedCallContext<'_>, url: UsvString, status: u16) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
         // 1. Let parsedURL be the result of parsing url with current settings object’s API base URL.
@@ -275,7 +279,7 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The url getter steps are to return the empty string if this’s response’s URL is null; otherwise this’s
         // response’s URL, serialized with exclude fragment set to true.
         Ok(self
@@ -285,39 +289,39 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-redirected
-    pub(crate) fn redirected(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn redirected(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The redirected getter steps are to return true if this’s response’s URL list has more than one item;
         // otherwise false.
         Ok(self.response.redirected())
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-status
-    pub(crate) fn status(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn status(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // The status getter steps are to return this’s response’s status.
         Ok(self.response.status())
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-ok
-    pub(crate) fn ok(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ok(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The ok getter steps are to return true if this’s response’s status is an ok status; otherwise false.
         Ok(is_ok_status(self.response.status()))
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-statustext
-    pub(crate) fn status_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn status_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The statusText getter steps are to return this’s response’s status message.
         let status_message = self.response.status_message();
         Ok(Utf16String::from_utf8(&String::from_utf8_lossy(&status_message)))
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-headers
-    pub(crate) fn headers(&self, _: &CallContext) -> WebIdlResult<Ref<Headers>> {
+    pub(crate) fn headers(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Headers>> {
         // The headers getter steps are to return this’s headers.
         Ok(self.headers)
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-clone
-    pub(crate) fn clone(&self, cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn clone(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         // 1. If this is unusable, then throw a TypeError.
         if body::is_unusable(self.associated_body().as_ref()) {
             return Err(Exception::type_error("Response is unusable"));
@@ -332,12 +336,12 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-body
-    pub(crate) fn body(&self, _: &CallContext) -> WebIdlResult<Option<Ref<ReadableStream>>> {
+    pub(crate) fn body(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<ReadableStream>>> {
         Ok(body::body(self.associated_body().as_ref()))
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-bodyused
-    pub(crate) fn body_used(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn body_used(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(body::body_used(self.associated_body().as_ref()))
     }
 
@@ -354,37 +358,37 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-    pub(crate) fn array_buffer(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn array_buffer(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::ArrayBuffer)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-blob
-    pub(crate) fn blob(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn blob(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::Blob)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-bytes
-    pub(crate) fn bytes(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn bytes(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::Bytes)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-formdata
-    pub(crate) fn form_data(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn form_data(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::FormData)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-json
-    pub(crate) fn json(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn json(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::Json)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-text
-    pub(crate) fn text(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn text(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         self.consume_body(cx.vm(), promise, ConsumeBodyType::Text)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-textstream
-    pub(crate) fn text_stream(&self, cx: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn text_stream(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         body::text_stream(cx, self.associated_body().as_ref())
     }
 }

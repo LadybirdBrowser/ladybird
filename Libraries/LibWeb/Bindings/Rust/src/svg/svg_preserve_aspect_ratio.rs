@@ -11,7 +11,8 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::parse_svg_preserve_aspect_ratio;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
 const SVG_PRESERVEASPECTRATIO_UNKNOWN: u16 = 0;
@@ -116,12 +117,12 @@ impl SVGPreserveAspectRatio {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGPreserveAspectRatio__align
-    pub(crate) fn align(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn align(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         Ok(self.current_align())
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGPreserveAspectRatio__align
-    pub(crate) fn set_align(&self, _: &CallContext, value: u16) -> WebIdlResult<()> {
+    pub(crate) fn set_align(&self, _: &BrandedCallContext<'_>, value: u16) -> WebIdlResult<()> {
         // 1. If the SVGPreserveAspectRatio is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 
@@ -144,12 +145,12 @@ impl SVGPreserveAspectRatio {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGPreserveAspectRatio__meetOrSlice
-    pub(crate) fn meet_or_slice(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn meet_or_slice(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         Ok(self.current_meet_or_slice())
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGPreserveAspectRatio__meetOrSlice
-    pub(crate) fn set_meet_or_slice(&self, _: &CallContext, value: u16) -> WebIdlResult<()> {
+    pub(crate) fn set_meet_or_slice(&self, _: &BrandedCallContext<'_>, value: u16) -> WebIdlResult<()> {
         // 1. If the SVGPreserveAspectRatio is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 

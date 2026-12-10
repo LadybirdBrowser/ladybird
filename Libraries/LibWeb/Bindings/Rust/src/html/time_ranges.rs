@@ -13,7 +13,8 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// A range of a TimeRanges object, which C++ hands over as it creates one.
 #[repr(C)]
@@ -49,20 +50,20 @@ impl TimeRanges {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // NB: C++ counted the ranges with a size_t, which the bindings converted to an unsigned long.
         Ok(self.ranges.len() as u32)
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-start
-    pub(crate) fn start(&self, _: &CallContext, index: u32) -> WebIdlResult<f64> {
+    pub(crate) fn start(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<f64> {
         // The start(index) method must return the position of the start of the indexth range represented by the
         // object, in seconds measured from the start of the timeline that the object covers.
         Ok(self.range(index)?.start)
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-end
-    pub(crate) fn end(&self, _: &CallContext, index: u32) -> WebIdlResult<f64> {
+    pub(crate) fn end(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<f64> {
         // The end(index) method must return the position of the end of the indexth range represented by the object,
         // in seconds measured from the start of the timeline that the object covers.
         Ok(self.range(index)?.end)

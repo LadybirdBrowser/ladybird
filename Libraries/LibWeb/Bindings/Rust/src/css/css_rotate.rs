@@ -17,7 +17,8 @@ use super::css_transform_component::{
 };
 use super::css_unit_value::CSSUnitValue;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::matrix::Matrix4;
@@ -60,7 +61,10 @@ impl CSSRotate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssrotate-cssrotate
-    pub(crate) fn construct_from_angle(cx: &CallContext, angle: AnyCSSNumericValue) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_angle(
+        cx: &BrandedCallContext<'_>,
+        angle: AnyCSSNumericValue,
+    ) -> WebIdlResult<Ref<Self>> {
         // The CSSRotate(angle) constructor must, when invoked, perform the following steps:
 
         // 1. If angle doesn’t match <angle>, throw a TypeError.
@@ -85,7 +89,7 @@ impl CSSRotate {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssrotate-cssrotate-x-y-z-anglec
     pub(crate) fn construct_from_axis(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         x: CSSNumberish,
         y: CSSNumberish,
         z: CSSNumberish,
@@ -120,24 +124,24 @@ impl CSSRotate {
         Ok(Self::create(vm, Is2D::No, rectified_x, rectified_y, rectified_z, angle))
     }
 
-    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.x.borrow()))
     }
 
-    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.y.borrow()))
     }
 
-    pub(crate) fn z(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn z(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.z.borrow()))
     }
 
-    pub(crate) fn angle(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.angle.borrow())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssrotate-x
-    pub(crate) fn set_x(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_x(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -151,7 +155,7 @@ impl CSSRotate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssrotate-y
-    pub(crate) fn set_y(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_y(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -165,7 +169,7 @@ impl CSSRotate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssrotate-z
-    pub(crate) fn set_z(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_z(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -178,7 +182,7 @@ impl CSSRotate {
         Ok(())
     }
 
-    pub(crate) fn set_angle(&self, cx: &CallContext, value: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_angle(&self, cx: &BrandedCallContext<'_>, value: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. WPT expects this to throw for invalid values.
         //         https://github.com/w3c/css-houdini-drafts/issues/1153
         if !matches_angle(&value) {
