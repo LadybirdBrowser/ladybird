@@ -15,7 +15,7 @@ use super::harness::{
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_NetworkIsolationKey, RequestServer_SiteBinding, Requests_CertificateError,
-    Requests_ExportedRequest, request_server, request_server_control,
+    Requests_ExportedRequest, request_client, request_server, request_server_control,
 };
 use crate::server::Options;
 
@@ -214,6 +214,43 @@ fn exported_response_is_delivered_and_cached_by_the_importing_request_server() {
         start(&target, 31, &url, false);
         let finished = target.wait_for_request_to_finish(31).await;
         assert_eq!(finished.cache_status.as_deref(), Some("read-from-cache"));
+        assert_eq!(http_server.connection_count(), 1);
+    });
+}
+
+#[test]
+fn exported_response_read_from_the_disk_cache_is_delivered_by_the_importing_request_server() {
+    run_test_with_source_and_target(async |mut source, mut target_service| {
+        let http_server = start_dripping_server(2 * MIB, 64 * KIB, Duration::from_millis(1));
+        let url = http_server.url("/document");
+
+        let mut client = connect(&mut source).await;
+        start(&client, 1, &url, false);
+        let finished = client.wait_for_request_to_finish(1).await;
+        assert_eq!(finished.cache_status.as_deref(), Some("written-to-cache"));
+
+        let (_navigator, _source_ui, exported) = fetch_and_export(&mut source, &url).await;
+
+        let mut target_ui = connect_without_reading_bodies(&mut target_service).await;
+        let mut target = connect(&mut target_service).await;
+        import_and_adopt(&mut target_ui, 20, exported, &target, 30).await;
+
+        let body_file = target
+            .wait_for(|message| match message {
+                request_client::Message::RequestBodyFileAvailable(available) if available.request_id == 30 => {
+                    Some(available)
+                }
+                _ => None,
+            })
+            .await;
+        let mut body = vec![0; 2 * MIB];
+        std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::from(body_file.fd.0), &mut body, body_file.offset)
+            .expect("the file holds the body");
+        assert_eq!(body_file.size, 2 * MIB as u64);
+        assert!(body == patterned_body(2 * MIB));
+
+        let finished = target.wait_for_request_to_finish(30).await;
+        assert_eq!(finished.network_error, None);
         assert_eq!(http_server.connection_count(), 1);
     });
 }
