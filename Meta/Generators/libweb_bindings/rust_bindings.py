@@ -1030,7 +1030,7 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
         //    target, "{kind}" as its kind, and is finished set to false.
         // 6. Run the asynchronous iterator initialization steps for definition with jsValue, iterator, and idlArgs, if
         //    any such steps exist.
-        let state = Implementation::{async_iterator.method}(&implementation, &cx{arguments})
+        let state = cx.with_brand(|cx| Implementation::{async_iterator.method}(&implementation, cx{arguments}))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 
         // 7. Return iterator.
@@ -1105,6 +1105,12 @@ def branded_arguments(parameters: List[Tuple[IDLType, str, bool]], what: str) ->
             branding = f"{'value' if layer < layers - 1 else local}.map(|value| {branding})"
         arguments.append((local, branding))
     return arguments
+
+
+def call_with_branded_context(call: str) -> str:
+    """The call of an implementation that takes no script values, which passes the context as `&cx`, made with a
+    context whose values are branded with the wrapper world of the call, as every implementation takes one."""
+    return f"cx.with_brand(|cx| {call.replace('&cx', 'cx', 1)})"
 
 
 def with_branded_call_context(steps: str, branded_arguments: List[Tuple[str, str]]) -> str:
@@ -1310,6 +1316,20 @@ def write_rust_attributes(
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
 """
+        if not has_cpp_steps(attribute.attribute) and not is_cpp_getter(attribute.attribute):
+            # NB: The implementation takes a branded context, which its result may need until it is converted.
+            unbranded_conversion = (
+                "Ok(result)"
+                if attribute.returns_js_value
+                else rust_to_js_value(attribute.attribute.type, "result", "cx", context, f"{interface.name}.{name}")
+            )
+            steps = with_branded_call_context(
+                f"""        let result = {call.replace("&cx", "cx", 1)}
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        {unbranded_conversion}
+""",
+                [],
+            )
         if (
             not has_cpp_steps(attribute.attribute)
             and not is_cpp_getter(attribute.attribute)
@@ -1766,7 +1786,7 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
             f"""
     fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let cx = CallContext::new(vm, vm.current_realm().expect("a native function runs in a realm"));
-        let result = Implementation::{attribute.getter_method}(&cx)
+        let result = cx.with_brand(|cx| Implementation::{attribute.getter_method}(cx))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
     }}
@@ -1814,7 +1834,7 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
             )
         )
     if "WithInitializer" in interface.extended_attributes:
-        out.write("        Implementation::initialize(&CallContext::new(vm, realm), object);\n")
+        out.write("        CallContext::new(vm, realm).with_brand(|cx| Implementation::initialize(cx, object));\n")
     out.write("    }\n}\n")
 
 
@@ -1955,18 +1975,18 @@ def write_rust_item_value(
     what = f"the indexed property getter of {interface.name}"
     conversion = rust_to_js_value(return_type.without_nullable(), "value", "&cx", context, what)
     if return_type.nullable:
-        value_steps = f"""let Ok(Some(value)) = Implementation::{getter.method}(&implementation, &cx, index) else {{
+        value_steps = f"""let Ok(Some(value)) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
             return false;
         }};"""
     else:
         # NB: A getter that does not return a nullable type has no value for an index that is not a supported one.
-        value_steps = f"""let Ok(length) = Implementation::{indexed_property_getter.length_method}(&implementation, &cx) else {{
+        value_steps = f"""let Ok(length) = cx.with_brand(|cx| Implementation::{indexed_property_getter.length_method}(&implementation, cx)) else {{
             return false;
         }};
         if index >= length {{
             return false;
         }}
-        let Ok(value) = Implementation::{getter.method}(&implementation, &cx, index) else {{
+        let Ok(value) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
             return false;
         }};"""
     out.write(
@@ -2037,7 +2057,7 @@ def write_rust_indexed_property_setter(
             let implementation = implementation_of::<Implementation>(wrapper);
             let cx = CallContext::new(vm, realm);
             let value = {conversion}?;
-            Implementation::{method}(&implementation, &cx, index, value)
+            cx.with_brand(|cx| Implementation::{method}(&implementation, cx, index, value))
                 .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
             Ok(Value::UNDEFINED)
         }};
@@ -2084,7 +2104,7 @@ def write_rust_named_properties(
         let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
         let implementation = implementation_of::<Implementation>(wrapper);
         let cx = CallContext::new(vm, realm);
-        let {getter_result} = Implementation::{getter.method}(&implementation, &cx, name) else {{
+        let {getter_result} = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, name)) else {{
             return false;
         }};
         let value = {conversion}.expect("converting a named property value to a JS value does not throw");
@@ -2107,7 +2127,7 @@ def write_rust_named_properties(
         let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
         let implementation = implementation_of::<Implementation>(wrapper);
         let cx = CallContext::new(vm, realm);
-        for name in Implementation::supported_property_names(&implementation, &cx) {{
+        for name in cx.with_brand(|cx| Implementation::supported_property_names(&implementation, cx)) {{
             // SAFETY: The caller's append takes the reference that into_raw() gives up.
             unsafe {{ append(names, Utf16FlyString::from_utf16_string(&name).into_raw()) }};
         }}
@@ -2129,7 +2149,7 @@ def write_rust_named_properties(
         )
         for hook, entry_point in named_property_setter_hooks_and_entry_points(interface, setter):
             method = setter.method if setter.operation.name else hook
-            call = f"Implementation::{method}(&implementation, &cx, name, idl_value)"
+            call = f"cx.with_brand(|cx| Implementation::{method}(&implementation, cx, name, idl_value))"
             if "CEReactions" in setter.operation.extended_attributes:
                 call = with_ce_reactions(call)
             out.write(
@@ -2164,7 +2184,7 @@ def write_rust_named_properties(
             )
     if named_properties.deleter is not None:
         deleter = named_properties.deleter
-        call = f"Implementation::{deleter.method}(&implementation, &cx, name)"
+        call = f"cx.with_brand(|cx| Implementation::{deleter.method}(&implementation, cx, name))"
         if "CEReactions" in deleter.operation.extended_attributes:
             call = with_ce_reactions(call)
         out.write(
@@ -2201,7 +2221,7 @@ def write_rust_stringifier(out: TextIO, function: str, method: str, this: str = 
         f"""
     fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let (implementation, cx) = {this}(vm, "toString", SecurityCheckType::Method)?;
-        let result = Implementation::{method}(&implementation, &cx)
+        let result = cx.with_brand(|cx| Implementation::{method}(&implementation, cx))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         result.to_js(&cx)
     }}
@@ -2220,7 +2240,7 @@ def write_rust_static_attribute_getter(
         if attribute.returns_js_value
         else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, what)
     )
-    steps = f"""        let result = Implementation::{attribute.getter_method}(&cx)
+    steps = f"""        let result = cx.with_brand(|cx| Implementation::{attribute.getter_method}(cx))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
 """
@@ -2262,17 +2282,19 @@ def write_rust_static_operation_function(
     branded = not cpp_steps and brands_member(interface, operation_value_types(operation), what, context)
     steps = StringIO()
     steps.write('        let realm = vm.current_realm().expect("a native function runs in a realm");\n')
+    # NB: Every implementation takes a branded context, see with_branded_call_context().
+    brands_context = not has_cpp_steps(operation)
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context, branded)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     steps.write("        let cx = CallContext::new(vm, realm);\n")
     call_steps = steps
-    if branded:
+    if brands_context:
         steps = StringIO()
     # NB: The C++ steps of a static operation do not create a promise, see cpp_steps_members().
     creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
     promise_argument = f", {STORED_PROMISE_ARGUMENT}" if creates_promise else ""
-    call = f"Implementation::{overload.method}({'cx' if branded else '&cx'}{promise_argument}{arguments})"
+    call = f"Implementation::{overload.method}(cx{promise_argument}{arguments})"
     if cpp_steps:
         call = rust_cpp_steps_call(
             context.interfaces[interface.name],
@@ -2282,7 +2304,9 @@ def write_rust_static_operation_function(
             what,
         )
     if creates_promise:
-        conversion = rust_to_js_value(operation.return_type, "promise", "cx" if branded else "&cx", context, what)
+        conversion = rust_to_js_value(
+            operation.return_type, "promise", "cx" if brands_context else "&cx", context, what
+        )
         steps.write(
             f"""        let promise = crate::bindings::promise::create_promise(cx.vm(), cx.realm());
         {call}
@@ -2301,7 +2325,7 @@ def write_rust_static_operation_function(
         conversion = (
             "Ok(result)"
             if "ReturnsJSValue" in operation.extended_attributes
-            else rust_to_js_value(operation.return_type, "result", "cx" if branded else "&cx", context, what)
+            else rust_to_js_value(operation.return_type, "result", "cx" if brands_context else "&cx", context, what)
         )
         if branded and ("ReturnsJSValue" in operation.extended_attributes or is_branded_type(operation.return_type)):
             conversion = "Ok(cx.return_value(result))"
@@ -2313,13 +2337,14 @@ def write_rust_static_operation_function(
         {conversion}
 """
         )
-    if branded:
+    if brands_context:
         parameters = [
             (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
             for parameter in operation.parameters
             if not parameter.variadic
         ]
-        call_steps.write(with_branded_call_context(steps.getvalue(), branded_arguments(parameters, what)))
+        arguments_to_brand = branded_arguments(parameters, what) if branded else []
+        call_steps.write(with_branded_call_context(steps.getvalue(), arguments_to_brand))
         steps = call_steps
     out.write(f"\n    fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{\n")
     if is_promise_type(operation.return_type) and not operation.return_type.nullable:
@@ -2500,7 +2525,7 @@ def write_css_property_accessors(out: TextIO) -> None:
         """
     fn property_getter(vm: &Vm, property: &crate::css::css_style_properties::CSSPropertyAccessor) -> ThrowCompletionOr<Value> {
         let (implementation, cx) = this_implementation(vm, property.property_name(), SecurityCheckType::Getter)?;
-        let result = Implementation::property_value(&implementation, &cx, property)
+        let result = cx.with_brand(|cx| Implementation::property_value(&implementation, cx, property))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         result.to_js(&cx)
     }
@@ -2509,7 +2534,7 @@ def write_css_property_accessors(out: TextIO) -> None:
         let value = vm.argument(0);
         let (implementation, cx) = this_implementation(vm, property.property_name(), SecurityCheckType::Setter)?;
         let idl_value = to_dom_string_treating_null_as_empty(vm, value)?;
-        with_custom_element_reactions(|| Implementation::set_property_value(&implementation, &cx, property, idl_value))
+        with_custom_element_reactions(|| cx.with_brand(|cx| Implementation::set_property_value(&implementation, cx, property, idl_value)))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::UNDEFINED)
     }
@@ -2577,7 +2602,10 @@ def write_rust_attribute_setter_function(
             [(SlotValue(attribute_type, 1 if attribute_type.nullable else 0), "&idl_value", True)],
             what,
         )
-    steps = f"""        {call if "CEReactions" not in attribute.attribute.extended_attributes else with_ce_reactions(call)}
+    unbranded_call = call if has_cpp_steps(attribute.attribute) else call_with_branded_context(call)
+    if "CEReactions" in attribute.attribute.extended_attributes:
+        unbranded_call = with_ce_reactions(unbranded_call)
+    steps = f"""        {unbranded_call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::UNDEFINED)
 """
@@ -2707,6 +2735,8 @@ def write_rust_operation_function(
     what = f"{interface.name}.{name}()"
     branded = not has_cpp_steps(operation) and brands_member(interface, operation_value_types(operation), what, context)
     steps = StringIO()
+    # NB: Every implementation takes a branded context, see with_branded_call_context().
+    brands_context = not has_cpp_steps(operation)
     if "NeedsCallerRealm" in operation.extended_attributes and not has_cpp_steps(operation):
         steps.write(
             f'        let (implementation, _) = {this_function(interface, operation.name, "method", bool(operation.parameters))}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
@@ -2720,7 +2750,7 @@ def write_rust_operation_function(
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context, branded)
     call_steps = steps
-    if branded:
+    if brands_context:
         steps = StringIO()
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     returns_promise = is_promise_type(operation.return_type) and not operation.return_type.nullable
@@ -2734,9 +2764,7 @@ def write_rust_operation_function(
     cpp_steps = has_cpp_steps(operation)
     creates_promise = "CreatesPromise" in operation.extended_attributes
     promise_argument = f", {STORED_PROMISE_ARGUMENT}" if creates_promise and not cpp_steps else ""
-    call = (
-        f"Implementation::{overload.method}(&implementation, {'cx' if branded else '&cx'}{promise_argument}{arguments})"
-    )
+    call = f"Implementation::{overload.method}(&implementation, cx{promise_argument}{arguments})"
     promise_realm = "cx.realm()"
     if cpp_steps:
         values = rust_parameter_values(operation)
@@ -2758,7 +2786,9 @@ def write_rust_operation_function(
             raise UnsupportedByRustBindings(f"{what} returns a promise and is [CEReactions]")
         call = with_ce_reactions(call)
     if creates_promise:
-        conversion = rust_to_js_value(operation.return_type, "promise", "cx" if branded else "&cx", context, what)
+        conversion = rust_to_js_value(
+            operation.return_type, "promise", "cx" if brands_context else "&cx", context, what
+        )
         steps.write(
             f"""        let promise = crate::bindings::promise::create_promise(cx.vm(), {promise_realm});
         {call}
@@ -2778,7 +2808,7 @@ def write_rust_operation_function(
         conversion = (
             "Ok(result)"
             if "ReturnsJSValue" in operation.extended_attributes
-            else rust_to_js_value(operation.return_type, "result", "cx" if branded else "&cx", context, what)
+            else rust_to_js_value(operation.return_type, "result", "cx" if brands_context else "&cx", context, what)
         )
         if branded and ("ReturnsJSValue" in operation.extended_attributes or is_branded_type(operation.return_type)):
             conversion = "Ok(cx.return_value(result))"
@@ -2798,13 +2828,14 @@ def write_rust_operation_function(
         {conversion}
 """
         )
-    if branded:
+    if brands_context:
         parameters = [
             (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
             for parameter in operation.parameters
             if not parameter.variadic
         ]
-        call_steps.write(with_branded_call_context(steps.getvalue(), branded_arguments(parameters, what)))
+        arguments_to_brand = branded_arguments(parameters, what) if branded else []
+        call_steps.write(with_branded_call_context(steps.getvalue(), arguments_to_brand))
         steps = call_steps
 
     out.write(f"\n    fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{\n")
@@ -2846,10 +2877,13 @@ def write_rust_constructor(
     branded = brands_member(interface, [parameter.type for parameter in parameters], what, context)
     write_parameter_conversions(out, what, parameters, context, branded)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
+    call = f"Implementation::{constructor.method}(cx{arguments})"
+    if not branded:
+        call = f"cx.with_brand(|cx| {call})"
     steps = StringIO()
     steps.write(
         f"""        let implementation =
-            Implementation::{constructor.method}({"cx" if branded else "&cx"}{arguments}).map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+            {call}.map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 """
     )
     if any(parent.name == "Event" for parent in context.inheritance_stack(interface)):
@@ -2906,7 +2940,10 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
         branded = brands_member(interface, [parameter.type for parameter in constructor.parameters], what, context)
         write_parameter_conversions(out, what, constructor.parameters, context, branded)
         arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in constructor.parameters)
-        steps = f"""        let object = {rust_module_path(interface.path)}::construct({"cx" if branded else "&cx"}{arguments})
+        call = f"{rust_module_path(interface.path)}::construct(cx{arguments})"
+        if not branded:
+            call = f"cx.with_brand(|cx| {call})"
+        steps = f"""        let object = {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
 """
@@ -2983,7 +3020,7 @@ def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, 
 """
     )
     what = f"the legacy factory function {name}"
-    # NB: No legacy factory function takes script values, so the steps take a CallContext.
+    # NB: No legacy factory function takes script values, so the bindings brand none for its steps.
     if brands_member(interface, [parameter.type for parameter in parameters], what, context):
         raise UnsupportedByRustBindings(f"{what} takes script values, which the Rust bindings do not brand yet")
     write_argument_count_check(out, name, parameter_list_length(parameters))
@@ -2991,7 +3028,7 @@ def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, 
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
     out.write(
         f"""        let cx = CallContext::new(vm, realm);
-        let object = {rust_module_path(interface.path)}::{steps}(&cx{arguments})
+        let object = cx.with_brand(|cx| {rust_module_path(interface.path)}::{steps}(cx{arguments}))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
     }}
