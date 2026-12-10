@@ -2,20 +2,20 @@ main syntax error stack has extension frames: false
 main syntax error location: this document:1:2
 main run time error stack has extension frames: false
 main run time error location: this document:1:5
-main DOMException of an extension cancel: stack with 6 frames, has extension frames: false, has main frames: false
-extension DOMException of a main cancel: stack: undefined
-main DOMException of a cancel in a task: stack with 1 frames, has extension frames: false, has main frames: false
-extension DOMException of a cancel in a task: stack: undefined
-main sees the same for an extension cancel: false
+main DOMException of an extension cancel: stack: "AbortError: Animation was cancelled\n"
+extension DOMException of a main cancel: stack: "AbortError: Animation was cancelled\n"
+main DOMException of a cancel in a task: stack: "AbortError: Animation was cancelled\n"
+extension DOMException of a cancel in a task: stack: "AbortError: Animation was cancelled\n"
+main sees the same for an extension cancel: true
 extension sees the same for a main cancel: true
 cancel in a task, main defines its message first: "AbortError: set by the main world"
-cancel in a task, the extension reads after the main world: no stack
-cancel in a task, the extension defines its message first: no stack
+cancel in a task, the extension reads after the main world: "AbortError: Animation was cancelled"
+cancel in a task, the extension defines its message first: "AbortError: set by the extension"
 cancel in a task, main reads after the extension: "AbortError: Animation was cancelled"
 extension cancel, main defines its message first: "AbortError: set by the main world"
-extension cancel, a second world reads after the main world: no stack
+extension cancel, a second world reads after the main world: "AbortError: Animation was cancelled"
 main DOMException stack read twice: message reads: 1, first: "Error: first", then: "Error: first"
 extension DOMException stack read twice: message reads: 1, first: "Error: first", then: "Error: first"
-extension stack has its frames with a main limit of 0: no stack
-extension stack has its frames with an extension limit of 0: no stack
+extension stack has its frames with a main limit of 0: true
+extension stack has its frames with an extension limit of 0: false
 main stack has its frames with an extension limit of 0: true
