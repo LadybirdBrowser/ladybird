@@ -1,0 +1,2 @@
+desiredSize after a write with a size of the extension: 8
+firstChild() with a filter of the main world: child

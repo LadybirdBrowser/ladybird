@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body><div id="child"></div>
+<script>
+    // A callback whose return type holds no script value converts its result to that type in its own world, so script
+    // of another world that runs it gets the same result as script of the world of the callback: an object with a
+    // valueOf() method converts to a number.
+    test(() => {
+        let stream;
+        document.body.addEventListener("stream", event => { stream = event.detail; });
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.body.addEventListener("walker", event => {
+                const child = event.detail.firstChild();
+                lines.push("firstChild() with a filter of the main world: " + (child ? child.id : child));
+            });
+            document.body.dispatchEvent(new CustomEvent("stream", { detail: new WritableStream({}, {
+                highWaterMark: 10,
+                size() {
+                    return { valueOf() { return 2; } };
+                },
+            }) }));
+        `);
+        const writer = stream.getWriter();
+        writer.write("chunk");
+        println("desiredSize after a write with a size of the extension: " + writer.desiredSize);
+
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+            acceptNode() {
+                return { valueOf() { return NodeFilter.FILTER_ACCEPT; } };
+            },
+        });
+        document.body.dispatchEvent(new CustomEvent("walker", { detail: walker }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+    });
+</script>
