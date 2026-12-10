@@ -13,9 +13,12 @@ use libgc_api::Trace;
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::object::Object;
 use crate::layout::realm::Realm;
+use crate::layout::value::Value;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::weak_map::WeakMap;
 use crate::source_range::SourceRange;
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
 
@@ -70,12 +73,16 @@ pub const DEFAULT_STACK_TRACE_LIMIT: i32 = 10;
 /// them.
 pub const LONG_STACK_TRACE_FRAME_COUNT: usize = 200;
 
-/// How many frames a new error keeps: the value of Error.stackTraceLimit on the %Error% of the current realm, cut to an
-/// integer, with negative numbers and NaN as 0 and Infinity as every frame. None, for no stack at all, when the property
-/// is not a number, which includes an accessor (whose getter is never called) and a deleted property. The other engines
-/// limit their stacks too, and pages read and set this property to see the frames they expect.
-pub fn stack_trace_limit(vm: &Vm) -> Option<usize> {
-    let Some(realm) = vm.current_realm() else {
+/// How many frames a new error keeps: the value of Error.stackTraceLimit on the %Error% of the realm whose script the
+/// frames are captured for, cut to an integer, with negative numbers and NaN as 0 and Infinity as every frame, and the
+/// initial value for no realm. None, for no stack at all, when the property is not a number, which includes an accessor
+/// (whose getter is never called) and a deleted property. The other engines limit their stacks too, and pages read and
+/// set this property to see the frames they expect.
+///
+/// NB: The realm is that of the frames, not the current one: the host may create an error in steps that run in the
+///     realm of its choice while code of another realm runs, and the length of a stack is for the script that sees it.
+pub fn stack_trace_limit(vm: &Vm, realm: Option<Gc<Realm>>) -> Option<usize> {
+    let Some(realm) = realm else {
         return Some(DEFAULT_STACK_TRACE_LIMIT as usize);
     };
     let error_constructor = realm.intrinsics().error_constructor(vm);
@@ -114,19 +121,22 @@ pub struct ErrorData {
     /// limit.
     script_visible_frame_count: usize,
     cached_string: Cell<Option<Gc<PrimitiveString>>>,
+    /// Whether the error data keeps the stack string of its object itself, see ErrorData::set_cached_string().
+    caches_string: bool,
 }
 
 impl ErrorData {
     /// Error data of an error of the realm, with the frames that script of the realm may see (see
     /// Vm::realm_may_see_frame()).
     pub fn new(vm: &Vm, realm: Option<Gc<Realm>>) -> Self {
-        Self::capture(vm, realm, SkippedFrames::Count(0), stack_trace_limit(vm))
+        Self::capture(vm, realm, SkippedFrames::Count(0), stack_trace_limit(vm, realm))
     }
 
     /// Error data with the frames below those that `skipped_frames` leaves out, as Error.captureStackTrace() captures
-    /// it.
+    /// it: the frames that script of the realm of the object may see, up to the limit of the current realm, that of
+    /// the Error constructor that runs.
     pub fn new_skipping(vm: &Vm, realm: Option<Gc<Realm>>, skipped_frames: SkippedFrames) -> Self {
-        Self::capture(vm, realm, skipped_frames, stack_trace_limit(vm))
+        Self::capture(vm, realm, skipped_frames, stack_trace_limit(vm, vm.current_realm()))
     }
 
     /// Error data captured by an Error constructor, whose own frame is the innermost one. A stack string shows the
@@ -146,7 +156,12 @@ impl ErrorData {
             ControlFlow::Continue(())
         });
         let skipped_frames = if found_new_target { frames_up_to_new_target } else { 1 };
-        Self::capture(vm, realm, SkippedFrames::Count(skipped_frames), stack_trace_limit(vm))
+        Self::capture(
+            vm,
+            realm,
+            SkippedFrames::Count(skipped_frames),
+            stack_trace_limit(vm, realm),
+        )
     }
 
     /// Error data with every frame of the call stack, whatever Error.stackTraceLimit is, for a trace of the running code
@@ -155,13 +170,14 @@ impl ErrorData {
         Self::capture(vm, vm.current_realm(), SkippedFrames::Count(0), Some(usize::MAX))
     }
 
-    /// Error data without a stack and without frames.
-    fn without_stack() -> Self {
+    /// Error data with a stack of no frames, as an error created while no code runs has.
+    fn without_frames() -> Self {
         Self {
             traceback: Vec::new(),
-            shown_frame_count: None,
+            shown_frame_count: Some(0),
             script_visible_frame_count: 0,
             cached_string: Cell::new(None),
+            caches_string: true,
         }
     }
 
@@ -175,6 +191,7 @@ impl ErrorData {
             shown_frame_count: Some(0),
             script_visible_frame_count: 1,
             cached_string: Cell::new(None),
+            caches_string: true,
         }
     }
 
@@ -192,6 +209,7 @@ impl ErrorData {
                     shown_frame_count: None,
                     script_visible_frame_count: 0,
                     cached_string: Cell::new(None),
+                    caches_string: true,
                 };
             }
         };
@@ -210,6 +228,7 @@ impl ErrorData {
             shown_frame_count,
             script_visible_frame_count,
             cached_string: Cell::new(None),
+            caches_string: true,
         }
     }
 
@@ -294,12 +313,46 @@ impl ErrorData {
         self.shown_frame_count.is_some()
     }
 
-    pub fn set_cached_string(&self, string: Gc<PrimitiveString>) {
-        self.cached_string.set(Some(string));
+    /// Keeps the stack string that the stack getter built for the object, whose error data this is. Each object builds
+    /// its stack string from its own name and message, so the string of an object whose error data the objects of
+    /// several realms share, that of an error data cell, goes in a map of the object's realm, keyed weakly by the object.
+    pub fn set_cached_string(&self, vm: &Vm, object: &Object, string: Gc<PrimitiveString>) {
+        if self.caches_string {
+            self.cached_string.set(Some(string));
+            return;
+        }
+        let realm = object.shape().realm();
+        let strings = &realm.storage.stack_strings_of_objects_with_shared_error_data;
+        let map = match strings.get() {
+            Some(map) => map,
+            None => {
+                let map = WeakMap::create(vm, realm);
+                strings.set(Some(map));
+                map
+            }
+        };
+        map.weak_map_set(
+            vm,
+            Value::from_object(object.as_gc()).as_cell(),
+            Value::from_string(string),
+        );
     }
 
-    pub fn cached_string(&self) -> Option<Gc<PrimitiveString>> {
-        self.cached_string.get()
+    /// The stack string that set_cached_string() kept for the object, whose error data this is.
+    pub fn cached_string(&self, object: &Object) -> Option<Gc<PrimitiveString>> {
+        if self.caches_string {
+            return self.cached_string.get();
+        }
+        let map = object
+            .shape()
+            .realm()
+            .storage
+            .stack_strings_of_objects_with_shared_error_data
+            .get()?;
+        Some(
+            map.weak_map_get(Value::from_object(object.as_gc()).as_cell())?
+                .as_string(),
+        )
     }
 
     pub fn stack_string(&self, compact: CompactTraceback) -> Utf16String {
@@ -418,10 +471,18 @@ impl ExternalMemorySize for ErrorDataCell {
 
 impl ErrorDataCell {
     /// ErrorDataCell::capture(vm): error data with the call stack of the running execution context, as script of the
-    /// current realm may see it.
+    /// realm of the running code may see it.
+    ///
+    /// NB: The host creates such objects in steps that run in a realm of its choice, as that of a settings object, which
+    ///     is not that of the script whose code caused them and reads them, so the frames are those of the running code.
     pub fn capture(vm: &Vm) -> Gc<ErrorDataCell> {
-        let realm = vm.current_realm();
-        Self::create(vm, ErrorData::new(vm, realm), realm)
+        // NB: With no code running, as in a task, the stack has no frames of script, only the execution contexts of the
+        //     host, which would show as frames without a location. A stack of no frames is also what a reader that may
+        //     not see the frames of a cell gets, so it cannot tell the two apart.
+        let Some(realm) = vm.realm_of_running_code() else {
+            return Self::create(vm, ErrorData::without_frames(), None);
+        };
+        Self::create(vm, ErrorData::new(vm, Some(realm)), Some(realm))
     }
 
     /// Error data with every frame of the call stack, as ErrorData::with_whole_stack() has.
@@ -434,13 +495,14 @@ impl ErrorDataCell {
         Self::create(vm, ErrorData::from_source_range(source_range), None)
     }
 
-    /// Error data with no frames and no stack, which the VM keeps one cell of for every reader that may not see the
-    /// frames of a cell (see Vm::error_data_cell_without_stack()).
-    pub(crate) fn without_stack(vm: &Vm) -> Gc<ErrorDataCell> {
-        Self::create(vm, ErrorData::without_stack(), None)
+    /// Error data with a stack of no frames, which the VM keeps one cell of for every reader that may not see the
+    /// frames of a cell (see Vm::error_data_cell_without_frames()).
+    pub(crate) fn without_frames(vm: &Vm) -> Gc<ErrorDataCell> {
+        Self::create(vm, ErrorData::without_frames(), None)
     }
 
-    fn create(vm: &Vm, error_data: ErrorData, realm: Option<Gc<Realm>>) -> Gc<ErrorDataCell> {
+    fn create(vm: &Vm, mut error_data: ErrorData, realm: Option<Gc<Realm>>) -> Gc<ErrorDataCell> {
+        error_data.caches_string = false;
         let cell = vm.heap().allocate(|_| Self {
             header: CellHeader::for_class(Self::CLASS),
             error_data,
@@ -455,15 +517,17 @@ impl ErrorDataCell {
         &self.error_data
     }
 
-    /// The error data that an object of the reading realm gives: none of the frames, and no stack, if script of that
-    /// realm may not see the frames of the realm that the cell captured them for, as a host object that the objects of
-    /// several realms share may have been created while code of another realm ran.
+    /// The error data that an object of the reading realm gives: a stack of no frames, as an error created while no
+    /// code runs has, if script of that realm may not see the frames of the realm that the cell captured them for, as a
+    /// host object that the objects of several realms share may have been created while code of another realm ran.
     ///
-    /// NB: What it gives is always the error data of an error data cell, as error_data_into_abi() requires.
+    /// NB: The reader cannot tell this from an object that the host created in a task. The readers share that error data,
+    ///     which keeps no stack string itself, as no error data of a cell does. What it gives is always the error data of
+    ///     an error data cell, as error_data_into_abi() requires.
     pub fn error_data_for<'a>(&'a self, vm: &'a Vm, reading_realm: Gc<Realm>) -> &'a ErrorData {
         match self.realm {
             Some(realm) if !vm.realm_may_see_frames_of_realm(reading_realm, realm) => {
-                vm.error_data_cell_without_stack().error_data()
+                vm.error_data_cell_without_frames().error_data()
             }
             _ => &self.error_data,
         }

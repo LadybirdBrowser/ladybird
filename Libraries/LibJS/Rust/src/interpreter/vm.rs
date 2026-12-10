@@ -716,7 +716,7 @@ pub struct Vm {
     json_stringify_cache: JsonStringifyCache,
     empty_string: OnceCell<Gc<PrimitiveString>>,
     empty_realm: OnceCell<Gc<Realm>>,
-    error_data_cell_without_stack: OnceCell<Gc<ErrorDataCell>>,
+    error_data_cell_without_frames: OnceCell<Gc<ErrorDataCell>>,
     cached_strings: OnceCell<CachedStrings>,
     single_ascii_character_strings: OnceCell<[Gc<PrimitiveString>; SINGLE_ASCII_CHARACTER_STRING_COUNT]>,
     well_known_symbols: OnceCell<WellKnownSymbols>,
@@ -919,7 +919,7 @@ impl Vm {
             json_stringify_cache: JsonStringifyCache::new(),
             empty_string: OnceCell::new(),
             empty_realm: OnceCell::new(),
-            error_data_cell_without_stack: OnceCell::new(),
+            error_data_cell_without_frames: OnceCell::new(),
             cached_strings: OnceCell::new(),
             single_ascii_character_strings: OnceCell::new(),
             well_known_symbols: OnceCell::new(),
@@ -1025,8 +1025,8 @@ impl Vm {
 
         let _ = self.empty_string.set(allocate_interned_string(""));
         let _ = self
-            .error_data_cell_without_stack
-            .set(ErrorDataCell::without_stack(self));
+            .error_data_cell_without_frames
+            .set(ErrorDataCell::without_frames(self));
 
         let _ = self
             .single_ascii_character_strings
@@ -1508,7 +1508,7 @@ impl Vm {
         self.native_accessor_records.trace(visitor);
         self.empty_string.trace(visitor);
         self.empty_realm.trace(visitor);
-        self.error_data_cell_without_stack.trace(visitor);
+        self.error_data_cell_without_frames.trace(visitor);
         self.single_ascii_character_strings.trace(visitor);
         self.json_parse_cache.trace(visitor);
         self.json_stringify_cache.trace(visitor);
@@ -1699,19 +1699,51 @@ impl Vm {
         }
     }
 
+    fn realm_of_frame(frame: &StackFrame<'_>) -> Option<Gc<Realm>> {
+        // NB: The frame of a call that JIT code inlined has the context of its caller, so its realm is its function's.
+        match frame.function {
+            Some(function) if function.is_ecmascript_function_object() => Some(function.shape().realm()),
+            Some(function) => function.function_realm(),
+            None => frame.execution_context.realm(),
+        }
+    }
+
+    /// The realm of the innermost frame that runs code, a function or a script, or none if no frame does, as when the
+    /// host runs steps in an execution context of its own without script below. Unlike the current realm, this is not
+    /// the realm that the host entered for its steps.
+    ///
+    /// NB: While code runs, this is never none, as script of no realm may see every frame. A frame of code always has a
+    ///     realm; should one have none, the realm is that of the next frame of code that has one, or else the current
+    ///     realm. With no frame of code on the stack, the stack has no frames of script for anyone to see.
+    pub fn realm_of_running_code(&self) -> Option<Gc<Realm>> {
+        let mut realm = None;
+        let mut code_runs = false;
+        self.for_each_stack_frame_top_to_bottom(|frame| {
+            if frame.function.is_none() && frame.executable.is_none() {
+                return ControlFlow::Continue(());
+            }
+            code_runs = true;
+            realm = Self::realm_of_frame(&frame);
+            if realm.is_some() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        if realm.is_none() && code_runs {
+            realm = self.current_realm();
+            assert!(realm.is_some(), "code runs in a realm");
+        }
+        realm
+    }
+
     /// Whether script of the observing realm may see the frame. Within one realm, this costs one compare of realms.
     #[inline]
     pub fn realm_may_see_frame(&self, observer: Option<Gc<Realm>>, frame: &StackFrame<'_>) -> bool {
         let Some(hook) = self.host_realm_may_see_frames_of_realm.get() else {
             return true;
         };
-        // NB: The frame of a call that JIT code inlined has the context of its caller, so its realm is its function's.
-        let frame_realm = match frame.function {
-            Some(function) if function.is_ecmascript_function_object() => Some(function.shape().realm()),
-            Some(function) => function.function_realm(),
-            None => frame.execution_context.realm(),
-        };
-        match (observer, frame_realm) {
+        match (observer, Self::realm_of_frame(frame)) {
             (Some(observer), Some(frame_realm)) if observer != frame_realm => hook(self, observer, frame_realm),
             _ => true,
         }
@@ -2451,12 +2483,12 @@ impl Vm {
         *self.empty_string.get().expect("the VM allocates the empty string")
     }
 
-    /// The error data cell with no frames and no stack that an error data cell gives a reader that may not see its
-    /// frames (see ErrorDataCell::error_data_for()).
-    pub(crate) fn error_data_cell_without_stack(&self) -> &ErrorDataCell {
-        self.error_data_cell_without_stack
+    /// The error data cell with a stack of no frames that an error data cell gives a reader that may not see its frames
+    /// (see ErrorDataCell::error_data_for()).
+    pub(crate) fn error_data_cell_without_frames(&self) -> &ErrorDataCell {
+        self.error_data_cell_without_frames
             .get()
-            .expect("the VM allocates the error data cell without a stack")
+            .expect("the VM allocates the error data cell without frames")
     }
 
     /// A realm with no intrinsics, global object, global environment or host-defined data, which nothing can give it.

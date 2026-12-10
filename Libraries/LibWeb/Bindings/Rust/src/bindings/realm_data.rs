@@ -300,6 +300,10 @@ pub(crate) fn host_realm_may_see_frames_of_realm(_vm: &Vm, realm: Gc<Realm>, fra
         (Some(world), Some(frame_world)) => {
             world == frame_world || (world.is_main_world() && frame_world.is_main_world())
         }
-        _ => true,
+        // NB: Every realm that script can reach has a wrapper world; only realms that LibWeb has yet to set up or that it
+        //     made for its own steps have none. Such a realm sees and is seen by no realm of a world, so that it never
+        //     joins realms of two worlds.
+        (None, None) => true,
+        _ => false,
     }
 }
