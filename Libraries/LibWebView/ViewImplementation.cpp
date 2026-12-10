@@ -1950,6 +1950,20 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
         return;
     }
 
+    // The focus can move to a navigable in another process while a key event is on its way to the page that had it,
+    // which then drops the event. The page the focus moved to takes the event instead.
+    if (pending_input.event.has<Web::KeyEvent>() && event_result == Web::EventResult::Dropped && !pending_input.redirected_after_focus_moved) {
+        if (auto& host = focused_navigable_host(); &host != pending_input.endpoint.ptr()) {
+            pending_input.redirected_after_focus_moved = true;
+            pending_input.endpoint = host;
+            pending_input.sent = false;
+            pending_input.expects_stale_compositor_answer = pending_input.routed_through_compositor;
+            pending_input.routed_through_compositor = false;
+            send_queued_input_events();
+            return;
+        }
+    }
+
     auto pending = m_pending_input_events.take(*index);
     auto event = move(pending.event);
     send_queued_input_events();

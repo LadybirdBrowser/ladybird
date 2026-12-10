@@ -2,6 +2,7 @@
 <script src="../../include.js"></script>
 <button id="before">before</button>
 <button id="after">after</button>
+<button id="last">last</button>
 <script>
     // Each frame reports when it gets the focus, and answers with what it has focused when asked.
     async function isolatedFrame(name, content) {
@@ -44,6 +45,10 @@
             });
             internals.sendKeyThroughUIProcess("Tab", modifiers);
             await moved;
+            return where();
+        }
+
+        async function where() {
             const parts = [document.activeElement.id];
             for (const frame of frames) {
                 const reply = nextMessage();
@@ -56,10 +61,43 @@
             return parts.join(" ");
         }
 
+        // A press waits only for the first sign that the focus moved, so a series of presses can return before the
+        // last key is handled.
+        async function settle(expected) {
+            while ((await where()) !== expected)
+                await new Promise(resolve => setTimeout(resolve, 10));
+        }
+
         document.getElementById("before").focus();
         for (let i = 0; i < 5; ++i)
             println(`Tab: ${await press(0)}`);
         for (let i = 0; i < 5; ++i)
             println(`Shift+Tab: ${await press(internals.MOD_SHIFT)}`);
+
+        // A Tab that follows at once goes on from where the first one moved the focus.
+        for (let i = 0; i < 3; ++i)
+            await press(0);
+        await settle("two empty:- two:b1");
+        const reachedLast = new Promise(resolve => document.getElementById("last").addEventListener("focus", resolve, { once: true }));
+        internals.sendKeyThroughUIProcess("Tab");
+        internals.sendKeyThroughUIProcess("Tab");
+        await Promise.race([reachedLast, new Promise(resolve => setTimeout(resolve, 2000))]);
+        println(`Two Tabs at once from two:b1: ${document.activeElement.id}`);
+
+        // The second of two Tabs that both leave the isolated frame goes on from the control the first one focused in
+        // a frame this process holds.
+        for (let i = 0; i < 2; ++i)
+            await press(internals.MOD_SHIFT);
+        await settle("two empty:- two:b1");
+        const local = document.createElement("iframe");
+        local.srcdoc = "<button id='c1'>c1</button><button id='c2'>c2</button>";
+        const loaded = new Promise(resolve => local.addEventListener("load", resolve, { once: true }));
+        frames[1].after(local);
+        await loaded;
+        const reachedC2 = new Promise(resolve => local.contentDocument.getElementById("c2").addEventListener("focus", resolve, { once: true }));
+        internals.sendKeyThroughUIProcess("Tab");
+        internals.sendKeyThroughUIProcess("Tab");
+        await Promise.race([reachedC2, new Promise(resolve => setTimeout(resolve, 2000))]);
+        println(`Two Tabs at once from two:b1 to a local frame: ${local.contentDocument.activeElement.id}`);
     });
 </script>
