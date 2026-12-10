@@ -74,10 +74,11 @@ WEB_API void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, Ho
 // keeps it alive until it pops it off again.
 WEB_API void push_realm_execution_context(GC::Cell& realm_execution_context);
 
-// Creates a new realm of the wrapper world for the window, whose principal realm is the principal realm of the window,
-// and sets up the web interfaces of the window in it. Returns the realm execution context of the new realm, which the
-// caller keeps alive.
-WEB_API GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window&, WrapperWorld&);
+// The realm execution context of the realm that the window has in the wrapper world, a world other than the main one.
+// The first call for the window and the world creates the realm, whose principal realm is the principal realm of the
+// window, and sets up the web interfaces of the window in it, which runs no script. The principal realm of the window
+// keeps the realm alive. See Bindings/Rust/src/bindings/world_realms.rs.
+WEB_API GC::Ref<GC::Cell> realm_execution_context_of_wrapper_world_for_window(HTML::Window&, WrapperWorld&);
 
 // For tests and tools that do not need a full Document: sets up the window agent if there is none yet, creates a new
 // window, whose principal realm is backed by a Page and a window environment settings object, pushes the realm

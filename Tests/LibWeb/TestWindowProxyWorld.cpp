@@ -76,7 +76,7 @@ TEST_CASE(per_world_windowproxy)
     auto main_proxy = browsing_context->window_proxy();
 
     auto extension_world = GC::Heap::the().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-    auto extension_execution_context = GC::make_root(Web::Bindings::create_a_realm_of_wrapper_world_for_window(*window, extension_world));
+    auto extension_execution_context = GC::make_root(Web::Bindings::realm_execution_context_of_wrapper_world_for_window(*window, extension_world));
 
     auto extension_proxy = browsing_context->window_proxy_for(*extension_world);
     EXPECT(extension_proxy);

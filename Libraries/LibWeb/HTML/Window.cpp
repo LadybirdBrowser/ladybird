@@ -98,13 +98,30 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     return {};
 }
 
-GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
+extern "C" {
+// For the Rust bindings, see Bindings/Rust/src/bindings/world_realms.rs.
+GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
+// Defined on the Rust side, see Bindings/Rust/src/bindings/world_realms.rs.
+GC::Cell* web_bindings_realm_execution_context_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
+}
+
+// Creates a new realm of the wrapper world for the window, whose principal realm is the principal realm of the window,
+// and sets up the web interfaces of the window in it. Setting the host defined data of the realm up registers the realm
+// with the window, which keeps it alive. Returns the realm execution context of the new realm.
+GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* wrappable, WrapperWorld* wrapper_world)
 {
+    auto& window = as<HTML::Window>(*wrappable);
     auto& principal_host_defined = window.relevant_settings_object().principal_host_defined();
-    auto execution_context = create_a_new_javascript_realm(principal_host_defined.environment_settings_object->agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
-    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(wrapper_world, principal_host_defined));
+    auto execution_context = create_a_new_javascript_realm(principal_host_defined.environment_settings_object->agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), *wrapper_world);
+    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, principal_host_defined));
     MUST(initialize_window_web_interfaces(window, execution_context));
-    return execution_context;
+    return execution_context.ptr();
+}
+
+GC::Ref<GC::Cell> realm_execution_context_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
+{
+    VERIFY(!wrapper_world.is_main_world());
+    return *web_bindings_realm_execution_context_of_wrapper_world_for_window(&window, &wrapper_world);
 }
 
 }

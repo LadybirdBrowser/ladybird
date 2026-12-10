@@ -33,7 +33,7 @@ class TwoWorlds {
 public:
     TwoWorlds()
         : m_window(Web::Bindings::create_a_window_for_testing())
-        , m_extension_realm_execution_context(Web::Bindings::create_a_realm_of_wrapper_world_for_window(*m_window, GC::Heap::the().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension)))
+        , m_extension_realm_execution_context(Web::Bindings::realm_execution_context_of_wrapper_world_for_window(*m_window, GC::Heap::the().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension)))
     {
         // NB: The named properties of the window, which script looks up as it sets a global, come from a document.
         auto& settings = principal_settings();

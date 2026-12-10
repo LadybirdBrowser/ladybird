@@ -22,6 +22,7 @@ use crate::bindings::interface::Ref;
 use crate::bindings::intrinsics::Intrinsics;
 
 use crate::bindings::services::web_bindings_wrapper_world;
+use crate::bindings::world_realms::WorldRealm;
 use crate::bindings::wrapper::WorldWrappers;
 use crate::event_timing::event_timing::WindowEventTimingStateRef;
 use crate::file_system::file_system_handle::HeldPaths;
@@ -42,6 +43,14 @@ pub(crate) struct WrapperWorld {
 }
 
 impl WrapperWorld {
+    /// The Web::Bindings::WrapperWorld, a world other than the main one, that LibWeb's C++ code passes.
+    pub(crate) fn other_than_main(world: NonNull<c_void>) -> Self {
+        Self {
+            world,
+            is_main_world: false,
+        }
+    }
+
     pub(crate) fn is_main_world(self) -> bool {
         self.is_main_world
     }
@@ -79,6 +88,9 @@ pub(crate) struct RealmData {
     wrapper_world: Cell<Option<WrapperWorld>>,
     /// The data of the wrapper world of the realm, if it is no main world and the bindings asked for it.
     world_data: Cell<Option<Gc<EmbedderCell<WorldData>>>>,
+    /// The realms that the Window of this realm has in wrapper worlds other than the main one, if this is its principal
+    /// realm, see crate::bindings::world_realms.
+    pub(crate) world_realms: GcRefCell<Vec<WorldRealm>>,
     /// The objects that the bindings created in the realm on first use.
     pub(crate) intrinsics: Intrinsics,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
