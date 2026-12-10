@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension's pages have a process of their own, which hosts no web page: a web page that an extension page
+    // embeds goes to another process, as does the extension page that a web page embeds.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const webPageUrl = new URL(
+            await httpServer.createEcho("GET", "/extension-page-processes", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>web page",
+            })
+        );
+
+        const extensionPageTree = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = `ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/embeds-web.html#${encodeURIComponent(webPageUrl)}`;
+        document.body.appendChild(iframe);
+        const tree = await extensionPageTree;
+
+        println("This page:");
+        println(internals.dumpSiteIsolationProcessTree().trimEnd());
+        println("The extension page:");
+        println(tree);
+    });
+</script>
