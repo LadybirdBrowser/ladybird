@@ -96,7 +96,7 @@ static Web::WebDriver::Response create_a_new_top_level_traversable(Web::HTML::Na
     return JsonValue { move(result) };
 }
 
-void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HTML::CrossProcessId navigable_id, String const& method, JsonValue params_value)
+void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HTML::CrossProcessId navigable_id, String const& method, JsonValue params_value, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
 {
     if (Web::WebDriver::is_input_state_command(method) && !page_client.prepare_webdriver_input_command(command_id, navigable_id, params_value))
         return;
@@ -125,8 +125,11 @@ void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HT
         return on_complete->function()(Web::WebDriver::BiDi::disown(*navigable, params));
     if (method == "script.getRealms"sv)
         return on_complete->function()(Web::WebDriver::BiDi::get_realms(*navigable, params));
-    if (method == "browsingContext.captureScreenshot"sv)
-        return Web::WebDriver::BiDi::capture_screenshot(*navigable, params, move(on_complete));
+    if (method == "browsingContext.captureScreenshot"sv) {
+        if (!screenshot_request_id.has_value())
+            return on_complete->function()(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "The Browser did not ask for a screenshot"sv));
+        return Web::WebDriver::BiDi::capture_screenshot(*navigable, params, *screenshot_request_id, move(on_complete));
+    }
     if (method == "browsingContext.locateNodes"sv)
         return on_complete->function()(Web::WebDriver::BiDi::locate_nodes(*navigable, params));
     if (method == "input.performActions"sv)

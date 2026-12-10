@@ -2748,11 +2748,6 @@ void PageClient::send_dom_mutation(Web::DOM::Node const& target, WebView::Mutati
     schedule_accessibility_tree_update();
 }
 
-void PageClient::page_did_take_screenshot(Gfx::ShareableBitmap const& screenshot)
-{
-    client().async_did_take_screenshot(m_id, screenshot);
-}
-
 WebDriverConnection& PageClient::ensure_webdriver_session()
 {
     if (!m_webdriver)
@@ -2760,11 +2755,11 @@ WebDriverConnection& PageClient::ensure_webdriver_session()
     return *m_webdriver;
 }
 
-void PageClient::run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments)
+void PageClient::run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
 {
     if (Web::WebDriver::is_input_state_command(name) && !prepare_webdriver_input_command(command_id, navigable_id, payload))
         return;
-    ensure_webdriver_session().run_command(command_id, navigable_id, name, move(payload), move(arguments));
+    ensure_webdriver_session().run_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id);
 }
 
 void PageClient::webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id)
@@ -3160,9 +3155,14 @@ Web::Compositor::CompositorHost const* PageClient::compositor_host() const
     return m_owner.compositor_host();
 }
 
-void PageClient::queue_screenshot_task(Optional<Web::UniqueNodeID> node_id, Web::ScreenshotOrigin origin)
+void PageClient::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Optional<Web::UniqueNodeID> node_id, Web::ScreenshotOrigin origin)
 {
-    page().queue_screenshot_task(node_id, origin);
+    page().queue_screenshot_task(request_id, node_id, origin);
+}
+
+void PageClient::page_did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    client().async_did_cancel_screenshot(m_id, request_id);
 }
 
 }

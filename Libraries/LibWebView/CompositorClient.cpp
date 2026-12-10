@@ -30,4 +30,10 @@ void CompositorClient::gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> iden
         on_gpu_device_reported(move(identity), render_node);
 }
 
+void CompositorClient::did_take_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot)
+{
+    if (on_screenshot_taken)
+        on_screenshot_taken(request_id, move(screenshot));
+}
+
 }

@@ -4,16 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Base64.h>
 #include <AK/JsonArray.h>
-#include <AK/MemoryStream.h>
 #include <AK/RefCounted.h>
 #include <AK/Weakable.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageFormats/JPEGWriter.h>
-#include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/DOM/Document.h>
@@ -35,6 +30,7 @@
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
 #include <LibWebCommon/Page/Screenshot.h>
+#include <LibWebCommon/WebDriver/Screenshot.h>
 
 namespace Web::WebDriver::BiDi {
 
@@ -671,59 +667,8 @@ static Rect get_the_origin_rectangle(DOM::Document& document, StringView origin)
     return { 0, 0, DOM::RustFFI::rust_dom_element_layout_metric(document_element, DOM::RustFFI::LayoutMetric::ScrollWidth), DOM::RustFFI::rust_dom_element_layout_metric(document_element, DOM::RustFFI::LayoutMetric::ScrollHeight) };
 }
 
-// NB: Scales a bitmap to the given size, picking the nearest pixel of the bitmap.
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> scale_bitmap(Gfx::Bitmap const& bitmap, Gfx::IntSize size)
-{
-    if (bitmap.size() == size)
-        return NonnullRefPtr { const_cast<Gfx::Bitmap&>(bitmap) };
-
-    auto scaled = TRY(Gfx::Bitmap::create(bitmap.format(), bitmap.alpha_type(), size));
-    for (int y = 0; y < size.height(); ++y) {
-        auto source_y = min(bitmap.height() - 1, static_cast<int>((static_cast<double>(y) + 0.5) * bitmap.height() / size.height()));
-        for (int x = 0; x < size.width(); ++x) {
-            auto source_x = min(bitmap.width() - 1, static_cast<int>((static_cast<double>(x) + 0.5) * bitmap.width() / size.width()));
-            scaled->set_pixel(x, y, bitmap.get_pixel(source_x, source_y));
-        }
-    }
-    return scaled;
-}
-
-// https://w3c.github.io/webdriver-bidi/#encode-a-canvas-as-base64
-static Response encode_a_canvas_as_base64(Gfx::Bitmap const& bitmap, Optional<String> const& type, Optional<double> quality)
-{
-    // 1. If format is not null, let type be the type field of format, and let quality be the quality field of format.
-    // 2. Otherwise, let type be "image/png" and let quality be undefined.
-    // 3. Let file be a serialization of the bitmap as a file for canvas with type and quality.
-    // https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
-    // NB: A type that is not supported serializes the bitmap as image/png.
-    ByteBuffer file;
-    if (type.has_value() && *type == "image/jpeg"sv) {
-        AllocatingMemoryStream stream;
-        Gfx::JPEGEncoderOptions options;
-        if (quality.has_value())
-            options.quality = static_cast<u8>(clamp(*quality, 0.0, 1.0) * 100);
-        if (Gfx::JPEGWriter::encode(stream, bitmap, options).is_error())
-            return Error::from_code(ErrorCode::UnableToCaptureScreen, "Failed to serialize the screenshot"sv);
-        auto data = stream.read_until_eof();
-        if (data.is_error())
-            return Error::from_code(ErrorCode::UnableToCaptureScreen, "Failed to serialize the screenshot"sv);
-        file = data.release_value();
-    } else {
-        auto encoded = Gfx::PNGWriter::encode(bitmap);
-        if (encoded.is_error())
-            return Error::from_code(ErrorCode::UnableToCaptureScreen, "Failed to serialize the screenshot"sv);
-        file = encoded.release_value();
-    }
-
-    // 4. Let encoded string be the forgiving-base64 encode of file.
-    auto encoded_string = MUST(encode_base64(file));
-
-    // 5. Return success with data encoded string.
-    return JsonValue { move(encoded_string) };
-}
-
 // https://w3c.github.io/webdriver-bidi/#command-browsingContext-captureScreenshot
-void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, OnCommandComplete on_complete)
+void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, Compositing::ScreenshotRequestId request_id, OnCommandComplete on_complete)
 {
     // 1. Let navigable id be the value of the context field of command parameters if present, or null otherwise.
     // 2. Let navigable be the result of trying to get a navigable with navigable id.
@@ -870,7 +815,7 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
     }));
 
     // 5. Immediately after the next invocation of the run the animation frame callbacks algorithm for document:
-    state->callback_id = window->animation_frame_callback_driver().add_after_callbacks(GC::create_function(GC::Heap::the(), GC::captures(state, document, GC::Ref { *local_navigable }, move(origin), move(clip), max_width, max_height, move(format_type), format_quality), [](auto& state, auto& document, auto& navigable, auto& origin, auto& clip, auto& max_width, auto& max_height, auto& format_type, auto& format_quality, double) {
+    state->callback_id = window->animation_frame_callback_driver().add_after_callbacks(GC::create_function(GC::Heap::the(), GC::captures(state, document, GC::Ref { *local_navigable }, move(origin), move(clip), max_width, max_height, move(format_type), format_quality, request_id), [](auto& state, auto& document, auto& navigable, auto& origin, auto& clip, auto& max_width, auto& max_height, auto& format_type, auto& format_quality, auto& request_id, double) {
         if (!state->on_complete)
             return;
         state->stop_waiting_for_frame();
@@ -1037,6 +982,7 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
         // 14. Complete implementation specific steps equivalent to painting the region of document's framebuffer
         //     specified by source rectangle on the region of canvas context's output bitmap specified by destination
         //     rectangle.
+        // NB: The Browser paints the canvas from the framebuffer that the compositor hands it.
         auto viewport_device_rect = document->page().enclosing_device_rect(navigable->viewport_rect()).template to_type<int>();
         if (viewport_device_rect.is_empty())
             return state->complete(Error::from_code(ErrorCode::UnableToCaptureScreen, "The viewport is empty"sv));
@@ -1046,35 +992,20 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
         if (framebuffer_size.width() > maximum_screenshot_dimension || framebuffer_size.height() > maximum_screenshot_dimension)
             return state->complete(Error::from_code(ErrorCode::UnsupportedOperation, "The screenshot is too large"sv));
 
-        auto framebuffer = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, framebuffer_size);
-        if (framebuffer.is_error())
-            return state->complete(Error::from_code(ErrorCode::UnableToCaptureScreen, "Unable to allocate the screenshot"sv));
-
-        auto bitmap = framebuffer.release_value();
         HTML::PaintConfig paint_config { .canvas_fill_rect = source_rectangle };
-        auto on_screenshot = [state, framebuffer = bitmap, destination_size, format_type = move(format_type), format_quality](auto result) mutable {
+        auto on_screenshot = [state, destination_size, format_type = move(format_type), format_quality](auto result) mutable {
             if (result == Compositor::ScreenshotResult::Failed)
                 return state->complete(Error::from_code(ErrorCode::UnsupportedOperation, "The compositor did not take the screenshot"sv));
 
-            auto canvas = scale_bitmap(framebuffer, destination_size);
-            if (canvas.is_error())
-                return state->complete(Error::from_code(ErrorCode::UnableToCaptureScreen, "Unable to scale the screenshot"sv));
-
             // 14. Let format be the format field of command parameters.
             // 15. Let encoding result be the result of trying to encode a canvas as Base64 with canvas and format.
-            auto encoding_result = encode_a_canvas_as_base64(canvas.value(), format_type, format_quality);
-            if (encoding_result.is_error())
-                return state->complete(move(encoding_result));
-
             // 16. Let body be a map matching the browsingContext.CaptureScreenshotResult production, with the data field
             //     set to encoding result.
-            JsonObject body;
-            body.set("data"sv, encoding_result.release_value());
-
             // 17. Return success with data body.
-            state->complete(JsonValue { move(body) });
+            // NB: The Browser encodes the canvas in the format named here.
+            state->complete(serialize_framebuffer_rendering(destination_size, format_type, format_quality));
         };
-        navigable->render_screenshot(bitmap, paint_config, move(on_screenshot), source_rectangle.location());
+        navigable->render_screenshot(request_id, framebuffer_size, paint_config, move(on_screenshot), source_rectangle.location());
     }));
     document->page().client().request_frame();
 }

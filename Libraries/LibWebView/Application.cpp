@@ -47,6 +47,7 @@
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebDriver/TimeoutsConfiguration.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
@@ -1431,11 +1432,57 @@ Optional<u64> Application::webdriver_page_load_timeout() const
 
 void Application::complete_webdriver_content_command(u64 command_id, Web::WebDriver::Response response)
 {
+    if (auto command = m_webdriver_screenshot_commands.find(command_id); command != m_webdriver_screenshot_commands.end()) {
+        // A command that failed takes no screenshot.
+        if (response.is_error())
+            cancel_screenshot(command->value.request_id);
+        command->value.response = move(response);
+        complete_webdriver_screenshot_command_if_answered(command_id);
+        return;
+    }
+
     if (auto* webdriver_bidi = WebDriverBiDi::the(); webdriver_bidi && webdriver_bidi->did_complete_content_command(command_id, response))
         return;
 
     if (m_webdriver_browser_connection)
         m_webdriver_browser_connection->async_command_complete(command_id, move(response));
+}
+
+Compositing::ScreenshotRequestId Application::begin_webdriver_screenshot_command(u64 command_id, String name, WebContentPage& page)
+{
+    if (auto command = m_webdriver_screenshot_commands.take(command_id); command.has_value())
+        cancel_screenshot(command->request_id);
+
+    auto request_id = request_screenshot(page, [this, command_id](Optional<Gfx::ShareableBitmap> screenshot) {
+        auto command = m_webdriver_screenshot_commands.find(command_id);
+        if (command == m_webdriver_screenshot_commands.end())
+            return;
+        command->value.screenshot = move(screenshot);
+        complete_webdriver_screenshot_command_if_answered(command_id);
+    });
+    m_webdriver_screenshot_commands.set(command_id, { move(name), request_id, {}, {} });
+    return request_id;
+}
+
+// The process answers with what to make of the screenshot, which the Compositor hands to us alone.
+void Application::complete_webdriver_screenshot_command_if_answered(u64 command_id)
+{
+    auto command = m_webdriver_screenshot_commands.find(command_id);
+    VERIFY(command != m_webdriver_screenshot_commands.end());
+    auto const& response = command->value.response;
+    if (!response.has_value() || (!response->is_error() && !command->value.screenshot.has_value()))
+        return;
+
+    auto answered = m_webdriver_screenshot_commands.take(command_id).release_value();
+    auto result = [&]() -> Web::WebDriver::Response {
+        if (answered.response->is_error())
+            return answered.response.release_value();
+        auto const& screenshot = answered.screenshot.value();
+        if (!screenshot.has_value() || !screenshot->is_valid() || !screenshot->bitmap())
+            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnableToCaptureScreen, "The compositor did not take the screenshot"sv);
+        return Web::WebDriver::complete_screenshot_command(answered.name, *screenshot->bitmap(), answered.response->value());
+    }();
+    complete_webdriver_content_command(command_id, move(result));
 }
 
 void Application::reset_private_browsing_session()
@@ -1482,6 +1529,12 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
     auto render_clock_channel = TRY(IPC::TransportHandle::create_pair());
 
     web_content_client.set_compositor_connection_id({}, response.web_content_connection_id());
+    // The process can name the frames of its screenshots to the Compositor once it is handed its end of the connection,
+    // so the Compositor is asked for them first.
+    for (auto const& [request_id, screenshot] : m_pending_screenshots) {
+        if (screenshot.client.ptr() == &web_content_client)
+            ask_compositor_for_screenshot(request_id, response.web_content_connection_id());
+    }
     m_compositor_client->async_connect_render_clock(response.web_content_connection_id(), move(render_clock_channel.first));
     web_content_client.async_connect_to_compositor_process(response.take_handle(), move(render_clock_channel.second));
     return {};
@@ -1684,6 +1737,69 @@ void Application::commit_synchronized_resize(u64 remote_layer_id, u64 token)
     VERIFY(m_compositor_client);
 
     m_compositor_client->async_commit_synchronized_resize(remote_layer_id, token);
+}
+
+Compositing::ScreenshotRequestId Application::request_screenshot(WebContentPage& page, Function<void(Optional<Gfx::ShareableBitmap>)> callback)
+{
+    auto& web_content_client = page.client();
+    auto request_id = Compositing::ScreenshotRequestId { m_next_screenshot_request_id++ };
+    m_pending_screenshots.set(request_id, { web_content_client.make_weak_ptr<WebContentClient>(), page.id(), move(callback) });
+    // A process that is not connected to the Compositor yet has its screenshots asked for once it is.
+    if (auto web_content_connection_id = web_content_client.compositor_connection_id({}); web_content_connection_id.has_value())
+        ask_compositor_for_screenshot(request_id, *web_content_connection_id);
+    return request_id;
+}
+
+void Application::ask_compositor_for_screenshot(Compositing::ScreenshotRequestId request_id, i32 web_content_connection_id)
+{
+    // A Compositor that dies before it is asked is asked once it is replaced.
+    if (can_send_compositor_process_ipc(m_compositor_client))
+        (void)m_compositor_client->try_take_screenshot(web_content_connection_id, request_id);
+}
+
+void Application::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    auto screenshot = m_pending_screenshots.take(request_id);
+    if (!screenshot.has_value())
+        return;
+    if (can_send_compositor_process_ipc(m_compositor_client))
+        m_compositor_client->async_cancel_screenshot(request_id);
+    if (screenshot->client && screenshot->client->is_open())
+        screenshot->client->async_screenshot_finished(screenshot->page_id, request_id);
+}
+
+void Application::web_content_did_cancel_screenshot(WebContentClient& web_content_client, Compositing::ScreenshotRequestId request_id)
+{
+    // A process can only cancel the screenshots it was asked for.
+    auto screenshot = m_pending_screenshots.get(request_id);
+    if (!screenshot.has_value() || screenshot->client.ptr() != &web_content_client)
+        return;
+    if (can_send_compositor_process_ipc(m_compositor_client))
+        m_compositor_client->async_cancel_screenshot(request_id);
+    if (auto pending = m_pending_screenshots.take(request_id); pending.has_value())
+        pending->callback({});
+}
+
+void Application::did_take_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot)
+{
+    auto pending = m_pending_screenshots.take(request_id);
+    if (!pending.has_value())
+        return;
+    // The process waits to tell a Compositor that replaces a lost one of the screenshot until it hears that we have it.
+    if (pending->client && pending->client->is_open())
+        pending->client->async_screenshot_finished(pending->page_id, request_id);
+    pending->callback(move(screenshot));
+}
+
+void Application::fail_screenshots_of_closed_web_content_clients()
+{
+    Vector<Compositing::ScreenshotRequestId> failed_requests;
+    for (auto const& [request_id, screenshot] : m_pending_screenshots) {
+        if (!screenshot.client || !screenshot.client->is_open())
+            failed_requests.append(request_id);
+    }
+    for (auto request_id : failed_requests)
+        did_take_screenshot(request_id, {});
 }
 
 void Application::take_frame_snapshot(Web::CompositorContextId context_id, Function<void(Optional<Gfx::ShareableBitmap>)> callback)
@@ -2314,6 +2430,9 @@ ErrorOr<void> Application::launch_compositor_process()
     m_compositor_client->on_gpu_device_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) {
         compositor_reported_gpu_device({ move(identity), render_node });
     };
+    m_compositor_client->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {
+        did_take_screenshot(request_id, move(screenshot));
+    };
 
     update_compositor_high_dynamic_range_surfaces();
 
@@ -2514,6 +2633,8 @@ void Application::bring_up_compositor_process()
             VERIFY_NOT_REACHED();
         }
     }
+    // A process that went away while no Compositor ran won't name the frames of its screenshots.
+    fail_screenshots_of_closed_web_content_clients();
     for (auto& client : clients) {
         if (auto result = client->recreate_compositor_contexts({}); result.is_error()) {
             warnln("Unable to recreate Compositor contexts for WebContent process {}: {}", client->pid(), result.error());

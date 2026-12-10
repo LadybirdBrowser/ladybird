@@ -384,8 +384,8 @@ pub extern "C" fn paint_stage_forget_destroyed_compositor_context(context_id: u6
     });
 }
 
-/// A screenshot of what the compositor composes for a context (a `Web::Compositor::ScreenshotRequestForPaintThread`), on
-/// its way to the Paint thread, which asks the compositor for it after the frames handed to it before.
+/// The frame of a screenshot the Browser asked for (a `Web::Compositor::ScreenshotRequestForPaintThread`), on its way to
+/// the Paint thread, which names it to the compositor after the frames handed to it before.
 struct ScreenshotRequest(NonNull<c_void>);
 
 // SAFETY: A request owns everything it carries, and nothing else reaches it on the way.
@@ -398,8 +398,8 @@ impl Drop for ScreenshotRequest {
     }
 }
 
-/// Asks the compositor for the screenshot `request` names after the frames handed to the Paint thread before it. Only
-/// the connection calls this, which declares it.
+/// Names the frame of the screenshot `request` describes to the compositor after the frames handed to the Paint thread
+/// before it. Only the connection calls this, which declares it.
 ///
 /// # Safety
 ///

@@ -63,7 +63,7 @@ public:
     virtual bool has_focus() const override { return m_has_focus; }
 
     WebDriverConnection& ensure_webdriver_session();
-    void run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments);
+    void run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId>);
     void request_file_for_webdriver(u64 command_id, Web::FileRequest);
     void webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id);
     void did_handle_webdriver_mouse_event(u64 request_id);
@@ -156,7 +156,7 @@ public:
     virtual Web::Compositor::CompositorHost* compositor_host() override;
     virtual Web::Compositor::CompositorHost const* compositor_host() const override;
 
-    void queue_screenshot_task(Optional<Web::UniqueNodeID> node_id, Web::ScreenshotOrigin = Web::ScreenshotOrigin::Document);
+    void queue_screenshot_task(Compositing::ScreenshotRequestId, Optional<Web::UniqueNodeID> node_id, Web::ScreenshotOrigin = Web::ScreenshotOrigin::Document);
     void send_current_needs_beforeunload_check();
     void set_ongoing_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id);
     void adopt_held_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id);
@@ -378,6 +378,7 @@ private:
     virtual void page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items) override;
     virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_cancel_geolocation_position_request(u64 request_id) override;
+    virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
     virtual void page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_stop_geolocation_position_watch(u64 request_id) override;
     virtual void page_did_request_permission(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device) override;
@@ -454,7 +455,6 @@ private:
     virtual void page_did_mutate_dom(Utf16FlyString const& type, Web::DOM::Node const& target, Web::DOM::NodeList& added_nodes, Web::DOM::NodeList& removed_nodes, GC::Ptr<Web::DOM::Node> previous_sibling, GC::Ptr<Web::DOM::Node> next_sibling, Optional<Utf16FlyString> const& attribute_name) override;
     virtual void flush_pending_dom_mutations() override;
     virtual void page_did_change_accessibility_tree() override;
-    virtual void page_did_take_screenshot(Gfx::ShareableBitmap const& screenshot) override;
     virtual void received_message_from_web_ui(Utf16String const& name, JsonValue data) override;
     virtual void page_did_block_resource(URL::URL const&, StringView kind) override;
     virtual void page_did_start_network_request(u64 request_id, URL::URL const&, ByteString const&, Vector<HTTP::Header> const&, ReadonlyBytes, Optional<String>, String const& referrer_policy, bool is_navigation_request, Web::Fetch::Infrastructure::Request::Priority) override;

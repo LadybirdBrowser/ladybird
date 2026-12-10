@@ -1360,10 +1360,9 @@ void WebContentPage::did_complete_debugger_breakpoint_operation(u64 request_id, 
         view().did_complete_debugger_breakpoint_operation(request_id, move(error));
 }
 
-void WebContentPage::did_take_screenshot(Gfx::ShareableBitmap screenshot)
+void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
 {
-    if (displays_tab())
-        view().did_receive_screenshot({}, screenshot);
+    Application::the().web_content_did_cancel_screenshot(client(), request_id);
 }
 
 void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info)

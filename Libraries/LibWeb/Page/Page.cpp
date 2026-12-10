@@ -71,6 +71,7 @@
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
+#include <LibWebCommon/Page/Screenshot.h>
 
 extern "C" {
 
@@ -319,23 +320,30 @@ void Page::navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigab
         m_mouse_event_tracking_navigable = nullptr;
 }
 
-void Page::queue_screenshot_task(Optional<UniqueNodeID> node_id, ScreenshotOrigin origin)
+void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Optional<UniqueNodeID> node_id, ScreenshotOrigin origin)
 {
-    m_screenshot_tasks.enqueue({ node_id, origin });
+    m_screenshot_tasks.enqueue({ request_id, node_id, origin });
     local_traversable()->set_needs_repaint();
     client().request_frame();
 }
+
+// The Browser hears from the compositor whether the screenshot was taken.
+static void ignore_screenshot_result(Compositor::ScreenshotResult) { }
 
 void Page::process_screenshot_requests()
 {
     // Screenshots are of the tab as the view displays it.
     if (m_screenshot_tasks.is_empty())
         return;
-    auto& client = this->client();
     auto navigable = local_traversable();
     // The compositor measures a screenshot's origin from the viewport's corner, and these rects from the document's.
     auto screenshot_origin = [&](DevicePixelRect const& rect) {
         return (rect.location() - enclosing_device_rect(navigable->viewport_rect()).location()).to_type<int>();
+    };
+    // A screenshot larger than the compositor takes shows the part of the area at its top left.
+    auto screenshot_size = [](DevicePixelRect const& rect) {
+        auto size = rect.size().to_type<int>();
+        return Gfx::IntSize { min(size.width(), Web::maximum_screenshot_dimension), min(size.height(), Web::maximum_screenshot_dimension) };
     };
     while (!m_screenshot_tasks.is_empty()) {
         auto task = m_screenshot_tasks.dequeue();
@@ -350,7 +358,7 @@ void Page::process_screenshot_requests()
                 return dom_node->layout_node(read);
             }();
             if (!layout_node || !Painting::has_committed_box(*layout_node)) {
-                client.page_did_take_screenshot({});
+                cancel_screenshot(task.request_id);
                 continue;
             }
             auto rect = enclosing_device_rect(Painting::border_box_rect_of_fragments(*layout_node));
@@ -358,21 +366,8 @@ void Page::process_screenshot_requests()
             // fixed box).
             auto client_rect = Painting::bounding_client_rect(*layout_node, Painting::viewport_mapping(layout_node->document()));
             auto origin = enclosing_device_rect(client_rect).location().to_type<int>();
-            auto bitmap_or_error = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, rect.size().to_type<int>());
-            if (bitmap_or_error.is_error()) {
-                client.page_did_take_screenshot({});
-                continue;
-            }
-            auto bitmap = bitmap_or_error.release_value();
             HTML::PaintConfig paint_config { .canvas_fill_rect = rect.to_type<int>() };
-            auto on_screenshot = [bitmap, &client](auto result) {
-                if (result == Compositor::ScreenshotResult::Failed) {
-                    client.page_did_take_screenshot({});
-                    return;
-                }
-                client.page_did_take_screenshot(bitmap->to_shareable_bitmap());
-            };
-            navigable->render_screenshot(bitmap, paint_config, move(on_screenshot), origin);
+            navigable->render_screenshot(task.request_id, screenshot_size(rect), paint_config, ignore_screenshot_result, origin);
         } else {
             Layout::ForcedReadScope read { *navigable->active_document() };
             navigable->active_document()->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
@@ -381,21 +376,8 @@ void Page::process_screenshot_requests()
             auto scrollable_overflow_rect = Painting::scrollable_overflow_rect(*layout_node);
             auto rect = enclosing_device_rect(scrollable_overflow_rect.value());
             auto origin = task.origin == ScreenshotOrigin::Viewport ? Gfx::IntPoint {} : screenshot_origin(rect);
-            auto bitmap_or_error = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, rect.size().to_type<int>());
-            if (bitmap_or_error.is_error()) {
-                client.page_did_take_screenshot({});
-                continue;
-            }
-            auto bitmap = bitmap_or_error.release_value();
             HTML::PaintConfig paint_config { .paint_overlay = true, .canvas_fill_rect = rect.to_type<int>() };
-            auto on_screenshot = [bitmap, &client](auto result) {
-                if (result == Compositor::ScreenshotResult::Failed) {
-                    client.page_did_take_screenshot({});
-                    return;
-                }
-                client.page_did_take_screenshot(bitmap->to_shareable_bitmap());
-            };
-            navigable->render_screenshot(bitmap, paint_config, move(on_screenshot), origin);
+            navigable->render_screenshot(task.request_id, screenshot_size(rect), paint_config, ignore_screenshot_result, origin);
         }
     }
 }
@@ -2170,6 +2152,22 @@ void Page::sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Docu
     });
 }
 
+void Page::hold_screenshot_until_finished(Compositing::ScreenshotRequestId request_id, Function<void(Page&)> name_frame_again)
+{
+    m_screenshots_held_until_finished.set(request_id, move(name_frame_again));
+}
+
+void Page::screenshot_finished(Compositing::ScreenshotRequestId request_id)
+{
+    m_screenshots_held_until_finished.remove(request_id);
+}
+
+void Page::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    m_screenshots_held_until_finished.remove(request_id);
+    client().page_did_cancel_screenshot(request_id);
+}
+
 void Page::when_compositor_reconnects(Function<void()> callback)
 {
     if (!m_compositor_lost) {
@@ -2191,6 +2189,9 @@ void Page::did_reconnect_compositor()
 
 void Page::did_finish_reconnecting_compositor()
 {
+    // The screenshots whose frames the callbacks below name are held anew, and aren't named twice.
+    auto held_screenshots = exchange(m_screenshots_held_until_finished, {});
+
     // The relaunched process can be lost too, and what hasn't run by then waits again, ahead of anything queued since.
     auto callbacks = exchange(m_waiting_for_compositor_reconnection, {});
     for (size_t i = 0; i < callbacks.size(); ++i) {
@@ -2200,10 +2201,15 @@ void Page::did_finish_reconnecting_compositor()
                 still_waiting.append(move(callbacks[i]));
             still_waiting.extend(move(m_waiting_for_compositor_reconnection));
             m_waiting_for_compositor_reconnection = move(still_waiting);
+            for (auto& [request_id, name_frame_again] : held_screenshots)
+                m_screenshots_held_until_finished.ensure(request_id, [&] { return move(name_frame_again); });
             return;
         }
         callbacks[i]();
     }
+
+    for (auto& [_, name_frame_again] : held_screenshots)
+        name_frame_again(*this);
 }
 
 void Page::restore_all_media_element_video_sinks()

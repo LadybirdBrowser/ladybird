@@ -223,7 +223,7 @@ public:
     void focused_navigable_changed_in_another_page(HTML::CrossProcessId);
     void navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable&);
 
-    void queue_screenshot_task(Optional<UniqueNodeID> node_id, ScreenshotOrigin = ScreenshotOrigin::Document);
+    void queue_screenshot_task(Compositing::ScreenshotRequestId, Optional<UniqueNodeID> node_id, ScreenshotOrigin = ScreenshotOrigin::Document);
     void process_screenshot_requests();
 
     CSSPixelPoint device_to_css_point(DevicePixelPoint) const;
@@ -513,6 +513,13 @@ public:
     void when_compositor_reconnects(Function<void()>);
     void did_finish_reconnecting_compositor();
 
+    // A screenshot the Browser asked for whose frame was named to the compositor is named again to one that replaces a
+    // lost one, until the Browser has the screenshot or no longer wants it.
+    void hold_screenshot_until_finished(Compositing::ScreenshotRequestId, Function<void(Page&)> name_frame_again);
+    void screenshot_finished(Compositing::ScreenshotRequestId);
+    // Tells the Browser that the screenshot it asked for won't be taken.
+    void cancel_screenshot(Compositing::ScreenshotRequestId);
+
     struct ContextMenuRequest {
         enum class Kind : u8 {
             Page,
@@ -689,7 +696,10 @@ private:
     GC::Ref<HTML::HistoryExecutor> m_history_executor;
     GC::Ref<PictureInPicture::PictureInPictureController> m_picture_in_picture_controller;
 
+    HashMap<Compositing::ScreenshotRequestId, Function<void(Page&)>> m_screenshots_held_until_finished;
+
     struct ScreenshotTask {
+        Compositing::ScreenshotRequestId request_id;
         Optional<UniqueNodeID> node_id;
         ScreenshotOrigin origin { ScreenshotOrigin::Document };
     };
@@ -1231,7 +1241,7 @@ public:
     virtual void flush_pending_dom_mutations() { }
     virtual void page_did_change_accessibility_tree() { }
 
-    virtual void page_did_take_screenshot(Gfx::ShareableBitmap const&) { }
+    virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) { }
 
     virtual void received_message_from_web_ui([[maybe_unused]] Utf16String const& name, [[maybe_unused]] JsonValue data) { }
 

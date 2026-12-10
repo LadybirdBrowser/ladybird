@@ -1,3 +1,4 @@
+#include <LibCompositing/Types.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
@@ -175,7 +176,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_get_debugger_source_positions(Web::PageId page_id, u64 request_id, Vector<WebView::DebuggerSourcePosition> positions) =|
     did_resolve_dom_node_url(Web::PageId page_id, u64 request_id, String resolved_url) =|
 
-    did_take_screenshot(Web::PageId page_id, Gfx::ShareableBitmap screenshot) =|
+    // The screenshot the Browser asked for won't be taken.
+    did_cancel_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
     did_get_internal_page_info(Web::PageId page_id, WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info) =|
     did_describe_owners_of_visual_context_nodes(Web::PageId page_id, u64 structural_epoch, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, Vector<String> owners) =|

@@ -7,18 +7,17 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <LibGC/Ptr.h>
-#include <LibGC/Root.h>
+#include <LibCompositing/Types.h>
 #include <LibGfx/Rect.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/WebDriver/Response.h>
+#include <LibWebCommon/WebDriver/Error.h>
 
 namespace Web::WebDriver {
 
-using DrawBoundingBoxCallback = Function<void(ErrorOr<GC::Root<HTML::HTMLCanvasElement>, WebDriver::Error>)>;
+// Answers with the region that the Browser draws the canvas from, relative to the part of the framebuffer it is handed.
+using DrawBoundingBoxCallback = Function<void(ErrorOr<Gfx::IntRect, WebDriver::Error>)>;
 
-WEB_API void draw_bounding_box_from_the_framebuffer(HTML::BrowsingContext&, DOM::Element&, Gfx::IntRect, DrawBoundingBoxCallback&&);
-WEB_API Response encode_canvas_element(HTML::HTMLCanvasElement&);
+WEB_API void draw_bounding_box_from_the_framebuffer(HTML::BrowsingContext&, Gfx::IntRect, Compositing::ScreenshotRequestId, DrawBoundingBoxCallback&&);
 
 }

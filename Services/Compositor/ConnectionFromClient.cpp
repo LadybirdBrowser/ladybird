@@ -20,6 +20,10 @@ ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transpo
     : IPC::ConnectionFromClient<CompositorControlClientEndpoint, CompositorControlServerEndpoint>(*this, move(transport), 1)
     , m_compositor_state(CompositorState::create(move(skia_backend_context), scrollbars_always_shown))
 {
+    // The process ends with this connection, so the state never outlives it.
+    m_compositor_state->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {
+        async_did_take_screenshot(request_id, move(screenshot));
+    };
 }
 
 void ConnectionFromClient::die()
@@ -103,6 +107,21 @@ void ConnectionFromClient::create_context(Web::CompositorContextId context_id, O
 void ConnectionFromClient::set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility)
 {
     m_compositor_state->set_context_visibility(context_id, visibility);
+}
+
+void ConnectionFromClient::take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id)
+{
+    auto connection = m_web_content_connections.get(web_content_connection_id);
+    if (!connection.has_value()) {
+        async_did_take_screenshot(request_id, {});
+        return;
+    }
+    m_compositor_state->request_screenshot(request_id, **connection);
+}
+
+void ConnectionFromClient::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    m_compositor_state->cancel_screenshot(request_id);
 }
 
 void ConnectionFromClient::crash()
