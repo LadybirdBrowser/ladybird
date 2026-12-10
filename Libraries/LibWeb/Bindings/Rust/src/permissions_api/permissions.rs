@@ -22,7 +22,7 @@ use crate::bindings::conversions::FromJs;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
-use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task, reject_promise, resolve_promise};
+use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::permissions::permissions::PermissionName;
@@ -185,7 +185,6 @@ impl Permissions {
         promise: StoredPromise,
         permission_desc: Gc<Object>,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
         let relevant_realm = cx.realm();
         let relevant_global_object = relevant_realm.global_object();
@@ -206,7 +205,7 @@ impl Permissions {
                         Utf16String::from_ascii(b"The document is not fully active."),
                     ),
                 );
-                reject_promise(vm, promise, error);
+                promise.reject(vm, error);
                 return Ok(());
             }
         }
@@ -216,7 +215,7 @@ impl Permissions {
         let root_desc = match convert_to_permission_descriptor(vm, Value::from_object(permission_desc)) {
             Ok(root_desc) => root_desc,
             Err(throw) => {
-                reject_promise(vm, promise, throw.value());
+                promise.reject(vm, throw.value());
                 return Ok(());
             }
         };
@@ -230,7 +229,7 @@ impl Permissions {
             ) else {
                 unreachable!("throw_completion() throws")
             };
-            reject_promise(vm, promise, error.value());
+            promise.reject(vm, error.value());
             return Ok(());
         }
 
@@ -266,7 +265,7 @@ impl Permissions {
                 |vm, (realm, promise, status)| {
                     with_temporary_execution_context(realm, || {
                         let wrapper = wrap(&CallContext::new(vm, realm), status);
-                        resolve_promise(vm, promise, Value::from_object(wrapper));
+                        promise.resolve(vm, Value::from_object(wrapper));
                     });
                 },
             );
