@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<div contenteditable><!--abc--></div>
+<script>
+    const comment = document.querySelector("div").firstChild;
+    for (const [command, value] of [["insertHorizontalRule", ""], ["insertImage", "x"]]) {
+        getSelection().setBaseAndExtent(comment, 1, comment, 2);
+        document.execCommand(command, false, value);
+    }
+</script>

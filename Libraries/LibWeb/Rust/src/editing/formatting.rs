@@ -2947,18 +2947,6 @@ pub(crate) fn justify_value(main_thread: &mut MainThread<'_>, document: NodeRef)
     }
 }
 
-/// The command that C++ names by the raw word `raw_command` of a string, which must be one of those that `Command`
-/// names.
-///
-/// # Safety
-///
-/// `raw_command` must be the raw word of a live string.
-unsafe fn command_of_raw(raw_command: usize) -> Command {
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(raw_command) };
-    Command::from_name(name.as_units()).expect("the command is an inline formatting command")
-}
-
 /// The string whose raw word C++ passes as `raw`, or none where it passes 0.
 ///
 /// # Safety
@@ -2977,28 +2965,6 @@ unsafe fn optional_string_of_raw(raw: usize) -> Option<ak::Utf16String> {
 unsafe fn nodes_of_raw<'a>(nodes: *const NodeRef, count: usize) -> &'a [NodeRef] {
     // SAFETY: Guaranteed by the caller.
     unsafe { ak::slice_from_raw_parts(nodes, count) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#set-the-selection's-value
-///
-/// # Safety
-///
-/// The document must be live, `raw_command` the raw word of a live string naming an inline formatting command,
-/// `new_value` 0 or the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_set_the_selections_value(
-    document: &NodeCell,
-    raw_command: usize,
-    new_value: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (command, new_value) = unsafe { (command_of_raw(raw_command), optional_string_of_raw(new_value)) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            set_the_selections_value(main_thread, document, command, new_value.as_ref());
-        });
-    }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#set-the-tag-name

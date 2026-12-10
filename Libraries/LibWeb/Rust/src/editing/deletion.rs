@@ -103,7 +103,10 @@ fn empty() -> Utf16StringUnits<'static> {
 }
 
 /// The boundary points of the active range of `document`, if it has one.
-fn active_range_points(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<(BoundaryPoint, BoundaryPoint)> {
+pub(crate) fn active_range_points(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Option<(BoundaryPoint, BoundaryPoint)> {
     let range = active_range(main_thread, document)?;
     Some(boundary_points_of(main_thread, range))
 }

@@ -11,19 +11,29 @@
 
 use hashbrown::HashSet;
 
+use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
+use crate::dom::hooks::{self, ElementCreation, SelectionChange};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RangeCell, range_boundary_points};
+use crate::dom::range::{RangeCell, StartOrEnd, range_boundary_points};
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
-    BoundaryPoint, active_range, for_each_formattable_node_effectively_contained, legacy_font_size_for,
+    BoundaryPoint, EffectivelyContainedFilter, active_range, child_at_index,
+    for_each_formattable_node_effectively_contained, for_each_node_effectively_contained, index_of, is_block_node,
+    is_br, is_in_same_editing_host, is_remove_format_candidate, legacy_font_size_for, length_of,
+    move_node_preserving_ranges, split_the_parent_of_nodes,
 };
 use crate::editing::command_values::{
     Command, effective_command_value, standard_inline_indeterminate, standard_inline_value,
     subscript_or_superscript_indeterminate,
 };
-use crate::editing::formatting::{clear_the_value, set_the_selections_value};
+use crate::editing::deletion::{DeletionDirection, active_range_points, delete_the_selection};
+use crate::editing::formatting::{
+    boundary_points_of, child_count, clear_the_value, fix_disallowed_ancestors_of_node, set_range_boundary,
+    set_the_selections_value,
+};
 use crate::editing::history;
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
 use crate::stage::MainThread;
@@ -1107,4 +1117,375 @@ pub unsafe extern "C" fn rust_editing_inline_command_value(document: &NodeCell, 
 pub unsafe extern "C" fn rust_editing_reset_command_overrides(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(document, |_, document| history::reset_overrides(document)) }
+}
+
+/// Calls collapse(`point`) on the selection of `document`.
+fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) {
+    hooks::change_selection(main_thread, document, SelectionChange::Collapse, Some(point));
+}
+
+/// Collapses the selection of `document` after `node`, at its parent and one plus its index.
+fn collapse_selection_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
+    if let Some(parent) = node.parent() {
+        let index = index_of(main_thread, node);
+        collapse_selection(main_thread, document, (parent, index + 1));
+    }
+}
+
+fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &str) -> NodeRef {
+    hooks::create_element_named(
+        main_thread,
+        document,
+        &ak::Utf16FlyString::from_utf8(name),
+        ElementCreation::HtmlNamespace,
+    )
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
+fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // 1. Let start node, start offset, end node, and end offset be the active range's start and end nodes and offsets.
+    let Some(range) = active_range(main_thread, document) else {
+        return false;
+    };
+    let (mut start, mut end) = boundary_points_of(main_thread, range);
+
+    // 2. While start offset is 0 and start node's parent is not null, set start offset to start node's index, then set
+    //    start node to its parent.
+    while start.1 == 0
+        && let Some(parent) = start.0.parent()
+    {
+        start = (parent, index_of(main_thread, start.0));
+    }
+
+    // 3. While end offset is end node's length, and end node's parent is not null, set end offset to one plus end
+    //    node's index, then set end node to its parent.
+    while end.1 == length_of(main_thread, end.0)
+        && let Some(parent) = end.0.parent()
+    {
+        end = (parent, index_of(main_thread, end.0) + 1);
+    }
+
+    // 4. Call collapse(start node, start offset) on the context object's selection.
+    collapse_selection(main_thread, document, start);
+
+    // 5. Call extend(end node, end offset) on the context object's selection.
+    hooks::change_selection(main_thread, document, SelectionChange::Extend, Some(end));
+
+    // 6. Delete the selection, with block merging false.
+    delete_the_selection(main_thread, document, false, true, DeletionDirection::Forward);
+
+    // 7. If the active range's start node is neither editable nor an editing host, return true.
+    let Some((start, _)) = active_range_points(main_thread, document) else {
+        return true;
+    };
+    if !is_editable_or_editing_host(main_thread, start.0) {
+        return true;
+    }
+
+    // 8. If the active range's start node is a Text node and its start offset is zero, call collapse() on the context
+    //    object's selection, with first argument the active range's start node's parent and second argument the active
+    //    range's start node's index.
+    if start.0.class_id().is_a(NodeClassId::Text)
+        && start.1 == 0
+        && let Some(parent) = start.0.parent()
+    {
+        let index = index_of(main_thread, start.0);
+        collapse_selection(main_thread, document, (parent, index));
+    }
+
+    // 9. If the active range's start node is a Text node and its start offset is the length of its start node, call
+    //    collapse() on the context object's selection, with first argument the active range's start node's parent, and
+    //    the second argument one plus the active range's start node's index.
+    if let Some((start, _)) = active_range_points(main_thread, document)
+        && start.0.class_id().is_a(NodeClassId::Text)
+        && start.1 == length_of(main_thread, start.0)
+    {
+        collapse_selection_after(main_thread, document, start.0);
+    }
+
+    // 10. Let hr be the result of calling createElement("hr") on the context object.
+    let hr = create_html_element(main_thread, document, "hr");
+
+    // 11. Run insertNode(hr) on the active range.
+    // NB: The insertion throws where the active range starts in a comment, which deleting the selection can leave it
+    //     in. Nothing is inserted then, so the command fails.
+    if let Some(range) = active_range_ref(main_thread, document)
+        && !history::insert_node_into_range(main_thread, range, hr)
+    {
+        return false;
+    }
+
+    // 12. Fix disallowed ancestors of hr.
+    fix_disallowed_ancestors_of_node(main_thread, hr);
+
+    // 13. Run collapse() on the context object's selection, with first argument hr's parent and the second argument
+    //     equal to one plus hr's index.
+    collapse_selection_after(main_thread, document, hr);
+
+    // 14. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-insertimage-command
+fn insert_image_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+    // 1. If value is the empty string, return false.
+    if value.as_units().is_empty() {
+        return false;
+    }
+
+    // 2. Delete the selection, with strip wrappers false.
+    // AD-HOC: Delete the selection, with strip wrappers *true*. Gecko/WebKit/Blink all remove inline elements that the
+    //         deletion leaves empty around the insertion point — instead of keeping them as wrappers. WPT expectations
+    //         follow the Gecko/WebKit/Blink behavior. The spec hasn't yet been updated to match.
+    //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
+    //         https://github.com/w3c/editing/issues/543
+    delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+    // 3. Let range be the active range.
+    let Some(range) = active_range(main_thread, document) else {
+        return true;
+    };
+    let (start, _) = boundary_points_of(main_thread, range);
+
+    // 4. If the active range's start node is neither editable nor an editing host, return true.
+    if !is_editable_or_editing_host(main_thread, start.0) {
+        return true;
+    }
+
+    // 5. If range's start node is a block node whose sole child is a br, and its start offset is 0, remove its start
+    //    node's child from it.
+    if is_block_node(main_thread, start.0)
+        && let Some(child) = start.0.first_child()
+        && child.next_sibling().is_none()
+        && is_br(child)
+        && start.1 == 0
+    {
+        history::remove_node(main_thread, child);
+    }
+
+    // 6. Let img be the result of calling createElement("img") on the context object.
+    let img = create_html_element(main_thread, document, "img");
+
+    // 7. Run setAttribute("src", value) on img.
+    history::set_attribute_value(main_thread, img, &ak::Utf16FlyString::from_utf8("src"), value.clone());
+
+    // AD-HOC: Gecko/WebKit/Blink all split ancestor inline elements around the insertion point, instead of inserting
+    //         the image into them as the spec's step 8 specifies. WPT expectations follow the Gecko/WebKit/Blink
+    //         behavior. The spec hasn't yet been updated to match.
+    //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
+    //         https://github.com/w3c/editing/issues/543
+    let (start, _) = boundary_points_of(main_thread, range);
+    let mut topmost_inline_element = None;
+    let mut candidate = Some(start.0);
+    while let Some(current) = candidate {
+        if is_editing_host(main_thread, current) || is_block_node(main_thread, current) {
+            break;
+        }
+        if current.is_element() {
+            topmost_inline_element = Some(current);
+        }
+        candidate = current.parent();
+    }
+    if let Some(topmost_inline_element) = topmost_inline_element {
+        let (mut current, mut offset) = start;
+        loop {
+            let parent = current
+                .parent()
+                .expect("an inline element below the editing host has a parent");
+            let gap_offset = if current.class_id().is_a(NodeClassId::Text) {
+                if offset > 0 && offset < length_of(main_thread, current) {
+                    history::split_text(main_thread, current, offset as usize);
+                }
+                index_of(main_thread, current) + u32::from(offset > 0)
+            } else if !current.is_element() {
+                // Nodes that can't be split and can't contain children to redistribute — such as comments — are kept
+                // intact, and the gap is placed before them.
+                index_of(main_thread, current)
+            } else if offset > 0 && offset < child_count(current) {
+                let left_part = history::clone_node(main_thread, current);
+                history::insert_node_before(main_thread, left_part, parent, Some(current));
+                for index in 0..offset {
+                    let child = current.first_child().expect("current has more children than offset");
+                    let active_range = active_range(main_thread, document);
+                    move_node_preserving_ranges(main_thread, active_range, child, left_part, index);
+                }
+                index_of(main_thread, current)
+            } else {
+                index_of(main_thread, current) + u32::from(offset > 0)
+            };
+            if current == topmost_inline_element {
+                let child = child_at_index(parent, gap_offset as usize);
+                history::insert_node_before(main_thread, img, parent, child);
+                break;
+            }
+            current = parent;
+            offset = gap_offset;
+        }
+    } else {
+        // 8. Run insertNode(img) on range.
+        // NB: The insertion throws where range starts in a comment, which deleting the selection can leave it in.
+        //     Nothing is inserted then, so the command fails.
+        // SAFETY: The selection keeps its range alive.
+        if !history::insert_node_into_range(main_thread, unsafe { range.as_ref() }, img) {
+            return false;
+        }
+    }
+
+    // 9. Let selection be the result of calling getSelection() on the context object.
+    // 10. Run collapse() on selection, with first argument equal to the parent of img and the second argument equal to
+    //     one plus the index of img.
+    collapse_selection_after(main_thread, document, img);
+
+    // 11. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
+fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    with_rooted_nodes(main_thread, |main_thread, elements_to_remove| {
+        // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active
+        //    range.
+        if let Some(range) = active_range_ref(main_thread, document) {
+            for_each_node_effectively_contained(
+                main_thread,
+                range,
+                EffectivelyContainedFilter::RemoveFormatCandidate,
+                |_, node| {
+                    elements_to_remove.push(node);
+                    true
+                },
+            );
+        }
+
+        // 2. For each element in elements to remove:
+        for index in 0..elements_to_remove.len() {
+            let element = elements_to_remove.get(index);
+
+            // 1. While element has children, insert the first child of element into the parent of element immediately
+            //    before element, preserving ranges.
+            let mut element_index = index_of(main_thread, element);
+            while let Some(child) = element.first_child()
+                && let Some(parent) = element.parent()
+            {
+                let active_range = active_range(main_thread, document);
+                move_node_preserving_ranges(main_thread, active_range, child, parent, element_index);
+                element_index += 1;
+            }
+
+            // 2. Remove element from its parent.
+            history::remove_node(main_thread, element);
+        }
+    });
+
+    // 3. If the active range's start node is an editable Text node, and its start offset is neither zero nor its start
+    //    node's length, call splitText() on the active range's start node, with argument equal to the active range's
+    //    start offset. Then set the active range's start node to the result, and its start offset to zero.
+    let Some(range) = active_range(main_thread, document) else {
+        return true;
+    };
+    let (start, _) = boundary_points_of(main_thread, range);
+    if is_editable(main_thread, start.0)
+        && start.0.class_id().is_a(NodeClassId::Text)
+        && start.1 != 0
+        && start.1 != length_of(main_thread, start.0)
+        && let Some(new_node) = history::split_text(main_thread, start.0, start.1 as usize)
+    {
+        set_range_boundary(main_thread, range, (new_node, 0), StartOrEnd::Start);
+    }
+
+    // 4. If the active range's end node is an editable Text node, and its end offset is neither zero nor its end node's
+    //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
+    let (_, end) = boundary_points_of(main_thread, range);
+    if is_editable(main_thread, end.0)
+        && end.0.class_id().is_a(NodeClassId::Text)
+        && end.1 != 0
+        && end.1 != length_of(main_thread, end.0)
+    {
+        history::split_text(main_thread, end.0, end.1 as usize);
+    }
+
+    with_rooted_nodes(main_thread, |main_thread, node_list| {
+        // 5. Let node list consist of all editable nodes effectively contained in the active range.
+        if let Some(range) = active_range_ref(main_thread, document) {
+            for_each_node_effectively_contained(main_thread, range, EffectivelyContainedFilter::Editable, |_, node| {
+                node_list.push(node);
+                true
+            });
+        }
+
+        // 6. For each node in node list, while node's parent is a removeFormat candidate in the same editing host as
+        //    node, split the parent of the one-node list consisting of node.
+        for index in 0..node_list.len() {
+            let node = node_list.get(index);
+            while let Some(parent) = node.parent()
+                && is_remove_format_candidate(main_thread, parent)
+                && is_in_same_editing_host(main_thread, parent, node)
+            {
+                let active_range = active_range(main_thread, document);
+                split_the_parent_of_nodes(main_thread, active_range, &[node]);
+            }
+        }
+    });
+
+    // 7. For each of the entries in the following list, in the given order, set the selection's value to null, with
+    //    command as given.
+    //    1. subscript
+    //    2. bold
+    //    3. fontName
+    //    4. fontSize
+    //    5. foreColor
+    //    6. hiliteColor
+    //    7. italic
+    //    8. strikethrough
+    //    9. underline
+    for command in [
+        Command::Subscript,
+        Command::Bold,
+        Command::FontName,
+        Command::FontSize,
+        Command::ForeColor,
+        Command::HiliteColor,
+        Command::Italic,
+        Command::Strikethrough,
+        Command::Underline,
+    ] {
+        set_the_selections_value(main_thread, document, command, None);
+    }
+
+    // 8. Return true.
+    true
+}
+
+/// The commands that rust_editing_command_action() takes the action for.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditingCommand {
+    InsertHorizontalRule,
+    InsertImage,
+    RemoveFormat,
+}
+
+/// Takes the action for `command`, with the value whose raw word is `raw_value`, and answers what it returns.
+/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
+///
+/// # Safety
+///
+/// The document must be live, `raw_value` must be the raw word of a live string, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_command_action(
+    document: &NodeCell,
+    command: EditingCommand,
+    raw_value: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let value = unsafe { ak::Utf16String::from_raw_borrowed(raw_value) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| match command {
+            EditingCommand::InsertHorizontalRule => insert_horizontal_rule_action(main_thread, document),
+            EditingCommand::InsertImage => insert_image_action(main_thread, document, &value),
+            EditingCommand::RemoveFormat => remove_format_action(main_thread, document),
+        })
+    }
 }
