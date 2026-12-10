@@ -76,4 +76,3 @@ Libraries/LibWeb/Bindings/Rust/src/webdriver/execute_script.rs
 Libraries/LibWeb/Bindings/Rust/src/webdriver/json.rs
 Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs
 Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs
-Libraries/LibWeb/Bindings/Rust/src/xhr/xml_http_request.rs
