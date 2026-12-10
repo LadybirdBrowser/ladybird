@@ -86,7 +86,7 @@ fn converted_blocks_split_to_fit_the_block_capacity() {
 }
 
 fn create_started_audio_producer(event_loop: &Arc<ManuallyPumpedEventLoop>, path: &str) -> Arc<DecodedAudioProducer> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = create_demuxer(&stream).unwrap();
     let tracks = demuxer.get_tracks_for_type(TrackType::Audio).unwrap();
     assert!(!tracks.is_empty());
@@ -236,7 +236,7 @@ fn create_started_truncated_audio_producer(
     category: DecoderErrorCategory,
     seek_target: Option<Duration>,
 ) -> Arc<DecodedAudioProducer> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let inner_demuxer = create_demuxer(&stream).unwrap();
     let tracks = inner_demuxer.get_tracks_for_type(TrackType::Audio).unwrap();
     assert!(!tracks.is_empty());

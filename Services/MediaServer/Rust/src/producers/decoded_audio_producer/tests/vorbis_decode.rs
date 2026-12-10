@@ -31,7 +31,7 @@ fn _44_1khz_stereo() {
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
     let _installed_decoders = install_audio_decoders_for_test();
     let stream: Arc<dyn MediaStream> =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("vorbis/44_1Khz_stereo.ogg"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("vorbis/44_1Khz_stereo.ogg"));
     let demuxer = libmedia_rust::demuxer_registry::create_demuxer(&stream).unwrap();
     let tracks = demuxer.get_tracks_for_type(TrackType::Audio).unwrap();
     assert!(!tracks.is_empty());

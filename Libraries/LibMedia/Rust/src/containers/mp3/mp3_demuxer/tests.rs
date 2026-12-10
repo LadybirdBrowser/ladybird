@@ -29,7 +29,7 @@ fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
 }
 
 fn create_demuxer_for(bytes: &[u8]) -> Arc<dyn Demuxer> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(bytes);
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(bytes);
     MP3Demuxer::from_stream(&stream).unwrap()
 }
 
@@ -336,7 +336,7 @@ fn demuxer_reads_the_frames_that_resume_after_damage() {
 
 #[test]
 fn demuxer_declines_a_stream_that_holds_no_frames() {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&[0u8; 4096]);
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&[0u8; 4096]);
     let demuxer = MP3Demuxer::from_stream(&stream);
     assert!(demuxer.is_err());
     assert_eq!(

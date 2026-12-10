@@ -25,7 +25,7 @@ mod ogg_demuxer {
     }
 
     fn demuxer_for(data: &[u8]) -> DecoderErrorOr<Arc<dyn Demuxer>> {
-        let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(data);
+        let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(data);
         OggDemuxer::from_stream(&stream)
     }
 

@@ -27,7 +27,7 @@ fn read_fixture(path: &str) -> Vec<u8> {
 }
 
 fn demuxer_for(data: &[u8]) -> DecoderErrorOr<Arc<dyn Demuxer>> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(data);
     OggDemuxer::from_stream(&stream)
 }
 
@@ -84,7 +84,7 @@ fn spin_until_or_deadline(event_loop: &ManuallyPumpedEventLoop, condition: impl 
 }
 
 fn page_headers(data: &[u8]) -> Vec<PageHeader> {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream = IncrementallyPopulatedStream::create_from_data(data);
     let mut pages = PageIterator::new(stream.create_cursor(), 0);
     let mut headers = Vec::new();
     while pages.position() < data.len() {
@@ -340,7 +340,7 @@ fn buffered_scan_retains_later_vorbis_configuration_after_header_eviction() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let data = read_fixture("Ogg/chained_opus_then_vorbis.ogg");
     let headers = page_headers(&data);
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let demuxer = demuxer_for_stream(&stream).unwrap();
     demuxer.set_scan_state_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
     let first_link_duration = time_of_sample(OPUS_SAMPLE_COUNT, 48000);

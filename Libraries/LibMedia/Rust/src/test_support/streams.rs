@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 
 pub fn load_test_file(path: &str) -> Arc<IncrementallyPopulatedStream> {
-    IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path))
+    IncrementallyPopulatedStream::create_from_data(&read_test_file(path))
 }
 
 pub fn create_demuxer(stream: &Arc<IncrementallyPopulatedStream>) -> Arc<dyn Demuxer> {

@@ -26,7 +26,7 @@ use std::sync::Arc;
 #[test]
 fn a_stream_neither_the_frame_nor_the_container_describes_is_read_from_its_bitstream() {
     let stream: Arc<dyn MediaStream> =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vp9_in_webm.webm"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_in_webm.webm"));
     let demuxer = create_demuxer(&stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap();
     assert!(track.is_some());
@@ -41,7 +41,7 @@ fn a_stream_neither_the_frame_nor_the_container_describes_is_read_from_its_bitst
 }
 
 fn first_video_frame_of(path: &str) -> CodedFrame {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = create_demuxer(&stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let mut reader = demuxer.create_context_for_track(&track).unwrap();
