@@ -15,8 +15,9 @@ use serde_json::{Map, Value};
 use super::extension_uuids::{ExtensionUuids, UuidError};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
-use super::resource_path;
+use super::resource_path::{self, ResourcePathError};
 use super::ui_text;
+use super::web_accessible_resources::WebAccessibleResources;
 
 /// The path of the page that an extension whose background is a list of scripts gets, which loads those scripts.
 pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.html";
@@ -96,6 +97,35 @@ impl fmt::Display for LoadError {
     }
 }
 
+/// Which files of an extension a request may load.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResourceAccess {
+    /// Every file, for the extension's own pages, and for what the user asks for.
+    All,
+    /// Only the files that web_accessible_resources names, for anyone else.
+    WebAccessibleOnly,
+}
+
+/// A file of an extension, with the path whose extension says what type of file it is.
+#[derive(Debug)]
+pub struct Resource {
+    pub contents: Vec<u8>,
+    pub relative_path: String,
+}
+
+/// Where the contents of a resource are: in a file of the extension, or made by the browser.
+pub enum ResourceSource {
+    File(PathBuf),
+    Contents(Vec<u8>),
+}
+
+/// A resource that locate_resource() found, with its path relative to the extension's directory.
+pub struct LocatedResource {
+    pub source: ResourceSource,
+    pub relative_path: String,
+}
+
 /// A script or style sheet of a content script, read when the extension loads.
 #[derive(Clone, Debug)]
 pub struct ContentScriptFile {
@@ -123,6 +153,7 @@ pub struct Extension {
     pub manifest_json: Map<String, Value>,
     pub messages: LocalizedMessages,
     pub content_scripts: Vec<ContentScript>,
+    web_accessible_resources: WebAccessibleResources,
     display_name: String,
 }
 
@@ -361,6 +392,7 @@ impl Extension {
             None => {}
         }
 
+        let web_accessible_resources = WebAccessibleResources::new(&manifest.web_accessible_resources);
         uuids.bind(&id, &root, &uuid).map_err(LoadError::Uuid)?;
         let mut display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
         // NB: A name that shows nothing would leave the user nothing to tell the extension by.
@@ -375,6 +407,7 @@ impl Extension {
             manifest_json,
             messages,
             content_scripts,
+            web_accessible_resources,
             display_name,
         })
     }
@@ -414,6 +447,61 @@ impl Extension {
         }
         page.push_str("</body>\n</html>\n");
         Some(page)
+    }
+
+    /// Whether the file with the path, relative to the extension's directory, is web-accessible.
+    pub fn is_web_accessible(&self, relative_path: &str) -> bool {
+        self.web_accessible_resources.contains(relative_path)
+    }
+
+    /// Reads the file that the path of an extension URL names, if the access allows it. A file that the access does
+    /// not allow is not found, just as a missing one is, so that a page cannot tell one from the other.
+    pub fn read_resource(&self, url_path: &str, access: ResourceAccess) -> Result<Resource, ResourcePathError> {
+        let located = self.locate_resource(url_path, access)?;
+        let contents = match located.source {
+            ResourceSource::File(path) => resource_path::read_at_most(&path, resource_path::MAX_RESOURCE_LENGTH)?,
+            ResourceSource::Contents(contents) => contents,
+        };
+        Ok(Resource {
+            contents,
+            relative_path: located.relative_path,
+        })
+    }
+
+    /// Finds what read_resource() reads, without reading a file.
+    pub fn locate_resource(
+        &self,
+        url_path: &str,
+        access: ResourceAccess,
+    ) -> Result<LocatedResource, ResourcePathError> {
+        if url_path == GENERATED_BACKGROUND_PAGE_PATH
+            && let Some(page) = self.generated_background_page()
+        {
+            if access != ResourceAccess::All {
+                return Err(ResourcePathError::NotFound);
+            }
+            return Ok(LocatedResource {
+                source: ResourceSource::Contents(page.into_bytes()),
+                relative_path: GENERATED_BACKGROUND_PAGE_PATH[1..].to_owned(),
+            });
+        }
+
+        if access == ResourceAccess::WebAccessibleOnly {
+            // The path that was asked for must be web-accessible, and so must the file on disk. On a file system that
+            // ignores case, they can differ in case.
+            let segments = resource_path::decode_url_path(url_path)?;
+            if !self.is_web_accessible(&segments.join("/")) {
+                return Err(ResourcePathError::NotFound);
+            }
+        }
+        let resource = resource_path::resolve(&self.root, url_path)?;
+        if access == ResourceAccess::WebAccessibleOnly && !self.is_web_accessible(&resource.relative_path) {
+            return Err(ResourcePathError::NotFound);
+        }
+        Ok(LocatedResource {
+            source: ResourceSource::File(resource.path),
+            relative_path: resource.relative_path,
+        })
     }
 }
 
@@ -644,6 +732,83 @@ mod tests {
         assert_eq!(first.id, second.id);
         assert_eq!(first.uuid, second.uuid);
         assert!(first.id.ends_with("@unpacked-extension"));
+    }
+
+    #[test]
+    fn resources_are_read_with_the_access_given() {
+        let directory = full_extension();
+        let extension = registry().load(&directory.path).unwrap();
+
+        let all = ResourceAccess::All;
+        let web = ResourceAccess::WebAccessibleOnly;
+        assert_eq!(
+            extension.read_resource("/private.txt", all).unwrap().contents,
+            b"private"
+        );
+        assert_eq!(
+            extension.read_resource("/public/war.txt", web).unwrap().contents,
+            b"war"
+        );
+        assert_eq!(
+            extension.read_resource("/public/war.txt", web).unwrap().relative_path,
+            "public/war.txt"
+        );
+
+        // A file that is not web-accessible is not found, as a missing one is.
+        assert_eq!(
+            extension.read_resource("/private.txt", web).unwrap_err(),
+            ResourcePathError::NotFound
+        );
+        assert_eq!(
+            extension.read_resource("/missing.txt", web).unwrap_err(),
+            ResourcePathError::NotFound
+        );
+        assert_eq!(
+            extension.read_resource("/public/missing.txt", web).unwrap_err(),
+            ResourcePathError::NotFound
+        );
+        assert_eq!(
+            extension.read_resource("/manifest.json", web).unwrap_err(),
+            ResourcePathError::NotFound
+        );
+        assert!(extension.read_resource("/public/%2e%2e/private.txt", web).is_err());
+        assert!(extension.read_resource("/public/..%2fprivate.txt", web).is_err());
+        // A different case finds no web-accessible file, even where the file system would find the file.
+        assert!(extension.read_resource("/PUBLIC/war.txt", web).is_err());
+
+        let generated = extension.read_resource(GENERATED_BACKGROUND_PAGE_PATH, all).unwrap();
+        assert_eq!(generated.relative_path, "_generated_background_page.html");
+        assert_eq!(
+            extension
+                .read_resource(GENERATED_BACKGROUND_PAGE_PATH, web)
+                .unwrap_err(),
+            ResourcePathError::NotFound
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn web_accessible_symbolic_links_to_private_files_are_not_found() {
+        let directory = full_extension();
+        std::os::unix::fs::symlink(
+            directory.path.join("private.txt"),
+            directory.path.join("public/link.txt"),
+        )
+        .unwrap();
+        let extension = registry().load(&directory.path).unwrap();
+        assert_eq!(
+            extension
+                .read_resource("/public/link.txt", ResourceAccess::WebAccessibleOnly)
+                .unwrap_err(),
+            ResourcePathError::NotFound
+        );
+        assert_eq!(
+            extension
+                .read_resource("/public/link.txt", ResourceAccess::All)
+                .unwrap()
+                .contents,
+            b"private"
+        );
     }
 
     #[test]

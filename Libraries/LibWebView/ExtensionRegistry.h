@@ -10,6 +10,7 @@
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibWebView/Export.h>
@@ -42,10 +43,16 @@ public:
     // --forget-extension.
     ErrorOr<void, String> forget(StringView id);
 
+    // Gives the extension with the ID the UUID, which is never written to the file, so that tests know its URLs.
+    ErrorOr<void, String> pin_uuid_for_testing(StringView id, StringView uuid);
+
     // Loads the extension in the directory, which must be an absolute path.
     ErrorOr<NonnullRefPtr<Extension>, String> load(StringView directory);
 
     Vector<NonnullRefPtr<Extension>> const& extensions() const { return m_extensions; }
+    RefPtr<Extension> find_by_uuid(StringView uuid) const;
+    // The extension whose files the URL names, if it is an extension URL of a loaded extension.
+    RefPtr<Extension> extension_for_url(URL::URL const&) const;
 
 private:
     FFI::ExtensionRegistry* m_registry { nullptr };
