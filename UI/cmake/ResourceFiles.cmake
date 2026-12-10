@@ -50,6 +50,7 @@ set(ABOUT_PAGES
     settings.html
     support.html
     version.html
+    version-logomark.js
     webui.css
     welcome.css
     welcome.html
