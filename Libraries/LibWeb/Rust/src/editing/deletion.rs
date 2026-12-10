@@ -48,6 +48,10 @@ use crate::selection::caret_navigation::{
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
+unsafe extern "C" {
+    fn unicode_backward_deletion_offset(grapheme_cluster: *const u16, length: usize) -> usize;
+}
+
 /// The direction of a deletion.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1145,6 +1149,46 @@ fn code_point_at(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> 
     u32::from(unit)
 }
 
+/// Where Backspace at `offset` in the data of the Text node `text` deletes from, where the caret would move back to
+/// `start`.
+pub(crate) fn backspace_start(main_thread: &mut MainThread<'_>, text: NodeRef, start: usize, offset: usize) -> usize {
+    // The caret also moves over collapsed white space, which is deleted as a whole.
+    if offset.saturating_sub(start) < 2 || grapheme_boundary(main_thread, text, offset, false) != Some(start) {
+        return start;
+    }
+
+    // A password shows one mark for each grapheme cluster, which deleting only a part of the cluster would not change.
+    if text.read(main_thread).core().is_password_input_text() {
+        return start;
+    }
+
+    let data = text.read(main_thread).data().units();
+    let grapheme_cluster: Vec<u16> = (start..offset).map(|index| data.code_unit_at(index)).collect();
+    // SAFETY: The code units are live for the call.
+    start + unsafe { unicode_backward_deletion_offset(grapheme_cluster.as_ptr(), grapheme_cluster.len()) }
+}
+
+/// Where Backspace with the caret at `end` deletes from, where the caret would move back to `start`.
+pub(crate) fn backspace_start_point(
+    main_thread: &mut MainThread<'_>,
+    start: BoundaryPoint,
+    end: BoundaryPoint,
+) -> BoundaryPoint {
+    let (text, start_offset) = start;
+    if !is_text(text) {
+        return start;
+    }
+
+    // NB: The caret may be after the Text node that the character is in, such as at the start of the next Text node.
+    let end_offset = if text == end.0 {
+        end.1
+    } else {
+        length_of(main_thread, text)
+    };
+    let offset = backspace_start(main_thread, text, start_offset as usize, end_offset as usize);
+    (text, offset as u32)
+}
+
 /// Whether `node` is an inline element whose content editing does not ignore, which text that is inline content of the
 /// same block can be on both sides of.
 fn is_inline_element_with_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
@@ -1251,6 +1295,10 @@ fn delete_character_in_text(
     };
     if block_node_of_node(main_thread, end_text) != Some(block) {
         return false;
+    }
+
+    if direction == SelectionDirection::Backward {
+        start = backspace_start_point(main_thread, start, end);
     }
 
     // NB: Start from the upstream equivalent of the start, the end of the preceding Text node.
@@ -1486,7 +1534,8 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     });
     if (is_text(node) && offset != 0) || child_is_deletable {
         let start_offset = if is_text(node) {
-            grapheme_boundary(main_thread, node, offset as usize, false).map_or(offset - 1, |boundary| boundary as u32)
+            let start = grapheme_boundary(main_thread, node, offset as usize, false).unwrap_or(offset as usize - 1);
+            backspace_start(main_thread, node, start, offset as usize) as u32
         } else {
             offset - 1
         };

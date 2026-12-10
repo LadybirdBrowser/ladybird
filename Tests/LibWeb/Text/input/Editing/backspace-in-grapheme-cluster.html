@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<input id="input">
+<textarea id="textarea"></textarea>
+<div id="editable" contenteditable></div>
+<div id="preformatted" contenteditable style="white-space: pre"></div>
+<input id="password" type="password">
+<script src="../include.js"></script>
+<script>
+    // Backspace deletes one code point at a time from most grapheme clusters, but an emoji as a whole. It also deletes
+    // grapheme clusters as a whole in a password, which shows a single mark for each. Delete always deletes them as a
+    // whole. These are the lengths of the text after each press of the key.
+    test(() => {
+        const texts = {
+            "Bengali word": "ব্যাংকিং",
+            "Hebrew letter with points": "שָׁ",
+            "Thai letter with vowel and tone": "กี่",
+            "Hangul conjoining jamo": "한",
+            "Latin letter with combining marks": "ö̧",
+            "Precomposed Latin letter": "é",
+            "Letter outside of the BMP": "\u{10400}",
+            "Ideographic variation sequence": "葛\u{e0100}",
+            "Family emoji": "\u{1f468}‍\u{1f469}‍\u{1f467}‍\u{1f466}",
+            "Emoji with skin tone": "\u{1f44d}\u{1f3fd}",
+            "Emoji with variation selector": "❤️",
+            "Keycap emoji": "1️⃣",
+            "Two flags": "\u{1f1fa}\u{1f1f8}\u{1f1ec}\u{1f1e7}",
+            "Flag of England": "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+        };
+
+        const lengthsAfterEachPress = press => {
+            const lengths = [];
+            let length;
+            while ((length = press()) !== lengths.at(-1) && length >= 0) {
+                lengths.push(length);
+                if (length === 0) break;
+            }
+            return lengths.join(" ");
+        };
+
+        const pressInTextControl = (id, key, text) => {
+            const control = document.getElementById(id);
+            control.value = text;
+            control.focus();
+            const offset = key === "Backspace" ? text.length : 0;
+            control.setSelectionRange(offset, offset);
+            return lengthsAfterEachPress(() => {
+                internals.sendKey(control, key);
+                return control.value.length;
+            });
+        };
+
+        let targetRangeMismatches = 0;
+        const checkTargetRange = (host, press) => {
+            let expected;
+            host.onbeforeinput = event => {
+                const target = event.getTargetRanges()[0];
+                const before = new Range();
+                before.setStart(host, 0);
+                before.setEnd(target.startContainer, target.startOffset);
+                const after = new Range();
+                after.setStart(target.endContainer, target.endOffset);
+                after.setEnd(host, host.childNodes.length);
+                expected = `${before}${after}`;
+            };
+            press(host);
+            host.onbeforeinput = null;
+            if (host.textContent !== expected) ++targetRangeMismatches;
+        };
+
+        // The text has other text around it, which is not deleted.
+        const pressInEditingHost = (id, key, text, press = host => internals.sendKey(host, key)) => {
+            const host = document.getElementById(id);
+            host.textContent = `x${text}y`;
+            host.focus();
+            getSelection().collapse(host.firstChild, key === "Backspace" ? 1 + text.length : 1);
+            return lengthsAfterEachPress(() => {
+                checkTargetRange(host, press);
+                return host.textContent.length - 2;
+            });
+        };
+
+        const pressAfterInlineElement = (text, press, caretInText = true) => {
+            const host = document.getElementById("editable");
+            host.innerHTML = `<b>x${text}</b>y`;
+            host.focus();
+            return lengthsAfterEachPress(() => {
+                if (caretInText) getSelection().collapse(host.lastChild, 0);
+                else getSelection().collapse(host, 1);
+                press(host);
+                return host.textContent.length - 2;
+            });
+        };
+        const sendBackspaceCommand = host => internals.sendTextEditingCommand(host, "DeleteBackward");
+
+        for (const [name, text] of Object.entries(texts)) {
+            println(`${name}, ${text.length} long`);
+            const backspace = {
+                "in an input": pressInTextControl("input", "Backspace", text),
+                "in a textarea": pressInTextControl("textarea", "Backspace", text),
+                "in an editing host": pressInEditingHost("editable", "Backspace", text),
+                "in an editing host, by command": pressInEditingHost(
+                    "editable",
+                    "Backspace",
+                    text,
+                    sendBackspaceCommand
+                ),
+                "in a preformatted editing host": pressInEditingHost("preformatted", "Backspace", text),
+                // NB: The input events of a key press do not have a target range here.
+                "after an inline element": pressAfterInlineElement(text, host => internals.sendKey(host, "Backspace")),
+                "after an inline element, by command": pressAfterInlineElement(text, host =>
+                    checkTargetRange(host, sendBackspaceCommand)
+                ),
+                "after an inline element, by command, with the caret in the parent": pressAfterInlineElement(
+                    text,
+                    host => checkTargetRange(host, sendBackspaceCommand),
+                    false
+                ),
+            };
+            println(`    Backspace: ${backspace["in an input"]}`);
+            for (const [where, lengths] of Object.entries(backspace)) {
+                if (lengths !== backspace["in an input"]) println(`    FAIL: Backspace ${where}: ${lengths}`);
+            }
+            println(`    Backspace in a password: ${pressInTextControl("password", "Backspace", text)}`);
+            println(`    Delete: ${pressInTextControl("input", "Delete", text)}`);
+            const deleteInHost = pressInEditingHost("editable", "Delete", text);
+            if (deleteInHost !== pressInTextControl("input", "Delete", text))
+                println(`    FAIL: Delete in an editing host: ${deleteInHost}`);
+        }
+        println(`Target ranges that are not what was deleted: ${targetRangeMismatches}`);
+    });
+</script>
