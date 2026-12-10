@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // A DOMException that the host creates for script of a world, while it runs steps in the realm of the settings
+    // object or after a task, has the stack that script of that world sees: the frames of its own code that caused the
+    // exception, if any. Script of the main world sees the same of its own.
+    const scenarios = `[
+        ["Animation.finished after cancel()", function cancelAnimation() {
+            const animation = document.body.animate([], 100000);
+            const promise = animation.finished;
+            animation.cancel();
+            return promise;
+        }],
+        ["Animation.ready after cancel()", function cancelPendingAnimation() {
+            const animation = document.body.animate([], 100000);
+            const promise = animation.ready;
+            animation.cancel();
+            return promise;
+        }],
+        ["FontFace.load() of a missing font", () => new FontFace("missing", "url(missing-font.woff)").load()],
+        ["AudioWorklet.addModule() of a missing script", () => new OfflineAudioContext(1, 1, 44100).audioWorklet.addModule("missing-module.js")],
+    ]`;
+    const describeIn = `(async scenarios => {
+        const lines = [];
+        for (const [name, run] of scenarios) {
+            try {
+                await run();
+                lines.push(name + ": fulfilled");
+            } catch (error) {
+                let stack = typeof error.stack;
+                if (stack === "string" && run.name !== "")
+                    stack += ", with the frame of " + run.name + ": " + error.stack.includes(run.name);
+                lines.push(name + ": " + error.name + ", stack: " + stack);
+            }
+        }
+        return lines;
+    })`;
+    asyncTest(async done => {
+        println("Main world:");
+        for (const line of await eval(describeIn)(eval(scenarios)))
+            println(line);
+        println("Extension world:");
+        for (const line of await internals.evaluateInWorld("extension", describeIn + "(" + scenarios + ")"))
+            println(line);
+        done();
+    });
+</script>

@@ -27,6 +27,18 @@
                 println(`inner limit "x", inner error: ${frameCount(recurse(20, innerWindow.makeError).stack)}`);
                 innerWindow.Error.stackTraceLimit = savedInner;
 
+                // Error.captureStackTrace() takes the limit of the realm of the Error constructor that runs, not that of
+                // the object it is given.
+                innerWindow.Error.stackTraceLimit = 2;
+                const innerObject = new innerWindow.Object();
+                recurse(20, () => Error.captureStackTrace(innerObject));
+                println(`inner limit 2, outer captureStackTrace() on an inner object: ${frameCount(innerObject.stack)}`);
+                delete innerWindow.Error.stackTraceLimit;
+                const otherInnerObject = new innerWindow.Object();
+                recurse(20, () => Error.captureStackTrace(otherInnerObject));
+                println(`inner limit deleted, outer captureStackTrace() on an inner object: ${frameCount(otherInnerObject.stack)}`);
+                innerWindow.Error.stackTraceLimit = savedInner;
+
                 // The limit is the same in every navigator compatibility mode.
                 for (const mode of ["chrome", "gecko", "webkit"]) {
                     internals.setNavigatorCompatibilityMode(mode);

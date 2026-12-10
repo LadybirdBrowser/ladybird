@@ -1,0 +1,10 @@
+Main world:
+Animation.finished after cancel(): AbortError, stack: string, with the frame of cancelAnimation: true
+Animation.ready after cancel(): AbortError, stack: string, with the frame of cancelPendingAnimation: true
+FontFace.load() of a missing font: NetworkError, stack: string
+AudioWorklet.addModule() of a missing script: AbortError, stack: string
+Extension world:
+Animation.finished after cancel(): AbortError, stack: undefined
+Animation.ready after cancel(): AbortError, stack: undefined
+FontFace.load() of a missing font: NetworkError, stack: undefined
+AudioWorklet.addModule() of a missing script: AbortError, stack: undefined

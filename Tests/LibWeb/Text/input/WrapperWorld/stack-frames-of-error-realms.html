@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
+<style>@keyframes spin { from { opacity: 0 } to { opacity: 1 } }</style>
 <div id="target"></div>
 <script>
     // The stack of an error leaves out the frames that script of the realm of the error may not see, even when the
@@ -38,7 +39,12 @@
                 await promise;
                 return "resolved";
             } catch (error) {
-                return error.stack === undefined ? "no stack" : `stack has extension frames: ${error.stack.includes("extensionCanceller")}, has main frames: ${error.stack.includes("mainCanceller")}`;
+                if (typeof error.stack !== "string")
+                    return `stack: ${typeof error.stack}`;
+                const frames = error.stack.split("\n").filter(line => line.startsWith("    at ")).length;
+                if (frames === 0)
+                    return `stack: ${JSON.stringify(error.stack)}`;
+                return `stack with ${frames} frames, has extension frames: ${error.stack.includes("extensionCanceller")}, has main frames: ${error.stack.includes("mainCanceller")}`;
             }
         };
 
@@ -60,6 +66,101 @@
             animationOfMain.cancel();
         })();
         println(`extension DOMException of a main cancel: ${await extensionSees}`);
+
+        // The page cancels a CSS animation in the update of the rendering, with no frames of script on the stack. The
+        // stack of that DOMException is what a world sees of a DOMException that another world caused.
+        const styled = document.createElement("div");
+        styled.style.animation = "spin 100s";
+        document.body.append(styled);
+        const cssAnimation = styled.getAnimations()[0];
+        const mainSeesTask = describeRejection(cssAnimation.finished);
+        const extensionSeesTask = inWorld(`describeRejection(document.body.lastElementChild.getAnimations()[0].finished)`);
+        styled.style.animation = "none";
+        println(`main DOMException of a cancel in a task: ${await mainSeesTask}`);
+        println(`extension DOMException of a cancel in a task: ${await extensionSeesTask}`);
+        println(`main sees the same for an extension cancel: ${await mainSees === await mainSeesTask}`);
+        println(`extension sees the same for a main cancel: ${await extensionSees === await extensionSeesTask}`);
+
+        // Each world builds the stack string of a DOMException that several worlds read from the name and the message
+        // of its own object, whichever world reads it first and whatever another world defines on its own object.
+        const keepRejection = `(promise => promise.catch(error => { globalThis.keptError = error; }))`;
+        const header = `(text => {
+            if (text !== undefined)
+                Object.defineProperty(keptError, "message", { value: text });
+            if (typeof keptError.stack !== "string")
+                return "no stack";
+            return JSON.stringify(keptError.stack.split("\\n")[0]);
+        })`;
+        const inSecondWorld = source => internals.evaluateInWorld("second", source);
+        const cancelInTask = async () => {
+            const element = document.createElement("div");
+            element.style.animation = "spin 100s";
+            document.body.append(element);
+            const promise = element.getAnimations()[0].finished;
+            const kept = [
+                eval(keepRejection)(promise),
+                inWorld(`${keepRejection}(document.body.lastElementChild.getAnimations()[0].finished)`),
+            ];
+            element.style.animation = "none";
+            await Promise.all(kept);
+            element.remove();
+        };
+        await cancelInTask();
+        println(`cancel in a task, main defines its message first: ${eval(header)("set by the main world")}`);
+        println(`cancel in a task, the extension reads after the main world: ${inWorld(`${header}()`)}`);
+        await cancelInTask();
+        println(`cancel in a task, the extension defines its message first: ${inWorld(`${header}("set by the extension")`)}`);
+        println(`cancel in a task, main reads after the extension: ${eval(header)()}`);
+
+        // The main world and a second world may both not see the frames of an extension cancel.
+        const animationOfExtensionCancel = target.animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+        const keptByWorlds = [
+            eval(keepRejection)(animationOfExtensionCancel.finished),
+            inSecondWorld(`${keepRejection}(document.getAnimations()[0].finished)`),
+        ];
+        inWorld(`
+            (function extensionCanceller() {
+                document.getAnimations()[0].cancel();
+            })();
+        `);
+        await Promise.all(keptByWorlds);
+        println(`extension cancel, main defines its message first: ${eval(header)("set by the main world")}`);
+        println(`extension cancel, a second world reads after the main world: ${inSecondWorld(`${header}()`)}`);
+
+        // The first read of the stack of a DOMException fixes the string of that object, as for an Error: a second read
+        // gets no message again, and a new message does not change the stack.
+        const readStackTwice = `(() => {
+            const error = new DOMException("first");
+            let reads = 0;
+            Object.defineProperty(error, "message", { get() { reads++; return "first"; }, configurable: true });
+            if (typeof error.stack !== "string")
+                return "no stack";
+            const firstLine = error.stack.split("\\n")[0];
+            error.stack;
+            Object.defineProperty(error, "message", { value: "second" });
+            return \`message reads: \${reads}, first: \${JSON.stringify(firstLine)}, then: \${JSON.stringify(error.stack.split("\\n")[0])}\`;
+        })()`;
+        println(`main DOMException stack read twice: ${eval(readStackTwice)}`);
+        println(`extension DOMException stack read twice: ${inWorld(readStackTwice)}`);
+
+        // The length of the stack is that of Error.stackTraceLimit of the world whose code caused the DOMException.
+        const cancelAndReadStack = `(async function canceller() {
+            const animation = document.getElementById("target").animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+            const promise = animation.finished;
+            animation.cancel();
+            try {
+                await promise;
+            } catch (error) {
+                return typeof error.stack === "string" ? error.stack.includes("canceller") : "no stack";
+            }
+        })()`;
+        Error.stackTraceLimit = 0;
+        println(`extension stack has its frames with a main limit of 0: ${await inWorld(cancelAndReadStack)}`);
+        Error.stackTraceLimit = 10;
+        inWorld(`Error.stackTraceLimit = 0`);
+        println(`extension stack has its frames with an extension limit of 0: ${await inWorld(cancelAndReadStack)}`);
+        println(`main stack has its frames with an extension limit of 0: ${await eval(cancelAndReadStack)}`);
+        inWorld(`Error.stackTraceLimit = 10`);
         done();
     });
 </script>
