@@ -4702,6 +4702,8 @@ public:
         case RustFFI::SelectStep::ForgetTypeAhead:
             HTML::forget_select_type_ahead(element);
             return false;
+        case RustFFI::SelectStep::TypeAheadIsSearching:
+            return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
         case RustFFI::SelectStep::RemoveShadowRootOfOption:
             VERIFY_NOT_REACHED();
         case RustFFI::SelectStep::HasTransientActivation: {

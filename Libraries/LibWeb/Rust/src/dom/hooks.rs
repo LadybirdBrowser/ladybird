@@ -2834,6 +2834,8 @@ pub enum SelectStep {
     ScrollOptionIntoView,
     /// Forgets the keys typed into the type-ahead search of the element.
     ForgetTypeAhead,
+    /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
+    TypeAheadIsSearching,
     /// Removes the shadow root of the other node, an option, which may be the element itself where the option has no
     /// select element.
     RemoveShadowRootOfOption,

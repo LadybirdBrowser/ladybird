@@ -1,0 +1,18 @@
+Right: value=Three events=input,change open=false
+Right: value=Four events=input,change open=false
+Left: value=Three events=input,change open=false
+Left: value=One events=input,change open=false
+PageDown: value=Five events=input,change open=false
+PageUp: value=One events=input,change open=false
+End: value=Six events=input,change open=false
+Home: value=One events=input,change open=false
+Home: value=One events= open=false
+Space: value=A open=true
+Alt+Down: value=A open=true
+Space during type-ahead: open=false
+empty select: value=""
+Right past hidden options: value=D
+Left past hidden options: value=A
+Right that a keydown listener moved focus away from: mover=A target=A
+Left with nothing selected: value=D
+Right with nothing selected: value=A
