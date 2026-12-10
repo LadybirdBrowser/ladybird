@@ -102,7 +102,7 @@ public:
     void set_scopes(ModuleScopesMap const& scopes) { m_scopes = scopes; }
 
     ModuleIntegrityMap const& integrity() const { return m_integrity; }
-    ModuleIntegrityMap integrity() { return m_integrity; }
+    ModuleIntegrityMap& integrity() { return m_integrity; }
     void set_integrity(ModuleIntegrityMap const& integrity) { m_integrity = integrity; }
 
 private:
