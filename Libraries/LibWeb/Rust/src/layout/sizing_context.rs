@@ -1870,7 +1870,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         }
         let ratio = facts.preferred_aspect_ratio()?;
         let style = self.style(node);
-        let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
+        // NB: Percentage padding resolves against the containing block's inline size, which the available space only is
+        //     where it is definite. Under an intrinsic sizing constraint it is zero.
+        let containing_block_inline_size = constraints
+            .percentage_basis_inline_size
+            .unwrap_or_else(|| available_space.inline_size.to_px_or_zero());
         // NB: The block axis padding may not be resolved into the used values yet, so it is resolved from the style.
         let definite_block_size = |size: &ComputedSize| -> Option<CssPixels> {
             if !size.is_length_percentage()
