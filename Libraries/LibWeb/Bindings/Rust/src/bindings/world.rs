@@ -190,6 +190,26 @@ impl<'w> BrandedCallContext<'w> {
     }
 }
 
+/// A script value of any wrapper world, which an operation that is [ReturnsValuesOfOtherWorlds] returns to script of
+/// the world of the call as it is, see Meta/Generators/libweb_bindings/REALM_POLICY.md: a test hook that reaches into
+/// another world on purpose.
+// NB: It is no ReturnValue, so that no other member can return it: the generated bindings take it only from such an
+//     operation. Meta/Linters/check_libweb_raw_script_values.py allows only this module and the Internals object of
+//     tests to name it.
+pub(crate) struct ValueOfOtherWorlds(raw::Value);
+
+impl ValueOfOtherWorlds {
+    pub(crate) fn new(value: raw::Value) -> Self {
+        Self(value)
+    }
+
+    /// The JS value, for the generated bindings of an operation that is [ReturnsValuesOfOtherWorlds] alone to return to
+    /// script as it is.
+    pub(in crate::bindings) fn into_value_for_script(self) -> raw::Value {
+        self.0
+    }
+}
+
 mod sealed {
     pub trait Sealed {}
 }

@@ -21,6 +21,7 @@ use libweb_rust::dom::node::NodeCell;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::interface::Ref;
+use crate::bindings::world::ValueOfOtherWorlds;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
@@ -752,12 +753,15 @@ pub(crate) unsafe fn define_internals_property(realm: Gc<Realm>, internals: NonN
     );
 }
 
+/// The completion value of the script, run in the realm of the window of the Internals object in the world of the name,
+/// which script of the world of the call gets as it is: tests reach into another world through it, see
+/// [ReturnsValuesOfOtherWorlds] in Meta/Generators/libweb_bindings/REALM_POLICY.md.
 pub(crate) fn evaluate_in_world(
     this: &CppInterface,
     cx: &mut CallContext,
     world_name: Utf16String,
     source: Utf16String,
-) -> WebIdlResult<Value> {
+) -> WebIdlResult<ValueOfOtherWorlds> {
     let vm = cx.vm();
     // SAFETY: The Internals object is live, and the name is lent for the call.
     let cell = unsafe { web_internals_world_realm_execution_context(this.cell().as_ptr(), world_name.raw_identity()) };
@@ -779,5 +783,5 @@ pub(crate) fn evaluate_in_world(
     vm.push_execution_context(execution_context);
     let result = vm.run_script(script, None);
     assert_eq!(vm.pop_execution_context(), execution_context);
-    Ok(result?)
+    Ok(ValueOfOtherWorlds::new(result?))
 }

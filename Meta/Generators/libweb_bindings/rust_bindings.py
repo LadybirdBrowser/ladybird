@@ -742,6 +742,8 @@ def implementation_method_signatures(
                 )
                 if branded:
                     result_type = branded_rust_type(overload.operation.return_type, context, what, is_result=True)
+                if returns_values_of_other_worlds(overload.operation, what):
+                    result_type = "ValueOfOtherWorlds"
                 signatures.append(
                     f"fn {overload.method}{receiver(branded)}{parameters}) -> WebIdlResult<{result_type}>"
                 )
@@ -2790,6 +2792,8 @@ def write_rust_operation_function(
         )
         if branded and ("ReturnsJSValue" in operation.extended_attributes or is_branded_type(operation.return_type)):
             conversion = "Ok(cx.return_value(result))"
+        if returns_values_of_other_worlds(operation, what):
+            conversion = "Ok(result.into_value_for_script())"
         if cpp_steps:
             conversion = rust_cpp_steps_result(
                 operation.return_type,
@@ -3583,6 +3587,18 @@ def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute:
 """
         for kind, function in functions
     )
+
+
+def returns_values_of_other_worlds(operation: Operation, what: str) -> bool:
+    """Whether the operation is [ReturnsValuesOfOtherWorlds], whose implementation returns a script value of any wrapper
+    world as a ValueOfOtherWorlds, which the bindings hand script as it is, see REALM_POLICY.md."""
+    if "ReturnsValuesOfOtherWorlds" not in operation.extended_attributes:
+        return False
+    if operation.return_type.name != "any" or "CreatesPromise" in operation.extended_attributes:
+        raise UnsupportedByRustBindings(
+            f"{what} is [ReturnsValuesOfOtherWorlds], which only an operation returning any is"
+        )
+    return True
 
 
 def native_function_of_operation_set(operation_set) -> str:
