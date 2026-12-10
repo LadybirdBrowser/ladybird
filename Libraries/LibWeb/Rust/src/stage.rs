@@ -207,6 +207,7 @@ ffi_entry!(crate::html::input_state::MainThreadFfiEntry);
 ffi_entry!(crate::html::marquee::MainThreadFfiEntry);
 ffi_entry!(crate::html::text_area::MainThreadFfiEntry);
 ffi_entry!(crate::html::text_control::MainThreadFfiEntry);
+ffi_entry!(crate::html::text_control_editing::MainThreadFfiEntry);
 ffi_entry!(crate::html::radio_button_group::MainThreadFfiEntry);
 ffi_entry!(crate::html::html_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::drag_and_drop::MainThreadFfiEntry);

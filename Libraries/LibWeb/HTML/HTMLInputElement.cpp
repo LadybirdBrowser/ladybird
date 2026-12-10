@@ -615,18 +615,6 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
     return {};
 }
 
-void HTMLInputElement::did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value)
-{
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
-    if (relevant_value() != previous_value)
-        set_value_was_last_changed_by_user_edit(true);
-    set_has_uncommitted_changes(true);
-
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    user_interaction_did_change_input_value(input_type, data);
-}
-
 void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state)
 {
     if (type_state() == TypeAttributeState::Color && picked_color.has_value()) {
@@ -1747,13 +1735,7 @@ void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString co
     // Although HTML specifies queuing this event, Blink, WebKit, and Gecko dispatch it
     // synchronously. Controlled form controls rely on observing each edit before rendering
     // can restore an older value.
-    UIEvents::InputEventOptions input_event_init;
-    input_event_init.input_type = input_type;
-    input_event_init.data = data;
-    // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-    input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    dispatch_event(*input_event);
+    fire_input_event(*this, input_type, data);
     // and any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input
     // element to set its user validity to true and fire an event named change at the input element, with the bubbles attribute initialized to true.
     // NOTE: This is done manually as needed

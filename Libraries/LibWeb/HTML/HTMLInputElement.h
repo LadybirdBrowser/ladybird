@@ -272,7 +272,6 @@ public:
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) override;
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return m_text_input_parts ? m_text_input_parts->inner_text_element : nullptr; }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions

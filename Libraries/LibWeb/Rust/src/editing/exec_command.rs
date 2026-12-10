@@ -47,6 +47,7 @@ use crate::html::focus::focused_area;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
 use crate::html::text_area;
 use crate::html::text_control::text_control_core;
+use crate::html::text_control_editing;
 use crate::selection::caret_navigation::{AdjacentContent, adjacent_content_for_editing};
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
@@ -346,7 +347,7 @@ pub unsafe fn exec_command<E>(
             && command_applies_to_text_control(found, control)
         {
             let _guard_recursion = EditingFlagChange::new(document, DOCUMENT_EDITING_INSIDE_EXEC_COMMAND, true);
-            hooks::edit_text_control(main_thread, control, found, &value);
+            text_control_editing::edit_text_control(main_thread, control, found, &value);
             return Ok(true);
         }
     }

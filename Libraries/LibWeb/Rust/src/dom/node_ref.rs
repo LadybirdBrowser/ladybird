@@ -455,6 +455,17 @@ impl NodeRef {
         }
     }
 
+    /// The maximum length of the text of the form control whose value this node holds, which DOM::Text keeps in the
+    /// core in its rare data, if it is a Text node and has one.
+    #[inline(always)]
+    pub(crate) fn text_max_length(self) -> Option<u32> {
+        if !matches!(self.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE) {
+            return None;
+        }
+        // SAFETY: The node is a Text node.
+        unsafe { self.rare_data().text_core() }?.max_length()
+    }
+
     /// The node after this one in tree order that is a descendant of `root`, an inclusive ancestor of it, or none.
     #[inline(always)]
     pub(crate) fn next_in_subtree(self, root: NodeRef) -> Option<NodeRef> {

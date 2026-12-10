@@ -20,8 +20,6 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -53,11 +51,6 @@ bool RustEditingHooks::dispatch_history_input_event(DOM::Node* editing_host, DOM
 void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo)
 {
     document->document().page().client().page_did_update_editing_history_state(can_undo, can_redo);
-}
-
-void RustEditingHooks::text_area_record_user_edit(DOM::Node* text_area, size_t previous_value)
-{
-    as<HTML::HTMLTextAreaElement>(*text_area).record_user_edit(Utf16String::from_raw(previous_value));
 }
 
 DOM::Node* RustEditingHooks::create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation creation)
@@ -180,43 +173,12 @@ bool RustEditingHooks::perform_clipboard_action(DOM::Node* node, bool cut)
     return navigable->event_handler().perform_cut_action(trigger);
 }
 
-void RustEditingHooks::edit_text_control(DOM::Node* element, DOM::RustFFI::EditingCommand command, size_t raw_value)
+size_t RustEditingHooks::text_content_of_html_fragment(DOM::Node* document, size_t html)
 {
-    using EditingCommand = DOM::RustFFI::EditingCommand;
-    HTML::FormAssociatedTextControlElement& control = is<HTML::HTMLInputElement>(*element)
-        ? static_cast<HTML::FormAssociatedTextControlElement&>(as<HTML::HTMLInputElement>(*element))
-        : as<HTML::HTMLTextAreaElement>(*element);
-    auto value = Utf16String::from_raw(raw_value);
-
-    // NB: See the note at CursorRevealAfterEdit.
-    using CursorRevealAfterEdit = HTML::FormAssociatedTextControlElement::CursorRevealAfterEdit;
-    control.set_cursor_reveal_after_edit(CursorRevealAfterEdit::InNextRenderingUpdate);
-    ScopeGuard reveal_cursor_immediately_again = [&] {
-        control.set_cursor_reveal_after_edit(CursorRevealAfterEdit::Immediately);
-    };
-
-    if (command == EditingCommand::Delete) {
-        control.handle_delete(UIEvents::InputTypes::deleteContentBackward);
-    } else if (command == EditingCommand::ForwardDelete) {
-        control.handle_delete(UIEvents::InputTypes::deleteContentForward);
-    } else if (command == EditingCommand::InsertText) {
-        control.handle_insert(UIEvents::InputTypes::insertText, value);
-    } else if (command == EditingCommand::InsertHTML) {
-        // NB: A text control can only contain text, so insert the text of the HTML. Parse it with a div as the
-        //     context element, since a textarea as the context element would parse it as text.
-        auto context = MUST(DOM::create_element(control.text_control_to_html_element().document(), HTML::TagNames::div, Namespace::HTML));
-        auto fragment = HTML::HTMLParser::parse_html_fragment(context, value);
-        auto text = fragment.is_error() ? Utf16String {} : fragment.value()->text_content().value_or({});
-        control.handle_insert(UIEvents::InputTypes::insertText, text);
-    } else if (command == EditingCommand::InsertLineBreak) {
-        control.handle_insert(UIEvents::InputTypes::insertLineBreak, u"\n"sv);
-    } else if (command == EditingCommand::InsertParagraph) {
-        control.handle_insert(UIEvents::InputTypes::insertParagraph, u"\n"sv);
-    } else if (command == EditingCommand::SelectAll) {
-        control.select_all();
-    } else {
-        VERIFY_NOT_REACHED();
-    }
+    auto context = MUST(DOM::create_element(as<DOM::Document>(*document), HTML::TagNames::div, Namespace::HTML));
+    auto fragment = HTML::HTMLParser::parse_html_fragment(context, Utf16String::from_raw(html));
+    auto text = fragment.is_error() ? Utf16String {} : fragment.value()->text_content().value_or({});
+    return move(text).into_raw();
 }
 
 void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, u8 tasks, size_t input_type, size_t data)

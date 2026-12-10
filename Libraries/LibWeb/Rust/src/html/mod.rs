@@ -77,6 +77,7 @@ pub(crate) mod table;
 pub(crate) mod template;
 pub(crate) mod text_area;
 pub(crate) mod text_control;
+pub(crate) mod text_control_editing;
 pub(crate) mod text_directive;
 mod text_directive_generator;
 pub(crate) mod the_end;

@@ -96,26 +96,8 @@ void HTMLTextAreaElement::did_lose_focus()
     if (m_placeholder_text_node)
         m_placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    // NB: Consume the pending edit before dispatch, including removal, so reentrant focus changes cannot commit it again.
-    if (!m_value_before_first_user_edit.has_value())
-        return;
-    auto value_before_first_user_edit = m_value_before_first_user_edit.release_value();
-    if (!is_connected())
-        return;
-
-    // INTEROP: The spec never sets the user validity of a textarea, but other engines count any edit that the user
-    //          made as interaction, even one that left the value as it was, like they do for an input element.
-    set_user_validity(true);
-    if (value_before_first_user_edit == api_value())
-        return;
-
-    // The change event fires when the value is committed, if that makes sense for the control,
-    // or else when the control loses focus
-    auto change_event = DOM::Event::create(
-        HTML::EventNames::change,
-        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    change_event->set_bubbles(true);
-    dispatch_event(change_event);
+    // NB: libweb_rust keeps the user edit that no change event has committed yet, see Rust/src/html/text_area.rs.
+    DOM::RustFFI::rust_html_text_area_commit_user_edit(this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
@@ -123,31 +105,6 @@ i32 HTMLTextAreaElement::default_tab_index_value() const
 {
     // See the base function for the spec comments.
     return 0;
-}
-
-// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-void HTMLTextAreaElement::clear_algorithm()
-{
-    // The clear algorithm for textarea elements is to set the dirty value flag back to false,
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, false);
-
-    // and set the raw value of element to an empty string.
-    if (!m_value_before_first_user_edit.has_value())
-        m_value_before_first_user_edit = api_value();
-    set_raw_value({});
-    if (*m_value_before_first_user_edit == api_value())
-        m_value_before_first_user_edit.clear();
-
-    if (m_text_node) {
-        m_text_node->set_data(api_value());
-        update_placeholder_visibility();
-    }
-
-    // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
-    // changes caused by the user (and thus, e.g. do cause input events to fire).
-    UIEvents::InputEventOptions input_event_init;
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    dispatch_event(input_event);
 }
 
 void HTMLTextAreaElement::inserted()
@@ -188,9 +145,28 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
             update_placeholder_visibility();
         }
         return;
-    case DOM::RustFFI::TextAreaStep::ForgetUserEdit:
-        m_value_before_first_user_edit.clear();
+    case DOM::RustFFI::TextAreaStep::ShowClearedValue:
+        if (m_text_node) {
+            m_text_node->set_data(api_value());
+            update_placeholder_visibility();
+        }
         return;
+    case DOM::RustFFI::TextAreaStep::FireChangeEvent: {
+        // The change event fires when the value is committed, if that makes sense for the control,
+        // or else when the control loses focus
+        auto change_event = DOM::Event::create(
+            HTML::EventNames::change,
+            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
+        change_event->set_bubbles(true);
+        dispatch_event(change_event);
+        return;
+    }
+    case DOM::RustFFI::TextAreaStep::FireClearInputEvent: {
+        UIEvents::InputEventOptions input_event_init;
+        auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
+        dispatch_event(input_event);
+        return;
+    }
     case DOM::RustFFI::TextAreaStep::ForgetUndoHistory:
         if (document().has_editing_history())
             DOM::RustFFI::rust_editing_history_forget_steps_for(this);
@@ -449,42 +425,6 @@ void HTMLTextAreaElement::attribute_changed(Utf16FlyString const& name, Optional
     //         therefore which validity pseudo-classes match.
     if (first_is_one_of(name, HTML::AttributeNames::required, HTML::AttributeNames::maxlength, HTML::AttributeNames::minlength))
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
-}
-
-void HTMLTextAreaElement::record_user_edit(Utf16View previous_value)
-{
-    // NB: set_range_text() already updated the raw value, so callers supply the pre-edit value.
-    // NB: An edit that brings the value back to what it was is still interaction, so the pending edit stays.
-    if (!m_value_before_first_user_edit.has_value())
-        m_value_before_first_user_edit = Utf16String::from_utf16(previous_value);
-}
-
-void HTMLTextAreaElement::did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value)
-{
-    VERIFY(m_text_node);
-    set_raw_value(m_text_node->data());
-    record_user_edit(previous_value);
-
-    // A textarea element's dirty value flag must be set to true whenever the user interacts with the control in a way that changes the raw value.
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
-    if (api_value() != previous_value)
-        set_value_was_last_changed_by_user_edit(true);
-
-    // AD-HOC: Editing the value may change which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    // Any time the user causes the element's raw value to change, the user agent must queue an element task on the user
-    // interaction task source given the textarea element to fire an event named input at the textarea element, with the
-    // bubbles and composed attributes initialized to true.
-    UIEvents::InputEventOptions input_event_init;
-    input_event_init.input_type = input_type;
-    input_event_init.data = data;
-    // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-    input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    dispatch_event(input_event);
-
-    update_placeholder_visibility();
 }
 
 EventResult HTMLTextAreaElement::handle_return_key(Utf16FlyString const& input_type)
