@@ -10,12 +10,13 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{MarkedVec, Value};
+use libjs_rust::api::MarkedVec;
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, hook_exception, wrapped_cpp_object};
 use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -152,16 +153,24 @@ pub(crate) fn states_set(this: &DomNode) -> Ref<CustomStateSet> {
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
-pub(crate) fn adopted_style_sheets(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Value> {
-    Ok(super::adopted_style_sheets::adopted_style_sheets(cx, this.as_ptr()))
+pub(crate) fn adopted_style_sheets<'w>(
+    this: &DomNode,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
+    // NB: The array is of the world of the call, see adopted_style_sheets::adopted_style_sheets().
+    Ok(super::adopted_style_sheets::adopted_style_sheets(cx, this.as_ptr()).to_world_value(cx))
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
-pub(crate) fn set_adopted_style_sheets(this: &DomNode, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
+pub(crate) fn set_adopted_style_sheets<'w>(
+    this: &DomNode,
+    cx: &mut BrandedCallContext<'w>,
+    value: world::Value<'w>,
+) -> WebIdlResult<()> {
     Ok(super::adopted_style_sheets::set_adopted_style_sheets(
         cx,
         this.as_ptr(),
-        value,
+        value.raw(),
     )?)
 }
 
