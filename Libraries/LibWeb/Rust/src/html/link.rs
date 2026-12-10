@@ -5,21 +5,40 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a link element decides from its attributes: the link types that apply to it, whether a change of an attribute
-//! fetches and processes its linked resource again, and the destination of a module preload.
+//! The processing model of link elements: the link types that apply to them, their attribute change steps and
+//! insertion steps, and fetching and processing their linked resources up to where fetching starts.
 //! https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
 //!
-//! The fetches, the style sheets and the icons that a link element has stay in C++, which keeps the link types in
-//! HTMLLinkElement as the LINK_TYPE_* flags here.
+//! A link element keeps the state of these algorithms that is no cell in a LinkCore, which C++ embeds in
+//! HTMLLinkElement right after its HTMLElement base. The fetches, the style sheets and the icons that a link element
+//! has stay in C++, which hooks::link_step() reaches.
+
+use core::cell::Cell;
+use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::hooks;
+use crate::dom::hooks::ImageStep;
+use crate::dom::hooks::LinkStep;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
+use crate::dom::strings::units_equal_ascii;
 use crate::dom::strings::units_slice;
+use crate::html::body::changed_attribute_value;
+use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
+use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-// The link types that apply to a link element, as C++'s HTMLLinkElement::Relationship has them.
+// The link types that apply to a link element, as LinkCore keeps them.
 // https://html.spec.whatwg.org/multipage/links.html#linkTypes
 
 pub const LINK_TYPE_ALTERNATE: u8 = 1 << 0;
@@ -31,11 +50,56 @@ pub const LINK_TYPE_ICON: u8 = 1 << 5;
 pub const LINK_TYPE_MODULE_PRELOAD: u8 = 1 << 6;
 pub const LINK_TYPE_PREFETCH: u8 = 1 << 7;
 
+/// The state of a link element that libweb_rust keeps, which C++ embeds in HTMLLinkElement right after its
+/// HTMLElement base.
+#[repr(C)]
+pub struct LinkCore {
+    /// The number of times the link element started to fetch and process its linked resource, which tells what a fetch
+    /// continues with whether the element fetched again since.
+    pub current_fetch_generation: Cell<u64>,
+    /// The LINK_TYPE_* flags of the link types that apply to the link element.
+    pub relationship: Cell<u8>,
+    /// The LINK_* flags of the link element.
+    pub flags: Cell<u8>,
+}
+
+/// Whether the preload of the link element was not obtained due to its media attribute not matching the environment.
+/// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:attr-link-media
+pub const LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA: u8 = 1 << 0;
+/// https://html.spec.whatwg.org/multipage/semantics.html#explicitly-enabled
+pub const LINK_EXPLICITLY_ENABLED: u8 = 1 << 1;
+
+/// Where the LinkCore of a link element starts: right after its HTMLElement base.
+const LINK_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
+
+impl LinkCore {
+    fn has(&self, flag: u8) -> bool {
+        self.flags.get() & flag != 0
+    }
+
+    fn set(&self, flag: u8, value: bool) {
+        let flags = self.flags.get();
+        self.flags.set(if value { flags | flag } else { flags & !flag });
+    }
+}
+
+/// The LinkCore of `link`, a link element.
+fn link_core(link: &NodeRef) -> &LinkCore {
+    assert_eq!(link.class_id(), NodeClassId::HTMLLinkElement);
+    // SAFETY: HTMLLinkElement holds a LinkCore at LINK_CORE_OFFSET, which HTML/HTMLLinkElement.cpp asserts, and it lives
+    //         for as long as the element does.
+    unsafe {
+        NonNull::from(link.cell())
+            .cast::<u8>()
+            .add(LINK_CORE_OFFSET)
+            .cast::<LinkCore>()
+            .as_ref()
+    }
+}
+
 /// An attribute of a link element whose change may fetch and process its linked resource again.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ names the attribute that changed")]
-pub enum LinkAttribute {
+enum LinkAttribute {
     Href,
     Crossorigin,
     As,
@@ -228,6 +292,360 @@ fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDest
     RequestDestination::None
 }
 
+/// The code points of `units`, as parsing a MIME type takes them.
+fn code_points(units: Utf16StringUnits<'_>) -> Vec<char> {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().map(|&unit| char::from(unit)).collect()
+        }
+        Utf16StringUnits::Utf16(units) => char::decode_utf16(units.iter().copied())
+            .map(|code_point| code_point.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect(),
+    }
+}
+
+/// Whether `type_`, the value of the type attribute of a link element, or none for an absent attribute, is a supported
+/// style sheet type.
+fn is_supported_style_sheet_type_attribute(type_: Option<Utf16StringUnits<'_>>) -> bool {
+    // The default type for resources given by the stylesheet keyword is text/css.
+    let Some(type_) = type_ else {
+        return true;
+    };
+    MimeType::parse(&code_points(type_))
+        .is_some_and(|mime_type| mime_type.type_() == "text" && mime_type.subtype() == "css")
+}
+
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
+fn is_browsing_context_connected(node: NodeRef) -> bool {
+    // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is
+    // non-null.
+    // NB: A connected node's shadow-including root is its node document.
+    node.is_connected() && node_document_has_a_browsing_context(node)
+}
+
+fn node_document_has_a_browsing_context(node: NodeRef) -> bool {
+    node.document_core()
+        .has_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT)
+}
+
+/// Whether the link types in `relationship` fetch and process a linked resource.
+fn should_fetch_and_process_resource_type(relationship: u8) -> bool {
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:fetch-and-process-the-linked-resource
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource
+    if relationship
+        & (LINK_TYPE_DNS_PREFETCH
+            | LINK_TYPE_PRECONNECT
+            | LINK_TYPE_PRELOAD
+            | LINK_TYPE_MODULE_PRELOAD
+            | LINK_TYPE_PREFETCH
+            | LINK_TYPE_STYLESHEET)
+        != 0
+    {
+        return true;
+    }
+
+    // AD-HOC: The spec is underspecified for fetching and processing rel="icon". See:
+    //         https://github.com/whatwg/html/issues/1769
+    relationship & LINK_TYPE_ICON != 0
+}
+
+/// The value of the attribute of `link` whose qualified name is `name`, as getting it by name finds it, or the empty
+/// string where it has none.
+fn attribute_value(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> ak::Utf16String {
+    let element = link
+        .read(main_thread)
+        .as_element()
+        .expect("a link element is an element");
+    attribute(element, name).map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
+}
+
+/// Whether the value of the attribute of `link` whose qualified name is `name`, or the empty string where it has none,
+/// is the empty string.
+fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> bool {
+    let element = link
+        .read(main_thread)
+        .as_element()
+        .expect("a link element is an element");
+    attribute(element, name).is_none_or(StringField::is_empty)
+}
+
+/// Whether the media attribute of `link` matches the environment, where the empty string stands for an absent one.
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
+fn media_attribute_matches_environment(main_thread: &mut MainThread<'_>, link: NodeRef) -> bool {
+    let media = attribute_value(main_thread, link, "media");
+    hooks::image_step(
+        main_thread,
+        link,
+        ImageStep::MediaMatchesTheEnvironment,
+        media.raw_identity(),
+        None,
+    ) != 0.0
+}
+
+/// The attribute change steps of a link element.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString>,
+    value_changed: bool,
+) {
+    let core = link_core(&link);
+    let local_name = name.local_name().units();
+    let is = |attribute_name: &str| units_equal_ascii(local_name, attribute_name);
+
+    // 4.6.7 Link types - https://html.spec.whatwg.org/multipage/links.html#linkTypes
+    let old_relationship = core.relationship.get();
+    if is("rel") {
+        let relationship =
+            changed_attribute_value(main_thread, link, name, |value| link_types(value.units())).unwrap_or(0);
+        core.relationship.set(relationship);
+
+        // NB: A link that no longer represents a stylesheet will not run stylesheet completion steps.
+        if old_relationship & LINK_TYPE_STYLESHEET != 0 && relationship & LINK_TYPE_STYLESHEET == 0 {
+            hooks::link_step(main_thread, link, LinkStep::CancelPendingStyleSheetProcessing, 0);
+        }
+    }
+    let relationship = core.relationship.get();
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:explicitly-enabled
+    // Whenever the disabled attribute is removed, set the link element's explicitly enabled attribute to true.
+    let is_disabled = is("disabled");
+    let disabled_was_removed = is_disabled && changed_attribute_value(main_thread, link, name, |_| ()).is_none();
+    if disabled_was_removed {
+        core.set(LINK_EXPLICITLY_ENABLED, true);
+    }
+
+    if relationship & LINK_TYPE_STYLESHEET != 0 {
+        if is_disabled {
+            hooks::link_step(main_thread, link, LinkStep::RemoveStyleSheetOfDisabledLink, 0);
+        } else if is("media") {
+            let media =
+                changed_attribute_value(main_thread, link, name, StringField::to_utf16_string).unwrap_or_default();
+            hooks::link_step(main_thread, link, LinkStep::SetStyleSheetMedia, media.raw_identity());
+        }
+    }
+
+    if disabled_was_removed {
+        let may_associate = relationship & LINK_TYPE_STYLESHEET != 0 && is_browsing_context_connected(link);
+        if hooks::link_step(
+            main_thread,
+            link,
+            LinkStep::RestoreStyleSheetKeptWhileDisabled,
+            usize::from(may_associate),
+        ) {
+            return;
+        }
+    }
+
+    if should_fetch_and_process_resource_type(relationship) && is_browsing_context_connected(link) {
+        let has_namespace = name.namespace().is_some();
+        let attribute = if is("href") {
+            LinkAttribute::Href
+        } else if is("crossorigin") {
+            LinkAttribute::Crossorigin
+        } else if is("as") {
+            LinkAttribute::As
+        } else if is("rel") {
+            LinkAttribute::Rel
+        } else if is_disabled {
+            LinkAttribute::Disabled
+        } else if !has_namespace
+            && is("type")
+            && value_changed
+            && !(is_supported_style_sheet_type_attribute(old_value.as_ref().map(BorrowedString::units))
+                && changed_attribute_value(main_thread, link, name, |value| {
+                    is_supported_style_sheet_type_attribute(Some(value.units()))
+                })
+                .unwrap_or_else(|| is_supported_style_sheet_type_attribute(None)))
+        {
+            LinkAttribute::TypeOfOtherStyleSheet
+        } else if !has_namespace && is("media") && value_changed && core.has(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA) {
+            LinkAttribute::MediaOfResourceNotObtained
+        } else {
+            LinkAttribute::Other
+        };
+        if attribute_change_fetches(attribute, relationship, old_relationship) {
+            fetch_and_process_the_linked_resource(main_thread, link);
+        }
+    }
+
+    // NB: Disabling the link starts a fetch, which its setup steps end right away, so the kept sheet belongs with the
+    //     generation that leaves.
+    if is_disabled && !disabled_was_removed {
+        hooks::link_step(
+            main_thread,
+            link,
+            LinkStep::KeepStyleSheetKeptWhileDisabledForCurrentFetch,
+            0,
+        );
+    }
+}
+
+/// The insertion steps of a link element.
+pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, link: NodeRef) {
+    if !node_document_has_a_browsing_context(link) {
+        return;
+    }
+
+    if should_fetch_and_process_resource_type(link_core(&link).relationship.get())
+        && is_browsing_context_connected(link)
+    {
+        // The appropriate times to fetch and process this type of link are:
+        //  - When the external resource link is created on a link element that is already browsing-context connected.
+        //  - When the external resource link's link element becomes browsing-context connected.
+        fetch_and_process_the_linked_resource(main_thread, link);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#fetch-and-process-the-linked-resource
+fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+    let core = link_core(&link);
+    core.current_fetch_generation
+        .set(core.current_fetch_generation.get() + 1);
+    core.set(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA, false);
+
+    let relationship = core.relationship.get();
+    let (step, argument) = if relationship
+        & !(LINK_TYPE_DNS_PREFETCH
+            | LINK_TYPE_PRECONNECT
+            | LINK_TYPE_PRELOAD
+            | LINK_TYPE_MODULE_PRELOAD
+            | LINK_TYPE_PREFETCH)
+        != 0
+    {
+        default_fetch_and_process_the_linked_resource(main_thread, link, relationship)
+    } else if relationship & LINK_TYPE_MODULE_PRELOAD != 0 {
+        fetch_and_process_the_linked_modulepreload_resource(main_thread, link)
+    } else if relationship & LINK_TYPE_PRELOAD != 0 {
+        fetch_and_process_the_linked_preload_resource(main_thread, link)
+    } else if relationship & LINK_TYPE_PREFETCH != 0 {
+        fetch_and_process_the_linked_prefetch_resource(main_thread, link)
+    } else if relationship & LINK_TYPE_PRECONNECT != 0 {
+        (LinkStep::FetchAndProcessPreconnect, 0)
+    } else if relationship & LINK_TYPE_DNS_PREFETCH != 0 {
+        (LinkStep::FetchAndProcessDnsPrefetch, 0)
+    } else {
+        (LinkStep::FetchNothing, 0)
+    };
+
+    // NB: The step cancels the pending processing of the style sheet resource of the element and stops its fetch before
+    //     it does anything else. The checks above come first, as they only read the attributes of the element and the
+    //     environment, which that changes nothing of.
+    hooks::link_step(main_thread, link, step, argument);
+}
+
+/// The step that ends the default fetch and process the linked resource steps for `link`, whose link types are
+/// `relationship`, with its argument.
+/// https://html.spec.whatwg.org/multipage/semantics.html#default-fetch-and-process-the-linked-resource
+fn default_fetch_and_process_the_linked_resource(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    relationship: u8,
+) -> (LinkStep, usize) {
+    let element = link
+        .read(main_thread)
+        .as_element()
+        .expect("a link element is an element");
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:attr-link-href-4
+    // If both the href and imagesrcset attributes are absent, then the element does not define a link.
+    // FIXME: Support imagesrcset attribute
+    let defines_no_link = attribute(element, "href").is_none()
+        || attribute_in_no_namespace(element, "href").is_none_or(StringField::is_empty);
+
+    // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
+    // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-type-attribute
+    // If the type attribute is present, then the user agent must assume that the resource is of the given type (even
+    // if that is not a valid MIME type string, e.g. the empty string). [...] If the UA does not support the given MIME
+    // type for the given link relationship, then the UA should not fetch and process the linked resource
+    // NB: The linked resource fetch setup steps check this before the steps that create the request, which change
+    //     nothing, and which end the same way where the request is null.
+    let is_unsupported_style_sheet = relationship & LINK_TYPE_ICON == 0
+        && relationship & LINK_TYPE_STYLESHEET != 0
+        && !is_supported_style_sheet_type_attribute(attribute_in_no_namespace(element, "type").map(StringField::units));
+
+    if defines_no_link || is_unsupported_style_sheet {
+        // AD-HOC: The style sheet of an earlier fetch no longer applies.
+        return (LinkStep::RemoveAssociatedStyleSheet, 0);
+    }
+
+    (LinkStep::DefaultFetchAndProcess, 0)
+}
+
+/// The step that ends the fetch and process the linked resource steps for the preload link type for `link`, with its
+/// argument.
+/// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
+fn fetch_and_process_the_linked_preload_resource(main_thread: &mut MainThread<'_>, link: NodeRef) -> (LinkStep, usize) {
+    // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-media-attribute
+    // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
+    // apply the external resource when the media attribute's value matches the environment and the other relevant
+    // conditions apply, and must not apply it otherwise.
+    // NB: A change to the media attribute then fetches the resource that was not obtained.
+    if !media_attribute_matches_environment(main_thread, link) {
+        link_core(&link).set(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA, true);
+        return (LinkStep::FetchNothing, 0);
+    }
+
+    (LinkStep::FetchAndProcessPreload, 0)
+}
+
+/// The step that ends the fetch and process the linked resource steps for the modulepreload link type for `link`, with
+/// its argument.
+/// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
+fn fetch_and_process_the_linked_modulepreload_resource(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+) -> (LinkStep, usize) {
+    // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
+    // apply the external resource when the media attribute's value matches the environment and the other relevant
+    // conditions apply, and must not apply it otherwise.
+    if !media_attribute_matches_environment(main_thread, link) {
+        return (LinkStep::FetchNothing, 0);
+    }
+
+    // 1. If el's href attribute's value is the empty string, then return.
+    if attribute_is_empty(main_thread, link, "href") {
+        return (LinkStep::FetchNothing, 0);
+    }
+
+    // 2. Let destination be the current state of el's as attribute, or "script" if it is in no state.
+    let destination = {
+        let element = link
+            .read(main_thread)
+            .as_element()
+            .expect("a link element is an element");
+        module_preload_destination(attribute(element, "as").map_or(Utf16StringUnits::Ascii(&[]), StringField::units))
+    };
+
+    // 3. If destination is not a module preload destination, then queue an element task on the networking task source
+    //    given el to fire an event named error at el, and return.
+    if destination == RequestDestination::None {
+        return (LinkStep::QueueErrorEventTask, 0);
+    }
+
+    (LinkStep::FetchAndProcessModulePreload, destination as usize)
+}
+
+/// The step that ends the fetch and process the linked resource steps for the prefetch link type for `link`, with its
+/// argument.
+/// https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
+fn fetch_and_process_the_linked_prefetch_resource(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+) -> (LinkStep, usize) {
+    // 1. If el's href attribute's value is the empty string, then return.
+    if attribute_is_empty(main_thread, link, "href") {
+        return (LinkStep::FetchNothing, 0);
+    }
+
+    (LinkStep::FetchAndProcessPrefetch, 0)
+}
+
 /// The string whose raw word is `raw`, or none for 0.
 ///
 /// # Safety
@@ -236,30 +654,6 @@ fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDest
 unsafe fn borrowed_string(raw: usize) -> Option<BorrowedString> {
     // SAFETY: Guaranteed by the caller.
     (raw != 0).then(|| unsafe { BorrowedString::from_raw(raw) })
-}
-
-/// The LINK_TYPE_* flags of the link types that apply to a link element whose rel attribute is the string whose raw
-/// word is `rel`, or 0 for an absent attribute.
-/// https://html.spec.whatwg.org/multipage/links.html#linkTypes
-///
-/// # Safety
-///
-/// `rel` must be 0 or the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_types(rel: usize) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { borrowed_string(rel) }.map_or(0, |rel| link_types(rel.units()))
-}
-
-/// Whether a change of `attribute` of a link element fetches and processes its linked resource again, see
-/// [`attribute_change_fetches`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_attribute_change_fetches(
-    attribute: LinkAttribute,
-    relationship: u8,
-    old_relationship: u8,
-) -> bool {
-    attribute_change_fetches(attribute, relationship, old_relationship)
 }
 
 /// The destination of a module preload whose as attribute is the string whose raw word is `as_attribute`, or 0 for an
