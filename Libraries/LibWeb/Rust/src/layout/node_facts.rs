@@ -1488,6 +1488,11 @@ impl<'pass> NodeFacts<'pass> {
             && !has_flag(data, NodeFlag::IsGridItem)
     }
 
+    pub(crate) fn is_flex_or_grid_item(&self) -> bool {
+        let data = self.data();
+        has_flag(data, NodeFlag::IsFlexItem) || has_flag(data, NodeFlag::IsGridItem)
+    }
+
     pub(crate) fn is_html_input_element(&self) -> bool {
         has_flag(self.data(), NodeFlag::IsHtmlInputElement)
     }
