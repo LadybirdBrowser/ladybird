@@ -3,4 +3,10 @@ expando: 99 true undefined
 own property shadows: inline / display: block; / inline
 after delete: table / display: table;
 indexed set changes nothing: color display 2
+accessors: red 1px scale(2) scale(2) / background-color: red; margin-top: 1px; transform: scale(2); -webkit-box-ordinal-group: 3;
+invalid kept, empty removed: background-color: red; transform: scale(2); -webkit-box-ordinal-group: 3;
+computed write: NoModificationAllowedError
+computed write: NoModificationAllowedError
+computed write: NoModificationAllowedError
+computed read: block 0px none
 replaced setter: block then flex

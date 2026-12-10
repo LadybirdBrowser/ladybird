@@ -280,11 +280,26 @@ WebIDL::ExceptionOr<void> CSSStyleProperties::set_property(Utf16FlyString const&
     if (!property.has_value())
         return {};
 
+    return set_supported_property(property.release_value(), value, priority);
+}
+
+WebIDL::ExceptionOr<void> CSSStyleProperties::set_property_value(PropertyID property_id, Utf16View value)
+{
+    // 1. If the computed flag is set, then throw a NoModificationAllowedError exception.
+    if (is_computed())
+        return WebIDL::NoModificationAllowedError::create("Cannot modify properties in result of getComputedStyle()"_utf16);
+
+    // NB: Step 2 has nothing to do for a property that the caller names by its ID.
+    return set_supported_property(PropertyNameAndID::from_id(property_id), value, u""sv);
+}
+
+WebIDL::ExceptionOr<void> CSSStyleProperties::set_supported_property(PropertyNameAndID const& property, Utf16View value, Utf16View priority)
+{
     if (value.is_empty() && is_readonly())
         return WebIDL::NoModificationAllowedError::create("Cannot remove property: CSSStyleProperties is read-only."_utf16);
 
     // NB: The remaining steps are implemented in set_property_internal().
-    return set_property_internal(property.release_value(), value, priority);
+    return set_property_internal(property, value, priority);
 }
 
 // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
@@ -352,14 +367,25 @@ WebIDL::ExceptionOr<void> CSSStyleProperties::set_property(PropertyID property_i
 // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
 Utf16String CSSStyleProperties::get_property_value(Utf16FlyString const& property_name) const
 {
-    if (auto property = PropertyNameAndID::from_name(property_name); property.has_value()) {
-        if (is_computed() && !property->is_custom_property()) {
-            if (auto serialized = serialized_computed_value_from_stored_handle(property->id()); serialized.has_value())
-                return serialized.release_value();
-        }
-        if (auto style_property = get_property_internal(*property); style_property.has_value())
-            return style_property->value->to_utf16_string(is_computed() ? SerializationMode::ResolvedValue : SerializationMode::Normal);
+    if (auto property = PropertyNameAndID::from_name(property_name); property.has_value())
+        return get_supported_property_value(*property);
+
+    return {};
+}
+
+Utf16String CSSStyleProperties::get_property_value(PropertyID property_id) const
+{
+    return get_supported_property_value(PropertyNameAndID::from_id(property_id));
+}
+
+Utf16String CSSStyleProperties::get_supported_property_value(PropertyNameAndID const& property) const
+{
+    if (is_computed() && !property.is_custom_property()) {
+        if (auto serialized = serialized_computed_value_from_stored_handle(property.id()); serialized.has_value())
+            return serialized.release_value();
     }
+    if (auto style_property = get_property_internal(property); style_property.has_value())
+        return style_property->value->to_utf16_string(is_computed() ? SerializationMode::ResolvedValue : SerializationMode::Normal);
 
     return {};
 }

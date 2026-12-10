@@ -18,7 +18,7 @@ use libjs_rust::api::{
 };
 use libweb_rust::css_property_names;
 
-use super::css_style_declaration::CSSStyleDeclaration;
+use super::css_style_declaration::{CSSPropertyID, CSSStyleDeclaration};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -41,7 +41,7 @@ fn property_accessor_names(vm: &Vm) -> Rc<[(Utf16FlyString, u32)]> {
         .css_property_accessor_names
         .get_or_init(|| {
             let mut names = Vec::new();
-            for (property_index, property) in css_property_names().enumerate() {
+            for (property_index, (property, _)) in css_property_names().enumerate() {
                 let property_index = u32::try_from(property_index).expect("the CSS property count fits in u32");
                 // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-camel_cased_attribute
                 let camel_cased = css_property_to_idl_attribute(property, false);
@@ -69,7 +69,7 @@ fn make_property_function(
     property_index: u32,
     part: AccessorPart,
 ) -> Gc<FunctionObject> {
-    let property_name = css_property_names()
+    let (property_name, property_id) = css_property_names()
         .nth(property_index as usize)
         .expect("the accessor is that of a CSS property");
     let (getter, setter) = PROPERTY_FUNCTIONS
@@ -79,12 +79,14 @@ fn make_property_function(
     if part == AccessorPart::Getter {
         let capture = CSSPropertyAccessor {
             property_name,
+            property: CSSPropertyID(property_id),
             function: getter,
         };
         NativeFunction::create(vm, capture, call, 0, key, Some(realm), Some("get"), None).upcast()
     } else {
         let capture = CSSPropertyAccessor {
             property_name,
+            property: CSSPropertyID(property_id),
             function: setter,
         };
         NativeFunction::create(vm, capture, call, 1, key, Some(realm), Some("set"), None).upcast()
@@ -96,6 +98,9 @@ fn make_property_function(
 pub(crate) struct CSSPropertyAccessor {
     #[gc(untraced)]
     property_name: &'static str,
+    /// The property, which LibWeb is asked for by its ID, so that no call looks its name up.
+    #[gc(untraced)]
+    property: CSSPropertyID,
     /// The getter or the setter that the accessor function runs.
     #[gc(untraced)]
     function: CSSPropertyFunction,
@@ -177,7 +182,7 @@ impl CSSStyleProperties {
         _: &mut CallContext,
         property: &CSSPropertyAccessor,
     ) -> WebIdlResult<Utf16String> {
-        Ok(self.declaration.get(property.property_name))
+        Ok(self.declaration.get_by_id(property.property))
     }
 
     pub(crate) fn set_property_value(
@@ -186,7 +191,7 @@ impl CSSStyleProperties {
         property: &CSSPropertyAccessor,
         value: Utf16String,
     ) -> WebIdlResult<()> {
-        self.declaration.set(property.property_name, value)
+        self.declaration.set_by_id(property.property, value)
     }
 
     /// Defines the accessors of the CSS properties on the interface prototype object. Their functions are made when
