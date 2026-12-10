@@ -1,0 +1,30 @@
+Main world:
+frames.length: 1
+frames[0] === iframe.contentWindow: true
+window[0] === iframe.contentWindow: true
+window.localChild === iframe.contentWindow: true
+frames[0].location.href: about:srcdoc
+typeof frames[0].document: object
+frames[0].document === iframe.contentDocument: true
+frames[0].document.title: child title
+frames[0].document.body.textContent: child body
+frames[0].parent === window: true
+frames[0].frameElement === iframe: true
+iframe.contentWindow.location.href: about:srcdoc
+iframe.contentWindow.document.title: child title
+iframe.contentDocument.defaultView === iframe.contentWindow: true
+Extension world:
+frames.length: 1
+frames[0] === iframe.contentWindow: true
+window[0] === iframe.contentWindow: true
+window.localChild === iframe.contentWindow: true
+frames[0].location.href: threw TypeError
+typeof frames[0].document: undefined
+frames[0].document === iframe.contentDocument: false
+frames[0].document.title: threw TypeError
+frames[0].document.body.textContent: threw TypeError
+frames[0].parent === window: false
+frames[0].frameElement === iframe: false
+iframe.contentWindow.location.href: threw TypeError
+iframe.contentWindow.document.title: threw TypeError
+iframe.contentDocument.defaultView === iframe.contentWindow: true
