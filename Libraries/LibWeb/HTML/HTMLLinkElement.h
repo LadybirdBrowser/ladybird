@@ -16,6 +16,7 @@
 #include <LibHTTP/Forward.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
@@ -31,6 +32,8 @@ class WEB_API HTMLLinkElement final : public HTMLElement {
 
 public:
     virtual ~HTMLLinkElement() override;
+
+    static bool rust_link_step(DOM::Node*, DOM::RustFFI::LinkStep, size_t argument);
 
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
@@ -173,10 +176,7 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;
 
-    // ^DOM::Node
-
     // ^HTMLElement
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
     virtual bool contributes_a_script_blocking_style_sheet() const final;
     virtual bool is_implicitly_potentially_render_blocking() const override;
     bool holds_first_rendering() const;
@@ -185,12 +185,11 @@ private:
     static RefPtr<Fetch::Infrastructure::Request> create_link_request(LinkProcessingOptions const&);
     static bool apply_link_options_from_parsed_header_attributes(LinkProcessingOptions&, HTTP::Link const&);
 
-    void fetch_and_process_linked_resource();
-    void default_fetch_and_process_linked_resource(u64 fetch_generation);
+    void finish_fetching_and_processing_linked_resource(DOM::RustFFI::LinkStep, size_t argument);
+    void default_fetch_and_process_linked_resource();
     void fetch_and_process_linked_dns_prefetch_resource();
-    void fetch_and_process_linked_preconnect_resource();
     void fetch_and_process_linked_preload_resource();
-    void fetch_and_process_linked_modulepreload_resource();
+    void fetch_and_process_linked_modulepreload_resource(Fetch::Infrastructure::Request::Destination);
     void fetch_and_process_linked_prefetch_resource();
 
     bool linked_resource_fetch_setup_steps(Fetch::Infrastructure::Request&);
@@ -215,20 +214,9 @@ private:
     void cancel_pending_stylesheet_processing(UnblockRendering = UnblockRendering::Yes);
     void stop_blocking_on_style_sheet(UnblockRendering = UnblockRendering::Yes);
 
-    bool should_fetch_and_process_resource_type() const;
+    bool has_link_type(u8 link_type) const { return m_link_core.relationship & link_type; }
 
-    struct Relationship {
-        enum {
-            Alternate = 1 << 0,
-            Stylesheet = 1 << 1,
-            Preload = 1 << 2,
-            DNSPrefetch = 1 << 3,
-            Preconnect = 1 << 4,
-            Icon = 1 << 5,
-            ModulePreload = 1 << 6,
-            Prefetch = 1 << 7,
-        };
-    };
+    DOM::RustFFI::LinkCore m_link_core {};
 
     GC::Ptr<Fetch::Infrastructure::FetchController> m_fetch_controller;
     Optional<DOM::DocumentLoadEventDelayer> m_document_load_event_delayer;
@@ -240,15 +228,9 @@ private:
     RefPtr<CSS::StyleSheetState> m_style_sheet_kept_while_disabled;
     u64 m_style_sheet_kept_while_disabled_fetch_generation { 0 };
 
-    unsigned m_relationship { 0 };
-    u64 m_current_fetch_generation { 0 };
-    bool m_preload_not_obtained_due_to_media { false };
     bool m_stylesheet_processing_pending { false };
     Optional<u64> m_fetch_generation_waiting_for_critical_subresources;
     u64 m_loaded_style_sheet_fetch_generation { 0 };
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#explicitly-enabled
-    bool m_explicitly_enabled { false };
 
     bool m_was_enabled_when_created_by_parser { false };
 

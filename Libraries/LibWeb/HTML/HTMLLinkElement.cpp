@@ -77,6 +77,7 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
 HTMLLinkElement::HTMLLinkElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    static_assert(offsetof(HTMLLinkElement, m_link_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
 }
 
 HTMLLinkElement::~HTMLLinkElement() = default;
@@ -102,16 +103,7 @@ void HTMLLinkElement::adopted_from(DOM::Document& old_document)
 void HTMLLinkElement::inserted()
 {
     HTMLElement::inserted();
-
-    if (!document().browsing_context())
-        return;
-
-    if (should_fetch_and_process_resource_type() && is_browsing_context_connected()) {
-        // The appropriate times to fetch and process this type of link are:
-        //  - When the external resource link is created on a link element that is already browsing-context connected.
-        //  - When the external resource link's link element becomes browsing-context connected.
-        fetch_and_process_linked_resource();
-    }
+    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
 }
 
 void HTMLLinkElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
@@ -172,7 +164,7 @@ void HTMLLinkElement::finished_loading_critical_style_subresources(AnyFailed any
 {
     // NB: The style sheet of an older fetch stays associated until a newer fetch's response is processed. That newer
     //     fetch owns the document load event delayer, so the old sheet's imports must not release it.
-    if (m_loaded_style_sheet_fetch_generation != m_current_fetch_generation)
+    if (m_loaded_style_sheet_fetch_generation != m_link_core.current_fetch_generation)
         return;
 
     m_document_load_event_delayer.clear();
@@ -182,7 +174,7 @@ void HTMLLinkElement::finished_loading_critical_style_subresources(AnyFailed any
         return;
 
     queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }, *fetch_generation, any_failed), [](auto& link, auto& fetch_generation, auto& any_failed) {
-        if (fetch_generation != link->m_current_fetch_generation || !link->m_stylesheet_processing_pending)
+        if (fetch_generation != link->m_link_core.current_fetch_generation || !link->m_stylesheet_processing_pending)
             return;
 
         // 2. Fire an event named load at el.
@@ -195,91 +187,12 @@ void HTMLLinkElement::finished_loading_critical_style_subresources(AnyFailed any
 
 bool HTMLLinkElement::has_loaded_icon() const
 {
-    return m_relationship & Relationship::Icon && m_loaded_icon;
+    return has_link_type(DOM::RustFFI::LINK_TYPE_ICON) && m_loaded_icon;
 }
 
 bool HTMLLinkElement::has_icon_keyword() const
 {
-    return m_relationship & Relationship::Icon;
-}
-
-static bool is_supported_style_sheet_type_attribute(Optional<Utf16String> const& type)
-{
-    // The default type for resources given by the stylesheet keyword is text/css.
-    if (!type.has_value())
-        return true;
-    auto mime_type = MimeSniff::MimeType::parse(type->utf16_view());
-    return mime_type.has_value() && mime_type->essence() == "text/css"sv;
-}
-
-void HTMLLinkElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, value, namespace_);
-
-    // 4.6.7 Link types - https://html.spec.whatwg.org/multipage/links.html#linkTypes
-    auto old_relationship = m_relationship;
-    if (name == HTML::AttributeNames::rel) {
-        m_relationship = DOM::RustFFI::rust_html_link_types(value.has_value() ? value->raw_identity() : 0);
-
-        // NB: A link that no longer represents a stylesheet will not run stylesheet completion steps.
-        if ((old_relationship & Relationship::Stylesheet) && !(m_relationship & Relationship::Stylesheet))
-            cancel_pending_stylesheet_processing();
-    }
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:explicitly-enabled
-    // Whenever the disabled attribute is removed, set the link element's explicitly enabled attribute to true.
-    if (!value.has_value() && name == HTML::AttributeNames::disabled)
-        m_explicitly_enabled = true;
-
-    if ((m_relationship & Relationship::Stylesheet) && m_loaded_style_sheet) {
-        if (name == HTML::AttributeNames::disabled) {
-            document_or_shadow_root_style_scope().remove_a_css_style_sheet(*m_loaded_style_sheet);
-            // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
-            //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
-            //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
-            if (m_loaded_style_sheet_fetch_generation == m_current_fetch_generation)
-                m_style_sheet_kept_while_disabled = m_loaded_style_sheet;
-            m_loaded_style_sheet = nullptr;
-        } else if (name == HTML::AttributeNames::media) {
-            m_loaded_style_sheet->set_media(value.has_value() ? value->utf16_view() : u""sv);
-        }
-    }
-
-    if (name == HTML::AttributeNames::disabled && !value.has_value() && m_style_sheet_kept_while_disabled) {
-        auto sheet = m_style_sheet_kept_while_disabled.release_nonnull();
-        if ((m_relationship & Relationship::Stylesheet) && is_browsing_context_connected()
-            && m_style_sheet_kept_while_disabled_fetch_generation == m_current_fetch_generation) {
-            associate_style_sheet(sheet, sheet->is_origin_clean() ? CSS::StyleScope::OriginClean::Yes : CSS::StyleScope::OriginClean::No);
-            return;
-        }
-    }
-
-    if (should_fetch_and_process_resource_type() && is_browsing_context_connected()) {
-        using enum DOM::RustFFI::LinkAttribute;
-        auto attribute = Other;
-        if (name == AttributeNames::href)
-            attribute = Href;
-        else if (name == AttributeNames::crossorigin)
-            attribute = Crossorigin;
-        else if (name == AttributeNames::as)
-            attribute = As;
-        else if (name == AttributeNames::rel)
-            attribute = Rel;
-        else if (name == AttributeNames::disabled)
-            attribute = Disabled;
-        else if (!namespace_.has_value() && name == AttributeNames::type && old_value != value
-            && !(is_supported_style_sheet_type_attribute(old_value) && is_supported_style_sheet_type_attribute(value)))
-            attribute = TypeOfOtherStyleSheet;
-        else if (!namespace_.has_value() && name == AttributeNames::media && old_value != value && m_preload_not_obtained_due_to_media)
-            attribute = MediaOfResourceNotObtained;
-        if (DOM::RustFFI::rust_html_link_attribute_change_fetches(attribute, m_relationship, old_relationship))
-            fetch_and_process_linked_resource();
-    }
-
-    // NB: Disabling the link starts a fetch, which its setup steps end right away, so the kept sheet belongs with the
-    //     generation that leaves.
-    if (name == HTML::AttributeNames::disabled && value.has_value() && m_style_sheet_kept_while_disabled)
-        m_style_sheet_kept_while_disabled_fetch_generation = m_current_fetch_generation;
+    return has_link_type(DOM::RustFFI::LINK_TYPE_ICON);
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#contributes-a-script-blocking-style-sheet
@@ -439,52 +352,118 @@ RefPtr<Fetch::Infrastructure::Request> HTMLLinkElement::create_link_request(HTML
     return request;
 }
 
-// https://html.spec.whatwg.org/multipage/semantics.html#fetch-and-process-the-linked-resource
-void HTMLLinkElement::fetch_and_process_linked_resource()
+bool HTMLLinkElement::rust_link_step(DOM::Node* node, DOM::RustFFI::LinkStep step, size_t argument)
 {
-    auto fetch_generation = ++m_current_fetch_generation;
-    m_preload_not_obtained_due_to_media = false;
+    using enum DOM::RustFFI::LinkStep;
+    auto& link = as<HTMLLinkElement>(*node);
+    switch (step) {
+    case CancelPendingStyleSheetProcessing:
+        link.cancel_pending_stylesheet_processing();
+        return false;
+    case RemoveStyleSheetOfDisabledLink:
+        if (!link.m_loaded_style_sheet)
+            return false;
+        link.document_or_shadow_root_style_scope().remove_a_css_style_sheet(*link.m_loaded_style_sheet);
+        // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
+        //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
+        //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
+        if (link.m_loaded_style_sheet_fetch_generation == link.m_link_core.current_fetch_generation)
+            link.m_style_sheet_kept_while_disabled = link.m_loaded_style_sheet;
+        link.m_loaded_style_sheet = nullptr;
+        return false;
+    case SetStyleSheetMedia:
+        if (link.m_loaded_style_sheet)
+            link.m_loaded_style_sheet->set_media(Utf16String::from_raw(argument));
+        return false;
+    case RestoreStyleSheetKeptWhileDisabled: {
+        if (!link.m_style_sheet_kept_while_disabled)
+            return false;
+        auto sheet = link.m_style_sheet_kept_while_disabled.release_nonnull();
+        if (argument == 0 || link.m_style_sheet_kept_while_disabled_fetch_generation != link.m_link_core.current_fetch_generation)
+            return false;
+        link.associate_style_sheet(sheet, sheet->is_origin_clean() ? CSS::StyleScope::OriginClean::Yes : CSS::StyleScope::OriginClean::No);
+        return true;
+    }
+    case KeepStyleSheetKeptWhileDisabledForCurrentFetch:
+        if (link.m_style_sheet_kept_while_disabled)
+            link.m_style_sheet_kept_while_disabled_fetch_generation = link.m_link_core.current_fetch_generation;
+        return false;
+    case FetchNothing:
+    case RemoveAssociatedStyleSheet:
+    case DefaultFetchAndProcess:
+    case FetchAndProcessDnsPrefetch:
+    case FetchAndProcessPreconnect:
+    case FetchAndProcessPreload:
+    case FetchAndProcessModulePreload:
+    case QueueErrorEventTask:
+    case FetchAndProcessPrefetch:
+        link.finish_fetching_and_processing_linked_resource(step, argument);
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
 
+// https://html.spec.whatwg.org/multipage/semantics.html#fetch-and-process-the-linked-resource
+// NB: libweb_rust runs the steps up to the one that this takes, see Rust/src/html/link.rs.
+void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFFI::LinkStep step, size_t argument)
+{
     // NB: Replacing a pending stylesheet must preserve its render-blocking entry even after the body was inserted.
     cancel_pending_stylesheet_processing(UnblockRendering::No);
-    ScopeGuard unblock_if_no_blocking_stylesheet = [this] {
-        if (document().is_render_blocking_element(*this)
-            && ((m_relationship & Relationship::Icon) || !(m_relationship & Relationship::Stylesheet) || !m_fetch_controller || !(is_potentially_render_blocking() || holds_first_rendering())
-                || !CSS::RustMediaList::parse(media()).evaluate(document())))
-            unblock_rendering();
-    };
-
     if (m_fetch_controller) {
         m_fetch_controller->stop_fetch();
         m_fetch_controller = nullptr;
         document().remove_from_script_blocking_style_sheet_set(*this);
     }
 
-    if (m_relationship & ~(Relationship::DNSPrefetch | Relationship::Preconnect | Relationship::Preload | Relationship::ModulePreload | Relationship::Prefetch))
-        default_fetch_and_process_linked_resource(fetch_generation);
-    else if (m_relationship & Relationship::ModulePreload)
-        fetch_and_process_linked_modulepreload_resource();
-    else if (m_relationship & Relationship::Preload)
-        fetch_and_process_linked_preload_resource();
-    else if (m_relationship & Relationship::Prefetch)
-        fetch_and_process_linked_prefetch_resource();
-    else if (m_relationship & Relationship::Preconnect)
-        fetch_and_process_linked_preconnect_resource();
-    else if (m_relationship & Relationship::DNSPrefetch)
+    using enum DOM::RustFFI::LinkStep;
+    switch (step) {
+    case FetchNothing:
+        break;
+    case RemoveAssociatedStyleSheet:
+        remove_associated_css_style_sheet();
+        break;
+    case DefaultFetchAndProcess:
+        default_fetch_and_process_linked_resource();
+        break;
+    case FetchAndProcessDnsPrefetch:
         fetch_and_process_linked_dns_prefetch_resource();
+        break;
+    case FetchAndProcessPreconnect:
+        // The fetch and process the linked resource steps for this type of linked resource, given a link element el,
+        // are to create link options from el and to preconnect given the result.
+        preconnect(create_link_options());
+        break;
+    case FetchAndProcessPreload:
+        fetch_and_process_linked_preload_resource();
+        break;
+    case FetchAndProcessModulePreload:
+        fetch_and_process_linked_modulepreload_resource(static_cast<Fetch::Infrastructure::Request::Destination>(argument));
+        break;
+    case QueueErrorEventTask:
+        queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(*this, m_link_core.current_fetch_generation), [](auto& self, auto& fetch_generation) {
+            // NB: The fetch can be superseded before this task runs.
+            if (fetch_generation != self.m_link_core.current_fetch_generation)
+                return;
+            self.dispatch_event(create_event_for_element(self, HTML::EventNames::error));
+        }));
+        break;
+    case FetchAndProcessPrefetch:
+        fetch_and_process_linked_prefetch_resource();
+        break;
+    default:
+        VERIFY_NOT_REACHED();
+    }
+
+    if (document().is_render_blocking_element(*this)
+        && (has_link_type(DOM::RustFFI::LINK_TYPE_ICON) || !has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET) || !m_fetch_controller || !(is_potentially_render_blocking() || holds_first_rendering())
+            || !CSS::RustMediaList::parse(media()).evaluate(document())))
+        unblock_rendering();
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#default-fetch-and-process-the-linked-resource
-void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_generation)
+void HTMLLinkElement::default_fetch_and_process_linked_resource()
 {
-    // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:attr-link-href-4
-    // If both the href and imagesrcset attributes are absent, then the element does not define a link.
-    // FIXME: Support imagesrcset attribute
-    if (!has_attribute(AttributeNames::href) || href().is_empty()) {
-        // AD-HOC: The style sheet of an earlier fetch no longer applies.
-        remove_associated_css_style_sheet();
-        return;
-    }
+    auto fetch_generation = m_link_core.current_fetch_generation;
 
     // 1. Let options be the result of creating link options from el.
     auto options = create_link_options();
@@ -504,7 +483,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
         return;
 
     // 5. Set request's initiator type to "css" if el's rel attribute contains the keyword stylesheet; "link" otherwise.
-    if (m_relationship & Relationship::Stylesheet) {
+    if (has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET)) {
         request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::CSS);
     } else {
         request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::Link);
@@ -514,7 +493,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
     fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, fetch_generation, request->url()), [](auto& self, auto& fetch_generation, auto& request_url, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
         // "if, since the resource in question was fetched, it has become appropriate to fetch it again"
-        if (fetch_generation != self.m_current_fetch_generation)
+        if (fetch_generation != self.m_link_core.current_fetch_generation)
             return;
         self.m_fetch_controller = nullptr;
 
@@ -554,7 +533,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
     //         scripts, rendering and the load event on it then, as if the user agent had given up on loading it.
     m_fetch_controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, fetch_generation), [](auto& weak_this, auto& fetch_generation) {
         auto link_element = weak_this.ptr();
-        if (!link_element || fetch_generation != link_element->m_current_fetch_generation)
+        if (!link_element || fetch_generation != link_element->m_link_core.current_fetch_generation)
             return;
         link_element->m_fetch_controller = nullptr;
         link_element->stop_blocking_on_style_sheet();
@@ -588,32 +567,9 @@ void HTMLLinkElement::fetch_and_process_linked_dns_prefetch_resource()
     ResourceLoader::the().prefetch_dns(document(), url.value(), document().fallback_base_url());
 }
 
-// https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource-2
-void HTMLLinkElement::fetch_and_process_linked_preconnect_resource()
-{
-    // The fetch and process the linked resource steps for this type of linked resource, given a link element el, are to
-    // create link options from el and to preconnect given the result.
-    preconnect(create_link_options());
-}
-
-static bool media_attribute_matches_environment(DOM::Document const& document, Utf16View media)
-{
-    return CSS::RustMediaList::parse(media).evaluate(document);
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
 void HTMLLinkElement::fetch_and_process_linked_preload_resource()
 {
-    // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-media-attribute
-    // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
-    // apply the external resource when the media attribute's value matches the environment and the other relevant
-    // conditions apply, and must not apply it otherwise.
-    // NB: A change to the media attribute then fetches the resource that was not obtained.
-    if (!media_attribute_matches_environment(document(), attribute(AttributeNames::media).value_or({}))) {
-        m_preload_not_obtained_due_to_media = true;
-        return;
-    }
-
     // 1. Update the source set for el.
     // 2. Let options be the result of creating link options from el.
     auto options = create_link_options();
@@ -636,11 +592,11 @@ void HTMLLinkElement::fetch_and_process_linked_preload_resource()
     // NB: The preload's fetch is not stopped when el is fetched again, since other fetches may be waiting on it as a
     //     consumer of the preloaded resource.
     GC::Weak weak_this { *this };
-    auto fetch_generation = m_current_fetch_generation;
+    auto fetch_generation = m_link_core.current_fetch_generation;
     preload(options, GC::create_function(GC::Heap::the(), GC::captures(weak_this, fetch_generation), [](auto& weak_this, auto& fetch_generation, Fetch::Infrastructure::Response& response) {
         // 1. If response is a network error, fire an event named error at el. Otherwise, fire an event named load at el.
         if (auto link_element = weak_this.ptr()) {
-            if (fetch_generation != link_element->m_current_fetch_generation)
+            if (fetch_generation != link_element->m_link_core.current_fetch_generation)
                 return;
             if (response.is_network_error())
                 link_element->dispatch_event(create_event_for_element(*link_element, HTML::EventNames::error));
@@ -660,33 +616,9 @@ static Optional<Fetch::Infrastructure::Request::Destination> module_preload_dest
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-void HTMLLinkElement::fetch_and_process_linked_modulepreload_resource()
+void HTMLLinkElement::fetch_and_process_linked_modulepreload_resource(Fetch::Infrastructure::Request::Destination destination)
 {
-    // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
-    // apply the external resource when the media attribute's value matches the environment and the other relevant
-    // conditions apply, and must not apply it otherwise.
-    if (!media_attribute_matches_environment(document(), attribute(AttributeNames::media).value_or({})))
-        return;
-
-    // 1. If el's href attribute's value is the empty string, then return.
     auto href = attribute(AttributeNames::href).value_or({});
-    if (href.is_empty())
-        return;
-
-    // 2. Let destination be the current state of el's as attribute, or "script" if it is in no state.
-    auto destination = module_preload_destination_from_as_attribute(attribute(AttributeNames::as));
-
-    // 3. If destination is not a module preload destination, then queue an element task on the networking task source
-    //    given el to fire an event named error at el, and return.
-    if (!destination.has_value()) {
-        queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(*this, m_current_fetch_generation), [](auto& self, auto& fetch_generation) {
-            // NB: The fetch can be superseded before this task runs.
-            if (fetch_generation != self.m_current_fetch_generation)
-                return;
-            self.dispatch_event(create_event_for_element(self, HTML::EventNames::error));
-        }));
-        return;
-    }
 
     // 4. Let url be the result of encoding-parsing a URL given el's href attribute's value, relative to el's node document.
     auto url = document().encoding_parse_url(href);
@@ -732,10 +664,10 @@ void HTMLLinkElement::fetch_and_process_linked_modulepreload_resource()
 
     // 14. Fetch a modulepreload module script graph given url, destination, settings object, and options.
     GC::Weak weak_this { *this };
-    auto fetch_generation = m_current_fetch_generation;
+    auto fetch_generation = m_link_core.current_fetch_generation;
     auto on_complete = GC::create_function(GC::Heap::the(), GC::captures(weak_this, fetch_generation), [](auto& weak_this, auto& fetch_generation, GC::Ptr<Script> result) {
         auto link_element = weak_this.ptr();
-        if (!link_element || fetch_generation != link_element->m_current_fetch_generation)
+        if (!link_element || fetch_generation != link_element->m_link_core.current_fetch_generation)
             return;
 
         // 1. If result is null, then fire an event named error at el, and return.
@@ -747,16 +679,12 @@ void HTMLLinkElement::fetch_and_process_linked_modulepreload_resource()
         // 2. Fire an event named load at el.
         link_element->dispatch_event(create_event_for_element(*link_element, HTML::EventNames::load));
     });
-    fetch_modulepreload_module_script_graph(*url, *destination, settings_object, options, on_complete);
+    fetch_modulepreload_module_script_graph(*url, destination, settings_object, options, on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
 void HTMLLinkElement::fetch_and_process_linked_prefetch_resource()
 {
-    // 1. If el's href attribute's value is the empty string, then return.
-    if (attribute(AttributeNames::href).value_or({}).is_empty())
-        return;
-
     // 2. Let options be the result of creating link options from el.
     auto options = create_link_options();
 
@@ -773,8 +701,8 @@ void HTMLLinkElement::fetch_and_process_linked_prefetch_resource()
     // 6. Let processPrefetchResponse be the following steps given a response response and null, failure, or a byte
     //    sequence bytesOrNull:
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
-    fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, m_current_fetch_generation), [](auto& self, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes) {
-        if (fetch_generation != self.m_current_fetch_generation)
+    fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, m_link_core.current_fetch_generation), [](auto& self, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes) {
+        if (fetch_generation != self.m_link_core.current_fetch_generation)
             return;
         self.m_fetch_controller = nullptr;
 
@@ -797,9 +725,9 @@ void HTMLLinkElement::fetch_and_process_linked_prefetch_resource()
 // https://html.spec.whatwg.org/multipage/semantics.html#linked-resource-fetch-setup-steps
 bool HTMLLinkElement::linked_resource_fetch_setup_steps(Fetch::Infrastructure::Request& request)
 {
-    if (m_relationship & Relationship::Icon)
+    if (has_link_type(DOM::RustFFI::LINK_TYPE_ICON))
         return icon_linked_resource_fetch_setup_steps(request);
-    if (m_relationship & Relationship::Stylesheet)
+    if (has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET))
         return stylesheet_linked_resource_fetch_setup_steps(request);
     return true;
 }
@@ -817,15 +745,7 @@ bool HTMLLinkElement::icon_linked_resource_fetch_setup_steps(Fetch::Infrastructu
 // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
 bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infrastructure::Request& request)
 {
-    // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-type-attribute
-    // If the type attribute is present, then the user agent must assume that the resource is of the given type (even
-    // if that is not a valid MIME type string, e.g. the empty string). [...] If the UA does not support the given MIME
-    // type for the given link relationship, then the UA should not fetch and process the linked resource
-    if (!is_supported_style_sheet_type_attribute(get_attribute_ns({}, AttributeNames::type))) {
-        // AD-HOC: The style sheet of an earlier fetch no longer applies.
-        remove_associated_css_style_sheet();
-        return false;
-    }
+    // NB: Rust checks the type attribute before the default fetch and process the linked resource steps.
 
     // 1. If el's disabled attribute is set, then return false.
     if (has_attribute(AttributeNames::disabled))
@@ -1173,7 +1093,7 @@ void HTMLLinkElement::process_link_headers(DOM::Document& document, HTTP::Header
         // 5. If attribs["media"] exists and attribs["media"] does not match the environment, then continue.
         if (media.has_value()) {
             auto media_query = Utf16String::from_utf8(*media);
-            if (!media_attribute_matches_environment(document, media_query))
+            if (!CSS::RustMediaList::parse(media_query).evaluate(document))
                 continue;
         }
 
@@ -1324,12 +1244,12 @@ void HTMLLinkElement::process_linked_resource(bool success, URL::URL const& requ
     if (success)
         VERIFY(body_bytes);
 
-    if (m_relationship & Relationship::Icon) {
+    if (has_link_type(DOM::RustFFI::LINK_TYPE_ICON)) {
         ByteBuffer icon_bytes;
         if (success)
             icon_bytes = body_bytes->copy_to_byte_buffer().release_value_but_fixme_should_propagate_errors();
         process_icon_resource(success, request_url, response, move(icon_bytes));
-    } else if (m_relationship & Relationship::Stylesheet) {
+    } else if (has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET)) {
         process_stylesheet_resource(success, response, origin_clean, success ? body_bytes->bytes() : ReadonlyBytes {});
     }
 }
@@ -1402,17 +1322,17 @@ void HTMLLinkElement::process_icon_resource(bool success, URL::URL const& reques
     if (!success)
         return;
 
-    auto generation = m_current_fetch_generation;
+    auto generation = m_link_core.current_fetch_generation;
     decode_favicon(body_bytes.span(), response.url().value_or(request_url), Fetch::Infrastructure::extract_mime_type(response.header_list()), document())
         ->when_resolved(GC::weak_callback(*this, [generation, request_url](HTMLLinkElement& element, DecodedFavicon& favicon) {
-            if (element.m_current_fetch_generation != generation || !element.document().is_fully_active())
+            if (element.m_link_core.current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
             element.m_loaded_icon = make<LoadedFavicon>(favicon.bitmap, request_url, favicon.svg_image.ptr(), favicon.color_scheme);
             element.document().check_favicon_after_loading_link_resource();
         }))
         .when_rejected(GC::weak_callback(*this, [generation](HTMLLinkElement& element, Error&) {
-            if (element.m_current_fetch_generation != generation || !element.document().is_fully_active())
+            if (element.m_link_core.current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
             element.m_loaded_icon.clear();
@@ -1440,7 +1360,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
 {
     if (!document().is_fully_active())
         return;
-    auto fetch_generation = m_current_fetch_generation;
+    auto fetch_generation = m_link_core.current_fetch_generation;
 
     // 1. If the resource's Content-Type metadata is not text/css, then set success to false.
     Optional<StringView> mime_type_charset;
@@ -1515,8 +1435,8 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
             // location stays the URL it was linked at.
             CSS::Parser::Parser::parse_stylesheet_off_thread(
                 CSS::Parser::ParsingParams { document() }, maybe_decoded_string.release_value(),
-                [link = GC::make_root(*this), loaded_document = GC::make_root(document()), fetch_generation = m_current_fetch_generation, location = response.url_list().first(), base_url = response.url_list().last(), origin_clean, referrer_policy = ReferrerPolicy::parse_a_referrer_policy_from_a_referrer_policy_header(*response.record())](CSS::Parser::RustStyleSheetParse parsed) mutable {
-                    if (fetch_generation != link->m_current_fetch_generation || !link->m_stylesheet_processing_pending)
+                [link = GC::make_root(*this), loaded_document = GC::make_root(document()), fetch_generation = m_link_core.current_fetch_generation, location = response.url_list().first(), base_url = response.url_list().last(), origin_clean, referrer_policy = ReferrerPolicy::parse_a_referrer_policy_from_a_referrer_policy_header(*response.record())](CSS::Parser::RustStyleSheetParse parsed) mutable {
+                    if (fetch_generation != link->m_link_core.current_fetch_generation || !link->m_stylesheet_processing_pending)
                         return;
                     // NB: An inactive document's element tasks cannot run. Release its result here.
                     if (&link->document() != loaded_document.ptr() || !loaded_document->is_fully_active()) {
@@ -1529,10 +1449,10 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
                     //     finds it dead.
                     link->queue_an_element_task(Task::Source::Networking,
                         GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *link }, GC::Ref { *loaded_document }, fetch_generation, move(location), move(base_url), move(parsed), origin_clean, referrer_policy), [](auto& link, auto& loaded_document, auto& fetch_generation, auto& location, auto& base_url, auto& parsed, auto& origin_clean, auto& referrer_policy) {
-                            if (fetch_generation != link->m_current_fetch_generation || !link->m_stylesheet_processing_pending)
+                            if (fetch_generation != link->m_link_core.current_fetch_generation || !link->m_stylesheet_processing_pending)
                                 return;
                             if (&link->document() != loaded_document.ptr() || !loaded_document->is_fully_active()
-                                || !link->is_browsing_context_connected() || !(link->m_relationship & Relationship::Stylesheet)) {
+                                || !link->is_browsing_context_connected() || !link->has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET)) {
                                 loaded_document->remove_from_script_blocking_style_sheet_set(*link);
                                 link->finish_processing_stylesheet_resource(fetch_generation);
                                 return;
@@ -1586,13 +1506,13 @@ void HTMLLinkElement::associate_style_sheet(CSS::StyleSheetState& sheet, CSS::St
     document_or_shadow_root_style_scope().initialize_a_css_style_sheet(
         sheet, this, media.has_value() ? media->utf16_view() : u""sv,
         title.has_value() ? title.release_value() : Utf16String {},
-        (m_relationship & Relationship::Alternate && !m_explicitly_enabled) ? CSS::StyleScope::Alternate::Yes : CSS::StyleScope::Alternate::No,
+        (has_link_type(DOM::RustFFI::LINK_TYPE_ALTERNATE) && !(m_link_core.flags & DOM::RustFFI::LINK_EXPLICITLY_ENABLED)) ? CSS::StyleScope::Alternate::Yes : CSS::StyleScope::Alternate::No,
         origin_clean, nullptr, nullptr);
     m_loaded_style_sheet = sheet;
-    m_loaded_style_sheet_fetch_generation = m_current_fetch_generation;
+    m_loaded_style_sheet_fetch_generation = m_link_core.current_fetch_generation;
 
     // NB: Removing disabled explicitly enables the sheet, even if its title would disable it.
-    if (m_explicitly_enabled)
+    if (m_link_core.flags & DOM::RustFFI::LINK_EXPLICITLY_ENABLED)
         sheet.set_disabled(false);
 }
 
@@ -1629,7 +1549,7 @@ void HTMLLinkElement::stop_blocking_on_style_sheet(UnblockRendering unblock_rend
 void HTMLLinkElement::finish_processing_stylesheet_resource(u64 fetch_generation)
 {
     // NB: A load or error handler can start another fetch, which owns its own blocking state.
-    if (fetch_generation != m_current_fetch_generation)
+    if (fetch_generation != m_link_core.current_fetch_generation)
         return;
 
     // 6. If el contributes a script-blocking style sheet, then:
@@ -1734,22 +1654,6 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
     });
 
     Fetch::Fetching::fetch(document->relevant_settings_object(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
-}
-
-bool HTMLLinkElement::should_fetch_and_process_resource_type() const
-{
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:fetch-and-process-the-linked-resource
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-    // https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource
-    if (m_relationship & (Relationship::DNSPrefetch | Relationship::Preconnect | Relationship::Preload | Relationship::ModulePreload | Relationship::Prefetch | Relationship::Stylesheet))
-        return true;
-
-    // AD-HOC: The spec is underspecified for fetching and processing rel="icon". See:
-    //         https://github.com/whatwg/html/issues/1769
-    return m_relationship & Relationship::Icon;
 }
 
 HTMLLinkElement::LinkProcessingOptions::LinkProcessingOptions(

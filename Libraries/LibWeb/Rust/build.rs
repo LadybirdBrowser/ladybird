@@ -3104,6 +3104,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "TextAreaCore".to_string(),
         "TextControlCore".to_string(),
         "MediaCore".to_string(),
+        "LinkCore".to_string(),
         "RadioButtonGroupMembership".to_string(),
         "ShadowRootCore".to_string(),
         "ToggleAttributeForce".to_string(),

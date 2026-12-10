@@ -67,6 +67,7 @@ use crate::html::input_attributes;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
+use crate::html::link;
 use crate::html::map;
 use crate::html::marquee;
 use crate::html::meta;
@@ -563,6 +564,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::box_kind(ElementBoxKind::Legend)
             .with_insertion_steps(legend::insertion_steps)
             .with_moving_steps(legend::moving_steps),
+    ),
+    (
+        NodeClassId::HTMLLinkElement,
+        ElementSteps::NONE
+            .with_attribute_change_steps(link::attribute_change_steps)
+            .with_insertion_steps(link::insertion_steps),
     ),
     (
         NodeClassId::HTMLMapElement,
