@@ -45,7 +45,7 @@ use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
-use crate::editing::history::{DocumentSelectionSnapshot, HistoryAction};
+use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
 use crate::html::media_data::MediaBufferedAhead;
@@ -450,8 +450,12 @@ pub struct DomHooks {
         data_length: usize,
         steps: u8,
     ),
-    /// The range of the document's selection, or null. Runs no script.
-    pub selection_range: unsafe extern "C" fn(document: RawNodeRef) -> Option<NonNull<RangeCell>>,
+    /// See [`selection_range_changed`].
+    pub selection_range_changed: unsafe extern "C" fn(
+        document: RawNodeRef,
+        old_range: Option<NonNull<RangeCell>>,
+        new_range: Option<NonNull<RangeCell>>,
+    ),
     /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`custom_element_definition_disables_shadow`].
@@ -474,12 +478,6 @@ pub struct DomHooks {
 /// events and the user interface that C++ keeps.
 #[repr(C)]
 pub struct EditingHooks {
-    /// See [`capture_document_selection`].
-    pub capture_document_selection:
-        unsafe extern "C" fn(editing_host: RawNodeRef, snapshot: *mut DocumentSelectionSnapshot),
-    /// See [`restore_document_selection`].
-    pub restore_document_selection:
-        unsafe extern "C" fn(document: RawNodeRef, snapshot: *const DocumentSelectionSnapshot),
     /// See [`dispatch_history_input_event`].
     pub dispatch_history_input_event:
         unsafe extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
@@ -497,11 +495,8 @@ pub struct EditingHooks {
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
     /// See [`author_style_sheet_sets_white_space`].
     pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
-    /// See [`change_selection`].
-    pub change_selection:
-        unsafe extern "C" fn(document: RawNodeRef, change: SelectionChange, node: RawNullableNodeRef, offset: u32),
-    /// See [`selection_focus_is_downstream`].
-    pub selection_focus_is_downstream: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`select_all_of_editing_host`].
+    pub select_all_of_editing_host: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
     /// See [`replace_selection_with_fragment`].
@@ -3992,6 +3987,24 @@ pub(crate) fn create_range(
     unsafe { (hooks(main_thread).create_range)(start_node, start_offset, end_node, end_offset) }
 }
 
+/// Tells the rest of the engine that the range of the selection of `document` changed from `old_range` to `new_range`,
+/// either of which may be none: the old range is no longer the selection's, and the new one is. This invalidates the
+/// painted selection, schedules a selectionchange event, unsets the state and value overrides where a boundary point
+/// changed, ends typing coalescence in the editing history, and focuses an editing host that the new range starts in.
+///
+/// Allocates, and can run script, as focusing an editing host fires events.
+#[inline]
+pub(crate) fn selection_range_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    old_range: Option<NonNull<RangeCell>>,
+    new_range: Option<NonNull<RangeCell>>,
+) {
+    // SAFETY: The callback is called on the main thread with a live document and live ranges, which the caller keeps
+    //         alive.
+    unsafe { (hooks(main_thread).selection_range_changed)(document, old_range, new_range) }
+}
+
 /// Whether the filter that C++ keeps for `collection` matches `node`.
 ///
 /// Can allocate. Runs no script, and leaves the tree as it is.
@@ -4301,13 +4314,6 @@ pub(crate) fn character_data_replaced(
 ) {
     // SAFETY: The callback is called on the main thread with a live node, whose old data the caller holds.
     unsafe { (hooks(main_thread).character_data_replaced)(node, old_data, offset, count, data_length, steps) }
-}
-
-/// The range of the document's selection, which the selection keeps alive while nothing changes it.
-#[inline]
-pub(crate) fn selection_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).selection_range)(document) }
 }
 
 /// Has the style engine that tracks the tree of `document` request a frame, as the input the DOM algorithms just staged
@@ -4842,40 +4848,6 @@ pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRe
     unsafe { (hooks(main_thread).element_steps.directionality_step)(node, step) }
 }
 
-/// The selection of the document of `editing_host`, as an undo step stores it: a collapsed selection as the canonical
-/// position of its caret.
-///
-/// Allocates, and can update layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn capture_document_selection(
-    main_thread: &mut MainThread<'_>,
-    editing_host: NodeRef,
-) -> DocumentSelectionSnapshot {
-    let mut snapshot = DocumentSelectionSnapshot {
-        anchor_node: None.into(),
-        anchor_offset: 0,
-        focus_node: None.into(),
-        focus_offset: 0,
-        focus_affinity: 0,
-    };
-    // SAFETY: The callback is called on the main thread with a live node, and fills in the snapshot during the call.
-    unsafe { (hooks(main_thread).editing.capture_document_selection)(editing_host, &raw mut snapshot) };
-    snapshot
-}
-
-/// Sets the selection of `document` to the one `snapshot` holds, whose boundary points are valid.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn restore_document_selection(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    snapshot: &DocumentSelectionSnapshot,
-) {
-    // SAFETY: The callback is called on the main thread with a live node, and reads the snapshot during the call.
-    unsafe { (hooks(main_thread).editing.restore_document_selection)(document, snapshot) }
-}
-
 /// Fires an input event with the inputType of `action` at `editing_host`, or a cancelable beforeinput event where
 /// `before_input` is set, and answers whether the event was not canceled.
 ///
@@ -5002,57 +4974,14 @@ pub(crate) fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'
     unsafe { (hooks(main_thread).editing.author_style_sheet_sets_white_space)(element) }
 }
 
-/// How [`change_selection`] changes the selection of a document.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectionChange {
-    /// As collapse() on the selection does, with the node and the offset.
-    /// https://w3c.github.io/selection-api/#dom-selection-collapse
-    Collapse,
-    /// As extend() on the selection does, with the node and the offset.
-    /// https://w3c.github.io/selection-api/#dom-selection-extend
-    Extend,
-    /// As collapseToStart() on the selection does.
-    /// https://w3c.github.io/selection-api/#dom-selection-collapsetostart
-    CollapseToStart,
-    /// As collapseToEnd() on the selection does.
-    /// https://w3c.github.io/selection-api/#dom-selection-collapsetoend
-    CollapseToEnd,
-    /// As selectAllChildren() on the selection does, with the node.
-    /// https://w3c.github.io/selection-api/#dom-selection-selectallchildren
-    SelectAllChildren,
-    /// As removeAllRanges() on the selection does.
-    /// https://w3c.github.io/selection-api/#dom-selection-removeallranges
-    RemoveAllRanges,
-    /// As the Select All user action does, which selects the contents of the editing host of the selection.
-    SelectAllOfEditingHost,
-}
-
-/// Changes the selection of `document` as `change` says, with `node` and `offset` where it takes them. The editing
-/// algorithms only call it with a selection that has a range, and with a boundary point that is valid, so it throws
-/// nothing.
+/// Selects the contents of the editing host of the selection of `document`, as the Select All user action does.
 ///
 /// Allocates, unsets the state and value overrides where the range changes, and can run script, as a selection that
 /// moves into another editing host focuses it.
 #[inline]
-pub(crate) fn change_selection(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    change: SelectionChange,
-    point: Option<(NodeRef, u32)>,
-) {
-    let (node, offset) = point.map_or((None, 0), |(node, offset)| (Some(node), offset));
-    // SAFETY: The callback is called on the main thread with a live document and a live node where there is one.
-    unsafe { (hooks(main_thread).editing.change_selection)(document, change, node.into(), offset) }
-}
-
-/// Whether the focus of the selection of `document` has a downstream affinity, which caret navigation keeps.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn selection_focus_is_downstream(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn select_all_of_editing_host(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.selection_focus_is_downstream)(document) }
+    unsafe { (hooks(main_thread).editing.select_all_of_editing_host)(document) }
 }
 
 /// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, or none where it

@@ -14,7 +14,7 @@ use ak::Utf16StringUnits;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation, SelectionChange};
+use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -45,6 +45,7 @@ use crate::editing::history;
 use crate::selection::caret_navigation::{
     SelectionDirection, code_point_has_mark_general_category, grapheme_boundary, move_caret_by_character_for_editing,
 };
+use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 /// The direction of a deletion.
@@ -124,16 +125,12 @@ fn create_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &st
 }
 
 fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, (node, offset): BoundaryPoint) {
-    hooks::change_selection(main_thread, document, SelectionChange::Collapse, Some((node, offset)));
+    selection_core::collapse_selection(main_thread, document, (node, offset));
 }
 
 /// Calls collapseToStart() on the selection if direction is "forward", and collapseToEnd() otherwise.
 fn collapse_in_direction(main_thread: &mut MainThread<'_>, document: NodeRef, direction: DeletionDirection) {
-    let change = match direction {
-        DeletionDirection::Forward => SelectionChange::CollapseToStart,
-        DeletionDirection::Backward => SelectionChange::CollapseToEnd,
-    };
-    hooks::change_selection(main_thread, document, change, None);
+    selection_core::collapse_selection_to(main_thread, document, direction == DeletionDirection::Forward);
 }
 
 /// INTEROP: When joining a paragraph into a preceding one, browsers only move its first line: the content up to the
@@ -564,7 +561,7 @@ fn delete_the_selection_steps(
     collapse(main_thread, document, start);
 
     // 10. Call extend(end node, end offset) on the context object's selection.
-    hooks::change_selection(main_thread, document, SelectionChange::Extend, Some(end));
+    selection_core::extend_selection(main_thread, document, end);
 
     // NB: See the INTEROP note at step 30.
     let starts_at_start_of_line = crate::editing::algorithms::is_at_start_of_line(main_thread, start);
@@ -765,7 +762,7 @@ fn delete_the_selection_steps(
     //          out of it. The caret then goes to where the selection ended. If the selection contained nothing, the
     //          steps below are what deletes the line break before end block, so this does not apply.
     if starts_at_start_of_line && selection_has_content && is_ancestor_of(start_block, end_block) {
-        hooks::change_selection(main_thread, document, SelectionChange::CollapseToEnd, None);
+        selection_core::collapse_selection_to(main_thread, document, false);
         restore_states_and_values(main_thread, document, &overrides);
         return;
     }
@@ -1123,7 +1120,7 @@ fn child_before(node: NodeRef, offset: u32) -> Option<NodeRef> {
 /// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`.
 fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) {
     collapse(main_thread, document, start);
-    hooks::change_selection(main_thread, document, SelectionChange::Extend, Some(end));
+    selection_core::extend_selection(main_thread, document, end);
 }
 
 /// The code point at the code unit `offset` of the data of the Text node `text`.
@@ -1214,7 +1211,7 @@ fn delete_character_in_text(
         caret = start;
     }
 
-    let downstream = hooks::selection_focus_is_downstream(main_thread, document);
+    let downstream = selection_core::selection_focus_is_downstream(document);
     let Some((destination_node, destination_offset)) = move_caret_by_character_for_editing(
         main_thread,
         document,

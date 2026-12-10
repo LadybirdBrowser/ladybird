@@ -54,7 +54,7 @@ use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_HAS_EDITING_HISTORY, NodeMember, NodeType};
-use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::dom::pre_insert::{ChildrenToExclude, PreInsertValidity, ensure_pre_insert_validity_of};
 use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::remove::remove;
@@ -63,6 +63,8 @@ use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::dom::trace::WrappableMember;
 use crate::editing::command_values::Command;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
+use crate::selection::caret_navigation::deep_equivalent_for_editing;
+use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -87,17 +89,6 @@ pub enum UndoStepCategory {
 pub enum HistoryAction {
     Undo,
     Redo,
-}
-
-/// The document selection around an undo step, as C++ captures and restores it.
-#[repr(C)]
-pub struct DocumentSelectionSnapshot {
-    pub anchor_node: NullableNodeRef,
-    pub anchor_offset: u32,
-    pub focus_node: NullableNodeRef,
-    pub focus_offset: u32,
-    /// The affinity of the focus, a TEXT_AFFINITY_*.
-    pub focus_affinity: u8,
 }
 
 /// A node the history holds, which it traces.
@@ -914,12 +905,31 @@ fn capture_selection(main_thread: &mut MainThread<'_>, editing_host: NodeRef) ->
         return snapshot;
     }
 
-    let document_snapshot = hooks::capture_document_selection(main_thread, editing_host);
-    snapshot.anchor_node = HeldNode::new(document_snapshot.anchor_node.into());
-    snapshot.anchor_offset = document_snapshot.anchor_offset;
-    snapshot.focus_node = HeldNode::new(document_snapshot.focus_node.into());
-    snapshot.focus_offset = document_snapshot.focus_offset;
-    snapshot.focus_affinity = document_snapshot.focus_affinity;
+    let document = editing_host.document();
+    let Some(selection) = selection_core::get_selection(document) else {
+        return snapshot;
+    };
+    let (Some(mut anchor), Some(mut focus)) = (selection.anchor_point(main_thread), selection.focus_point(main_thread))
+    else {
+        return snapshot;
+    };
+    let focus_affinity = selection.focus_affinity();
+    if selection.is_collapsed_steps(main_thread) {
+        // A collapsed selection can have multiple DOM representations for one rendered caret. Store the canonical
+        // visible position in history without moving the live selection: replacement still acts at the exact DOM
+        // boundary chosen by script, while undo restores the position Chromium exposes after the edit.
+        let downstream = focus_affinity == text_control::TEXT_AFFINITY_DOWNSTREAM;
+        let (node, offset) =
+            deep_equivalent_for_editing(main_thread, document, (focus.0, focus.1 as usize, downstream));
+        let offset = u32::try_from(offset).expect("an offset fits in an unsigned long");
+        anchor = (node, offset);
+        focus = (node, offset);
+    }
+    snapshot.anchor_node = HeldNode::new(Some(anchor.0));
+    snapshot.anchor_offset = anchor.1;
+    snapshot.focus_node = HeldNode::new(Some(focus.0));
+    snapshot.focus_offset = focus.1;
+    snapshot.focus_affinity = focus_affinity;
     snapshot
 }
 
@@ -1278,17 +1288,16 @@ fn restore_selection(main_thread: &mut MainThread<'_>, document: NodeRef, snapsh
     {
         return;
     }
-    hooks::restore_document_selection(
+    let Some(selection) = selection_core::get_selection(document) else {
+        return;
+    };
+    // NB: The boundary points are valid, so this throws nothing.
+    let _ = selection.set_base_and_extent(
         main_thread,
-        document,
-        &DocumentSelectionSnapshot {
-            anchor_node: Some(anchor).into(),
-            anchor_offset: snapshot.anchor_offset,
-            focus_node: Some(focus).into(),
-            focus_offset: snapshot.focus_offset,
-            focus_affinity: snapshot.focus_affinity,
-        },
+        (anchor, snapshot.anchor_offset),
+        (focus, snapshot.focus_offset),
     );
+    selection.set_focus_affinity(snapshot.focus_affinity);
 }
 
 /// Marks the mutations of the proxy functions, so that the DOM mutation notifications and selection changes they cause

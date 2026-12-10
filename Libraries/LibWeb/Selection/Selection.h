@@ -20,6 +20,12 @@
 
 namespace Web::Selection {
 
+// The callback through which the selection algorithms in Rust, see Rust/src/selection/core.rs, tell the rest of the
+// engine that the range of a selection changed, which DOM::Node registers with the other DOM hooks.
+struct RustSelectionHooks {
+    static void selection_range_changed(DOM::Node* document, DOM::AbstractRange* old_range, DOM::AbstractRange* new_range);
+};
+
 // https://w3c.github.io/selection-api/#selection-interface
 // The state and the algorithms of a selection are in Rust, in Bindings/Rust/src/selection/selection.rs. The C++ code
 // holds selections as this, and reaches their state through the accessors below.

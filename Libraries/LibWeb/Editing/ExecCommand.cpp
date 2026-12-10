@@ -437,7 +437,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         EditingCommand::InsertLineBreak, EditingCommand::InsertOrderedList, EditingCommand::InsertParagraph,
         EditingCommand::InsertText, EditingCommand::InsertUnorderedList, EditingCommand::JustifyCenter,
         EditingCommand::JustifyFull, EditingCommand::JustifyLeft, EditingCommand::JustifyRight, EditingCommand::Outdent);
-    if (affected_editing_host && m_selection && command_edits_at_caret)
+    if (affected_editing_host && selection_object() && command_edits_at_caret)
         RustFFI::rust_editing_canonicalize_collapsed_selection(this);
 
     // AD-HOC: Record the mutations performed by the command action on the editing history, so the user can undo them.
@@ -465,7 +465,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     };
 
     if (deletion_range) {
-        MUST(m_selection->set_base_and_extent(deletion_range->start_container(), deletion_range->start_offset(),
+        MUST(selection_object()->set_base_and_extent(deletion_range->start_container(), deletion_range->start_offset(),
             deletion_range->end_container(), deletion_range->end_offset()));
     }
 
@@ -505,14 +505,14 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     bool tree_was_modified = dom_tree_version() != old_dom_tree_version
         || character_data_version() != old_character_data_version
         || (is_cut_or_paste && command_result);
-    if (affected_editing_host && m_selection && tree_was_modified)
+    if (affected_editing_host && selection_object() && tree_was_modified)
         RustFFI::rust_editing_canonicalize_collapsed_selection(this);
 
     // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
     // After taking the action, if the active range is collapsed, it must restore states and values from the recorded
     // list.
     // NB: Do this after canonicalizing the caret above, since moving the caret unsets the overrides.
-    if (overrides.has_value() && !overrides->is_empty() && m_selection && m_selection->is_collapsed()) {
+    if (overrides.has_value() && !overrides->is_empty() && selection_object() && selection_object()->is_collapsed()) {
         auto is_deletion = first_is_one_of(editing_command, EditingCommand::Delete, EditingCommand::ForwardDelete);
         overrides->restore(*this, is_deletion ? RustFFI::RestoreOverrides::StatesAndValuesAfterDeletion : RustFFI::RestoreOverrides::StatesAndValues);
     }

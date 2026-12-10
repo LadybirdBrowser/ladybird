@@ -405,6 +405,8 @@ public:
     WebIDL::ExceptionOr<void> populate_with_html_head_and_body();
 
     GC::Ptr<Selection::Selection> get_selection() const;
+    // NB: The selection associated with the document, whatever its browsing context.
+    GC::Ptr<Selection::Selection> selection_object() const { return m_document_core.selection; }
     void set_needs_highlight_style_update(CSS::PseudoElement);
     [[nodiscard]] bool needs_highlight_style_update() const;
     void update_highlight_style_observability();
@@ -2361,7 +2363,6 @@ private:
     GC::Ptr<NavigationTiming::PerformanceNavigationTiming> m_navigation_timing_entry;
 
     // https://w3c.github.io/selection-api/#dfn-selection
-    GC::Ptr<Selection::Selection> m_selection;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
     GC::Ptr<Range> m_find_in_page_active_match;

@@ -153,13 +153,6 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
         character_data.did_replace_data(old_data, offset, count, data_length);
 }
 
-AbstractRange* RustCharacterDataHooks::selection_range(Node* document)
-{
-    if (auto selection = static_cast<Document&>(*document).get_selection())
-        return selection->range().ptr();
-    return nullptr;
-}
-
 static Utf16String text_for_word_segmentation(CharacterData const& character_data)
 {
     // INTEROP: Like in other browsers, a password is a single word. Moving, selecting or deleting by word would

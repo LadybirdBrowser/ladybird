@@ -67,9 +67,6 @@ bool web_selection_preferred_inline_coordinate(Selection const*, i32* coordinate
 void web_selection_set_preferred_inline_coordinate(Selection*, bool has_coordinate, i32 coordinate);
 
 // Called by Bindings/Rust/src/selection/selection.rs.
-void* web_selection_create_range(void* document);
-void web_selection_range_will_change(void* old_range);
-void web_selection_range_did_change(Selection* selection, void* document, void* old_range, void* new_range);
 size_t web_selection_stringify(void* document, void* range);
 void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity);
 }
@@ -94,21 +91,16 @@ static void* to_abi(DOM::Node& node)
     return static_cast<GC::Cell*>(&node);
 }
 
-void* web_selection_create_range(void* document)
+void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::AbstractRange* old_abstract_range, DOM::AbstractRange* new_abstract_range)
 {
-    return static_cast<GC::Cell*>(DOM::Range::create(document_from_abi(document)).ptr());
-}
+    auto& document = as<DOM::Document>(*document_node);
+    GC::Ptr<DOM::Range> old_range = static_cast<DOM::Range*>(old_abstract_range);
+    GC::Ptr<DOM::Range> range = static_cast<DOM::Range*>(new_abstract_range);
+    auto selection = document.selection_object();
 
-void web_selection_range_will_change(void* old_range)
-{
-    range_from_abi(old_range)->set_associated_selection(nullptr);
-}
-
-void web_selection_range_did_change(Selection* selection, void* document_pointer, void* old_range_pointer, void* new_range_pointer)
-{
-    auto& document = document_from_abi(document_pointer);
-    auto old_range = range_from_abi(old_range_pointer);
-    auto range = range_from_abi(new_range_pointer);
+    // NB: The old range is no longer the selection's.
+    if (old_range)
+        old_range->set_associated_selection(nullptr);
 
     document.page().clear_find_in_page_active_match();
 

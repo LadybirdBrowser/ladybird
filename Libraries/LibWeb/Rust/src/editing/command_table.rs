@@ -13,7 +13,7 @@ use core::ops::ControlFlow;
 use ak::Utf16StringUnits;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host};
-use crate::dom::hooks::{self, ElementCreation, SelectionChange};
+use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
@@ -44,6 +44,7 @@ use crate::editing::insertion::{
     InsertedHtml, insert_html, insert_linebreak_action, insert_paragraph_action, insert_text_action,
 };
 use crate::html::title::body_element;
+use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -544,7 +545,7 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
     if let Some((start, _)) = active_range_points(main_thread, document)
         && is_editable_or_editing_host(main_thread, start.0)
     {
-        hooks::change_selection(main_thread, document, SelectionChange::SelectAllOfEditingHost, None);
+        hooks::select_all_of_editing_host(main_thread, document);
         return true;
     }
 
@@ -556,14 +557,9 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
 
     match target {
         // 3. If target is null, call getSelection() on the context object, and call removeAllRanges() on the result.
-        None => hooks::change_selection(main_thread, document, SelectionChange::RemoveAllRanges, None),
+        None => selection_core::remove_all_ranges_of(main_thread, document),
         // 4. Otherwise, call getSelection() on the context object, and call selectAllChildren(target) on the result.
-        Some(target) => hooks::change_selection(
-            main_thread,
-            document,
-            SelectionChange::SelectAllChildren,
-            Some((target, 0)),
-        ),
+        Some(target) => selection_core::select_all_children_of(main_thread, document, target),
     }
 
     // 5. Return true.
