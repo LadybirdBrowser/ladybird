@@ -20,7 +20,7 @@ use crate::svg::svg_list::{
     SVGList, SVGListInterface, detach_and_remove_all, ensure_not_read_only, reserialize_reflected_attribute,
     svg_list_members, synchronize_items,
 };
-use crate::svg::svg_transform::{self, SVGTransform, Value};
+use crate::svg::svg_transform::{self, SVGTransform, TransformValue};
 
 // https://svgwg.org/svg2-draft/coords.html#InterfaceSVGTransformList
 #[derive(Trace)]
@@ -97,10 +97,10 @@ impl SVGTransformList {
         //    is not present or invalid).
         // NB: The initial value of the transform presentation attributes is none, which is also what an invalid value
         //     is treated as. A value of none has no transform functions.
-        let value: Vec<Value> = parse_svg_transform(this.list.attribute_value().as_units())
+        let value: Vec<TransformValue> = parse_svg_transform(this.list.attribute_value().as_units())
             .unwrap_or_default()
             .into_iter()
-            .map(Value::from_transform)
+            .map(TransformValue::from_transform)
             .collect();
         synchronize_items(
             this,
