@@ -1280,11 +1280,35 @@ fn use_available_image(
     // 1. Set the ignore higher-layer caching flag for that entry.
     let document = image.img.document();
     let key = image.available_image_key(main_thread, url_string.clone(), image.core.cors_setting.get(), document);
-    let image_data = image.with_available_images(main_thread, document, |images| {
+    let mut image_data = image.with_available_images(main_thread, document, |images| {
         images.get_ignoring_higher_layer_caching(&key)
     });
     if image_data.is_null() {
-        return false;
+        // User agents may copy entries from one Document object's list of available images to another at any time
+        // (e.g. when the Document is created, user agents can add to it all the images that are loaded in other
+        // Documents), but must not change the keys of entries copied in this way when doing so, and must unset the
+        // ignore higher-layer caching flag for the copied entry.
+        // NB: The images that are loaded in other documents are those that the HTTP memory cache keeps with its
+        //     stored responses. One is copied once this document needs it, if a fetch would give that response.
+        // NB: The request that is looked up is the one that step 21 to 26 would make.
+        let flags = if uses_srcset_or_picture(main_thread, image.img) {
+            IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET
+        } else {
+            0
+        };
+        let stored_image_data = image.string_step(
+            main_thread,
+            ImageRequestStep::ImageDataOfStoredResponse,
+            url_string,
+            f64::from(flags),
+        ) as *mut c_void;
+        if stored_image_data.is_null() {
+            return false;
+        }
+        image_data = image.with_available_images(main_thread, document, |images| {
+            images.add(key.clone(), stored_image_data, false);
+            images.get_ignoring_higher_layer_caching(&key)
+        });
     }
 
     // 2. Abort the image request for the current request and the pending request.

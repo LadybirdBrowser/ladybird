@@ -831,6 +831,16 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         return 0;
     case AvailableImagesOfDocument:
         return bit_cast<FlatPtr>(&as<DOM::Document>(*document).list_of_available_images());
+    case ImageDataOfStoredResponse: {
+        auto url_string = url();
+        auto parsed_url = DOMURL::parse(url_string);
+        if (!parsed_url.has_value() || !SharedResourceRequest::may_have_image_of_stored_response(*parsed_url))
+            return 0;
+        auto request = SharedResourceRequest::get_or_create(image.document(), parsed_url.release_value(), image.cors_setting());
+        if (!request->needs_fetching() || !request->load_image_of_stored_response(image.create_image_fetch_request(url_string, static_cast<u8>(number), false)))
+            return 0;
+        return bit_cast<FlatPtr>(request->image_data().ptr());
+    }
     case OriginOfDocument: {
         // NB: Two origins serialize the same exactly where they are same origin, but for opaque origins, which are told
         //     apart by their nonce.

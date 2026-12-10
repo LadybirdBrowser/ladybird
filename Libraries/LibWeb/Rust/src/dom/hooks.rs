@@ -2786,6 +2786,11 @@ pub enum ImageRequestStep {
     DelayLoadEvent,
     /// The list of available images of the document, which it owns.
     AvailableImagesOfDocument,
+    /// The image data of the response that the HTTP memory cache stores for the URL that the string parses to, which
+    /// the shared resource request for that URL then has without a fetch, or 0 where the img element would not get
+    /// that response or the cache does not have its image. The number has the flags of the request that would fetch
+    /// the image.
+    ImageDataOfStoredResponse,
     /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
     /// exactly where they are same origin.
     OriginOfDocument,
