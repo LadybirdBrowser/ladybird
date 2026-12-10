@@ -6,10 +6,35 @@ function elementCenter(element) {
     };
 }
 
-// WebDriver delivers a click after the task that asked for it, so a test that asks for a click before it adds its
-// listeners still sees it.
+// The test runner takes no more commands from a test once its tests have completed, so a click that a finished test
+// asks for never reaches the page the runner loads next.
+let testsHaveCompleted = false;
+let trackingCompletion = false;
+function trackCompletion() {
+    if (trackingCompletion || typeof add_completion_callback !== "function")
+        return;
+    trackingCompletion = true;
+    add_completion_callback(() => { testsHaveCompleted = true; });
+}
+trackCompletion();
+
+// WebDriver runs a command only once the page has finished loading, and after the task that sent it. So a test that asks
+// for a click before it adds its listeners, or while the page is still loading, still sees the click after both.
 window.test_driver_internal.click = async function(element) {
+    trackCompletion();
+    if (document.readyState !== "complete") {
+        await new Promise(resolve => {
+            document.addEventListener("readystatechange", function waitForComplete() {
+                if (document.readyState !== "complete")
+                    return;
+                document.removeEventListener("readystatechange", waitForComplete);
+                resolve();
+            });
+        });
+    }
     await new Promise(resolve => setTimeout(resolve, 0));
+    if (testsHaveCompleted)
+        return new Promise(() => {});
     const centerPoint = elementCenter(element);
     window.internals.click(centerPoint.x, centerPoint.y);
 };
