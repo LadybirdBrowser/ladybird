@@ -34,13 +34,18 @@ public:
     [[nodiscard]] Type type() const { return m_type; }
     [[nodiscard]] bool is_main_world() const { return m_type == Type::Main; }
 
+    // NB: The cell that the Rust bindings keep for a world other than the main one, which only they read and write.
+    GC::Ptr<GC::Cell> bindings_data() const { return m_bindings_data; }
+    void set_bindings_data(GC::Ref<GC::Cell> bindings_data) { m_bindings_data = bindings_data; }
+
 private:
+    virtual void visit_edges(Visitor&) override;
+
     // NB: The wrappers that a world remembers are in the Rust bindings
     //     (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs): the main world's in a slot of each wrappable, and
-    //     any other world's in the data of its realm, as a world other than the main one has one realm.
+    //     any other world's in the bindings data of the world, which every realm of the world shares.
     Type m_type { Type::Main };
-    // NB: Keeps the cell at least as large as a free cell, which the type alone would not.
-    [[maybe_unused]] u64 m_padding_for_a_free_cell { 0 };
+    GC::Ptr<GC::Cell> m_bindings_data;
 };
 
 // NB: Whether the cell is of the principal realm of the window: the realm itself, or an object whose shape has it.

@@ -36,7 +36,8 @@ The Rust bindings own the storage of wrappers
 (`Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs`). The wrapper of an
 implementation object in the main world is in an inline weak slot of its
 `Wrappable`, which Rust reads and writes in place. The wrappers of a non-main
-world are in a weak map in the Rust data of the world's realm. A main-world
+world are in a weak map in the Rust data of the world, which the `WrapperWorld`
+cell and each realm of the world keep alive. A main-world
 wrapper cache hit from a different main-world cell is treated as an invariant
 violation; cross-agent object graphs are not directly shared.
 
@@ -114,8 +115,8 @@ Ordinary wrapper/implementation edges are:
 - implementation to cached wrapper: weak, through the inline main-world slot
   and the map of a non-main world;
 - implementation to preserved wrapper: strong, visited by `Wrappable` in the
-  main world, and an ephemeron of the implementation in the Rust data of the
-  realm of any other world.
+  main world, and an ephemeron of the implementation in the Rust data of any
+  other world.
 
 LibGC finalization clears wrapper cache entries before weak pointers are
 observed as live again. Code that depends on weak wrapper caches relies on that
