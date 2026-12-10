@@ -30,6 +30,7 @@ use super::animation_effect::{
 use super::animation_timeline::element_wrapper;
 use crate::bindings::conversions::{CppInterface, iterator_method};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -960,14 +961,15 @@ impl KeyframeEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-keyframeeffect
-    pub(crate) fn construct(
-        cx: &mut CallContext,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
         target: Option<CppInterface>,
-        keyframes: Option<Gc<Object>>,
+        keyframes: Option<world::Object<'w>>,
         options: UnrestrictedDoubleOrKeyframeEffectOptions,
     ) -> WebIdlResult<Ref<Self>> {
         let target = target.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
-        Self::construct_for_target(cx, target, KeyframesArgument::Unprocessed(keyframes), options)
+        let keyframes = KeyframesArgument::Unprocessed(keyframes.map(world::Object::raw));
+        Self::construct_for_target(&mut CallContext::new(cx.vm(), cx.realm()), target, keyframes, options)
     }
 
     /// The procedure of the KeyframeEffect(target, keyframes, options) constructor, of the host's `DOM::Element`
@@ -1059,7 +1061,9 @@ impl KeyframeEffect {
         // 7. Initialize the set of keyframes by performing the procedure defined for setKeyframes() passing keyframes as
         //    the input.
         match keyframes {
-            KeyframesArgument::Unprocessed(keyframes) => effect.set_keyframes(cx, keyframes)?,
+            KeyframesArgument::Unprocessed(keyframes) => {
+                effect.set_processed_keyframes(process_a_keyframes_argument(vm, keyframes)?);
+            }
             KeyframesArgument::Processed(keyframes) => effect.set_processed_keyframes(keyframes),
         }
 
@@ -1166,7 +1170,10 @@ impl KeyframeEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-getkeyframes
-    pub(crate) fn get_keyframes<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Gc<Object>>> {
+    pub(crate) fn get_keyframes<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+    ) -> WebIdlResult<MarkedVec<'w, StoredValue>> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -1235,7 +1242,7 @@ impl KeyframeEffect {
         let string = |string: Utf16String| Value::from_string(PrimitiveString::create(vm, string));
         for keyframe in reflected_keyframes {
             let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
-            keyframes.push(object);
+            keyframes.push(StoredValue::from(Value::from_object(object)));
             // NB: The members of the keyframe and its animation properties are its own data properties, whatever the
             //     prototype of the object defines.
             let set = |key: &PropertyKey, value: Value| object.create_data_property_or_throw(vm, key, value);
@@ -1260,8 +1267,12 @@ impl KeyframeEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-setkeyframes
-    pub(crate) fn set_keyframes(&self, cx: &mut CallContext, keyframes: Option<Gc<Object>>) -> WebIdlResult<()> {
-        let keyframes = process_a_keyframes_argument(cx.vm(), keyframes)?;
+    pub(crate) fn set_keyframes<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        keyframes: Option<world::Object<'w>>,
+    ) -> WebIdlResult<()> {
+        let keyframes = process_a_keyframes_argument(cx.vm(), keyframes.map(world::Object::raw))?;
         self.set_processed_keyframes(keyframes);
         Ok(())
     }

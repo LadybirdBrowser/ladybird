@@ -23,6 +23,7 @@ use crate::bindings::Exception;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::implementation_if_wrapper;
 use crate::html::image_bitmap::ImageBitmap;
+use crate::html::structured_serialize::TransferListEntry;
 use crate::html::structured_serialize::message_record::SharedMemory;
 use crate::webidl::dom_exception::{self, DOMExceptionFields};
 
@@ -180,12 +181,12 @@ impl<'a> ReceivedIPCSerializationRecord<'a> {
 ///         the shared memory of the record of the transfer is the buffer index. Without it, as when there is not enough
 ///         memory for it, the pixels travel inline.
 pub(crate) fn gather_image_bitmap_pixels(
-    transfer_list: &[Gc<Object>],
+    transfer_list: &[impl TransferListEntry],
     buffer_index: u32,
 ) -> (ImageBitmapSharedPixels, Option<SharedMemory>) {
     let frames: Vec<*const c_void> = transfer_list
         .iter()
-        .filter_map(|object| implementation_if_wrapper::<ImageBitmap>(*object))
+        .filter_map(|transferable| implementation_if_wrapper::<ImageBitmap>(transferable.object()))
         .map(|image_bitmap| image_bitmap.raw_frame())
         .filter(|frame| !frame.is_null())
         .collect();

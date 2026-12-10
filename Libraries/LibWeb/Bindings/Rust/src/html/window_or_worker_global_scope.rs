@@ -37,7 +37,9 @@ use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
-use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+use crate::html::structured_serialize::{
+    TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
+};
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
@@ -52,7 +54,11 @@ unsafe extern "C" {
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
-pub(crate) fn structured_clone(cx: &CallContext, value: Value, transfer: &[Gc<Object>]) -> WebIdlResult<Value> {
+pub(crate) fn structured_clone(
+    cx: &CallContext,
+    value: Value,
+    transfer: &[impl TransferListEntry],
+) -> WebIdlResult<Value> {
     // 1. Let serialized be ? StructuredSerializeWithTransfer(value, options["transfer"]).
     let serialized = structured_serialize_with_transfer(cx, value, transfer)?;
 

@@ -2,8 +2,8 @@
 <script src="../include.js"></script>
 <body>
 <script>
-    // Script of a world other than the main one reads the references that a WebAssembly.Global and a WebAssembly.Table
-    // of the main world hold as its own world sees them.
+    // Script of a world other than the main one reads the references that a WebAssembly.Global, a WebAssembly.Table and
+    // a WebAssembly.Exception of the main world hold as its own world sees them.
     test(() => {
         internals.evaluateInWorld("extension", `
             var lines = [];
@@ -13,11 +13,20 @@
                 lines.push("Global.valueOf(): " + describe(event.detail.valueOf()));
             });
             document.body.addEventListener("table", event => lines.push("Table.get(): " + describe(event.detail.get(0))));
+            var tag;
+            document.body.addEventListener("tag", event => tag = event.detail);
+            document.body.addEventListener("exception", event => {
+                lines.push("Exception.getArg(): " + describe(event.detail.getArg(tag, 0)));
+            });
         `);
         const global = new WebAssembly.Global({ value: "externref", mutable: true }, { list: [1] });
         document.body.dispatchEvent(new CustomEvent("global", { detail: global }));
         const table = new WebAssembly.Table({ element: "externref", initial: 1 }, { list: [1] });
         document.body.dispatchEvent(new CustomEvent("table", { detail: table }));
+        const tag = new WebAssembly.Tag({ parameters: ["externref"] });
+        const exception = new WebAssembly.Exception(tag, [{ list: [1] }]);
+        document.body.dispatchEvent(new CustomEvent("tag", { detail: tag }));
+        document.body.dispatchEvent(new CustomEvent("exception", { detail: exception }));
         println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
         println("Global.value of the main world: " + (global.value instanceof Object) + ", " + (global.value.list instanceof Array));
     });

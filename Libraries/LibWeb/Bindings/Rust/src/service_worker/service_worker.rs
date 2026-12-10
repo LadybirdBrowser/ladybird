@@ -11,17 +11,18 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::message_port::StructuredSerializeOptions;
-use crate::html::structured_serialize::structured_serialize_with_transfer;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::structured_serialize::{TransferListEntry, structured_serialize_with_transfer};
 use crate::service_worker::{LiveObjects, ServiceWorkerDescriptor};
 
 unsafe extern "C" {
@@ -120,29 +121,34 @@ impl ServiceWorker {
     }
 
     // https://w3c.github.io/ServiceWorker/#service-worker-postmessage
-    pub(crate) fn post_message(
+    pub(crate) fn post_message<'w>(
         &self,
-        cx: &mut CallContext,
-        message: Value,
-        transfer: MarkedVec<'_, Gc<Object>>,
+        cx: &mut BrandedCallContext<'w>,
+        message: world::Value<'w>,
+        transfer: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<()> {
         // 1. Let options be «[ "transfer" → transfer ]».
         // 2. Invoke postMessage(message, options) with message and options as the arguments.
-        self.post_message_steps(cx, message, &transfer.values())
+        self.post_message_steps(cx, message.raw(), &transfer.values())
     }
 
     // https://w3c.github.io/ServiceWorker/#service-worker-postmessage-options
-    pub(crate) fn post_message_with_options(
+    pub(crate) fn post_message_with_options<'w>(
         &self,
-        cx: &mut CallContext,
-        message: Value,
+        cx: &mut BrandedCallContext<'w>,
+        message: world::Value<'w>,
         options: StructuredSerializeOptions<'_>,
     ) -> WebIdlResult<()> {
-        self.post_message_steps(cx, message, &options.transfer.values())
+        self.post_message_steps(cx, message.raw(), &options.transfer.values())
     }
 
     // https://w3c.github.io/ServiceWorker/#service-worker-postmessage-options
-    fn post_message_steps(&self, cx: &CallContext, message: Value, transfer: &[Gc<Object>]) -> WebIdlResult<()> {
+    fn post_message_steps(
+        &self,
+        cx: &CallContext,
+        message: Value,
+        transfer: &[impl TransferListEntry],
+    ) -> WebIdlResult<()> {
         // 1. Let serviceWorker be the service worker represented by this.
         // 2. Let incumbentSettings be the incumbent settings object.
         // 3. Let incumbentGlobal be incumbentSettings's global object.

@@ -321,7 +321,7 @@ impl AudioWorkletNode {
         if let Some(processor_options) = options.processor_options {
             // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize. Deserializing
             //     runs in the worklet's realm, in which it throws.
-            let serialized = structured_serialize_with_transfer(cx, processor_options.raw(), &[])?;
+            let serialized = structured_serialize_with_transfer(cx, processor_options.raw(), &[] as &[Gc<Object>])?;
             let deserialized = with_temporary_execution_context(worklet_realm, || {
                 let worklet_cx = CallContext::new(vm, worklet_realm);
                 structured_deserialize_with_transfer(&worklet_cx, serialized)

@@ -21,6 +21,7 @@ use crate::bindings::conversions::{FromJs, ToJs};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
@@ -263,7 +264,7 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-artwork
-    pub(crate) fn artwork(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn artwork<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // 1. If the MediaMetadata's converted artwork images is undefined, run the following steps:
         //    1. Let frozenArtwork be a JavaScript Array value.
         //    2. For each entry in the MediaMetadata's artwork images, perform the following steps:
@@ -276,16 +277,20 @@ impl MediaMetadata {
         let array = self
             .converted_artwork_images
             .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true));
-        Ok(Value::from_object(array))
+        Ok(Value::from_object(array).to_world_value(cx))
     }
 
-    pub(crate) fn set_artwork(&self, cx: &mut CallContext, value: MarkedVec<'_, Gc<Object>>) -> WebIdlResult<()> {
+    pub(crate) fn set_artwork(
+        &self,
+        cx: &mut BrandedCallContext<'_>,
+        value: MarkedVec<'_, StoredValue>,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let convertedArtwork be the result of converting value to a sequence of type MediaImage.
         let mut converted_artwork = Vec::with_capacity(value.len());
         for entry in value.values().iter() {
-            converted_artwork.push(MediaImage::from_value(vm, Value::from_object(*entry))?);
+            converted_artwork.push(MediaImage::from_value(vm, entry.raw())?);
         }
 
         // 2. Run convert artwork algorithm with convertedArtwork, and set the MediaMetadata's artwork images as the

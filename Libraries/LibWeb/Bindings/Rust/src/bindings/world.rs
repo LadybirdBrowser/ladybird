@@ -266,6 +266,12 @@ impl StoredValue {
     pub(crate) fn raw(self) -> raw::Value {
         self.0
     }
+
+    /// The values without a world, as raw() returns each, without a copy.
+    pub(crate) fn raw_values(values: &[Self]) -> &[raw::Value] {
+        // SAFETY: StoredValue is a transparent wrapper of a raw value.
+        unsafe { ak::slice_from_raw_parts(values.as_ptr().cast::<raw::Value>(), values.len()) }
+    }
 }
 
 /// NB: Storing a value of any world is safe, as loading it converts it for the world that loads it.
@@ -635,9 +641,7 @@ impl<'a> CallbackArguments for &'a [StoredValue] {
     type Values = ListValues<'a>;
 
     fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values {
-        // SAFETY: StoredValue is a transparent wrapper of a raw value.
-        let values = unsafe { ak::slice_from_raw_parts(self.as_ptr().cast::<raw::Value>(), self.len()) };
-        values.to_world_values(cx)
+        StoredValue::raw_values(self).to_world_values(cx)
     }
 }
 

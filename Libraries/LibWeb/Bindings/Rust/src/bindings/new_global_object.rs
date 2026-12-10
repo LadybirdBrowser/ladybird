@@ -5,7 +5,7 @@
  */
 
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, Gc, JSONObject, Must, Realm, Throw, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{ErrorKind, Gc, JSONObject, Must, Object, Realm, Throw, ThrowCompletionOr, Value, Vm};
 
 use crate::bindings::CallContext;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -16,7 +16,7 @@ fn throw_copy_of_error_in_current_realm(vm: &Vm, error: Value) -> Throw {
     let realm = vm.current_realm().expect("the caller runs in a realm");
     let cx = CallContext::new(vm, realm);
     // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize.
-    let serialized = match structured_serialize_with_transfer(&cx, error, &[]) {
+    let serialized = match structured_serialize_with_transfer(&cx, error, &[] as &[Gc<Object>]) {
         Ok(serialized) => serialized,
         Err(exception) => return exception.throw(&cx),
     };

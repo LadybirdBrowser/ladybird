@@ -10,12 +10,14 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, Value};
+use libjs_rust::api::{MarkedVec, Value};
 
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
+use crate::html::structured_serialize::TransferListEntry;
 use crate::html::window_or_worker_global_scope::{GlobalScopeString, global_scope_cell, global_scope_string};
 pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_frame, request_animation_frame};
 
@@ -36,7 +38,7 @@ fn post_message_steps(
     this: &DomEventTarget,
     cx: &CallContext,
     message: Value,
-    transfer: &[Gc<Object>],
+    transfer: &[impl TransferListEntry],
 ) -> WebIdlResult<()> {
     // SAFETY: The global scope is live, and LibWeb returns its live inside port.
     let port: Ref<MessagePort> = unsafe {
@@ -48,23 +50,23 @@ fn post_message_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage
-pub(crate) fn post_message_with_transfer(
+pub(crate) fn post_message_with_transfer<'w>(
     this: &DomEventTarget,
-    cx: &mut CallContext,
-    message: Value,
-    transfer: MarkedVec<'_, Gc<Object>>,
+    cx: &mut BrandedCallContext<'w>,
+    message: world::Value<'w>,
+    transfer: MarkedVec<'_, StoredValue>,
 ) -> WebIdlResult<()> {
-    post_message_steps(this, cx, message, &transfer.values())
+    post_message_steps(this, cx, message.raw(), &transfer.values())
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage-options
-pub(crate) fn post_message(
+pub(crate) fn post_message<'w>(
     this: &DomEventTarget,
-    cx: &mut CallContext,
-    message: Value,
+    cx: &mut BrandedCallContext<'w>,
+    message: world::Value<'w>,
     options: StructuredSerializeOptions<'_>,
 ) -> WebIdlResult<()> {
-    post_message_steps(this, cx, message, &options.transfer.values())
+    post_message_steps(this, cx, message.raw(), &options.transfer.values())
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-close
