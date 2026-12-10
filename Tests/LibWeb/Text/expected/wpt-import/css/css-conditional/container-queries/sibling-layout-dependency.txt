@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Sibling style mutation
+Pass	Sibling style mutation, parent is affected
+Pass	Sibling style mutation, ancestor is affected
+Pass	Sibling text mutation
