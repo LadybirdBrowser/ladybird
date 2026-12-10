@@ -26,7 +26,7 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::Exception;
@@ -34,9 +34,8 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{CppEvent, CppEventTarget};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, promise_realm, queue_a_global_task, reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::{self, StoredPromise};
 use crate::dom::document::CppDocument;
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
@@ -81,7 +80,7 @@ struct PendingLockRequest {
     target: DomNode,
     /// The node document of the target as it asked, which is a document of the page that the chrome answers.
     document: DomNode,
-    promises: Vec<WebIdlPromise>,
+    promises: Vec<StoredPromise>,
 }
 
 #[derive(Trace)]
@@ -220,7 +219,7 @@ fn relevant_realm(node: DomNode) -> Gc<Realm> {
 ///
 /// NB: The event goes to the element's node document as the task is queued. An element that left the document, which
 ///     ends its request, may be in another one by the time the task runs.
-fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: WebIdlPromise, error: LockRequestError) {
+fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error: LockRequestError) {
     let realm = relevant_realm(element);
     queue_a_global_task(
         vm,
@@ -229,8 +228,8 @@ fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: WebIdlPromise, error
         (node_document(element), realm, promise, error as u32),
         |vm, (document, realm, promise, error)| {
             fire_a_pointer_lock_event(realm, document, "pointerlockerror");
-            with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                reject_promise_with_exception(vm, promise, LockRequestError::from_u32(error).exception());
+            with_temporary_execution_context_and_callbacks(promise.realm(), || {
+                promise.reject_with_exception(vm, LockRequestError::from_u32(error).exception());
             });
         },
     );
@@ -240,7 +239,7 @@ fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: WebIdlPromise, error
 /// pointerlockchange at the element's node document and resolve the promise.
 ///
 /// NB: The event goes to the element's node document as the task is queued, see queue_a_task_to_fail().
-fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: WebIdlPromise) {
+fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: StoredPromise) {
     let realm = relevant_realm(element);
     queue_a_global_task(
         vm,
@@ -249,15 +248,15 @@ fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: WebIdlPromise) {
         (node_document(element), realm, promise),
         |vm, (document, realm, promise)| {
             fire_a_pointer_lock_event(realm, document, "pointerlockchange");
-            with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                resolve_promise(vm, promise, Value::UNDEFINED);
+            with_temporary_execution_context_and_callbacks(promise.realm(), || {
+                promise.resolve(vm, world::Value::UNDEFINED);
             });
         },
     );
 }
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
-pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: WebIdlPromise, unadjusted_movement: bool) {
+pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPromise, unadjusted_movement: bool) {
     // 1. Let promise be a new promise.
     let document = node_document(element);
     let cpp_document = cpp_document(document);
@@ -268,8 +267,8 @@ pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: WebIdlPro
     if !is_connected(element) || !cpp_document.is_fully_active() || !cpp_document.has_focus() {
         // NB: A document that is not fully active runs no tasks, so the promise is rejected at once, and no event fires.
         if !cpp_document.is_fully_active() {
-            with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                reject_promise_with_exception(vm, promise, LockRequestError::WrongDocument.exception());
+            with_temporary_execution_context_and_callbacks(promise.realm(), || {
+                promise.reject_with_exception(vm, LockRequestError::WrongDocument.exception());
             });
             return;
         }
