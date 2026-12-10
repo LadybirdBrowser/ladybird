@@ -113,8 +113,8 @@ private:
     virtual void start_worker_thread(IPC::TransportHandle worker_transport, Web::HTML::AgentType agent_type) override;
     virtual Messages::WebContentServer::GetWindowHandleResponse get_window_handle(Web::PageId page_id) override;
     virtual void set_window_handle(Web::PageId page_id, String handle) override;
-    virtual void run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments) override;
-    virtual void run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params) override;
+    virtual void run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) override;
+    virtual void run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) override;
     virtual void set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state) override;
     virtual void resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Optional<u64> answer_id) override;
     virtual void set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) override;
@@ -339,8 +339,9 @@ private:
     virtual void toggle_media_picture_in_picture_state(Web::PageId page_id) override;
     virtual void toggle_media_controls_state(Web::PageId page_id) override;
 
-    virtual void take_document_screenshot(Web::PageId page_id, bool from_the_viewport) override;
-    virtual void take_dom_node_screenshot(Web::PageId page_id, Web::UniqueNodeID node_id) override;
+    virtual void take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, bool from_the_viewport) override;
+    virtual void take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, Web::UniqueNodeID node_id) override;
+    virtual void screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId) override;
 
     virtual void request_internal_page_info(Web::PageId page_id, WebView::PageInfoType) override;
     virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) override;

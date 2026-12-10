@@ -1,4 +1,5 @@
 #include <LibCore/SharedVersion.h>
+#include <LibCompositing/Types.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Rect.h>
 #include <LibHTTP/Cookie/Cookie.h>
@@ -96,11 +97,12 @@ endpoint WebContentServer routed by Web::PageId page_id
     [NotRouted] get_window_handle(Web::PageId page_id) => (String handle)
     set_window_handle(Web::PageId page_id, String handle) =|
 
-    run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments) =|
+    // A command that takes a screenshot names the one the Browser asked the compositor for.
+    run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) =|
     run_webdriver_user_prompt_handling(Web::PageId page_id, u64 request_id) =|
     did_handle_webdriver_mouse_event(Web::PageId page_id, u64 request_id) =|
     set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) =|
-    run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params) =|
+    run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) =|
     set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state) =|
     resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Optional<u64> answer_id) =|
     connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) =|
@@ -246,8 +248,11 @@ endpoint WebContentServer routed by Web::PageId page_id
     clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
 
-    take_document_screenshot(Web::PageId page_id, bool from_the_viewport) =|
-    take_dom_node_screenshot(Web::PageId page_id, Web::UniqueNodeID node_id) =|
+    // Has the compositor take the screenshot the Browser asked it for.
+    take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport) =|
+    take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::UniqueNodeID node_id) =|
+    // The Browser has the screenshot, or no longer wants it, so a compositor that replaces a lost one isn't told of it.
+    screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) =|
     describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) =|

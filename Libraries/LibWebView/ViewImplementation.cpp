@@ -28,6 +28,7 @@
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebDriver/Input.h>
+#include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
@@ -152,6 +153,8 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 ViewImplementation::~ViewImplementation()
 {
     stop_counting_as_owned_view();
+    if (m_pending_screenshot_request_id.has_value())
+        Application::the().cancel_screenshot(*m_pending_screenshot_request_id);
     Application::the().media_session_coordinator().remove_view(view_id());
     // The frontend may be torn down already, so clearing the ongoing navigation must not report a URL change to it, nor
     // cancelling the view's location requests or closing the view's page (which revokes its audio playback and capture)
@@ -4522,9 +4525,13 @@ void ViewImplementation::dispatch_webdriver_content_command(u64 command_id, Opti
         return;
     }
 
+    Optional<Compositing::ScreenshotRequestId> screenshot_request_id;
+    if (Web::WebDriver::is_screenshot_command(name))
+        screenshot_request_id = Application::the().begin_webdriver_screenshot_command(command_id, name, *target);
+
     if (protocol == WebDriverProtocol::BiDi) {
         m_pending_webdriver_commands.set(command_id, { *target, name, navigable_id, protocol });
-        target->async_run_webdriver_bidi_command(command_id, *navigable_id, name, move(payload));
+        target->async_run_webdriver_bidi_command(command_id, *navigable_id, name, move(payload), screenshot_request_id);
         return;
     }
 
@@ -4537,7 +4544,7 @@ void ViewImplementation::dispatch_webdriver_content_command(u64 command_id, Opti
             cookie_document_url = navigable->active_document_url();
         m_pending_webdriver_commands.set(command_id, { *target, name, navigable_id, protocol, files_named_by_element_send_keys(name, payload), false, move(cookie_document_url) });
     }
-    target->async_run_webdriver_command(command_id, navigable_id, name, move(payload), move(arguments));
+    target->async_run_webdriver_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id);
 }
 
 void ViewImplementation::run_webdriver_commands_waiting_for_a_document(Badge<CanonicalTraversable>)
@@ -4643,6 +4650,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     }
 
     // Screenshot and page info requests went to the outgoing page, so only it could answer them.
+    if (auto request_id = exchange(m_pending_screenshot_request_id, {}); request_id.has_value())
+        Application::the().cancel_screenshot(*request_id);
     if (auto pending_screenshot = move(m_pending_screenshot))
         pending_screenshot->reject(Error::from_string_literal("The displayed page changed before taking the screenshot"));
     if (auto pending_info_request = move(m_pending_info_request))
@@ -4771,7 +4780,7 @@ void ViewImplementation::move_pending_webdriver_commands_to_new_host(Badge<Canon
 
         command.page = new_host;
         command.only_waits_for_navigation = true;
-        new_host.async_run_webdriver_command(command_id, navigable_id, "wait_for_navigation"_string, JsonValue {}, {});
+        new_host.async_run_webdriver_command(command_id, navigable_id, "wait_for_navigation"_string, JsonValue {}, {}, {});
     }
 }
 
@@ -5452,6 +5461,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
 
     // Closing the tab can destroy this view, so it's closed on a later turn of the event loop.
     if (!respawn_web_content_process_after_crash()) {
+        if (auto request_id = exchange(m_pending_screenshot_request_id, {}); request_id.has_value())
+            Application::the().cancel_screenshot(*request_id);
         if (auto pending_screenshot = move(m_pending_screenshot))
             pending_screenshot->reject(Error::from_string_literal("The tab closed before taking the screenshot"));
         if (auto pending_info_request = move(m_pending_info_request))
@@ -6034,7 +6045,7 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_screenshot(Sc
 
     auto promise = Core::Promise<LexicalPath>::construct();
     m_pending_screenshot = promise;
-    page().async_take_document_screenshot(type == ScreenshotType::Visible);
+    page().async_take_document_screenshot(request_screenshot_of_page(), type == ScreenshotType::Visible);
     return promise;
 }
 
@@ -6061,18 +6072,27 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_dom_node_scre
     }
 
     m_pending_screenshot = promise;
-    page().async_take_dom_node_screenshot(node_id);
+    page().async_take_dom_node_screenshot(request_screenshot_of_page(), node_id);
 
     return promise;
 }
 
-void ViewImplementation::did_receive_screenshot(Badge<WebContentPage>, Gfx::ShareableBitmap const& screenshot)
+Compositing::ScreenshotRequestId ViewImplementation::request_screenshot_of_page()
 {
-    // A renderer answers a screenshot request; any other screenshot it sends is misbehavior.
-    if (!m_pending_screenshot) {
-        page().client().did_misbehave("did_take_screenshot"sv, "no screenshot was requested"sv);
+    auto request_id = Application::the().request_screenshot(page(), [weak_this = make_weak_ptr()](Optional<Gfx::ShareableBitmap> screenshot) {
+        if (!weak_this)
+            return;
+        weak_this->m_pending_screenshot_request_id.clear();
+        weak_this->did_receive_screenshot({}, screenshot.value_or({}));
+    });
+    m_pending_screenshot_request_id = request_id;
+    return request_id;
+}
+
+void ViewImplementation::did_receive_screenshot(Badge<ViewImplementation>, Gfx::ShareableBitmap const& screenshot)
+{
+    if (!m_pending_screenshot)
         return;
-    }
 
     write_screenshot(screenshot.bitmap())
         ->when_resolved([pending_screenshot = m_pending_screenshot](auto const& path) {

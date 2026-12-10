@@ -94,6 +94,7 @@ set(SOURCES
     WebDriver/Network.cpp
     WebDriver/Proxy.cpp
     WebDriver/Response.cpp
+    WebDriver/Screenshot.cpp
     WebDriver/TimeoutsConfiguration.cpp
     WebDriver/UserPrompt.cpp
     WebView/AccessibilityNodeData.cpp

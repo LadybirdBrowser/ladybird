@@ -1,9 +1,12 @@
+#include <LibCompositing/Types.h>
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
+#include <LibGfx/ShareableBitmap.h>
 
 endpoint CompositorControlClient
 {
     // Sent once at startup: the GPU that decoders must output to for their frames to be shown without a copy, and the
     // render node through which other processes reach it, where the system has them.
     gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) =|
+    did_take_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) =|
 }

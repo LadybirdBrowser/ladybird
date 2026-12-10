@@ -34,6 +34,7 @@
 #include <LibMedia/Sinks/DisplayingVideoSink.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoSurface.h>
+#include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
 
@@ -287,19 +288,27 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
         return true;
     });
 
-    // A process that goes away paints nothing more, and is told of nothing.
+    // A process that goes away paints nothing more, and is told of nothing, so the screenshots of its contexts fail.
     m_screenshot_preparations.remove_all_matching([&](auto, auto const& preparation) {
         return preparation.requester == client.web_content_client_id();
     });
-    m_pending_screenshots.remove_all_matching([&](auto, auto const& screenshot) {
-        return screenshot.requester == client.web_content_client_id();
-    });
+    Vector<Compositing::ScreenshotRequestId> failed_screenshots;
+    for (auto const& [request_id, screenshot_client] : m_requested_screenshots) {
+        if (screenshot_client == client.web_content_client_id())
+            failed_screenshots.append(request_id);
+    }
+    for (auto const& [_, screenshot] : m_pending_screenshots) {
+        if (screenshot.frame.client == client.web_content_client_id())
+            failed_screenshots.append(screenshot.frame.request_id);
+    }
     Vector<u64> preparations_awaiting_client;
     for (auto& [preparation_id, preparation] : m_screenshot_preparations) {
         if (preparation.awaited_painters.remove(client.web_content_client_id()))
             preparations_awaiting_client.append(preparation_id);
     }
     m_web_content_clients.remove(client.web_content_client_id());
+    for (auto request_id : failed_screenshots)
+        cancel_screenshot(request_id);
     for (auto preparation_id : preparations_awaiting_client)
         finish_screenshot_preparation_if_done(preparation_id);
     paint_screenshots_whose_sinks_have_caught_up();
@@ -777,11 +786,66 @@ void CompositorState::set_context_visibility(Web::CompositorContextId context_id
 // they have.
 static constexpr auto SCREENSHOT_VIDEO_SINK_LIMIT = AK::Duration::from_seconds(2);
 
-void CompositorState::request_screenshot(ConnectionFromWebContent& requester, Web::CompositorContextId context_id, Compositing::ScreenshotRequestId request_id, Gfx::ShareableBitmap target_bitmap, Gfx::IntPoint origin)
+void CompositorState::request_screenshot(Compositing::ScreenshotRequestId request_id, ConnectionFromWebContent& client)
 {
-    VERIFY(presented_context_if_present(context_id));
+    // The Browser asks for each screenshot once, and again only of a Compositor that has replaced the one it asked.
+    VERIFY(!m_requested_screenshots.contains(request_id));
+    m_requested_screenshots.set(request_id, client.web_content_client_id());
+}
 
-    PendingScreenshot screenshot { requester.web_content_client_id(), context_id, request_id, move(target_bitmap), origin, {}, {} };
+void CompositorState::screenshot_frame_ready(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, Gfx::IntSize size, Gfx::IntPoint origin)
+{
+    // A screenshot the Browser didn't ask this client for, or one that it already named the frame of, is not taken.
+    auto requested_client = m_requested_screenshots.get(request_id);
+    if (!requested_client.has_value() || *requested_client != client.web_content_client_id())
+        return;
+    m_requested_screenshots.remove(request_id);
+
+    auto is_owned = check_context_owner(context_id, client.web_content_client_id()) == ContextOwnerCheckResult::OwnedByClient;
+    auto is_within_limits = !size.is_empty() && size.width() <= Web::maximum_screenshot_dimension && size.height() <= Web::maximum_screenshot_dimension;
+    if (!is_owned || !is_within_limits) {
+        finish_screenshot(request_id, {});
+        return;
+    }
+    take_screenshot_of_frame({ client.web_content_client_id(), request_id, context_id, size, origin });
+}
+
+void CompositorState::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    if (m_requested_screenshots.remove(request_id)) {
+        finish_screenshot(request_id, {});
+        return;
+    }
+    for (auto& [screenshot_id, screenshot] : m_pending_screenshots) {
+        if (screenshot.frame.request_id != request_id)
+            continue;
+        screenshot.deadline->stop();
+        m_pending_screenshots.remove(screenshot_id);
+        finish_screenshot(request_id, {});
+        return;
+    }
+}
+
+void CompositorState::finish_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot)
+{
+    if (on_screenshot_taken)
+        on_screenshot_taken(request_id, move(screenshot));
+}
+
+void CompositorState::take_screenshot_of_frame(ScreenshotFrame frame)
+{
+    if (!presented_context_if_present(frame.context_id)) {
+        finish_screenshot(frame.request_id, {});
+        return;
+    }
+    auto bitmap_or_error = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, frame.size);
+    if (bitmap_or_error.is_error()) {
+        finish_screenshot(frame.request_id, {});
+        return;
+    }
+    auto target_bitmap = Gfx::ShareableBitmap { bitmap_or_error.release_value(), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
+
+    PendingScreenshot screenshot { frame, move(target_bitmap), {}, {} };
     catch_up_newly_drawn_screenshot_sinks(screenshot);
 
     auto screenshot_id = m_next_pending_screenshot_id++;
@@ -805,7 +869,7 @@ void CompositorState::catch_up_newly_drawn_screenshot_sinks(PendingScreenshot& s
             children.ensure(Web::CompositorContextId { parent_context_id }).append(child_id);
     }
     HashTable<Web::CompositorContextId> visited;
-    Vector<Web::CompositorContextId> to_visit { screenshot.context_id };
+    Vector<Web::CompositorContextId> to_visit { screenshot.frame.context_id };
     while (!to_visit.is_empty()) {
         auto id = to_visit.take_last();
         if (visited.set(id) != HashSetResult::InsertedNewEntry)
@@ -882,27 +946,32 @@ void CompositorState::paint_pending_screenshot(u64 screenshot_id)
         return;
     screenshot->deadline->stop();
 
+    auto const& frame = screenshot->frame;
     auto painted = false;
-    if (presented_context_if_present(screenshot->context_id) && screenshot->target_bitmap.is_valid() && screenshot->target_bitmap.bitmap()) {
+    if (presented_context_if_present(frame.context_id) && screenshot->target_bitmap.is_valid() && screenshot->target_bitmap.bitmap()) {
         auto target_surface = Gfx::PaintingSurface::wrap_bitmap(*screenshot->target_bitmap.bitmap());
-        painted = RustFFI::compositor_core_paint_screenshot(m_core, screenshot->context_id.value(), target_surface.ptr(), screenshot->origin.x(), screenshot->origin.y(), now_nanoseconds());
+        painted = RustFFI::compositor_core_paint_screenshot(m_core, frame.context_id.value(), target_surface.ptr(), frame.origin.x(), frame.origin.y(), now_nanoseconds());
     }
 
-    auto* requester = web_content_client_if_present(screenshot->requester);
-    if (!requester)
-        return;
+    Optional<Gfx::ShareableBitmap> taken_screenshot;
     if (painted)
-        requester->async_did_complete_screenshot(screenshot->request_id);
-    else
-        requester->async_did_fail_screenshot(screenshot->request_id);
+        taken_screenshot = move(screenshot->target_bitmap);
+    finish_screenshot(frame.request_id, move(taken_screenshot));
 }
 
 // How long a screenshot waits for the processes that paint its context's descendants. One whose script never yields
 // keeps its connection open without answering, and the screenshot then goes ahead with the frames it last handed over.
 static constexpr auto SCREENSHOT_PREPARATION_LIMIT = AK::Duration::from_seconds(10);
 
-void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& requester, Web::CompositorContextId context_id, u64 request_id)
+void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id)
 {
+    auto requested_client = m_requested_screenshots.get(request_id);
+    auto is_requested = requested_client.has_value() && *requested_client == client.web_content_client_id();
+    if (!is_requested || check_context_owner(context_id, client.web_content_client_id()) != ContextOwnerCheckResult::OwnedByClient) {
+        client.async_remote_descendants_prepared_for_screenshot(request_id);
+        return;
+    }
+
     HashMap<Web::CompositorContextId, Vector<Web::CompositorContextId>> children;
     for (auto const& [child_id, _] : m_presented_contexts) {
         if (u64 parent_context_id = 0; RustFFI::compositor_core_parent_context(m_core, child_id.value(), &parent_context_id))
@@ -910,7 +979,7 @@ void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWe
     }
 
     // From the first context of a branch that another process owns on down, each process paints the contexts it owns
-    // there, the requester's included. Above that point, the requester paints its own as it takes the screenshot.
+    // there, the client's included. Above that point, the client paints its own once they have.
     HashMap<WebContentClientId, Vector<Web::CompositorContextId>> contexts_by_painter;
     HashTable<Web::CompositorContextId> visited;
     Vector<Web::CompositorContextId> to_visit { context_id };
@@ -923,7 +992,7 @@ void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWe
         if (!context.has_value())
             continue;
         auto owner = (*context)->web_content_client.web_content_client_id();
-        bool painted_by_owner = below_another_process.contains(id) || owner != requester.web_content_client_id();
+        bool painted_by_owner = below_another_process.contains(id) || owner != client.web_content_client_id();
         if (painted_by_owner)
             contexts_by_painter.ensure(owner).append(id);
         auto child_ids = children.find(id);
@@ -937,12 +1006,12 @@ void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWe
     }
 
     if (contexts_by_painter.is_empty()) {
-        requester.async_remote_descendants_prepared_for_screenshot(request_id);
+        client.async_remote_descendants_prepared_for_screenshot(request_id);
         return;
     }
 
     auto preparation_id = m_next_screenshot_preparation_id++;
-    ScreenshotPreparation preparation { requester.web_content_client_id(), request_id, {}, {} };
+    ScreenshotPreparation preparation { client.web_content_client_id(), request_id, {}, {} };
     for (auto const& [painter, _] : contexts_by_painter)
         preparation.awaited_painters.set(painter);
     preparation.deadline = Core::Timer::create_single_shot(SCREENSHOT_PREPARATION_LIMIT, [this, preparation_id] {

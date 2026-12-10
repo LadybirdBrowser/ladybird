@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/JsonObject.h>
+#include <LibCompositing/Types.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebDriver/BiDi/Script.h>
@@ -16,7 +17,7 @@
 namespace Web::WebDriver::BiDi {
 
 // https://w3c.github.io/webdriver-bidi/#command-browsingContext-captureScreenshot
-WEB_API void capture_screenshot(HTML::Navigable&, JsonObject const& params, OnCommandComplete);
+WEB_API void capture_screenshot(HTML::Navigable&, JsonObject const& params, Compositing::ScreenshotRequestId, OnCommandComplete);
 
 // https://w3c.github.io/webdriver-bidi/#command-browsingContext-locateNodes
 WEB_API Response locate_nodes(HTML::Navigable&, JsonObject const& params);

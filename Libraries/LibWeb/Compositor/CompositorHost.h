@@ -50,11 +50,10 @@ namespace Web::Compositor {
 
 class CompositorHost;
 
-// Whether the compositor took a requested screenshot, so painted the bitmap the request handed it.
+// Whether this process named the frame of a screenshot the Browser asked for to the compositor.
 enum class ScreenshotResult : u8 {
-    Taken,
+    FrameNamed,
     Failed,
-    CompositorLost,
 };
 
 struct PlaceholderCanvasLink {
@@ -114,8 +113,8 @@ public:
     void viewport_size_updated(Gfx::IntSize, double device_pixel_ratio, Compositing::WindowResizingInProgress);
     bool request_rendering_opportunity(double maximum_frames_per_second);
     void hurry_rendering_opportunity();
-    void request_screenshot(NonnullRefPtr<Gfx::Bitmap>, Gfx::IntPoint origin, Function<void(ScreenshotResult)>&& callback);
-    void prepare_remote_descendants_for_screenshot(Function<void()>&& callback);
+    void prepare_remote_descendants_for_screenshot(Compositing::ScreenshotRequestId, Function<void()>&& callback);
+    [[nodiscard]] bool name_screenshot_frame(Compositing::ScreenshotRequestId, Gfx::IntSize, Gfx::IntPoint origin);
     // Sends the canvas commands a frame may sample ahead of it, and answers whether the compositor can be reached.
     bool ready_for_frame();
     bool has_compositor_connection() const;
@@ -194,8 +193,8 @@ public:
     void viewport_size_updated(Web::CompositorContextId, Gfx::IntSize, double device_pixel_ratio, Compositing::WindowResizingInProgress);
     bool request_rendering_opportunity(Web::CompositorContextId, double maximum_frames_per_second);
     void hurry_rendering_opportunity(Web::CompositorContextId);
-    void request_screenshot(Web::CompositorContextId, NonnullRefPtr<Gfx::Bitmap>, Gfx::IntPoint origin, Function<void(ScreenshotResult)>&& callback);
-    void prepare_remote_descendants_for_screenshot(Web::CompositorContextId, Function<void()>&& callback);
+    void prepare_remote_descendants_for_screenshot(Web::CompositorContextId, Compositing::ScreenshotRequestId, Function<void()>&& callback);
+    [[nodiscard]] bool name_screenshot_frame(Web::CompositorContextId, Compositing::ScreenshotRequestId, Gfx::IntSize, Gfx::IntPoint origin);
 
 protected:
     CompositorHost();

@@ -81,6 +81,7 @@
 #include <LibWeb/WebDriver/Screenshot.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
+#include <LibWebCommon/WebDriver/Screenshot.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/WebDriverConnection.h>
 
@@ -249,7 +250,7 @@ void WebDriverConnection::driver_execution_complete(Web::WebDriver::Response res
     m_page_client->webdriver_command_complete(command_id, move(response));
 }
 
-void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments)
+void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
 {
     VERIFY(!m_current_command_id.has_value());
     m_current_command_id = command_id;
@@ -393,9 +394,9 @@ void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossP
         if (name == "send_alert_text"sv)
             return synchronous(send_alert_text(move(payload)));
         if (name == "take_screenshot"sv)
-            return asynchronous(take_screenshot());
+            return asynchronous(take_screenshot(screenshot_request_id));
         if (name == "take_element_screenshot"sv)
-            return asynchronous(take_element_screenshot(argument(0)));
+            return asynchronous(take_element_screenshot(argument(0), screenshot_request_id));
         if (name == "print_page"sv)
             return synchronous(print_page(move(payload)));
         if (name == "ensure_top_level_browsing_context_is_open"sv)
@@ -2529,45 +2530,50 @@ Web::WebDriver::Response WebDriverConnection::send_alert_text(JsonValue payload)
     return JsonValue {};
 }
 
-// 17.1 Take Screenshot, https://w3c.github.io/webdriver/#take-screenshot
-Web::WebDriver::Response WebDriverConnection::take_screenshot()
+static Web::WebDriver::Error no_screenshot_requested()
 {
+    return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnableToCaptureScreen, "The Browser did not ask for a screenshot"sv);
+}
+
+// 17.1 Take Screenshot, https://w3c.github.io/webdriver/#take-screenshot
+Web::WebDriver::Response WebDriverConnection::take_screenshot(Optional<Compositing::ScreenshotRequestId> request_id)
+{
+    if (!request_id.has_value())
+        return no_screenshot_requested();
+
     // 1. If session's current top-level browsing context is no longer open, return error with error code no such window.
     TRY(ensure_current_top_level_browsing_context_is_open());
 
     // FIXME: Spec issue: We must handle user prompts in this endpoint, just like we do in Take Element Screenshot.
     // https://github.com/w3c/webdriver/issues/1678
-    handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr()), [](auto& connection) {
+    handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr(), *request_id), [](auto& connection, auto& request_id) {
         if (!connection)
             return;
         auto* document = connection->current_top_level_browsing_context()->active_document();
         auto window = document->window();
 
         // 2. When the user agent is next to run the animation frame callbacks:
-        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, document), [](auto& connection, auto& document, double) {
+        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, document, request_id), [](auto& connection, auto& document, auto& request_id, double) {
             if (!connection)
                 return;
             // a. Let root rect be session's current top-level browsing context's document element's rectangle.
             auto root_rect = connection->calculate_absolute_rect_of_element(*document->document_element());
 
             // b. Let screenshot result be the result of trying to call draw a bounding box from the framebuffer, given root rect as an argument.
-            Web::WebDriver::draw_bounding_box_from_the_framebuffer(*connection->current_top_level_browsing_context(), *document->document_element(), root_rect, [connection](auto canvas_or_error) mutable {
+            Web::WebDriver::draw_bounding_box_from_the_framebuffer(*connection->current_top_level_browsing_context(), root_rect, request_id, [connection](auto region_or_error) mutable {
                 if (!connection)
                     return;
-                if (canvas_or_error.is_error()) {
-                    connection->driver_execution_complete(canvas_or_error.release_error());
+                if (region_or_error.is_error()) {
+                    connection->driver_execution_complete(region_or_error.release_error());
                     return;
                 }
 
                 // c. Let canvas be a canvas element of screenshot result's data.
-                auto canvas = canvas_or_error.release_value();
-
                 // d. Let encoding result be the result of trying encoding a canvas as Base64 canvas.
                 // e. Let encoded string be encoding result's data.
-                auto encoded_string = Web::WebDriver::encode_canvas_element(*canvas);
-
                 // 3. Return success with data encoded string.
-                connection->driver_execution_complete(move(encoded_string));
+                // NB: The Browser draws the canvas and encodes it, from the framebuffer region answered with here.
+                connection->driver_execution_complete(Web::WebDriver::serialize_framebuffer_region(region_or_error.release_value()));
             });
         }));
         document->page().client().request_frame();
@@ -2577,13 +2583,16 @@ Web::WebDriver::Response WebDriverConnection::take_screenshot()
 }
 
 // 17.2 Take Element Screenshot, https://w3c.github.io/webdriver/#dfn-take-element-screenshot
-Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String element_id)
+Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String element_id, Optional<Compositing::ScreenshotRequestId> request_id)
 {
+    if (!request_id.has_value())
+        return no_screenshot_requested();
+
     // 1. If session's current browsing context is no longer open, return error with error code no such window.
     TRY(ensure_current_browsing_context_is_open());
 
     // 2. Try to handle any user prompts with session.
-    handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr(), element_id), [](auto& connection, auto& element_id) {
+    handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr(), element_id, *request_id), [](auto& connection, auto& element_id, auto& request_id) {
         if (!connection)
             return;
         auto* document = connection->current_browsing_context().active_document();
@@ -2596,7 +2605,7 @@ Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String ele
         scroll_element_into_view(element);
 
         // 5. When the user agent is next to run the animation frame callbacks:
-        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, element), [](auto& connection, auto& element, double) {
+        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, element, request_id), [](auto& connection, auto& element, auto& request_id, double) {
             if (!connection)
                 return;
             // a. Let element rect be element's rectangle.
@@ -2611,23 +2620,20 @@ Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String ele
             };
 
             // b. Let screenshot result be the result of trying to call draw a bounding box from the framebuffer, given element rect as an argument.
-            Web::WebDriver::draw_bounding_box_from_the_framebuffer(connection->current_browsing_context(), element, element_rect, [connection](auto canvas_or_error) mutable {
+            Web::WebDriver::draw_bounding_box_from_the_framebuffer(connection->current_browsing_context(), element_rect, request_id, [connection](auto region_or_error) mutable {
                 if (!connection)
                     return;
-                if (canvas_or_error.is_error()) {
-                    connection->driver_execution_complete(canvas_or_error.release_error());
+                if (region_or_error.is_error()) {
+                    connection->driver_execution_complete(region_or_error.release_error());
                     return;
                 }
 
                 // c. Let canvas be a canvas element of screenshot result's data.
-                auto canvas = canvas_or_error.release_value();
-
                 // d. Let encoding result be the result of trying encoding a canvas as Base64 canvas.
                 // e. Let encoded string be encoding result's data.
-                auto encoded_string = Web::WebDriver::encode_canvas_element(*canvas);
-
                 // 6. Return success with data encoded string.
-                connection->driver_execution_complete(move(encoded_string));
+                // NB: The Browser draws the canvas and encodes it, from the framebuffer region answered with here.
+                connection->driver_execution_complete(Web::WebDriver::serialize_framebuffer_region(region_or_error.release_value()));
             });
         }));
         document->page().client().request_frame();
