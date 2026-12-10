@@ -145,6 +145,9 @@ static ErrorOr<ImageFrameDescriptor> decode_avif_frame(AVIFLoadingContext& conte
     if (avifDecoderNthImage(context.decoder, index) != AVIF_RESULT_OK)
         return Error::from_string_literal("Failed to decode AVIF frame");
 
+    if (IntSize { context.decoder->image->width, context.decoder->image->height } != context.decoded_size)
+        return Error::from_string_literal("AVIFImageDecoderPlugin: Frame size differs from the image size");
+
     auto bitmap_format = context.has_alpha ? BitmapFormat::BGRA8888 : BitmapFormat::BGRx8888;
     auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(bitmap_format, AlphaType::Unpremultiplied, context.decoded_size));
 
