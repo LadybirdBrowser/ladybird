@@ -8,19 +8,22 @@
 
 use libjs_rust::api::{ArrayBuffer, Gc, Trace};
 
-use super::authenticator_response::AuthenticatorResponse;
+use super::authenticator_response::{
+    AuthenticatorResponse, array_buffer_for_world_of_call, array_buffer_of, stored_array_buffer,
+};
 use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct AuthenticatorAssertionResponse {
     authenticator_response: AuthenticatorResponse,
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-authenticatordata
-    authenticator_data: Gc<ArrayBuffer>,
+    authenticator_data: StoredValue,
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-signature
-    signature: Gc<ArrayBuffer>,
+    signature: StoredValue,
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-userhandle
-    user_handle: Option<Gc<ArrayBuffer>>,
+    user_handle: Option<StoredValue>,
 }
 
 impl Wrappable for AuthenticatorAssertionResponse {}
@@ -40,36 +43,38 @@ impl AuthenticatorAssertionResponse {
     ) -> Self {
         Self {
             authenticator_response: AuthenticatorResponse::new(client_data_json),
-            authenticator_data,
-            signature,
-            user_handle,
+            authenticator_data: stored_array_buffer(authenticator_data),
+            signature: stored_array_buffer(signature),
+            user_handle: user_handle.map(stored_array_buffer),
         }
     }
 
     pub(crate) fn authenticator_data_buffer(&self) -> Gc<ArrayBuffer> {
-        self.authenticator_data
+        array_buffer_of(self.authenticator_data)
     }
 
     pub(crate) fn signature_buffer(&self) -> Gc<ArrayBuffer> {
-        self.signature
+        array_buffer_of(self.signature)
     }
 
     pub(crate) fn user_handle_buffer(&self) -> Option<Gc<ArrayBuffer>> {
-        self.user_handle
+        self.user_handle.map(array_buffer_of)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-authenticatordata
-    pub(crate) fn authenticator_data(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
-        Ok(self.authenticator_data)
+    pub(crate) fn authenticator_data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+        array_buffer_for_world_of_call(cx, self.authenticator_data)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-signature
-    pub(crate) fn signature(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
-        Ok(self.signature)
+    pub(crate) fn signature(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+        array_buffer_for_world_of_call(cx, self.signature)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-userhandle
-    pub(crate) fn user_handle(&self, _: &mut CallContext) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
-        Ok(self.user_handle)
+    pub(crate) fn user_handle(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
+        self.user_handle
+            .map(|user_handle| array_buffer_for_world_of_call(cx, user_handle))
+            .transpose()
     }
 }
