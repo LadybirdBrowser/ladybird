@@ -373,6 +373,7 @@ pub enum FontResolutionFeatureInput {
     FontVariantAlternates,
     FontKerning,
     TextRendering,
+    FontPalette,
 }
 
 /// What a resolution request's `font-size-adjust` asks of the resolver.
@@ -392,8 +393,8 @@ pub enum FontSizeAdjustKind {
 }
 
 /// How many values a resolution request names, one per `FontResolutionFeatureInput`.
-pub const FONT_RESOLUTION_FEATURE_INPUT_COUNT: usize = 11;
-const _: () = assert!(FontResolutionFeatureInput::TextRendering as usize + 1 == FONT_RESOLUTION_FEATURE_INPUT_COUNT);
+pub const FONT_RESOLUTION_FEATURE_INPUT_COUNT: usize = 12;
+const _: () = assert!(FontResolutionFeatureInput::FontPalette as usize + 1 == FONT_RESOLUTION_FEATURE_INPUT_COUNT);
 
 /// The bits of `FfiFontResolutionRequest::font_synthesis`.
 pub const FONT_SYNTHESIS_NO_WEIGHT: u8 = 1;

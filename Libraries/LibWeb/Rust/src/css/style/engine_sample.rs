@@ -1445,6 +1445,7 @@ const FONT_RESOLUTION_FEATURE_PROPERTIES: [(bridge::FontResolutionFeatureInput, 
         (Input::FontVariantAlternates, prop::FONT_VARIANT_ALTERNATES, NORMAL),
         (Input::FontKerning, prop::FONT_KERNING, AUTO),
         (Input::TextRendering, prop::TEXT_RENDERING, AUTO),
+        (Input::FontPalette, prop::FONT_PALETTE, NORMAL),
     ]
 };
 

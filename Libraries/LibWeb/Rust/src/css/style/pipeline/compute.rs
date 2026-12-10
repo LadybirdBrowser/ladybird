@@ -2998,6 +2998,7 @@ fn font_group_carries_longhand(property: u16) -> bool {
             prop::FONT_FEATURE_SETTINGS
                 | prop::FONT_KERNING
                 | prop::FONT_LANGUAGE_OVERRIDE
+                | prop::FONT_PALETTE
                 | prop::FONT_VARIANT_ALTERNATES
                 | prop::FONT_VARIANT_CAPS
                 | prop::FONT_VARIANT_EAST_ASIAN
