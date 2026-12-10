@@ -2870,7 +2870,7 @@ pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRe
     unsafe { (hooks(main_thread).element_steps.data_list_step)(data_list, step, root) }
 }
 
-/// A step that C++ takes for the source set of an img or link element, see [`image_step`].
+/// A step that C++ takes for an img element or for the source set of an img or link element, see [`image_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageStep {
@@ -2888,6 +2888,15 @@ pub enum ImageStep {
     SetDimensionAttributeSource,
     /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
     DevicePixelRatio,
+    /// What the node, an img element, does as "update the image data" starts for a relevant mutation: sets its
+    /// dimension attribute source to `other`, a source element, or to the node itself where `other` is null, and notes
+    /// the size of the viewport that it selects an image source for.
+    BeginUpdateTheImageDataForMutation,
+    /// Updates the shadow tree that the node, an img element, renders its alternative text in, and the box it asks for.
+    UpdateAltTextShadowTree,
+    /// Forgets the map element that the node, an img element, was associated with, and tells its node document that
+    /// the areas of its image maps need to be published again, as its usemap attribute changed.
+    UsemapChanged,
 }
 
 /// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.
