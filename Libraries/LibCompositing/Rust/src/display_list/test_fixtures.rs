@@ -63,7 +63,6 @@ pub fn raster_settings_hash_by_layer(stack: &LayerStack) -> Vec<ContentHash> {
         raster_space_identity: 0,
         clear_color: Color::TRANSPARENT,
         root_group_color: Color::TRANSPARENT,
-        viewport_to_raster_transform: FloatMatrix4x4::identity(),
         allows_lcd_text: false,
     };
     vec![raster_settings.content_hash(); stack.layers().len()]

@@ -1005,23 +1005,19 @@ impl RasterSpaceGeometrySnapshot {
 }
 
 impl<'a> RasterSpaceGeometry<'a> {
-    /// `viewport_to_raster_transform` maps the device pixels of the viewport into those of the raster. It is the
-    /// identity wherever there is more than one space.
     pub fn new(
         tree: &'a VisualContextTree,
         spaces: &RasterSpaces,
         space: RasterSpaceIndex,
         scroll_offsets: &[FloatPoint],
-        viewport_to_raster_transform: FloatMatrix4x4,
         what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
     ) -> Self {
-        debug_assert!(viewport_to_raster_transform == FloatMatrix4x4::identity() || spaces.len() == 1);
         let raster_scroll_offsets: Arc<[FloatPoint]> =
             raster_scroll_offsets(spaces.spaces(), space, scroll_offsets).into();
         let world = WorldTransformsWorkedOutAsRead::new(
             tree,
             raster_scroll_offsets.clone(),
-            Some(viewport_to_raster_transform),
+            Some(FloatMatrix4x4::identity()),
             spaces.spaces()[space.0].raster_root(),
             EntriesWorkedOutAsRead::default(),
         );

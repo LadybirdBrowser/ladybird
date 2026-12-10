@@ -193,7 +193,6 @@ pub struct LayerRasterSettings {
     pub raster_space_identity: u64,
     pub clear_color: Color,
     pub root_group_color: Color,
-    pub viewport_to_raster_transform: FloatMatrix4x4,
     pub allows_lcd_text: bool,
 }
 
@@ -203,7 +202,6 @@ impl LayerRasterSettings {
         hasher.write_u64(self.raster_space_identity);
         hasher.write_u32(self.clear_color.0);
         hasher.write_u32(self.root_group_color.0);
-        hasher.write_matrix(&self.viewport_to_raster_transform);
         hasher.write_bool(self.allows_lcd_text);
         hasher.finish()
     }
@@ -2319,7 +2317,6 @@ mod tests {
             &spaces,
             raster_space_index,
             &[],
-            FloatMatrix4x4::identity(),
             &WhatEverySpaceOfTreeShares::of(tree),
         )
     }
@@ -3041,7 +3038,7 @@ mod tests {
         let stack = LayerStack::one_layer_replaying_whole_list(
             VIEWPORT,
             display_list.whole_span(),
-            Some(WhyListIsOneLayer::FrameIsNotDrawnAsPlanned),
+            Some(WhyListIsOneLayer::PlanShowsTooManyTiles),
             LayeringObstacles::of(&tree),
         );
         assert!(stack.one_layer_list_cannot_tell_which_records_show_in_tile());

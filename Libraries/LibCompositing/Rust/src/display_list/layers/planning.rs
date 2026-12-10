@@ -9,7 +9,7 @@
 //! Placement selects a raster space and composite clips for each scene item. Packing assigns whole runs to
 //! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
-use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer};
+use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer, rect_is_within_coordinate_limit};
 use crate::display_list::commands::{CanvasId, SpatialNodeIndex};
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
@@ -85,6 +85,9 @@ fn root_isolation_effect_is_plain_group(tree: &VisualContextTree) -> bool {
 fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIsOneLayer> {
     if inputs.viewport_rect.is_empty() {
         return Some(WhyListIsOneLayer::EmptyViewport);
+    }
+    if !rect_is_within_coordinate_limit(inputs.viewport_rect) {
+        return Some(WhyListIsOneLayer::ViewportIsPastCoordinateLimit);
     }
     if inputs.list.run_count() == 0 {
         return Some(WhyListIsOneLayer::EmptyDisplayList);

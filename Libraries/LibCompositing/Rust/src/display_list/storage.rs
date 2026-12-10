@@ -850,7 +850,6 @@ mod tests {
             &spaces,
             RasterSpaceIndex::VIEWPORT,
             &[],
-            libgfx_rust::FloatMatrix4x4::identity(),
             &WhatEverySpaceOfTreeShares::of(&sliding),
         );
         let list = TileKeyingOfList::new(&storage, &sliding, &stack, NO_FRAME_STATE);

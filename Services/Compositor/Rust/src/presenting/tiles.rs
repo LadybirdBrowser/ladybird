@@ -22,7 +22,7 @@ use libcompositing_rust::display_list::tiles::{
     CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TileCoord, entries_within, with_tile_border,
 };
 use libcompositing_rust::time::{Duration, MonotonicTime};
-use libgfx_rust::{Color, FloatPoint, FloatSize, IntRect, IntSize};
+use libgfx_rust::{Color, IntRect, IntSize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -260,14 +260,11 @@ pub(super) struct RasteredLayer {
     pub(super) tile_count: u64,
 }
 
-/// What the surface of a caret or a scroll bar holds: what its records draw, rastered into `rect` of the layer's space
-/// under the raster transform of the frame.
+/// What the surface of a caret or a scroll bar holds: what its records draw, rastered into `rect` of the layer's space.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct OwnSurfacePainting {
     pub(super) content_hash: ContentHash,
     pub(super) rect: IntRect,
-    pub(super) raster_scale: FloatSize,
-    pub(super) raster_translation: FloatPoint,
 }
 
 struct HeldOwnSurface {

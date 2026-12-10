@@ -21,7 +21,7 @@ use crate::display_list::placement::{
 use crate::display_list::reach::Reach;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::{SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead};
-use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect, IntRect};
+use libgfx_rust::{FloatPoint, FloatRect, IntRect};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -251,7 +251,6 @@ impl<'a> RasterSpaceGeometryForPlacing<'a> {
                 &spaces.raster_spaces,
                 space,
                 scroll_offsets,
-                FloatMatrix4x4::identity(),
                 what_every_space_of_tree_shares,
             ),
         };

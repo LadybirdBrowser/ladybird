@@ -33,14 +33,13 @@ pub(crate) struct LayerPlan {
 pub(crate) enum LayerPlanForFrame {
     Held(LayerPlan),
     Pending,
-    NotDrawnAsPlanned,
 }
 
 impl LayerPlanForFrame {
     pub fn held(&self) -> Option<&LayerPlan> {
         match self {
             Self::Held(plan) => Some(plan),
-            Self::Pending | Self::NotDrawnAsPlanned => None,
+            Self::Pending => None,
         }
     }
 }
