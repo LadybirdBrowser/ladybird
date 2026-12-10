@@ -34,6 +34,8 @@ set(SOURCES
     CrashReportSubmission.cpp
     DownloadSegmentation.cpp
     DownloadStore.cpp
+    Extension.cpp
+    ExtensionRegistry.cpp
     ExternalURLHandler.cpp
     FaviconStore.cpp
     FetchController.cpp

@@ -40,6 +40,8 @@ class CompositorPresentationClient;
 class CookieJar;
 class DefaultBrowser;
 class DownloadStore;
+class Extension;
+class ExtensionRegistry;
 class ExternalURLHandler;
 class FaviconStore;
 class FetchController;

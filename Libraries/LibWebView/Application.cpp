@@ -56,6 +56,7 @@
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/FontService.h>
 #include <LibWebView/FontServiceHost.h>
@@ -508,6 +509,32 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             return true;
         },
     });
+    args_parser.add_option(Core::ArgsParser::Option {
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
+        .help_string = "Load the WebExtension in the given unpacked directory. May be specified multiple times.",
+        .long_name = "load-extension",
+        .value_name = "path",
+        .accept_value = [&](ByteString value) {
+            if (value.is_empty())
+                return false;
+
+            m_extension_directories.append(move(value));
+            return true;
+        },
+    });
+    args_parser.add_option(Core::ArgsParser::Option {
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
+        .help_string = "Forget the internal UUID of the WebExtension with the given ID, and the directory that the ID is bound to, so that the ID is free for an extension in another directory. May be specified multiple times.",
+        .long_name = "forget-extension",
+        .value_name = "id",
+        .accept_value = [&](ByteString value) {
+            if (value.is_empty())
+                return false;
+
+            m_extension_ids_to_forget.append(move(value));
+            return true;
+        },
+    });
     args_parser.add_option(enable_autoplay, "Enable multimedia autoplay", "enable-autoplay");
     args_parser.add_option(expose_experimental_interfaces, "Expose experimental IDL interfaces", "expose-experimental-interfaces");
     args_parser.add_option(expose_internals_object, "Expose internals object", "expose-internals-object");
@@ -808,8 +835,35 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #endif
 
     initialize_page_options();
+    initialize_extensions();
 
     return {};
+}
+
+// NB: Extensions are loaded before any tab opens, so that they are there for the first document of every tab.
+void Application::initialize_extensions()
+{
+    auto ui_locale = m_settings->languages().is_empty() ? "en-US"_string : m_settings->languages().first();
+    auto uuids_path = LexicalPath::join(profile().paths().data, "Extensions"sv, "ExtensionUUIDs.json"sv).string();
+    m_extension_registry = make<ExtensionRegistry>(move(uuids_path), ui_locale);
+
+    for (auto const& id : m_extension_ids_to_forget) {
+        if (auto result = m_extension_registry->forget(id); result.is_error()) {
+            warnln("\033[31;1mUnable to forget the extension with the ID {}:\033[0m {}", id, result.error());
+            continue;
+        }
+        outln("Forgot the extension with the ID {}", id);
+    }
+
+    for (auto const& directory : m_extension_directories) {
+        auto absolute_directory = FileSystem::absolute_path(directory);
+        if (absolute_directory.is_error()) {
+            warnln("\033[31;1mUnable to load the extension in {}:\033[0m {}", directory, absolute_directory.error());
+            continue;
+        }
+        if (auto result = m_extension_registry->load(absolute_directory.value()); result.is_error())
+            warnln("\033[31;1mUnable to load the extension in {}:\033[0m {}", directory, result.error());
+    }
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)

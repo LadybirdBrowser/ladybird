@@ -540,6 +540,7 @@ private:
     void schedule_permission_expiry();
 
     void initialize_page_options();
+    void initialize_extensions();
 
     void update_ui_process_loader_config();
 
@@ -685,6 +686,10 @@ private:
     RefPtr<Requests::Request> m_content_blocker_list_update_request;
     bool m_content_blocker_list_update_cancelled { false };
     bool m_content_blocker_list_update_had_success { false };
+
+    OwnPtr<ExtensionRegistry> m_extension_registry;
+    Vector<ByteString> m_extension_directories;
+    Vector<ByteString> m_extension_ids_to_forget;
 
     RefPtr<WebDriverBrowserConnection> m_webdriver_browser_connection;
     bool m_webdriver_browser_connection_failed { false };
