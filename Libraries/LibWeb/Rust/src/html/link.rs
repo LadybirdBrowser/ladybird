@@ -646,6 +646,66 @@ fn fetch_and_process_the_linked_prefetch_resource(
     (LinkStep::FetchAndProcessPrefetch, 0)
 }
 
+/// Whether `destination` is script-like.
+/// https://fetch.spec.whatwg.org/#request-destination-script-like
+fn destination_is_script_like(destination: RequestDestination) -> bool {
+    // A request's destination is script-like if it is "audioworklet", "paintworklet", "script", "serviceworker",
+    // "sharedworker", or "worker".
+    matches!(
+        destination,
+        RequestDestination::AudioWorklet
+            | RequestDestination::PaintWorklet
+            | RequestDestination::Script
+            | RequestDestination::ServiceWorker
+            | RequestDestination::SharedWorker
+            | RequestDestination::Worker
+    )
+}
+
+/// Whether the type `type_` matches the destination `destination`, where RequestDestination::None stands for the empty
+/// string.
+/// https://html.spec.whatwg.org/multipage/links.html#match-preload-type
+fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: RequestDestination) -> bool {
+    // 1. If type is an empty string, then return true.
+    if type_.is_empty() {
+        return true;
+    }
+
+    // 2. If destination is "fetch", then return true.
+    // FIXME: Spec issue: "fetch" will have been turned to an empty string by this point.
+    if destination == RequestDestination::None {
+        return true;
+    }
+
+    // 3. Let mimeTypeRecord be the result of parsing type.
+    // 4. If mimeTypeRecord is failure, then return false.
+    let Some(mime_type_record) = MimeType::parse(&code_points(type_)) else {
+        return false;
+    };
+    let essence = mime_type_record.essence();
+    let essence_is = |type_: &str, subtype: &str| essence.type_ == type_ && essence.subtype == subtype;
+
+    // FIXME: 5. If mimeTypeRecord is not supported by the user agent, then return false.
+
+    // 6. If any of the following are true:
+    //    destination is "audio" or "video", and mimeTypeRecord is an audio or video MIME type;
+    //    destination is a script-like destination and mimeTypeRecord is a JavaScript MIME type;
+    //    destination is "image" and mimeTypeRecord is an image MIME type;
+    //    destination is "font" and mimeTypeRecord is a font MIME type;
+    //    destination is "json" and mimeTypeRecord is a JSON MIME type;
+    //    destination is "style" and mimeTypeRecord's essence is text/css; or
+    //    destination is "track" and mimeTypeRecord's essence is text/vtt,
+    //    then return true.
+    // 7. Return false.
+    (matches!(destination, RequestDestination::Audio | RequestDestination::Video) && essence.is_audio_or_video())
+        || (destination_is_script_like(destination) && essence.is_javascript())
+        || (destination == RequestDestination::Image && essence.is_image())
+        || (destination == RequestDestination::Font && essence.is_font())
+        || (destination == RequestDestination::Json && essence.is_json())
+        || (destination == RequestDestination::Style && essence_is("text", "css"))
+        || (destination == RequestDestination::Track && essence_is("text", "vtt"))
+}
+
 /// The string whose raw word is `raw`, or none for 0.
 ///
 /// # Safety
@@ -669,4 +729,20 @@ pub unsafe extern "C" fn rust_html_link_module_preload_destination(as_attribute:
         Some(as_attribute) => module_preload_destination(as_attribute.units()),
         None => module_preload_destination(Utf16StringUnits::Ascii(&[])),
     }
+}
+
+/// Whether the type whose raw word is `type_` matches the destination `destination`, see
+/// [`type_matches_destination`].
+///
+/// # Safety
+///
+/// `type_` must be the raw word of a live string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_link_type_matches_destination(
+    type_: usize,
+    destination: RequestDestination,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let type_ = unsafe { BorrowedString::from_raw(type_) };
+    type_matches_destination(type_.units(), destination)
 }

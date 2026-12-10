@@ -817,64 +817,12 @@ void HTMLLinkElement::preconnect(LinkProcessingOptions const& options)
     ResourceLoader::the().preconnect(options.document, *url, source_url);
 }
 
-// https://html.spec.whatwg.org/multipage/links.html#match-preload-type
-static bool type_matches_destination(Utf16View type, Optional<Fetch::Infrastructure::Request::Destination> destination)
-{
-    using enum Fetch::Infrastructure::Request::Destination;
-
-    // 1. If type is an empty string, then return true.
-    if (type.is_empty())
-        return true;
-
-    // 2. If destination is "fetch", then return true.
-    // FIXME: Spec issue: "fetch" will have been turned to an empty string by this point.
-    if (!destination.has_value())
-        return true;
-
-    // 3. Let mimeTypeRecord be the result of parsing type.
-    auto mime_type_record = MimeSniff::MimeType::parse(type);
-
-    // 4. If mimeTypeRecord is failure, then return false.
-    if (!mime_type_record.has_value())
-        return false;
-
-    // FIXME: 5. If mimeTypeRecord is not supported by the user agent, then return false.
-
-    // 6. If any of the following are true:
-    if (
-        // destination is "audio" or "video", and mimeTypeRecord is an audio or video MIME type;
-        ((destination == Audio || destination == Video) && mime_type_record->is_audio_or_video())
-
-        // destination is a script-like destination and mimeTypeRecord is a JavaScript MIME type;
-        || (Fetch::Infrastructure::destination_is_script_like(*destination) && mime_type_record->is_javascript())
-
-        // destination is "image" and mimeTypeRecord is an image MIME type;
-        || (destination == Image && mime_type_record->is_image())
-
-        // destination is "font" and mimeTypeRecord is a font MIME type;
-        || (destination == Font && mime_type_record->is_font())
-
-        // destination is "json" and mimeTypeRecord is a JSON MIME type;
-        || (destination == JSON && mime_type_record->is_json())
-
-        // destination is "style" and mimeTypeRecord's essence is text/css; or
-        || (destination == Style && mime_type_record->essence() == "text/css"sv)
-
-        // destination is "track" and mimeTypeRecord's essence is text/vtt,
-        || (destination == Track && mime_type_record->essence() == "text/vtt"sv)) {
-        // then return true.
-        return true;
-    }
-
-    // 7. Return false.
-    return false;
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#preload
 void HTMLLinkElement::preload(LinkProcessingOptions& options, GC::Ptr<GC::Function<void(Fetch::Infrastructure::Response&)>> process_response)
 {
     // 1. If options's type doesn't match options's destination, then return.
-    if (!type_matches_destination(options.type, options.destination))
+    auto destination = options.destination.has_value() ? static_cast<DOM::RustFFI::RequestDestination>(*options.destination) : DOM::RustFFI::RequestDestination::None;
+    if (!DOM::RustFFI::rust_html_link_type_matches_destination(options.type.raw_identity(), destination))
         return;
 
     // 2. If options's destination is "image" and options's source set is not null:
