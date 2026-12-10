@@ -86,11 +86,39 @@ static Gfx::FontSynthesis synthesis_for_face(FontFaceSnapshot::Face const& face,
     return synthesis;
 }
 
+// https://drafts.csswg.org/css-fonts-4/#font-palette-prop
+enum class RequestedPalette : u8 {
+    Normal,
+    Light,
+    Dark,
+};
+
+// The palette of its CPAL table that a font is drawn with.
+static Gfx::FontPalette palette_for_typeface(Gfx::Typeface const& typeface, RequestedPalette requested)
+{
+    // light: Some fonts mark palettes as usable with light backgrounds. This keyword uses the first such palette. If no
+    //        palettes are marked, it behaves as normal.
+    // dark: Likewise, for dark backgrounds.
+    Optional<u16> index;
+    switch (requested) {
+    case RequestedPalette::Normal:
+        return {};
+    case RequestedPalette::Light:
+        index = typeface.color_palette_usable_with(Gfx::Typeface::PaletteBackground::Light);
+        break;
+    case RequestedPalette::Dark:
+        index = typeface.color_palette_usable_with(Gfx::Typeface::PaletteBackground::Dark);
+        break;
+    }
+    return { .index = index.value_or(0), .overrides = {} };
+}
+
 // The OpenType features a request asks for, and the tags of those among them that only the features enabled by default
-// set.
+// set, with the palette that it draws color fonts with.
 struct RequestedShapeFeatures {
     Gfx::ShapeFeatures features;
     Vector<u32, 4> tags_set_by_default;
+    RequestedPalette palette { RequestedPalette::Normal };
 };
 
 // https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
@@ -173,11 +201,11 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_for_face(FontFaceSnapshot::Face 
     auto const& variations = adjusted_variations.has_value() ? *adjusted_variations : requested_variations;
     auto font_list = Gfx::FontCascadeListBuilder::create();
     if (face.typeface) {
-        font_list->add(face.typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *face.typeface, synthesis_request, variations), face.metrics_overrides), face.unicode_ranges);
+        font_list->add(face.typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *face.typeface, synthesis_request, variations), face.metrics_overrides, palette_for_typeface(*face.typeface, requested_shape_features.palette)), face.unicode_ranges);
     } else if (face.has_urls) {
-        font_list->add_pending_face(face.unicode_ranges, face.id, face.rendering_state, [face, key, rendering_typeface = face.rendering_typeface, point_size, variations, shape_features, synthesis_request]() -> RefPtr<Gfx::Font const> {
+        font_list->add_pending_face(face.unicode_ranges, face.id, face.rendering_state, [face, key, rendering_typeface = face.rendering_typeface, point_size, variations, shape_features, synthesis_request, palette = requested_shape_features.palette]() -> RefPtr<Gfx::Font const> {
             if (auto typeface = rendering_typeface->get())
-                return typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *typeface, synthesis_request, variations), face.metrics_overrides);
+                return typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *typeface, synthesis_request, variations), face.metrics_overrides, palette_for_typeface(*typeface, palette));
             return {};
         });
     }
@@ -231,7 +259,7 @@ struct MatchingFontCandidate {
     {
         if (system_typeface) {
             auto font_list = Gfx::FontCascadeListBuilder::create();
-            font_list->add(system_typeface->font(size.points, variations, shape_features.features, system_typeface->synthesis_for(synthesis_request, variations)));
+            font_list->add(system_typeface->font(size.points, variations, shape_features.features, system_typeface->synthesis_for(synthesis_request, variations), {}, palette_for_typeface(*system_typeface, shape_features.palette)));
             return font_list;
         }
 
@@ -356,6 +384,13 @@ static RequestedShapeFeatures shape_features_for(ComputedFontCacheKey const& key
             if (set_by_default)
                 requested.tags_set_by_default.append(tag);
         });
+    // FIXME: Resolve a <palette-identifier> against the @font-palette-values rules for the family.
+    if (auto const& palette = key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)]; palette && palette->is_keyword()) {
+        if (palette->to_keyword() == Keyword::Light)
+            features.palette = RequestedPalette::Light;
+        else if (palette->to_keyword() == Keyword::Dark)
+            features.palette = RequestedPalette::Dark;
+    }
     return features;
 }
 
@@ -509,7 +544,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             return {};
 
         auto font_list = Gfx::FontCascadeListBuilder::create();
-        font_list->add(typeface->font(face_size.points, variation, shape_features.features, typeface->synthesis_for(synthesis_request, variation)));
+        font_list->add(typeface->font(face_size.points, variation, shape_features.features, typeface->synthesis_for(synthesis_request, variation), {}, palette_for_typeface(*typeface, shape_features.palette)));
         return font_list;
     };
 #endif

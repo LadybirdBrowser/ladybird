@@ -2852,8 +2852,7 @@
     ]
   },
   "font-palette": {
-    "__comment": "FIXME: Select the COLR palette when the font API supports palette selection. INTEROP: Animate discretely until palette-mix() is supported by multiple engines.",
-    "affects-layout": false,
+    "__comment": "INTEROP: Animate discretely until palette-mix() is supported by multiple engines.",
     "animation-type": "discrete",
     "inherited": true,
     "initial": "normal",

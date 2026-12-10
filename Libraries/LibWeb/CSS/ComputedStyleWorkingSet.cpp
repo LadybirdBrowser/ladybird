@@ -387,6 +387,7 @@ FontResolutionFeatureValues ComputedStyleWorkingSet::font_resolution_feature_val
     set(FontResolutionFeatureInput::FontVariantAlternates, PropertyID::FontVariantAlternates, Keyword::Normal);
     set(FontResolutionFeatureInput::FontKerning, PropertyID::FontKerning, Keyword::Auto);
     set(FontResolutionFeatureInput::TextRendering, PropertyID::TextRendering, Keyword::Auto);
+    set(FontResolutionFeatureInput::FontPalette, PropertyID::FontPalette, Keyword::Normal);
     return values;
 }
 
