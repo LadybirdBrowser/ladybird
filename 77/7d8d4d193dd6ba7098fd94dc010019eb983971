@@ -1,0 +1,13 @@
+When a change to the page adds or removes accessible objects, Ladybird
+sends AT-SPI2 children-changed:add and children-changed:remove at each
+object’s exposed parent, skipping ignored nodes. Chromium does the same:
+AXPlatformNodeAuraLinux::OnSubtreeCreated() and OnSubtreeWillBeDeleted()
+emit on the parent, for unignored nodes only. And Firefox emits them in
+MaiAtkObject::FireAtkShowHideEvent(), for its show and hide events.
+
+When an object changes its parent, Chromium’s AXPlatformNodeAuraLinux::
+OnParentChanged() also sends property-change:accessible-parent. But Qt’s
+bridge drops QAccessible::ParentChanged, so Ladybird instead gives such
+an object a new identity, which has a caching client fetch its parent
+afresh. The engine claims come from reading their source, not from
+running their Linux builds.
