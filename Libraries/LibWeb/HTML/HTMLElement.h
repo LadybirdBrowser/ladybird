@@ -147,10 +147,6 @@ public:
 
     bool is_inert() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_INERT); }
 
-    // https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
-    // NB: libweb_rust works this out, see Rust/src/html/html_element.rs.
-    bool draggable() const;
-
     // An autonomous custom element is called a form-associated custom element if the element is associated with a
     // custom element definition whose form-associated field is set to true.
     bool is_form_associated_custom_element() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM); }

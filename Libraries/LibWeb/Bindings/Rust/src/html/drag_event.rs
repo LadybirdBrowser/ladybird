@@ -9,16 +9,16 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 
 use super::data_transfer::DataTransfer;
-use super::drag_data_store::{LentDragDataStore, Mode};
+use super::drag_data_store::{DragDataStore, Mode};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, UIEventKind};
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::ui_events::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 
@@ -89,21 +89,25 @@ impl DragEvent {
     }
 }
 
-/// https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
-// DragAndDropEventHandler.cpp handles the steps that create and dispatch the event.
+/// The DragEvent of Document.createEvent("dragevent"), which has no data transfer.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_rust_initialize_drag_event(
-    event: &LentCppCell<cpp_class::Event>,
-    mouse_data: &MouseEventData,
-    store: Option<LentDragDataStore<'_>>,
-    current_drag_operation: LentUtf16FlyString<'_>,
-) {
+pub(crate) extern "C" fn web_rust_initialize_drag_event_for_create_event(event: &LentCppCell<cpp_class::Event>) {
     let vm = event.vm();
-    let event = CppEvent::from_lent(event);
-    // 1. Let dataDragStoreWasChanged be false.
-    let mut data_drag_store_was_changed = false;
-    let data_transfer = store.map(|store| {
-        let store = store.to_rc();
+    DragEvent::create(vm, CppEvent::from_lent(event), MouseEventData::default(), None, false);
+}
+
+impl DragEvent {
+    /// Steps 1 and 4 to 10 of firing a DND event: the DragEvent that owns `event`, with a DataTransfer associated with
+    /// `store`. https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
+    pub(super) fn create_for_drag_data_store(
+        vm: &Vm,
+        event: CppEvent,
+        mouse_data: MouseEventData,
+        store: &Rc<DragDataStore>,
+        current_drag_operation: &Utf16FlyString,
+    ) -> Ref<Self> {
+        // 1. Let dataDragStoreWasChanged be false.
+        let mut data_drag_store_was_changed = false;
         let name = event.r#type();
         let is_drag_start = name == "dragstart";
         let is_drop = name == "drop";
@@ -130,7 +134,7 @@ pub(crate) extern "C" fn web_rust_initialize_drag_event(
         let effect = if is_drag_start || name == "drag" || name == "dragleave" {
             Utf16FlyString::from_utf8("none")
         } else if is_drop || name == "dragend" {
-            current_drag_operation.to_utf16_fly_string()
+            current_drag_operation.clone()
         } else {
             // effectAllowed                                                                     | dropEffect
             // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -160,75 +164,74 @@ pub(crate) extern "C" fn web_rust_initialize_drag_event(
             Utf16FlyString::from_utf8(effect)
         };
         data_transfer.set_drop_effect_value(effect);
-        data_transfer
-    });
-    DragEvent::create(vm, event, *mouse_data, data_transfer, data_drag_store_was_changed);
-}
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_rust_finish_drag_event(event: &InterfaceCell) {
-    let event = event.object::<DragEvent>();
-    let data_transfer = event.native_data_transfer();
-
-    let store = data_transfer.store().expect("the drag event still has its data store");
-
-    // 13. Set the drag data store allowed effects state to the current value of dataTransfer's effectAllowed attribute.
-    //     (It can only have changed value if e is dragstart.)
-    store.set_allowed_effects_state(data_transfer.effect_allowed_value());
-
-    // 14. If dataDragStoreWasChanged is true, then set the drag data store mode back to the protected mode.
-    if event.data_drag_store_was_changed {
-        store.set_mode(Mode::Protected);
+        // 9. Let event be the result of creating an event using DragEvent.
+        // 10. Initialize event's type attribute to e, its bubbles attribute to true, its view attribute to window, its
+        //     relatedTarget attribute to related target, and its dataTransfer attribute to dataTransfer.
+        Self::create(vm, event, mouse_data, Some(data_transfer), data_drag_store_was_changed)
     }
 
-    drop(store);
+    /// Steps 13 to 15 of firing a DND event, after the event was dispatched.
+    /// https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
+    pub(super) fn finish(&self) {
+        let data_transfer = self.native_data_transfer();
 
-    // 15. Break the association between dataTransfer and the drag data store.
-    data_transfer.disassociate_from_store();
-}
+        let store = data_transfer.store().expect("the drag event still has its data store");
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_rust_drag_event_drop_effect(event: &InterfaceCell) -> usize {
-    event
-        .object::<DragEvent>()
-        .native_data_transfer()
-        .drop_effect_value()
-        .into_raw()
-}
+        // 13. Set the drag data store allowed effects state to the current value of dataTransfer's effectAllowed attribute.
+        //     (It can only have changed value if e is dragstart.)
+        store.set_allowed_effects_state(data_transfer.effect_allowed_value());
 
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_rust_drag_event_operation(event: &InterfaceCell) -> usize {
-    let transfer = event.object::<DragEvent>().native_data_transfer();
-    let allowed = Utf16String::from(transfer.effect_allowed_value());
-    let drop_effect = transfer.drop_effect_value();
-    let effect = Utf16String::from(&drop_effect);
+        // 14. If dataDragStoreWasChanged is true, then set the drag data store mode back to the protected mode.
+        if self.data_drag_store_was_changed {
+            store.set_mode(Mode::Protected);
+        }
 
-    // effectAllowed                                             | dropEffect | Drag operation
-    // ---------------------------------------------------------------------------------------
-    // "uninitialized", "copy", "copyLink", "copyMove", or "all" | "copy"     | "copy"
-    // "uninitialized", "link", "copyLink", "linkMove", or "all" | "link"     | "link"
-    // "uninitialized", "move", "copyMove", "linkMove", or "all" | "move"     | "move"
-    // Any other case                                            |            | "none"
-    let permitted = if effect == "copy" {
-        ["uninitialized", "copy", "copyLink", "copyMove", "all"]
-            .iter()
-            .any(|value| allowed == *value)
-    } else if effect == "link" {
-        ["uninitialized", "link", "copyLink", "linkMove", "all"]
-            .iter()
-            .any(|value| allowed == *value)
-    } else if effect == "move" {
-        ["uninitialized", "move", "copyMove", "linkMove", "all"]
-            .iter()
-            .any(|value| allowed == *value)
-    } else {
-        false
-    };
+        drop(store);
 
-    if permitted {
-        drop_effect
-    } else {
-        Utf16FlyString::from_utf8("none")
+        // 15. Break the association between dataTransfer and the drag data store.
+        data_transfer.disassociate_from_store();
     }
-    .into_raw()
+
+    /// The value of the dropEffect attribute of the event's dataTransfer object.
+    pub(super) fn drop_effect(&self) -> Utf16FlyString {
+        self.native_data_transfer().drop_effect_value()
+    }
+
+    /// The drag operation that the effectAllowed and dropEffect attributes of the event's dataTransfer object give.
+    /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
+    pub(super) fn operation(&self) -> Utf16FlyString {
+        let transfer = self.native_data_transfer();
+        let allowed = Utf16String::from(transfer.effect_allowed_value());
+        let drop_effect = transfer.drop_effect_value();
+        let effect = Utf16String::from(&drop_effect);
+
+        // effectAllowed                                             | dropEffect | Drag operation
+        // ---------------------------------------------------------------------------------------
+        // "uninitialized", "copy", "copyLink", "copyMove", or "all" | "copy"     | "copy"
+        // "uninitialized", "link", "copyLink", "linkMove", or "all" | "link"     | "link"
+        // "uninitialized", "move", "copyMove", "linkMove", or "all" | "move"     | "move"
+        // Any other case                                            |            | "none"
+        let permitted = if effect == "copy" {
+            ["uninitialized", "copy", "copyLink", "copyMove", "all"]
+                .iter()
+                .any(|value| allowed == *value)
+        } else if effect == "link" {
+            ["uninitialized", "link", "copyLink", "linkMove", "all"]
+                .iter()
+                .any(|value| allowed == *value)
+        } else if effect == "move" {
+            ["uninitialized", "move", "copyMove", "linkMove", "all"]
+                .iter()
+                .any(|value| allowed == *value)
+        } else {
+            false
+        };
+
+        if permitted {
+            drop_effect
+        } else {
+            Utf16FlyString::from_utf8("none")
+        }
+    }
 }

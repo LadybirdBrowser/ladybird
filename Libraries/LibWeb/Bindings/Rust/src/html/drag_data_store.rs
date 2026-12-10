@@ -50,7 +50,7 @@ pub(super) struct NativeFileBytes {
 }
 
 impl NativeFileBytes {
-    fn as_slice(&self) -> &[u8] {
+    pub(super) fn as_slice(&self) -> &[u8] {
         // SAFETY: The native owner keeps the bytes alive and unchanged until it is deleted.
         unsafe { ak::slice_from_raw_parts(self.data, self.length) }
     }
@@ -70,10 +70,30 @@ pub(super) struct NativeDragImage {
 
 pub(super) struct DragImage(NonNull<NativeDragImage>);
 
+/// An image that shows what is being dragged, and the point in it that goes under the cursor, in CSS pixels from its
+/// left and top sides.
+pub(super) struct DragFeedback<'a> {
+    pub(super) image: &'a DragImage,
+    pub(super) hot_spot: (f64, f64),
+}
+
 impl DragImage {
     pub(super) fn generate_from(element: CppInterface) -> Option<Self> {
         // SAFETY: The element is live, and LibWeb hands over an image that it allocated with new, or null.
         NonNull::new(unsafe { web_drag_data_store_generate_drag_image(element.cell_ptr()) }).map(Self)
+    }
+
+    /// An image that LibWeb allocated with new, or none.
+    ///
+    /// # Safety
+    ///
+    /// `image` must be null or an image that LibWeb allocated with new, whose ownership passes to the result.
+    pub(super) unsafe fn adopt(image: *mut NativeDragImage) -> Option<Self> {
+        NonNull::new(image).map(Self)
+    }
+
+    pub(super) fn as_ptr(&self) -> *const NativeDragImage {
+        self.0.as_ptr()
     }
 }
 
@@ -84,7 +104,7 @@ impl Drop for DragImage {
     }
 }
 
-enum FileBytes {
+pub(super) enum FileBytes {
     Rust(Vec<u8>),
     Native(NativeFileBytes),
 }
@@ -144,6 +164,8 @@ pub(crate) struct DragDataStore {
     bitmap: RefCell<Option<DragImage>>,
     // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-hot-spot-coordinate
     hot_spot_coordinate: Cell<Option<IntPoint>>,
+    // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+    default_feedback: RefCell<Option<(DragImage, (f64, f64))>>,
 }
 
 impl DragDataStore {
@@ -154,6 +176,7 @@ impl DragDataStore {
             allowed_effects_state: RefCell::new(Utf16FlyString::from_utf8("uninitialized")),
             bitmap: RefCell::default(),
             hot_spot_coordinate: Cell::default(),
+            default_feedback: RefCell::default(),
         })
     }
 
@@ -181,6 +204,28 @@ impl DragDataStore {
         self.hot_spot_coordinate.set(Some(coordinate));
     }
 
+    pub(super) fn set_default_feedback(&self, image: DragImage, hot_spot: (f64, f64)) {
+        *self.default_feedback.borrow_mut() = Some((image, hot_spot));
+    }
+
+    /// Calls `show` with the feedback of the drag-and-drop operation, if any: the drag data store bitmap, with the drag
+    /// data store hot spot coordinate, or else the drag data store default feedback.
+    pub(super) fn with_feedback(&self, show: impl FnOnce(Option<DragFeedback<'_>>)) {
+        let bitmap = self.bitmap.borrow();
+        if let Some(image) = bitmap.as_ref() {
+            let hot_spot = self.hot_spot_coordinate.get().unwrap_or_default();
+            return show(Some(DragFeedback {
+                image,
+                hot_spot: (f64::from(hot_spot.x), f64::from(hot_spot.y)),
+            }));
+        }
+        let default_feedback = self.default_feedback.borrow();
+        show(default_feedback.as_ref().map(|(image, hot_spot)| DragFeedback {
+            image,
+            hot_spot: *hot_spot,
+        }));
+    }
+
     pub(super) fn len(&self) -> usize {
         self.item_list.borrow().len()
     }
@@ -198,7 +243,7 @@ impl DragDataStore {
         });
     }
 
-    fn add_file_data(&self, type_string: Utf16FlyString, data: FileBytes, name: Utf16String) {
+    pub(super) fn add_file_data(&self, type_string: Utf16FlyString, data: FileBytes, name: Utf16String) {
         self.item_list.borrow_mut().push(DragDataStoreItem {
             type_string,
             data: DragDataStoreItemData::File { data, name },
@@ -244,7 +289,7 @@ impl DragDataStore {
         AnyFileSystemEntry::FileSystemFileEntry(FileSystemFileEntry::create(vm, realm, file))
     }
 
-    fn has_text_item(&self) -> bool {
+    pub(super) fn has_text_item(&self) -> bool {
         self.item_list
             .borrow()
             .iter()
@@ -277,23 +322,6 @@ impl Drop for OwnedDragDataStore {
 }
 
 #[repr(C)]
-pub(super) struct DragImageView {
-    image: *const NativeDragImage,
-    hot_spot_x: i32,
-    hot_spot_y: i32,
-}
-
-impl DragImageView {
-    fn of(image: Option<&DragImage>, hot_spot: IntPoint) -> Self {
-        Self {
-            image: image.map_or(core::ptr::null(), |image| image.0.as_ptr()),
-            hot_spot_x: hot_spot.x,
-            hot_spot_y: hot_spot.y,
-        }
-    }
-}
-
-#[repr(C)]
 pub(super) struct DragDataStoreItemView {
     type_string: usize,
     data: usize,
@@ -317,11 +345,6 @@ pub(super) extern "C" fn web_rust_drag_data_store_set_mode(store: &DragDataStore
 #[unsafe(no_mangle)]
 pub(super) extern "C" fn web_rust_drag_data_store_size(store: &DragDataStore) -> usize {
     store.len()
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_has_text_item(store: &DragDataStore) -> bool {
-    store.has_text_item()
 }
 
 #[unsafe(no_mangle)]
@@ -371,12 +394,4 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
         FileBytes::Native(data),
         name.to_utf16_string(),
     );
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_bitmap(store: &DragDataStore) -> DragImageView {
-    DragImageView::of(
-        store.bitmap.borrow().as_ref(),
-        store.hot_spot_coordinate.get().unwrap_or_default(),
-    )
 }

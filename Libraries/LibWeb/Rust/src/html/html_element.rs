@@ -298,7 +298,7 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
 }
 
 /// https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
-fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
+pub(crate) fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
     let draggable = attribute_units(main_thread, this, "draggable");
 
     // If an element's draggable content attribute has the state True, the draggable IDL attribute must return true.
@@ -910,21 +910,6 @@ pub unsafe extern "C" fn rust_html_translation_mode(element: &NodeCell) -> Trans
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     translation_mode(&main_thread, element)
-}
-
-/// Whether the draggable IDL attribute of `element`, an HTML element, would return true.
-/// https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_draggable(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    draggable(&main_thread, element)
 }
 
 /// Whether the spellcheck IDL attribute of `element`, an HTML element, would return true.

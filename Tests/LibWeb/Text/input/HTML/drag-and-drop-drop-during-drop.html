@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+    }
+    div {
+        width: 100px;
+        height: 100px;
+        border: 1px solid black;
+    }
+</style>
+<div id="target">target</div>
+<div id="source" draggable="true">source</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let dropCount = 0;
+        let dragendCount = 0;
+        source.addEventListener("dragstart", e => {
+            println("source: dragstart");
+            e.dataTransfer.setData("text/plain", "hello");
+        });
+        source.addEventListener("dragend", () => {
+            ++dragendCount;
+            println(`source: dragend ${dragendCount}`);
+            // A drop that arrives after the operation ended does nothing.
+            internals.mouseUp(50, 50);
+        });
+        target.addEventListener("dragenter", e => e.preventDefault());
+        target.addEventListener("dragover", e => e.preventDefault());
+        target.addEventListener("drop", e => {
+            ++dropCount;
+            println(`target: drop ${dropCount} ${e.dataTransfer.getData("text/plain")}`);
+            e.preventDefault();
+            // A drop that arrives while the drop event is dispatched ends nothing more.
+            internals.mouseUp(50, 50);
+        });
+
+        internals.mouseDown(50, 150);
+        internals.mouseMove(50, 125);
+        internals.mouseMove(50, 50);
+        internals.mouseUp(50, 50);
+        println(`drop count: ${dropCount}, dragend count: ${dragendCount}`);
+    });
+</script>

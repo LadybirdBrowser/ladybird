@@ -26,6 +26,7 @@ pub mod decoded_image;
 pub(crate) mod details;
 pub(crate) mod dialog;
 pub(crate) mod directionality;
+pub mod drag_and_drop;
 pub(crate) mod field_set;
 pub(crate) mod focus;
 pub(crate) mod form;

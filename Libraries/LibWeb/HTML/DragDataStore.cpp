@@ -28,12 +28,6 @@ struct NativeFileBytes {
     size_t length;
 };
 
-struct DragImageView {
-    DragImage const* image;
-    i32 hot_spot_x;
-    i32 hot_spot_y;
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/drag_data_store.rs.
@@ -41,17 +35,17 @@ RustDragDataStore* web_rust_drag_data_store_create();
 void web_rust_drag_data_store_unref(RustDragDataStore*);
 void web_rust_drag_data_store_set_mode(RustDragDataStore const*, DragDataStore::Mode);
 size_t web_rust_drag_data_store_size(RustDragDataStore const*);
-bool web_rust_drag_data_store_has_text_item(RustDragDataStore const*);
 DragDataStoreItemView web_rust_drag_data_store_item(RustDragDataStore const*, size_t index);
 void web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
 void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_string, FlatPtr data);
 void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
-DragImageView web_rust_drag_data_store_bitmap(RustDragDataStore const*);
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
 void web_drag_data_store_delete_drag_image(DragImage*);
+DragImage* web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
+void web_drag_data_store_set_drag_image_overlay(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y);
 }
 
 NonnullRefPtr<DragDataStore> DragDataStore::create()
@@ -74,11 +68,6 @@ size_t DragDataStore::size() const
     return web_rust_drag_data_store_size(m_store);
 }
 
-bool DragDataStore::has_text_item() const
-{
-    return web_rust_drag_data_store_has_text_item(m_store);
-}
-
 void DragDataStore::set_mode(Mode mode)
 {
     // These values match Mode in Bindings/Rust/src/html/drag_data_store.rs.
@@ -98,18 +87,6 @@ void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data,
     auto* owner = new ByteBuffer(move(data));
     auto bytes = owner->bytes();
     web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity());
-}
-
-static Optional<DragFeedback> drag_feedback_of(DragImageView view)
-{
-    if (!view.image)
-        return {};
-    return DragFeedback { *view.image, { view.hot_spot_x, view.hot_spot_y } };
-}
-
-Optional<DragFeedback> DragDataStore::bitmap() const
-{
-    return drag_feedback_of(web_rust_drag_data_store_bitmap(m_store));
 }
 
 DragDataStore::Item DragDataStore::item_at(size_t index) const
@@ -170,6 +147,38 @@ DragImage* web_drag_data_store_generate_drag_image(DOM::Element& element)
 void web_drag_data_store_delete_drag_image(DragImage* image)
 {
     delete image;
+}
+
+DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y)
+{
+#if defined(AK_OS_MACOS)
+    static constexpr CSSPixels MAXIMUM_IMAGE_DIMENSION = 400;
+#else
+    static constexpr CSSPixels MAXIMUM_IMAGE_DIMENSION = 200;
+#endif
+    Optional<CSSPixelSize> maximum_size;
+    if (is<HTMLImageElement>(element))
+        maximum_size = CSSPixelSize { MAXIMUM_IMAGE_DIMENSION, MAXIMUM_IMAGE_DIMENSION };
+    CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
+    auto raster = element.document().rasterize_element(element, maximum_size, drag_origin);
+    if (!raster.has_value())
+        return nullptr;
+    *hot_spot_x = raster->point_in_raster.x().to_double();
+    *hot_spot_y = raster->point_in_raster.y().to_double();
+    return new DragImage { move(raster->frame), raster->size };
+}
+
+void web_drag_data_store_set_drag_image_overlay(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y)
+{
+    if (!image) {
+        document.set_drag_image_overlay({});
+        return;
+    }
+    if (!image->frame.has_value())
+        return;
+    CSSPixelPoint position { CSSPixels(x), CSSPixels(y) };
+    CSSPixelPoint hot_spot { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) };
+    document.set_drag_image_overlay(Painting::DragImageOverlay { *image->frame, { position - hot_spot, image->size } });
 }
 
 void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>* result)

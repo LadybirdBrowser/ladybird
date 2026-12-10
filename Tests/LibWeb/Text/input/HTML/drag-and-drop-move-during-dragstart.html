@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+    }
+    div {
+        width: 100px;
+        height: 100px;
+        border: 1px solid black;
+    }
+</style>
+<div id="target">target</div>
+<div id="source" draggable="true">source</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let dragstartCount = 0;
+        source.addEventListener("dragstart", e => {
+            ++dragstartCount;
+            println(`source: dragstart ${dragstartCount}`);
+            e.dataTransfer.setData("text/plain", "hello");
+            if (dragstartCount === 1) {
+                // A move that arrives while dragstart is dispatched is skipped.
+                internals.mouseMove(50, 50);
+            }
+        });
+        source.addEventListener("drag", () => println("source: drag"));
+        source.addEventListener("dragend", () => println("source: dragend"));
+        target.addEventListener("dragenter", e => {
+            println("target: dragenter");
+            e.preventDefault();
+        });
+        target.addEventListener("dragover", e => {
+            println("target: dragover");
+            e.preventDefault();
+        });
+        target.addEventListener("drop", e => {
+            println(`target: drop ${e.dataTransfer.getData("text/plain")}`);
+            e.preventDefault();
+        });
+
+        internals.mouseDown(50, 150);
+        internals.mouseMove(50, 125);
+        internals.mouseMove(50, 50);
+        internals.mouseUp(50, 50);
+        println(`dragstart count: ${dragstartCount}`);
+    });
+</script>

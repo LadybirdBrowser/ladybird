@@ -492,7 +492,6 @@ set(SOURCES
     NavigationTiming/PerformanceNavigationTiming.cpp
     NotificationsAPI/Notification.cpp
     Page/AutoScrollHandler.cpp
-    Page/DragAndDropEventHandler.cpp
     Page/ElementResizeAction.cpp
     Page/EventHandler.cpp
     Page/MiddleButtonScrollHandler.cpp

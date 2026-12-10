@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+    }
+    div {
+        width: 100px;
+        height: 100px;
+        border: 1px solid black;
+    }
+</style>
+<div id="target">target</div>
+<div id="source" draggable="true">source</div>
+<div id="first">first</div>
+<div id="second">second</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        source.addEventListener("dragstart", e => {
+            println("source: dragstart");
+            e.dataTransfer.setData("text/plain", "hello");
+        });
+        source.addEventListener("dragend", () => println("source: dragend"));
+        for (const element of [target, first, second]) {
+            for (const type of ["dragenter", "dragleave", "drop"]) {
+                element.addEventListener(type, e => {
+                    println(`${element.id}: ${type}`);
+                    e.preventDefault();
+                });
+            }
+        }
+        for (const element of [first, second]) {
+            element.addEventListener("dragover", e => {
+                println(`${element.id}: dragover`);
+                e.preventDefault();
+            });
+        }
+        target.addEventListener("dragover", e => {
+            println("target: dragover");
+            e.preventDefault();
+        });
+        target.addEventListener(
+            "dragover",
+            () => {
+                // Moves that arrive while dragover is dispatched are skipped, and leave the target as it is.
+                internals.mouseMove(50, 250);
+                internals.mouseMove(50, 350);
+                println("target: dragover done");
+            },
+            { once: true }
+        );
+
+        internals.mouseDown(50, 150);
+        internals.mouseMove(50, 125);
+        internals.mouseMove(50, 50);
+        println("move done");
+        internals.mouseUp(50, 50);
+        println("release done");
+    });
+</script>
