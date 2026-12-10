@@ -19,14 +19,16 @@
 <script src="include.js"></script>
 <script>
     promiseTest(async () => {
-        const pageDistance = window.innerHeight - (window.outerHeight - window.innerHeight);
+        // A page key scrolls the larger of 7/8 of the scrollport's height and the height less 40px.
+        const pageStep = height => Math.max(height * 7 / 8, height - 40);
+        const pageDistance = pageStep(window.innerHeight);
         const scroller = document.getElementById("scroller");
 
         await animationFrame();
         await animationFrame();
 
         const viewportOffsetInPages = () => window.scrollY / pageDistance;
-        const scrollerOffsetInPages = () => scroller.scrollTop / pageDistance;
+        const scrollerOffsetInPages = () => scroller.scrollTop / pageStep(scroller.clientHeight);
 
         await scrollSettled(document, () => {
             internals.sendKey(document.body, "Space");

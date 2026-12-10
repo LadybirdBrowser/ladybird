@@ -22,7 +22,9 @@
 </div>
 <script>
     promiseTest(async () => {
-        const pageDistance = window.innerHeight - (window.outerHeight - window.innerHeight);
+        // A page key scrolls the larger of 7/8 of the scrollport's height and the height less 40px.
+        const pageStep = height => Math.max(height * 7 / 8, height - 40);
+        const pageDistance = pageStep(document.getElementById("dense").clientHeight);
 
         const dense = document.getElementById("dense");
         for (let top = 0; top <= 4 * pageDistance; top += 100) {
@@ -36,7 +38,7 @@
         const farAreaTop = 2 * pageDistance + 100;
         document.getElementById("far").style.top = `${farAreaTop}px`;
         const spacer = document.createElement("div");
-        spacer.style.height = `${3 * pageDistance}px`;
+        spacer.style.height = `${farAreaTop + 300}px`;
         sparse.appendChild(spacer);
 
         await animationFrame();

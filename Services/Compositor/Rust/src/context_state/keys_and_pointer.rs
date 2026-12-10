@@ -22,7 +22,7 @@ impl ContextState {
         {
             return None;
         }
-        let key_step = self
+        let mut key_step = self
             .keyboard_scroll_controller
             .step_for_key(event, &self.async_scroll_tree)?;
         let mut target_scroll_node_index = self.async_scroll_tree.scroll_node_for_keyboard_scroll(
@@ -38,6 +38,23 @@ impl ContextState {
                 key_step.delta,
                 &self.scroll_state_snapshot,
             );
+        }
+        // The key may scroll a box around the one it started at, so the page is the one of the box it scrolls. With no
+        // box left to scroll, only the visual viewport can move, so the page is the viewport's.
+        if key_step.is_page_step {
+            let scrollport_height = match target_scroll_node_index {
+                Some(index) => self
+                    .async_scroll_tree
+                    .scroll_node_for_index(index)
+                    .map(|node| node.scrollport_rect.height),
+                None => Some(self.async_scrolling_viewport_rect.height),
+            };
+            if let Some(height) = scrollport_height {
+                let distance = page_step_for_scrollport_height(height as f32, &self.async_scroll_tree);
+                if distance.is_finite() && distance > 0.0 {
+                    key_step.delta.y = distance.copysign(key_step.delta.y);
+                }
+            }
         }
         Some(KeyScroll {
             step: key_step,

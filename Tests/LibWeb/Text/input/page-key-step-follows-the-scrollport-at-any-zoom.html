@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; height: 20000px; }
+    #scroller { position: fixed; top: 10px; left: 10px; width: 200px; height: 300px; overflow: auto; }
+</style>
+<div id="scroller" tabindex="0"><div style="height: 5000px"></div></div>
+<div id="flat" tabindex="0" style="position: fixed; top: 400px; left: 10px; width: 200px; height: 0; overflow: auto"><div style="height: 5000px"></div></div>
+<script>
+    // A page key scrolls most of the scrollport's height, keeping a little of what was in view: the larger of 7/8 of
+    // the height and the height less 40px.
+    function scrollend(target) {
+        return new Promise(resolve => target.addEventListener("scrollend", resolve, { once: true }));
+    }
+
+    async function scrollToTop(target, scroller) {
+        if (scroller.scrollTop === 0)
+            return;
+        const ended = scrollend(target);
+        scroller.scrollTop = 0;
+        await ended;
+    }
+
+    async function settle() {
+        await animationFrame();
+        await animationFrame();
+    }
+
+    promiseTest(async () => {
+        const scroller = document.getElementById("scroller");
+        for (const zoom of [1, 1.5, 2]) {
+            internals.setBrowserZoom(zoom);
+            await settle();
+            await scrollToTop(document, document.scrollingElement);
+            document.activeElement?.blur();
+            const ended = scrollend(document);
+            internals.sendKeyThroughUIProcess("PageDown");
+            await ended;
+            println(`zoom ${zoom}, viewport ${innerHeight}px tall: PageDown scrolled ${scrollY}px`);
+        }
+        internals.setBrowserZoom(1);
+        await settle();
+
+        await scrollToTop(document, document.scrollingElement);
+        scroller.focus();
+        let ended = scrollend(scroller);
+        internals.sendKeyThroughUIProcess("PageDown");
+        await ended;
+        println(`300px scroller, through the UI process: PageDown scrolled ${scroller.scrollTop}px`);
+
+        await scrollToTop(scroller, scroller);
+        ended = scrollend(scroller);
+        internals.sendKey(scroller, "PageDown");
+        await ended;
+        println(`300px scroller, in the page: PageDown scrolled ${scroller.scrollTop}px`);
+
+        const flat = document.getElementById("flat");
+        flat.focus();
+        ended = scrollend(flat);
+        internals.sendKeyThroughUIProcess("PageDown");
+        await ended;
+        println(`Scroller with no height, through the UI process: PageDown scrolled ${flat.scrollTop}px`);
+
+        await scrollToTop(flat, flat);
+        ended = scrollend(flat);
+        internals.sendKey(flat, "PageDown");
+        await ended;
+        println(`Scroller with no height, in the page: PageDown scrolled ${flat.scrollTop}px`);
+
+        flat.blur();
+        await scrollToTop(document, document.scrollingElement);
+        ended = scrollend(document);
+        internals.sendKey(document.body, "PageDown");
+        await ended;
+        println(`Viewport, in the page: PageDown scrolled ${scrollY}px`);
+    });
+</script>

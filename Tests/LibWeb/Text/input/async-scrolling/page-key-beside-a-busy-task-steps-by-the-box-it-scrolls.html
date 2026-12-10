@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 20000px;
+    }
+    #scroller {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        width: 200px;
+        height: 300px;
+        overflow: auto;
+    }
+</style>
+<div id="scroller" tabindex="0"><div style="height: 1000px"></div></div>
+<script>
+    // A page key steps by the box it scrolls: a focused scroller where it can still move, and the viewport once the
+    // scroller is at its end, also where the compositor scrolls beside a task that keeps the main thread busy.
+    promiseTest(async () => {
+        const scroller = document.getElementById("scroller");
+        const state = () => internals.compositorScrollState();
+        const settle = async () => {
+            await animationFrame();
+            await animationFrame();
+            internals.synchronizeCompositor();
+        };
+        const pressAndAwait = isDone => {
+            internals.sendKeyThroughUIProcess("PageDown");
+            // NB: This only gives up on a scroll that never comes, so the time limit can't fail a slow machine's run of
+            //     a fixed engine.
+            const giveUpAt = performance.now() + 2000;
+            while (!isDone() && performance.now() < giveUpAt) {
+                // Stay in this task.
+            }
+            return isDone();
+        };
+
+        scroller.focus();
+        await settle();
+        const scrolled = new Promise(resolve => scroller.addEventListener("scrollend", resolve, { once: true }));
+        internals.sendKeyThroughUIProcess("PageDown");
+        await scrolled;
+        println(`scroller after a key: ${scroller.scrollTop}`);
+
+        const atEnd = new Promise(resolve => scroller.addEventListener("scrollend", resolve, { once: true }));
+        scroller.scrollTop = scroller.scrollHeight;
+        await atEnd;
+        await settle();
+
+        const ended = new Promise(resolve => document.addEventListener("scrollend", resolve, { once: true }));
+        const compositorScrolled = pressAndAwait(() => state().scrollOffset.y !== 0);
+        println(`the compositor scrolled the viewport beside the busy task: ${compositorScrolled}`);
+        await ended;
+        println(`viewport after a key beside a busy task with the scroller at its end: ${scrollY}`);
+    });
+</script>

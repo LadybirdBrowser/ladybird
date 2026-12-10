@@ -27,7 +27,9 @@
 <script src="include.js"></script>
 <script>
     promiseTest(async () => {
-        const pageDistance = window.innerHeight - (window.outerHeight - window.innerHeight);
+        // A page key scrolls the larger of 7/8 of the scrollport's height and the height less 40px.
+        const pageStep = height => Math.max(height * 7 / 8, height - 40);
+        const pageDistance = pageStep(window.innerHeight);
         const scroller = document.getElementById("scroller");
         const button = document.getElementById("button");
         const summary = document.getElementById("summary");
@@ -35,7 +37,7 @@
         // Scroll offsets are reported in page scrolls so that the expectations do not depend on the size of the
         // window the test runs in.
         const viewportOffsetInPages = () => window.scrollY / pageDistance;
-        const scrollerOffsetInPages = () => scroller.scrollTop / pageDistance;
+        const scrollerOffsetInPages = () => scroller.scrollTop / pageStep(scroller.clientHeight);
 
         // A key press that does not scroll is given a few frames in which an animated scroll would have moved.
         const sendKeyThatDoesNotScroll = async (target, key, modifiers) => {
