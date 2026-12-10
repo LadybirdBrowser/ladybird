@@ -19,6 +19,7 @@ use crate::bindings::conversions::{UsvString, frozen_array_to_js, rooted_sequenc
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::html::message_port::MessagePort;
 use crate::service_worker::client::AnyClient;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
@@ -37,7 +38,7 @@ pub(crate) enum ClientOrServiceWorkerOrMessagePort {
 /// convert.
 pub(crate) struct ExtendableMessageEventInit<'vm> {
     pub(crate) parent: ExtendableEventInit,
-    pub(crate) data: Value,
+    pub(crate) data: StoredValue,
     pub(crate) origin: UsvString,
     pub(crate) last_event_id: Utf16String,
     pub(crate) source: Option<ClientOrServiceWorkerOrMessagePort>,
@@ -48,7 +49,7 @@ pub(crate) struct ExtendableMessageEventInit<'vm> {
 #[derive(Trace)]
 pub(crate) struct ExtendableMessageEvent {
     extendable_event: ExtendableEvent,
-    data: Value,
+    data: StoredValue,
 
     // Each ExtendableMessageEvent has an origin (an origin, a string, or null), initially null.
     #[gc(untraced)]
@@ -79,7 +80,7 @@ pub(crate) enum ExtendableMessageEventOrigin {
 }
 
 pub(crate) struct ExtendableMessageEventFields {
-    pub(crate) data: Value,
+    pub(crate) data: StoredValue,
     pub(crate) origin: ExtendableMessageEventOrigin,
     pub(crate) last_event_id: Utf16String,
     pub(crate) source: Option<ClientOrServiceWorkerOrMessagePort>,
@@ -139,9 +140,9 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-data
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn data<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The data attribute must return the value it was initialized to.
-        Ok(self.data)
+        Ok(self.data.load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-origin
@@ -178,7 +179,7 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-ports
-    pub(crate) fn ports(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn ports<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The ports attribute must return the value it was initialized to.
         let ports = self.ports_arrays.get_or_create(cx, || {
             let ports = MarkedVec::with_capacity(cx.vm(), self.ports.len());
@@ -188,6 +189,6 @@ impl ExtendableMessageEvent {
             let array = rooted_sequence_to_js(cx, ports, |port| Ok(Value::from_object(wrap(cx, *port))));
             frozen_array_to_js(cx, array).must().as_object()
         });
-        Ok(Value::from_object(ports))
+        Ok(Value::from_object(ports).to_world_value(cx))
     }
 }

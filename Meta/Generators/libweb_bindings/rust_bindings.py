@@ -1049,10 +1049,15 @@ def brands_member(interface: Interface, idl_types: List[IDLType], what: str, con
 
 
 def passes_stored_values(parameter: OperationParameter) -> bool:
-    """Whether the bindings of a member that brands its script values pass the argument of the parameter as a list of
-    StoredValue, see stored_script_values(): a sequence of script values, see is_stored_sequence_type(), or the script
-    values of a variadic parameter."""
-    return is_stored_sequence_type(parameter.type) or (parameter.variadic and is_branded_type(parameter.type))
+    """Whether the bindings of a member that brands its script values pass the argument of the parameter as stored
+    values, see stored_script_values(): a promise as a StoredPromise, as the implementation keeps it beyond the call,
+    and a sequence of script values, see is_stored_sequence_type(), or the script values of a variadic parameter as a
+    list of StoredValue."""
+    return (
+        is_promise_type(parameter.type)
+        or is_stored_sequence_type(parameter.type)
+        or (parameter.variadic and is_branded_type(parameter.type))
+    )
 
 
 # The promise that the bindings create for a [CreatesPromise] operation, as the implementation gets it: a stored promise,
@@ -1074,7 +1079,7 @@ def branded_arguments(parameters: List[Tuple[IDLType, str, bool]], what: str) ->
     given as their types, their locals, and whether they are optional without a default value."""
     arguments = []
     for idl_type, local, optional in parameters:
-        if not is_branded_type(idl_type):
+        if not is_branded_type(idl_type) or is_promise_type(idl_type):
             continue
         if idl_type.name == "any":
             function = "argument_unchecked"

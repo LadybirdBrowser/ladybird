@@ -11,7 +11,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, Gc, MarkedVec, Realm, Value, Vm, is_host_instance_of};
+use libjs_rust::api::{CellRoot, EmbedderCell, Gc, MarkedVec, Realm, Vm, is_host_instance_of};
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 
@@ -20,6 +20,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, Interface, implementation_of, with_temporary_execution_context};
+use crate::bindings::world::StoredValue;
 use crate::dom::event::EventInit;
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::cpp::OwnedSerializedTransferRecord;
@@ -247,7 +248,7 @@ fn dispatch_message_event(
             &Utf16String::from_ascii(b"messageerror"),
             &event_init,
             ExtendableMessageEventFields {
-                data: Value::NULL,
+                data: StoredValue::NULL,
                 origin: ExtendableMessageEventOrigin::Origin(origin),
                 last_event_id: Utf16String::from_ascii(b""),
                 source: Some(source),
@@ -275,7 +276,7 @@ fn dispatch_message_event(
                 &Utf16String::from_ascii(b"message"),
                 &event_init,
                 ExtendableMessageEventFields {
-                    data: deserialize_record.deserialized,
+                    data: deserialize_record.deserialized.into(),
                     origin: ExtendableMessageEventOrigin::Origin(origin),
                     last_event_id: Utf16String::from_ascii(b""),
                     source: Some(source),

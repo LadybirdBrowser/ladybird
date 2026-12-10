@@ -20,7 +20,6 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper,
     with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
@@ -59,11 +58,11 @@ struct DispatchedFetchEvent {
 pub(crate) struct FetchEventInit {
     pub(crate) parent: ExtendableEventInit,
     pub(crate) request: Ref<Request>,
-    pub(crate) preload_response: Option<WebIdlPromise>,
+    pub(crate) preload_response: Option<StoredPromise>,
     pub(crate) client_id: Utf16String,
     pub(crate) resulting_client_id: Utf16String,
     pub(crate) replaces_client_id: Utf16String,
-    pub(crate) handled: Option<WebIdlPromise>,
+    pub(crate) handled: Option<StoredPromise>,
 }
 
 // https://w3c.github.io/ServiceWorker/#fetchevent-interface
@@ -137,13 +136,10 @@ impl FetchEvent {
         // When an event is created the attribute must be initialized to a promise resolved with undefined.
         let preload_response = event_init
             .preload_response
-            .map(StoredPromise::from)
             .unwrap_or_else(|| StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED));
 
         // When an event is created the attribute must be initialized to a pending promise.
-        let handled = event_init
-            .handled
-            .map_or_else(|| StoredPromise::create(vm, realm), StoredPromise::from);
+        let handled = event_init.handled.unwrap_or_else(|| StoredPromise::create(vm, realm));
 
         let object = allocate(vm, |_| Self {
             extendable_event: ExtendableEvent::new(vm, event),
@@ -184,9 +180,9 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-preloadresponse
-    pub(crate) fn preload_response(&self, _: &mut CallContext) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn preload_response<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         // preloadResponse attribute must return the value it was initialized to.
-        Ok(self.preload_response)
+        Ok(self.preload_response.load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-clientid
@@ -208,15 +204,18 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-handled
-    pub(crate) fn handled(&self, _: &mut CallContext) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn handled<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         // handled attribute must return the value it was initialized to.
-        Ok(self.handled)
+        Ok(self.handled.load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
-    pub(crate) fn respond_with(this: &Ref<Self>, cx: &mut CallContext, r: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn respond_with(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'_>,
+        r: StoredPromise,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
-        let r = StoredPromise::from(r);
 
         // 1. Let event be this.
         let event = this.extendable_event.event();
@@ -454,11 +453,11 @@ fn dispatch_fetch_event(
                 },
             },
             request,
-            preload_response: fields.preload_response.map(StoredPromise::raw),
+            preload_response: fields.preload_response,
             client_id: fields.client_id,
             resulting_client_id: fields.resulting_client_id,
             replaces_client_id: fields.replaces_client_id,
-            handled: Some(event_handled.raw()),
+            handled: Some(event_handled),
         };
         FetchEvent::create(vm, realm, &Utf16String::from_ascii(b"fetch"), event_init)
     });
