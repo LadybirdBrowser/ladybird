@@ -14,6 +14,7 @@ use libjs_rust::api::{CompilationType, ErrorKind, Gc, Realm, ThrowCompletionOr, 
 
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::implementation_if_wrapper;
+use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
@@ -51,6 +52,17 @@ fn is_trusted_script_with_data(value: Value, data: Utf16View<'_>) -> bool {
     value.is_object()
         && implementation_if_wrapper::<TrustedScript>(value.as_object())
             .is_some_and(|trusted_script| Utf16View::of_string(trusted_script.data()) == data)
+}
+
+/// Whether the policies of the global of the realm govern the code that script of the realm compiles, which they do
+/// unless the realm is of a wrapper world other than the main one.
+///
+/// INTEROP: The policies of a page do not govern the strings and WebAssembly bytes that script of another world, such
+///          as the content script of an extension, compiles. That world shares the global's settings object, which
+///          holds the policies of the page, so the algorithms below would apply those.
+// FIXME: An extension world should get the content script policy of its extension.
+pub(crate) fn policies_of_global_govern_compilation_in(vm: &Vm, realm: Gc<Realm>) -> bool {
+    wrapper_world_if_set_up(vm, realm).is_none_or(|world| world.is_main_world())
 }
 
 /// https://w3c.github.io/webappsec-csp/#can-compile-strings

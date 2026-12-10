@@ -38,14 +38,6 @@ unsafe extern "C" {
     /// Performs the steps of a wait for all, a GC::Function<void()>.
     fn web_webidl_run_wait_for_all_steps(steps: *mut c_void);
 
-    /// Calls the steps with the cell in parallel: later, outside of any task, while an execution context of
-    /// the realm of the settings object is on the stack. The cell lives until then.
-    fn web_bindings_run_in_parallel(
-        settings_object: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
-
     /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the cell, as
     /// HTML::queue_a_task() queues one without a document. The cell lives until then.
     fn web_bindings_queue_a_task(task_source: u8, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
@@ -741,6 +733,26 @@ impl<C: Trace + Clone + 'static> DeferredSteps for CapturedSteps<C> {
     }
 }
 
+/// Captured steps that run with an execution context of the realm on the stack.
+struct CapturedStepsInRealm<C> {
+    realm: Gc<Realm>,
+    steps: CapturedSteps<C>,
+}
+
+// SAFETY: The realm and what the steps capture are all the cells this holds.
+unsafe impl<C: Trace> Trace for CapturedStepsInRealm<C> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.realm.trace(visitor);
+        self.steps.trace(visitor);
+    }
+}
+
+impl<C: Trace + Clone + 'static> DeferredSteps for CapturedStepsInRealm<C> {
+    fn run(&self, vm: &Vm) {
+        with_temporary_execution_context_and_callbacks(self.realm, || self.steps.run(vm));
+    }
+}
+
 /// The cell that keeps deferred steps and what they capture alive until they run.
 struct PendingSteps(RefCell<Option<Box<dyn DeferredSteps>>>);
 
@@ -804,11 +816,18 @@ pub(crate) fn deferred_invoke<C: Trace + Clone + 'static>(vm: &Vm, captures: C, 
 
 /// Performs the steps with the captures in parallel, https://html.spec.whatwg.org/multipage/infrastructure.html#in-parallel,
 /// with an execution context of the realm on the stack.
+// NB: The context is of the realm itself, not of the realm of its settings object, which for a realm of a wrapper world
+//     other than the main one is the principal realm of the main world.
 pub(crate) fn in_parallel<C: Trace + Clone + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
-    let settings_object = settings_object_of_realm(vm, realm);
-    let cell = pending_steps(vm, captures, steps);
-    // SAFETY: The settings object and the cell are live.
-    unsafe { web_bindings_run_in_parallel(settings_object.as_ptr(), cell, run_pending_steps) };
+    let cell = PENDING_STEPS_CLASS.allocate(vm, |_| {
+        let steps: Box<dyn DeferredSteps> = Box::new(CapturedStepsInRealm {
+            realm,
+            steps: CapturedSteps { captures, steps },
+        });
+        PendingSteps(RefCell::new(Some(steps)))
+    });
+    // SAFETY: The cell is live.
+    unsafe { web_bindings_deferred_invoke(cell.as_ptr().cast(), run_pending_steps) };
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-task
