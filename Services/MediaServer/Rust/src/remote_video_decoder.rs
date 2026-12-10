@@ -235,7 +235,6 @@ struct ServerBroker {
     transport_requester: Option<TransportRequester>,
     unresponsive_server_reporter: Option<UnresponsiveServerReporter>,
     transport_requester_event_loop: EventLoopHandle,
-    transport_requester_thread_id: ThreadId,
 }
 
 static SERVER_BROKER: Mutex<Option<Arc<ServerBroker>>> = Mutex::new(None);
@@ -347,7 +346,7 @@ impl VideoDecoderClientConnection {
             ));
         };
         // The requester answers through its thread's event loop, which that thread could not return to while waiting.
-        assert!(!is_current_thread(broker.transport_requester_thread_id));
+        assert!(!broker.transport_requester_event_loop.is_current());
 
         let mut transport_request = TRANSPORT_REQUEST_MUTEX.lock().unwrap();
         // A request answered since the check above has already connected.
@@ -377,7 +376,7 @@ impl VideoDecoderClientConnection {
     }
 
     fn transport_answered(transport: ErrorOr<Transport>) {
-        assert!(server_broker().is_some_and(|broker| is_current_thread(broker.transport_requester_thread_id)));
+        assert!(server_broker().is_some_and(|broker| broker.transport_requester_event_loop.is_current()));
         match transport {
             Err(error) => {
                 ak::dbgln!("Could not get a transport to a video decoder server: {}", error);
@@ -833,7 +832,6 @@ impl RemoteVideoDecoder {
             transport_requester: requester,
             unresponsive_server_reporter: reporter,
             transport_requester_event_loop: event_loop,
-            transport_requester_thread_id: std::thread::current().id(),
         }));
     }
 
