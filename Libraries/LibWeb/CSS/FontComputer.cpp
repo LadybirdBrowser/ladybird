@@ -265,6 +265,51 @@ static void for_each_nested_font_rule(Parser::ValueParserFFI::NativeRuleList con
     });
 }
 
+// What an @font-palette-values rule declares, and the families it declares it for.
+struct DeclaredFontPaletteValues {
+    Utf16FlyString name;
+    Vector<Utf16FlyString> families;
+    FontPaletteValues values;
+    // Where each palette entry's override is in values.override_colors.
+    HashMap<u16, size_t> override_positions;
+};
+
+static Utf16FlyString fly_string_from_ffi(Parser::ValueParserFFI::FfiUtf16View view)
+{
+    return Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(view.utf16), view.length });
+}
+
+static DeclaredFontPaletteValues font_palette_values_declared_by(RustRuleView const& rule)
+{
+    VERIFY(rule.type() == RustRule::Type::FontPaletteValues);
+    DeclaredFontPaletteValues declared;
+    auto base_palette = Parser::ValueParserFFI::rust_rule_view_font_palette_values(
+        &rule.ffi_view(), &declared,
+        [](void* context, Parser::ValueParserFFI::FfiUtf16View name) {
+            static_cast<DeclaredFontPaletteValues*>(context)->name = fly_string_from_ffi(name);
+        },
+        [](void* context, Parser::ValueParserFFI::FfiUtf16View family) {
+            static_cast<DeclaredFontPaletteValues*>(context)->families.append(fly_string_from_ffi(family));
+        },
+        [](void* context, u16 index, u32 argb) {
+            // NB: A palette has at most 65535 entries, so the last index names none. Of the overrides of one entry, the
+            //     last applies, so at most one per entry is kept.
+            if (index == NumericLimits<u16>::max())
+                return;
+            auto& declared = *static_cast<DeclaredFontPaletteValues*>(context);
+            auto color = Gfx::Color::from_bgra(argb);
+            if (auto position = declared.override_positions.get(index); position.has_value()) {
+                declared.values.override_colors[*position].color = color;
+                return;
+            }
+            declared.override_positions.set(index, declared.values.override_colors.size());
+            declared.values.override_colors.append({ index, color });
+        });
+    declared.values.base_palette = base_palette.kind;
+    declared.values.base_palette_index = base_palette.index;
+    return declared;
+}
+
 static void append_font_feature_values(StyleScope const& style_scope, Utf16FlyString const& family_name, FontFeatureValues& font_feature_values)
 {
     // https://drafts.csswg.org/css-fonts/#font-feature-values-syntax
@@ -276,6 +321,15 @@ static void append_font_feature_values(StyleScope const& style_scope, Utf16FlySt
     // FIXME: We only account for Author stylesheets here, we should also account for UserAgent and User
     style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& sheet) {
         sheet.for_each_effective_rule_data(TraversalOrder::Preorder, [&](RustRuleView const& rule, Utf16View) {
+            // https://drafts.csswg.org/css-fonts-4/#font-palette-values
+            // NB: A later rule of the same name replaces an earlier one, and a rule without a font-family descriptor
+            //     applies to no font.
+            if (rule.type() == RustRule::Type::FontPaletteValues) {
+                auto declared = font_palette_values_declared_by(rule);
+                if (declared.families.contains_slow(family_name))
+                    font_feature_values.palettes.set(move(declared.name), move(declared.values));
+                return;
+            }
             if (rule.type() != RustRule::Type::FontFeatureValues)
                 return;
             auto values = rule.font_feature_values();
@@ -296,7 +350,7 @@ static void append_font_feature_values(StyleScope const& style_scope, Utf16FlySt
                 values.for_each_entry(kind, [&](auto key, auto values) {
                     Vector<u32> copy;
                     copy.append(values.data(), values.size());
-                    font_feature_values.set({ kind, Utf16FlyString::from_utf16(key) }, move(copy));
+                    font_feature_values.features.set({ kind, Utf16FlyString::from_utf16(key) }, move(copy));
                 });
             }
         });
@@ -336,6 +390,12 @@ NonnullRefPtr<FontFeatureValuesByScope const> FontComputer::font_feature_values_
         bool declares = false;
         style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& sheet) {
             for_each_nested_font_rule(sheet.native_rules().handle(), [&](RustRuleView const& rule) {
+                if (rule.type() == RustRule::Type::FontPaletteValues) {
+                    declares = true;
+                    for (auto& family : font_palette_values_declared_by(rule).families)
+                        families.set(move(family));
+                    return;
+                }
                 if (rule.type() != RustRule::Type::FontFeatureValues)
                     return;
                 declares = true;
@@ -773,6 +833,13 @@ GC::Ptr<FontLoader> FontComputer::load_font_face(ReadonlySpan<FontLoader::Source
 
 void FontComputer::forget_font_feature_values_declared_by(RustRuleView const& rule)
 {
+    if (rule.type() == RustRule::Type::FontPaletteValues) {
+        for (auto const& family : font_palette_values_declared_by(rule).families) {
+            clear_computed_font_cache(family);
+            clear_font_feature_values_cache(family);
+        }
+        return;
+    }
     auto values = rule.font_feature_values();
     for (size_t index = 0; index < values.family_count(); ++index) {
         auto family = Utf16FlyString::from_utf16(values.family_at(index));
@@ -784,7 +851,7 @@ void FontComputer::forget_font_feature_values_declared_by(RustRuleView const& ru
 void FontComputer::forget_font_feature_values_declared_in(StyleSheetState const& sheet)
 {
     for_each_nested_font_rule(sheet.native_rules().handle(), [this](RustRuleView const& rule) {
-        if (rule.type() == RustRule::Type::FontFeatureValues)
+        if (rule.type() == RustRule::Type::FontFeatureValues || rule.type() == RustRule::Type::FontPaletteValues)
             forget_font_feature_values_declared_by(rule);
     });
 }
