@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    // The style attribute of a custom element shows what script set through its style object, whenever something
+    // reads it, and a definition that observes the attribute is told of each change as it is made.
+    asyncTest(async done => {
+        const log = [];
+        customElements.define("plain-item", class extends HTMLElement {});
+        customElements.define(
+            "watching-item",
+            class extends HTMLElement {
+                static observedAttributes = ["style"];
+                attributeChangedCallback(name, oldValue, newValue) {
+                    log.push(`${name}: ${oldValue} -> ${newValue}`);
+                }
+            }
+        );
+
+        const plain = document.createElement("plain-item");
+        document.body.append(plain);
+        plain.style.display = "block";
+        plain.style.color = "red";
+        println(`plain attribute: ${plain.getAttribute("style")}`);
+        println(`plain outerHTML: ${plain.outerHTML}`);
+        println(`plain computed: ${getComputedStyle(plain).display} ${getComputedStyle(plain).color}`);
+        plain.style.display = "none";
+        println(`plain matches [style*=none]: ${plain.matches('[style*="none"]')}`);
+        println(`plain clone: ${plain.cloneNode().getAttribute("style")}`);
+
+        const records = [];
+        const observer = new MutationObserver(list => records.push(...list));
+        observer.observe(plain, { attributes: true, attributeOldValue: true });
+        plain.style.display = "flex";
+        plain.style.color = "";
+        await Promise.resolve();
+        for (const record of records)
+            println(`plain record: ${record.attributeName}: ${record.oldValue}`);
+        println(`plain attribute after records: ${plain.getAttribute("style")}`);
+        observer.disconnect();
+
+        const watching = document.createElement("watching-item");
+        document.body.append(watching);
+        watching.style.display = "block";
+        println(`watching told at once: ${log.length}`);
+        watching.style.color = "red";
+        watching.style.display = "";
+        for (const entry of log)
+            println(`watching ${entry}`);
+        println(`watching attribute: ${watching.getAttribute("style")}`);
+
+        // An element that gets its definition later is told of the style it has by then, and its attribute list
+        // shows that style to whatever looks.
+        const late = document.createElement("late-item");
+        document.body.append(late);
+        late.style.display = "block";
+        late.style.color = "red";
+        println(`late names: ${late.getAttributeNames()} ${late.hasAttributes()} ${late.attributes.length}`);
+        late.style.color = "green";
+        const lateLog = [];
+        customElements.define(
+            "late-item",
+            class extends HTMLElement {
+                static observedAttributes = ["style"];
+                attributeChangedCallback(name, oldValue, newValue) {
+                    lateLog.push(`${name}: ${oldValue} -> ${newValue}`);
+                }
+            }
+        );
+        late.style.display = "none";
+        for (const entry of lateLog)
+            println(`late ${entry}`);
+
+        const bare = document.createElement("plain-item");
+        bare.style.display = "block";
+        println(`bare: ${bare.hasAttributes()} ${bare.getAttributeNames()} ${bare.attributes[0].value}`);
+        bare.style.display = "none";
+        println(`bare toggled off: ${bare.toggleAttribute("style")} ${bare.style.display === ""} ${bare.hasAttributes()}`);
+        done();
+    });
+</script>
