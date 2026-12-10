@@ -116,9 +116,17 @@ pub(crate) trait Wrappable {
 /// object holds its wrapper weakly until script makes the wrapper observable, which the wrapper of an interface
 /// implemented in Rust has no hooks to tell.
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct Wrapped<T: Trace> {
     main_world_wrapper: Cell<Option<Gc<HostObject>>>,
     implementation: T,
+}
+
+impl<T: Trace> Wrapped<T> {
+    /// How many bytes into the cell of an object the implementation starts, for code outside the bindings that reaches
+    /// the state of an object from its cell.
+    pub(crate) const IMPLEMENTATION_OFFSET_IN_CELL: usize =
+        libjs_rust::api::EmbedderCell::<Self>::VALUE_OFFSET + core::mem::offset_of!(Self, implementation);
 }
 
 impl<T: Trace> Deref for Wrapped<T> {

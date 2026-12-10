@@ -12,7 +12,7 @@
 use hashbrown::HashSet;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation, SelectionChange};
+use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
@@ -39,6 +39,7 @@ use crate::editing::history;
 use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
 use crate::selection::caret_navigation::canonical_location_for_editing;
+use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1018,7 +1019,7 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
         return;
     }
 
-    let downstream = hooks::selection_focus_is_downstream(main_thread, document);
+    let downstream = selection_core::selection_focus_is_downstream(document);
     let (node, offset) = canonical_location_for_editing(main_thread, document, (start.0, start.1 as usize, downstream));
     if node == start.0 && offset == start.1 as usize {
         return;
@@ -1046,7 +1047,7 @@ pub unsafe extern "C" fn rust_editing_canonicalize_collapsed_selection(document:
 
 /// Calls collapse(`point`) on the selection of `document`.
 fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) {
-    hooks::change_selection(main_thread, document, SelectionChange::Collapse, Some(point));
+    selection_core::collapse_selection(main_thread, document, point);
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
@@ -1094,7 +1095,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
     collapse_selection(main_thread, document, start);
 
     // 5. Call extend(end node, end offset) on the context object's selection.
-    hooks::change_selection(main_thread, document, SelectionChange::Extend, Some(end));
+    selection_core::extend_selection(main_thread, document, end);
 
     // 6. Delete the selection, with block merging false.
     delete_the_selection(main_thread, document, false, true, DeletionDirection::Forward);

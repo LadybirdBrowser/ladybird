@@ -19,6 +19,7 @@ use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
 use super::strings::FlyStringField;
 use super::strings::StringField;
+use super::trace::WrappableMember;
 use super::weak_cells::WeakCellRegistryField;
 use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
@@ -63,6 +64,12 @@ impl NodeMember {
     #[inline(always)]
     pub(crate) const fn null() -> Self {
         Self(Cell::new(0))
+    }
+
+    /// A field that holds `node`, as GC::Member's constructor makes it, which takes no write barrier.
+    #[inline(always)]
+    pub(crate) fn new(node: NodePointer) -> Self {
+        Self(Cell::new(node.compressed()))
     }
 
     #[inline(always)]
@@ -258,6 +265,11 @@ impl WindowMember {
     }
 }
 
+/// A field that holds a selection, laid out as C++'s GC::Member<Selection::Selection>, which is what C++ sees it as.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct SelectionMember(WrappableMember);
+
 /// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid out
 /// as the pointer C++ sees it as. C++ sets it as the engine starts tracking the tree, and the host lives as long as the
 /// document.
@@ -417,6 +429,10 @@ pub const DOCUMENT_EDITING_CSS_STYLING_FLAG: u8 = 1 << 1;
 /// defaultParagraphSeparator command sets.
 /// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
 pub const DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P: u8 = 1 << 2;
+/// Whether the document has a browsing context, which C++ keeps as it sets the browsing context, so that getSelection()
+/// returns the document's selection.
+/// https://w3c.github.io/selection-api/#dom-document-getselection
+pub const DOCUMENT_EDITING_HAS_BROWSING_CONTEXT: u8 = 1 << 3;
 
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
@@ -504,6 +520,10 @@ pub struct DocumentCore {
     heap: usize,
     /// The document's editing history, see editing/history.rs.
     editing_history: EditingHistoryField,
+    /// The selection associated with the document, which C++ makes as it initializes the document, and which never
+    /// changes after, see selection/core.rs.
+    /// https://w3c.github.io/selection-api/#dfn-selection
+    selection: SelectionMember,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -543,6 +563,7 @@ impl DocumentCore {
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
             editing_history: EditingHistoryField::null(),
+            selection: SelectionMember(WrappableMember::null()),
         }
     }
 
@@ -563,6 +584,12 @@ impl DocumentCore {
         self.node_iterators.release();
         // SAFETY: Nothing reads the history of a document that is being destroyed.
         unsafe { self.editing_history.release() };
+    }
+
+    /// The cell of the selection associated with the document, whatever its browsing context.
+    #[inline(always)]
+    pub(crate) fn selection_cell(&self) -> Option<core::ptr::NonNull<core::ffi::c_void>> {
+        self.selection.0.get()
     }
 
     /// The field that owns the document's editing history.

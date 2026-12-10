@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/Namespace.h>
@@ -28,43 +27,6 @@
 #include <LibWeb/UIEvents/InputTypes.h>
 
 namespace Web::Editing {
-
-void RustEditingHooks::capture_document_selection(DOM::Node* editing_host, DOM::RustFFI::DocumentSelectionSnapshot* snapshot)
-{
-    auto selection = editing_host->document().get_selection();
-    if (!selection || !selection->range())
-        return;
-
-    auto anchor_node = selection->anchor_node();
-    auto focus_node = selection->focus_node();
-    auto anchor_offset = selection->anchor_offset();
-    auto focus_offset = selection->focus_offset();
-    if (selection->is_collapsed() && focus_node) {
-        // A collapsed selection can have multiple DOM representations for one rendered caret. Store the canonical
-        // visible position in history without moving the live selection: replacement still acts at the exact DOM
-        // boundary chosen by script, while undo restores the position Chromium exposes after the edit.
-        auto visible_position = VisiblePosition::create(editing_host->document(), { *focus_node, static_cast<WebIDL::UnsignedLong>(focus_offset) }, selection->focus_affinity());
-        auto deep_equivalent = visible_position.deep_equivalent();
-        anchor_node = deep_equivalent.node;
-        focus_node = deep_equivalent.node;
-        anchor_offset = deep_equivalent.offset;
-        focus_offset = deep_equivalent.offset;
-    }
-    snapshot->anchor_node = anchor_node;
-    snapshot->anchor_offset = anchor_offset;
-    snapshot->focus_node = focus_node;
-    snapshot->focus_offset = focus_offset;
-    snapshot->focus_affinity = to_underlying(selection->focus_affinity());
-}
-
-void RustEditingHooks::restore_document_selection(DOM::Node* document, DOM::RustFFI::DocumentSelectionSnapshot const* snapshot)
-{
-    auto selection = as<DOM::Document>(*document).get_selection();
-    if (!selection)
-        return;
-    MUST(selection->set_base_and_extent(*snapshot->anchor_node, snapshot->anchor_offset, *snapshot->focus_node, snapshot->focus_offset));
-    selection->set_focus_affinity(static_cast<TextAffinity>(snapshot->focus_affinity));
-}
 
 // INTEROP: Chromium fires a non-cancelable input event with inputType "historyUndo" or "historyRedo" at the undo step's
 //          editing host after applying it, for both execCommand() and the keyboard shortcuts. Its keyboard undo/redo
@@ -166,41 +128,10 @@ bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
     return false;
 }
 
-void RustEditingHooks::change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange change, DOM::Node* node, u32 offset)
+void RustEditingHooks::select_all_of_editing_host(DOM::Node* document)
 {
-    auto selection = as<DOM::Document>(*document).get_selection();
-    if (!selection)
-        return;
-    switch (change) {
-    case DOM::RustFFI::SelectionChange::Collapse:
-        MUST(selection->collapse(node, offset));
-        return;
-    case DOM::RustFFI::SelectionChange::Extend:
-        MUST(selection->extend(*node, offset));
-        return;
-    case DOM::RustFFI::SelectionChange::CollapseToStart:
-        MUST(selection->collapse_to_start());
-        return;
-    case DOM::RustFFI::SelectionChange::CollapseToEnd:
-        MUST(selection->collapse_to_end());
-        return;
-    case DOM::RustFFI::SelectionChange::SelectAllChildren:
-        MUST(selection->select_all_children(*node));
-        return;
-    case DOM::RustFFI::SelectionChange::RemoveAllRanges:
-        selection->remove_all_ranges();
-        return;
-    case DOM::RustFFI::SelectionChange::SelectAllOfEditingHost:
+    if (auto selection = as<DOM::Document>(*document).get_selection())
         ::Web::Selection::SelectionModifier(*selection).select_all();
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool RustEditingHooks::selection_focus_is_downstream(DOM::Node* document)
-{
-    auto selection = as<DOM::Document>(*document).get_selection();
-    return !selection || selection->focus_affinity() == TextAffinity::Downstream;
 }
 
 DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html)

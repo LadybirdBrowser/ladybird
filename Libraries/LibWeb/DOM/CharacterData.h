@@ -19,7 +19,6 @@ namespace Web::DOM {
 // The callbacks libweb_rust makes as it replaces the data of a CharacterData node (see Rust/src/dom/character_data.rs).
 struct RustCharacterDataHooks {
     static void character_data_replaced(Node*, size_t old_data, size_t offset, size_t count, size_t data_length, u8 steps);
-    static AbstractRange* selection_range(Node* document);
 };
 
 // https://dom.spec.whatwg.org/#characterdata

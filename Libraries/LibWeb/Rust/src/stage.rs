@@ -173,6 +173,7 @@ ffi_entry!(crate::dom::tree_version::MainThreadFfiEntry);
 ffi_entry!(crate::dom::collection::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attributes::MainThreadFfiEntry);
 ffi_entry!(crate::dom::character_data::MainThreadFfiEntry);
+ffi_entry!(crate::selection::core::MainThreadFfiEntry);
 ffi_entry!(crate::dom::queries::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_interface::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_mixins::MainThreadFfiEntry);

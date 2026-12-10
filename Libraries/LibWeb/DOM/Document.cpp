@@ -1080,7 +1080,7 @@ void Document::finalize()
 
 void Document::initialize_document()
 {
-    m_selection = Selection::Selection::create(*this);
+    m_document_core.selection = Selection::Selection::create(*this);
 
     m_list_of_available_images = DOM::RustFFI::rust_html_available_images_create();
 }
@@ -1156,7 +1156,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_all);
     visitor.visit(m_fonts);
     visitor.visit(m_highlight_registry);
-    visitor.visit(m_selection);
     visitor.visit(m_find_in_page_active_match);
     visitor.visit(m_find_in_page_highlighted_matches);
     visitor.visit(m_first_base_element_with_href_in_tree_order);
@@ -1330,7 +1329,7 @@ GC::Ptr<Selection::Selection> Document::get_selection() const
     // and it must return null otherwise.
     if (!browsing_context())
         return {};
-    return m_selection;
+    return m_document_core.selection;
 }
 
 void Document::set_find_in_page_active_match(GC::Ptr<Range> active_match)
@@ -6629,6 +6628,7 @@ void Document::destroy()
 
     // 6. Set document's browsing context to null.
     m_browsing_context = nullptr;
+    m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 
     // Not in the spec:
     for (auto& navigable_container : HTML::NavigableContainer::all_instances()) {
@@ -6929,6 +6929,10 @@ void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_cont
 {
     auto had_browsing_context = m_browsing_context != nullptr;
     m_browsing_context = browsing_context;
+    if (browsing_context)
+        m_document_core.editing_flags |= RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
+    else
+        m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
     if (browsing_context) {
         ensure_style_engine_tracks_tree();
         // NB: A document without a browsing context is cookie-averse, so the version index that lets document.cookie
@@ -10298,7 +10302,7 @@ GC::Ptr<DOM::Position> Document::cursor_position() const
         return target->cursor_position();
 
     if (focused_area->is_editable_or_editing_host())
-        return m_selection->cursor_position();
+        return selection_object()->cursor_position();
 
     return nullptr;
 }

@@ -1860,15 +1860,19 @@ pub(crate) fn canonical_location_for_editing(
     .map_or((node, offset), |canonical| (canonical.node, canonical.offset))
 }
 
-/// The deep equivalent of a visible position at offset `offset` of `node` in `document`, with a downstream affinity:
-/// the most upstream of the locations that are the same caret position as the location editing uses for it. Runs no
-/// script.
+/// The deep equivalent of a visible position at offset `offset` of `node` in `document`, with a downstream affinity
+/// where `downstream` holds: the most upstream of the locations that are the same caret position as the location
+/// editing uses for it. Runs no script.
 pub(crate) fn deep_equivalent_for_editing(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    (node, offset): (NodeRef, usize),
+    (node, offset, downstream): (NodeRef, usize, bool),
 ) -> (NodeRef, usize) {
-    let location = Location::downstream(node, offset);
+    let location = Location {
+        node,
+        offset,
+        downstream,
+    };
     navigate_for_editing(main_thread, document, |navigator| {
         let canonical = navigator.canonical_location_for_editing(location);
         navigator.upstream_equivalent_location(canonical)

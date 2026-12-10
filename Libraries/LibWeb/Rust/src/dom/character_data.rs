@@ -127,7 +127,7 @@ pub(crate) fn replace_data(
     let range_to_skip = match !data_changed
         && document_flags & DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT != 0
     {
-        true => hooks::selection_range(main_thread, node.document()),
+        true => crate::selection::core::selection_range_of(node.document()),
         false => None,
     };
 

@@ -15,7 +15,7 @@ use ak::Utf16StringUnits;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation, SelectionChange};
+use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -45,6 +45,7 @@ use crate::editing::formatting::{
 };
 use crate::editing::history;
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
+use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 fn is_a(node: NodeRef, class: NodeClassId) -> bool {
@@ -78,7 +79,7 @@ fn create_br(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
 }
 
 fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) {
-    hooks::change_selection(main_thread, document, SelectionChange::Collapse, Some(point));
+    selection_core::collapse_selection(main_thread, document, point);
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
@@ -1136,10 +1137,13 @@ fn insert_text(
             continue;
         }
         let anchor = current;
-        let position = deep_equivalent_for_editing(main_thread, document, (node, offset as usize));
-        let first = deep_equivalent_for_editing(main_thread, document, (anchor, 0));
-        let last =
-            deep_equivalent_for_editing(main_thread, document, (anchor, length_of(main_thread, anchor) as usize));
+        let position = deep_equivalent_for_editing(main_thread, document, (node, offset as usize, true));
+        let first = deep_equivalent_for_editing(main_thread, document, (anchor, 0, true));
+        let last = deep_equivalent_for_editing(
+            main_thread,
+            document,
+            (anchor, length_of(main_thread, anchor) as usize, true),
+        );
         let at_start = position == first;
         let at_end = position == last;
         // INTEROP: Stay inside a link when moving outside would cross its trailing line break or a block.
@@ -1186,7 +1190,7 @@ fn insert_text(
         collapse(main_thread, document, (node, offset));
 
         // 3. Call extend(node, offset + 1) on the context object's selection.
-        hooks::change_selection(main_thread, document, SelectionChange::Extend, Some((node, offset + 1)));
+        selection_core::extend_selection(main_thread, document, (node, offset + 1));
     }
     // 14. Otherwise:
     else {
@@ -1208,7 +1212,7 @@ fn insert_text(
         collapse(main_thread, document, (text, 0));
 
         // 5. Call extend(text, 1) on the context object's selection.
-        hooks::change_selection(main_thread, document, SelectionChange::Extend, Some((text, 1)));
+        selection_core::extend_selection(main_thread, document, (text, 1));
     }
 
     // 15. Restore states and values from overrides.
@@ -1254,7 +1258,7 @@ fn insert_text(
     }
 
     // 19. Call collapseToEnd() on the context object's selection.
-    hooks::change_selection(main_thread, document, SelectionChange::CollapseToEnd, None);
+    selection_core::collapse_selection_to(main_thread, document, false);
 
     // 20. Return true.
     true
@@ -1276,7 +1280,10 @@ fn canonicalize_active_range_boundaries(main_thread: &mut MainThread<'_>, docume
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#autolink
-#[expect(clippy::needless_return, reason = "the steps after the return are not implemented yet")]
+#[expect(
+    clippy::needless_return,
+    reason = "the steps after the return are not implemented yet"
+)]
 fn autolink(main_thread: &mut MainThread<'_>, point: BoundaryPoint) {
     // 1. While (node, end offset)'s previous equivalent point is not null, set it to its previous equivalent point.
     let (node, _end_offset) = first_equivalent_point(main_thread, point);

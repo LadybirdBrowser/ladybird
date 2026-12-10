@@ -2501,10 +2501,10 @@ pub(crate) fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: Bound
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#active-range
-pub(crate) fn active_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
+pub(crate) fn active_range(_main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
     // The active range is the range of the selection given by calling getSelection() on the context object. (Thus the
     // active range may be null.)
-    hooks::selection_range(main_thread, document)
+    crate::selection::core::selection_range_of(document)
 }
 
 /// Where a range that a move preserves came from: the active range, or the mutation-tracked range at an index of the

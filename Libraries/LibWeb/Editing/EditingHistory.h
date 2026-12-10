@@ -16,8 +16,6 @@ namespace Web::Editing {
 // editing history and the editing algorithms in Rust reach the selection, the inline style and the editing state of the
 // document, the events and the user interface that C++ keeps.
 struct RustEditingHooks {
-    static void capture_document_selection(DOM::Node* editing_host, DOM::RustFFI::DocumentSelectionSnapshot*);
-    static void restore_document_selection(DOM::Node* document, DOM::RustFFI::DocumentSelectionSnapshot const*);
     static bool dispatch_history_input_event(DOM::Node* editing_host, DOM::RustFFI::HistoryAction, bool before_input);
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
     static void text_area_record_user_edit(DOM::Node* text_area, size_t previous_value);
@@ -25,8 +23,7 @@ struct RustEditingHooks {
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
     static bool author_style_sheet_sets_white_space(DOM::Node* element);
-    static void change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange, DOM::Node* node, u32 offset);
-    static bool selection_focus_is_downstream(DOM::Node* document);
+    static void select_all_of_editing_host(DOM::Node* document);
     static DOM::Node* create_contextual_fragment(DOM::AbstractRange* range, size_t html);
     static void replace_selection_with_fragment(DOM::Node* document, DOM::Node* fragment);
 };

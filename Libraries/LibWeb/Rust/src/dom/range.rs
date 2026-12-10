@@ -668,21 +668,53 @@ pub(crate) fn set_the_start_or_end(
     node_offset: u32,
     start_or_end: StartOrEnd,
 ) -> RangeException {
+    match start_and_end_after_setting(
+        range.start(main_thread),
+        range.end(main_thread),
+        node,
+        node_offset,
+        start_or_end,
+    ) {
+        Ok(((start_node, start_offset), (end_node, end_offset))) => {
+            range.set_start(start_node.pointer(), start_offset);
+            range.set_end(end_node.pointer(), end_offset);
+            RangeException::None
+        }
+        Err(exception) => exception,
+    }
+}
+
+/// A boundary point, https://dom.spec.whatwg.org/#concept-range-bp, as a node and an offset.
+pub(crate) type NodeAndOffset<'a> = (Node<'a>, u32);
+
+/// https://dom.spec.whatwg.org/#concept-range-bp-set
+///
+/// The start and the end that a range whose start is `start` and whose end is `end` has after its start or end is set
+/// to the boundary point (`node`, `node_offset`), or the DOMException that setting it throws.
+pub(crate) fn start_and_end_after_setting<'a>(
+    start: NodeAndOffset<'a>,
+    end: NodeAndOffset<'a>,
+    node: Node<'a>,
+    node_offset: u32,
+    start_or_end: StartOrEnd,
+) -> Result<(NodeAndOffset<'a>, NodeAndOffset<'a>), RangeException> {
     // To set the start or end of a range to a boundary point (node, offset):
 
     // 1. If node is a doctype, then throw an "InvalidNodeTypeError" DOMException.
     if node.node_type() == NodeType::DOCUMENT_TYPE_NODE {
-        return RangeException::InvalidNodeTypeError;
+        return Err(RangeException::InvalidNodeTypeError);
     }
 
     // 2. If offset is greater than node’s length, then throw an "IndexSizeError" DOMException.
     if node_offset as usize > node.length() {
-        return RangeException::IndexSizeError;
+        return Err(RangeException::IndexSizeError);
     }
 
     // 3. Let boundaryPoint be the boundary point (node, offset).
     let boundary_point = (node, node_offset);
-    let range_root_is_not_node_root = range.root(main_thread) != node.root().pointer();
+    // NB: The root of a live range is the root of its start node.
+    let range_root_is_not_node_root = start.0.root().pointer() != node.root().pointer();
+    let (mut start, mut end) = (start, end);
 
     // 4. Switch on how these steps were invoked:
     match start_or_end {
@@ -691,31 +723,29 @@ pub(crate) fn set_the_start_or_end(
             // 1. If range’s root is not node’s root or boundaryPoint is after range’s end, then set range’s end to
             //    boundaryPoint.
             if range_root_is_not_node_root
-                || position_of_boundary_point(boundary_point, range.end(main_thread))
-                    == RelativeBoundaryPointPosition::After
+                || position_of_boundary_point(boundary_point, end) == RelativeBoundaryPointPosition::After
             {
-                range.set_end(node.pointer(), node_offset);
+                end = boundary_point;
             }
 
             // 2. Set range’s start to boundaryPoint.
-            range.set_start(node.pointer(), node_offset);
+            start = boundary_point;
         }
         // -> If these steps were invoked as "set the end"
         StartOrEnd::End => {
             // 1. If range’s root is not node’s root or boundaryPoint is before range’s start, then set range’s start
             //    to boundaryPoint.
             if range_root_is_not_node_root
-                || position_of_boundary_point(boundary_point, range.start(main_thread))
-                    == RelativeBoundaryPointPosition::Before
+                || position_of_boundary_point(boundary_point, start) == RelativeBoundaryPointPosition::Before
             {
-                range.set_start(node.pointer(), node_offset);
+                start = boundary_point;
             }
 
             // 2. Set range’s end to boundaryPoint.
-            range.set_end(node.pointer(), node_offset);
+            end = boundary_point;
         }
     }
-    RangeException::None
+    Ok((start, end))
 }
 
 /// How compareBoundaryPoints() compares, laid out as C++'s DOM::Range::HowToCompareBoundaryPoints, whose values these
