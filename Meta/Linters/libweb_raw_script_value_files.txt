@@ -248,7 +248,6 @@ Libraries/LibWeb/Bindings/Rust/src/web_audio/base_audio_context.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/biquad_filter_node.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/iir_filter_node.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/offline_audio_context.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/wave_shaper_node.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_assertion_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_attestation_response.rs
 Libraries/LibWeb/Bindings/Rust/src/web_authentication/authenticator_response.rs

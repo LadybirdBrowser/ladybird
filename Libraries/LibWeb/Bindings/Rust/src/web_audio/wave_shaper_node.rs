@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Trace};
+use libjs_rust::api::{Gc, Trace, Value};
 use libjs_rust::api::{TypedArrayBase, TypedArrayKind, create_typed_array};
 use libweb_rust::web_audio::control_message::ControlMessage;
 use libweb_rust::web_audio::rendering::audio_data::WaveShaperCurve;
@@ -25,6 +25,7 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::node_message::OverSampleType;
@@ -35,7 +36,7 @@ pub(crate) struct WaveShaperNode {
     node: AudioNode,
 
     // https://webaudio.github.io/web-audio-api/#dom-waveshapernode-curve
-    curve: Cell<Option<Gc<TypedArrayBase>>>,
+    curve: Cell<StoredValue>,
 
     // When this attribute is set, an internal copy of the curve is created by the WaveShaperNode.
     #[gc(untraced)]
@@ -89,7 +90,7 @@ impl WaveShaperNode {
         // initialize the AudioNode this, with context and options as arguments.
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioNode::new(defer_gc, context, 2),
-            curve: Cell::new(None),
+            curve: Cell::new(StoredValue::NULL),
             curve_copy: RefCell::new(None),
             curve_set: Cell::new(false),
             oversample: Cell::new(OverSampleType::None),
@@ -161,7 +162,8 @@ impl WaveShaperNode {
         }
 
         // 4. Assign new curve to the curve attribute.
-        self.curve.set(new_curve);
+        self.curve
+            .set(StoredValue::from(new_curve.map_or(Value::NULL, Value::from_object)));
 
         // When this attribute is set, an internal copy of the curve is created by the WaveShaperNode. Subsequent
         // modifications of the contents of the array used to set the attribute therefore have no effect.
@@ -174,8 +176,16 @@ impl WaveShaperNode {
         Ok(())
     }
 
-    pub(crate) fn curve(&self, _: &mut CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
-        Ok(self.curve.get())
+    pub(crate) fn curve(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
+        // NB: Script of another world than that of the curve gets a copy of it in its own realm, as load() clones it.
+        let curve = self.curve.get();
+        let curve = cx.with_brand(|cx| curve.load(cx).raw());
+        Ok(curve.is_object().then(|| {
+            curve
+                .as_object()
+                .downcast::<TypedArrayBase>()
+                .expect("a clone of a Float32Array is a Float32Array")
+        }))
     }
 
     pub(crate) fn oversample(&self, _: &mut CallContext) -> WebIdlResult<OverSampleType> {

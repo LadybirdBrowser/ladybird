@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The curve of a WaveShaperNode is an array of the world that set it. Script of another world gets a copy of it in
+    // its own realm, and script of the world that set it gets the array itself.
+    test(() => {
+        const context = new OfflineAudioContext(1, 128, 44100);
+        const shaper = context.createWaveShaper();
+        const curve = new Float32Array([1, 2]);
+        shaper.curve = curve;
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.addEventListener("shaper", event => {
+                const curve = event.detail.curve;
+                lines.push("curve of the main world: " + (curve instanceof Float32Array) + ", " + Array.from(curve));
+            });
+        `);
+        document.dispatchEvent(new CustomEvent("shaper", { detail: shaper }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println("curve of its own world is the same array: " + (shaper.curve === curve));
+    });
+</script>
