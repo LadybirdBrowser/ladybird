@@ -20,6 +20,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::promise::{WebIdlPromise, create_promise};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 pub(crate) use crate::file_system::entry::FileSystemHandleKind;
 use crate::file_system::entry::{FileSystemError, FileSystemLocator, is_valid_file_name, move_entry, remove_entry};
@@ -168,11 +169,11 @@ impl FileSystemHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemhandle-issameentry
-    pub(crate) fn is_same_entry(
+    pub(crate) fn is_same_entry<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         other: AnyFileSystemHandle,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         // 1. Let realm be this's relevant Realm.
         let realm = self.realm;
 
@@ -193,35 +194,36 @@ impl FileSystemHandle {
         );
 
         // 4. Return p.
-        Ok(p)
+        Ok(StoredPromise::from(p).load(cx))
     }
 
     // https://github.com/whatwg/fs/pull/10
-    pub(crate) fn move_to_name(&self, cx: &mut CallContext, name: UsvString) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.r#move(cx, None, Some(name.to_utf8())))
-    }
-
-    // https://github.com/whatwg/fs/pull/10
-    pub(crate) fn move_to_directory(
+    pub(crate) fn move_to_name<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        name: UsvString,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let promise = self.r#move(cx, None, Some(name.to_utf8()));
+        Ok(StoredPromise::from(promise).load(cx))
+    }
+
+    // https://github.com/whatwg/fs/pull/10
+    pub(crate) fn move_to_directory<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
         parent: Ref<FileSystemDirectoryHandle>,
         name: Option<UsvString>,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         let parent: &FileSystemDirectoryHandle = &parent;
         let destination = parent.parent().locator();
-        Ok(self.r#move(cx, Some(destination), name.map(|name| name.to_utf8())))
+        let promise = self.r#move(cx, Some(destination), name.map(|name| name.to_utf8()));
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     /// The steps of move(), which make the entry of this's locator the child of the directory entry that
     /// `destination` locates, or of the one that it is a child of, that is called `name`, or what it is called. A
     /// file takes the place of a file that is called that already.
-    fn r#move(
-        &self,
-        cx: &mut CallContext,
-        destination: Option<FileSystemLocator>,
-        name: Option<String>,
-    ) -> WebIdlPromise {
+    fn r#move(&self, cx: &CallContext, destination: Option<FileSystemLocator>, name: Option<String>) -> WebIdlPromise {
         let result = create_promise(cx.vm(), self.realm);
 
         // NB: The entry and where it is to be are held until the steps have run.
@@ -279,7 +281,11 @@ impl FileSystemHandle {
     }
 
     // https://github.com/whatwg/fs/pull/9
-    pub(crate) fn remove(&self, cx: &mut CallContext, options: FileSystemRemoveOptions) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn remove<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        options: FileSystemRemoveOptions,
+    ) -> WebIdlResult<world::Promise<'w>> {
         let result = create_promise(cx.vm(), self.realm);
         enqueue_steps(
             cx.vm(),
@@ -301,7 +307,7 @@ impl FileSystemHandle {
                 Err(error) => Err(exception_for(cx, error)),
             },
         );
-        Ok(result)
+        Ok(StoredPromise::from(result).load(cx))
     }
 
     /// The serialization steps of a FileSystemHandle, https://fs.spec.whatwg.org/#filesystemhandle

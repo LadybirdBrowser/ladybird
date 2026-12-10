@@ -20,7 +20,7 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::in_parallel;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPart};
 use crate::file_system::entry::{FileSystemError, LockedFile};
@@ -465,14 +465,18 @@ impl FileSystemWritableFileStream {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-write
-    pub(crate) fn write(&self, cx: &mut CallContext, data: FileSystemWriteChunkType) -> WebIdlResult<StoredPromise> {
-        self.write_chunk_to_a_writer(cx, data)
+    pub(crate) fn write<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        data: FileSystemWriteChunkType,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self.write_chunk_to_a_writer(cx, data)?.load(cx))
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-seek
-    pub(crate) fn seek(&self, cx: &mut CallContext, position: u64) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn seek<'w>(&self, cx: &mut BrandedCallContext<'w>, position: u64) -> WebIdlResult<world::Promise<'w>> {
         // 2. Let result be the result of writing a chunk to writer given «[ "type" → "seek", "position" → position ]».
-        self.write_chunk_to_a_writer(
+        let result = self.write_chunk_to_a_writer(
             cx,
             FileSystemWriteChunkType::WriteParams(WriteParams {
                 r#type: WriteCommandType::Seek,
@@ -480,7 +484,8 @@ impl FileSystemWritableFileStream {
                 position: Some(Some(position)),
                 data: None,
             }),
-        )
+        )?;
+        Ok(result.load(cx))
     }
 
     // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
@@ -489,9 +494,9 @@ impl FileSystemWritableFileStream {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-truncate
-    pub(crate) fn truncate(&self, cx: &mut CallContext, size: u64) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn truncate<'w>(&self, cx: &mut BrandedCallContext<'w>, size: u64) -> WebIdlResult<world::Promise<'w>> {
         // 2. Let result be the result of writing a chunk to writer given «[ "type" → "truncate", "size" → size ]».
-        self.write_chunk_to_a_writer(
+        let result = self.write_chunk_to_a_writer(
             cx,
             FileSystemWriteChunkType::WriteParams(WriteParams {
                 r#type: WriteCommandType::Truncate,
@@ -499,7 +504,8 @@ impl FileSystemWritableFileStream {
                 position: None,
                 data: None,
             }),
-        )
+        )?;
+        Ok(result.load(cx))
     }
 }
 
