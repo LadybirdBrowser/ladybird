@@ -1,0 +1,8 @@
+ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/pages/options.html?x#y -> null
+LADYBIRD-EXTENSION://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/ -> null
+ladybird-extension://user:password@0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/ -> null
+blob:ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/5d6f4a3e-0000-4000-8000-000000000000 -> null
+ladybird-extension:///path -> null
+ladybird-extension:path -> null
+ladybird-extension://[::1]/ -> null
+ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51:8080/ -> null
