@@ -510,75 +510,6 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     return DOM::RustFFI::rust_editing_delete_command_action(&document, DOM::RustFFI::DeletionCommand::ForwardDelete);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
-bool command_insert_horizontal_rule_action(DOM::Document& document, Utf16View)
-{
-    // 1. Let start node, start offset, end node, and end offset be the active range's start and end nodes and offsets.
-    auto range = active_range(document);
-    auto start = range->start();
-    auto end = range->end();
-
-    // 2. While start offset is 0 and start node's parent is not null, set start offset to start node's index, then set
-    //    start node to its parent.
-    while (start.offset == 0 && start.node->parent()) {
-        start.offset = start.node->index();
-        start.node = *start.node->parent();
-    }
-
-    // 3. While end offset is end node's length, and end node's parent is not null, set end offset to one plus end
-    //    node's index, then set end node to its parent.
-    while (end.offset == end.node->length() && end.node->parent()) {
-        end.offset = end.node->index() + 1;
-        end.node = *end.node->parent();
-    }
-
-    // 4. Call collapse(start node, start offset) on the context object's selection.
-    auto& selection = *document.get_selection();
-    MUST(selection.collapse(start.node, start.offset));
-
-    // 5. Call extend(end node, end offset) on the context object's selection.
-    MUST(selection.extend(end.node, end.offset));
-
-    // 6. Delete the selection, with block merging false.
-    DOM::RustFFI::rust_editing_delete_the_selection(&document, false, true, DOM::RustFFI::DeletionDirection::Forward);
-
-    // 7. If the active range's start node is neither editable nor an editing host, return true.
-    range = active_range(document);
-    start = range->start();
-    if (!start.node->is_editable_or_editing_host())
-        return true;
-
-    // 8. If the active range's start node is a Text node and its start offset is zero, call collapse() on the context
-    //    object's selection, with first argument the active range's start node's parent and second argument the active
-    //    range's start node's index.
-    if (is<DOM::Text>(*start.node) && start.offset == 0)
-        MUST(selection.collapse(start.node->parent(), start.node->index()));
-
-    // 9. If the active range's start node is a Text node and its start offset is the length of its start node, call
-    //    collapse() on the context object's selection, with first argument the active range's start node's parent, and
-    //    the second argument one plus the active range's start node's index.
-    range = active_range(document);
-    start = range->start();
-    if (is<DOM::Text>(*start.node) && start.offset == start.node->length())
-        MUST(selection.collapse(start.node->parent(), start.node->index() + 1));
-
-    // 10. Let hr be the result of calling createElement("hr") on the context object.
-    auto hr = MUST(DOM::create_element(document, HTML::TagNames::hr, Namespace::HTML));
-
-    // 11. Run insertNode(hr) on the active range.
-    DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*hr);
-
-    // 12. Fix disallowed ancestors of hr.
-    DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(hr.ptr());
-
-    // 13. Run collapse() on the context object's selection, with first argument hr's parent and the second argument
-    //     equal to one plus hr's index.
-    MUST(selection.collapse(hr->parent(), hr->index() + 1));
-
-    // 14. Return true.
-    return true;
-}
-
 enum class InsertTextContext {
     Typing,
     TextReplacement,
@@ -740,100 +671,6 @@ bool command_insert_html_action(DOM::Document& document, Utf16View value)
 bool insert_pasted_fragment(DOM::Document& document, DOM::DocumentFragment& fragment)
 {
     return insert_html(document, GC::Ref { fragment });
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-insertimage-command
-bool command_insert_image_action(DOM::Document& document, Utf16View value)
-{
-    // 1. If value is the empty string, return false.
-    if (value.is_empty())
-        return false;
-
-    // 2. Delete the selection, with strip wrappers false.
-    // AD-HOC: Delete the selection, with strip wrappers *true*. Gecko/WebKit/Blink all remove inline elements that the
-    //         deletion leaves empty around the insertion point — instead of keeping them as wrappers. WPT expectations
-    //         follow the Gecko/WebKit/Blink behavior. The spec hasn't yet been updated to match.
-    //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
-    //         https://github.com/w3c/editing/issues/543
-    auto& selection = *document.get_selection();
-    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
-
-    // 3. Let range be the active range.
-    auto range = active_range(document);
-
-    // 4. If the active range's start node is neither editable nor an editing host, return true.
-    if (!range->start_container()->is_editable_or_editing_host())
-        return true;
-
-    // 5. If range's start node is a block node whose sole child is a br, and its start offset is 0, remove its start
-    //    node's child from it.
-    auto start_node = range->start_container();
-    if (DOM::RustFFI::rust_editing_is_block_node(&*start_node) && start_node->child_count() == 1 && is<HTML::HTMLBRElement>(*start_node->first_child())
-        && range->start_offset() == 0)
-        DOM::RustFFI::rust_editing_remove_node(&*start_node->first_child());
-
-    // 6. Let img be the result of calling createElement("img") on the context object.
-    auto img = MUST(DOM::create_element(document, HTML::TagNames::img, Namespace::HTML));
-
-    // 7. Run setAttribute("src", value) on img.
-    DOM::RustFFI::rust_editing_set_attribute_value(&*img, HTML::AttributeNames::src.raw_identity(), Utf16String::from_utf16(value).raw_identity());
-
-    // AD-HOC: Gecko/WebKit/Blink all split ancestor inline elements around the insertion point, instead of inserting
-    //         the image into them as the spec's step 8 specifies. WPT expectations follow the Gecko/WebKit/Blink
-    //         behavior. The spec hasn't yet been updated to match.
-    //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
-    //         https://github.com/w3c/editing/issues/543
-    GC::Ptr<DOM::Node> topmost_inline_element;
-    for (GC::Ptr<DOM::Node> candidate = range->start_container(); candidate; candidate = candidate->parent()) {
-        if (candidate->is_editing_host() || DOM::RustFFI::rust_editing_is_block_node(&*candidate))
-            break;
-        if (is<DOM::Element>(*candidate))
-            topmost_inline_element = candidate;
-    }
-    if (topmost_inline_element) {
-        GC::Ref<DOM::Node> current = range->start_container();
-        size_t offset = range->start_offset();
-        while (true) {
-            GC::Ref<DOM::Node> parent = *current->parent();
-            size_t gap_offset = 0;
-            if (auto* text = as_if<DOM::Text>(*current)) {
-                if (offset > 0 && offset < text->length())
-                    DOM::RustFFI::rust_editing_split_text(&*text, offset);
-                gap_offset = current->index() + (offset > 0 ? 1 : 0);
-            } else if (!is<DOM::Element>(*current)) {
-                // Nodes that can't be split and can't contain children to redistribute — such as comments — are kept
-                // intact, and the gap is placed before them.
-                gap_offset = current->index();
-            } else if (offset > 0 && offset < current->child_count()) {
-                auto left_part = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*current) };
-                DOM::RustFFI::rust_editing_insert_node_before(&*left_part, &*parent, current.ptr());
-                for (size_t i = 0; i < offset; ++i)
-                    DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*current->first_child(), &*left_part, i);
-                gap_offset = current->index();
-            } else {
-                gap_offset = current->index() + (offset > 0 ? 1 : 0);
-            }
-            if (current == topmost_inline_element) {
-                DOM::RustFFI::rust_editing_insert_node_before(&*img, &*parent, (parent->child_at_index(gap_offset)));
-                break;
-            }
-            current = parent;
-            offset = gap_offset;
-        }
-    } else {
-        // 8. Run insertNode(img) on range.
-        DOM::RustFFI::rust_editing_insert_node_into_range(&*range, &*img);
-    }
-
-    // 9. Let selection be the result of calling getSelection() on the context object.
-    // NOTE: Already done so in step 2.
-
-    // 10. Run collapse() on selection, with first argument equal to the parent of img and the second argument equal to
-    //     one plus the index of img.
-    MUST(selection.collapse(img->parent(), img->index() + 1));
-
-    // 11. Return true.
-    return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-insertlinebreak-command
@@ -1747,81 +1584,6 @@ bool command_redo_action(DOM::Document& document, Utf16View)
     return DOM::RustFFI::rust_editing_history_apply(&document, DOM::RustFFI::HistoryAction::Redo);
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
-bool command_remove_format_action(DOM::Document& document, Utf16View)
-{
-    // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active range.
-    GC::RootVector<GC::Ref<DOM::Element>> elements_to_remove;
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::RemoveFormatCandidate, [&](GC::Ref<DOM::Node> descendant) {
-        elements_to_remove.append(static_cast<DOM::Element&>(*descendant));
-        return TraversalDecision::Continue;
-    });
-
-    // 2. For each element in elements to remove:
-    for (auto element : elements_to_remove) {
-        // 1. While element has children, insert the first child of element into the parent of element immediately
-        //    before element, preserving ranges.
-        auto element_index = element->index();
-        while (element->has_children())
-            DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*element->first_child(), &*element->parent(), element_index++);
-
-        // 2. Remove element from its parent.
-        DOM::RustFFI::rust_editing_remove_node(&*element);
-    }
-
-    // 3. If the active range's start node is an editable Text node, and its start offset is neither zero nor its start
-    //    node's length, call splitText() on the active range's start node, with argument equal to the active range's
-    //    start offset. Then set the active range's start node to the result, and its start offset to zero.
-    auto range = active_range(document);
-    auto start = range->start();
-    if (start.node->is_editable() && is<DOM::Text>(*start.node) && start.offset != 0 && start.offset != start.node->length()) {
-        auto new_node = GC::Ref { static_cast<DOM::Text&>(*DOM::RustFFI::rust_editing_split_text(start.node.ptr(), start.offset)) };
-        MUST(range->set_start(new_node, 0));
-    }
-
-    // 4. If the active range's end node is an editable Text node, and its end offset is neither zero nor its end node's
-    //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
-    auto end = range->end();
-    if (end.node->is_editable() && is<DOM::Text>(*end.node) && end.offset != 0 && end.offset != end.node->length())
-        DOM::RustFFI::rust_editing_split_text(end.node.ptr(), end.offset);
-
-    // 5. Let node list consist of all editable nodes effectively contained in the active range.
-    GC::RootVector<GC::Ref<DOM::Node>> node_list;
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Editable, [&](GC::Ref<DOM::Node> descendant) {
-        node_list.append(descendant);
-        return TraversalDecision::Continue;
-    });
-
-    // 6. For each node in node list, while node's parent is a removeFormat candidate in the same editing host as node,
-    //    split the parent of the one-node list consisting of node.
-    for (auto node : node_list) {
-        while (node->parent() && DOM::RustFFI::rust_editing_is_remove_format_candidate(&*node->parent()) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*node->parent(), &*node)) {
-            GC::Ref<DOM::Node> one_node_list[] { node };
-            DOM::RustFFI::rust_editing_split_the_parent_of_nodes(one_node_list, 1);
-        }
-    }
-
-    // 7. For each of the entries in the following list, in the given order, set the selection's value to null, with
-    //    command as given.
-    //    1. subscript
-    //    2. bold
-    //    3. fontName
-    //    4. fontSize
-    //    5. foreColor
-    //    6. hiliteColor
-    //    7. italic
-    //    8. strikethrough
-    //    9. underline
-    for (auto command_name : { CommandNames::subscript, CommandNames::bold, CommandNames::fontName,
-             CommandNames::fontSize, CommandNames::foreColor, CommandNames::hiliteColor, CommandNames::italic,
-             CommandNames::strikethrough, CommandNames::underline }) {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, command_name.raw_identity(), 0);
-    }
-
-    // 8. Return true.
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#the-selectall-command
 bool command_select_all_action(DOM::Document& document, Utf16View)
 {
@@ -1990,7 +1752,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
         CommandDefinition {
             .command = CommandNames::insertHorizontalRule,
-            .action = command_insert_horizontal_rule_action,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_command_action(&document, DOM::RustFFI::EditingCommand::InsertHorizontalRule, Utf16String {}.raw_identity()); },
             .preserves_overrides = true,
             .mapped_value = "insertHorizontalRule"_utf16_fly_string,
         },
@@ -2003,7 +1765,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-insertimage-command
         CommandDefinition {
             .command = CommandNames::insertImage,
-            .action = command_insert_image_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_command_action(&document, DOM::RustFFI::EditingCommand::InsertImage, Utf16String::from_utf16(value).raw_identity()); },
             .preserves_overrides = true,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-insertlinebreak-command
@@ -2107,7 +1869,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
         CommandDefinition {
             .command = CommandNames::removeFormat,
-            .action = command_remove_format_action,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_command_action(&document, DOM::RustFFI::EditingCommand::RemoveFormat, Utf16String {}.raw_identity()); },
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-selectall-command
         CommandDefinition {

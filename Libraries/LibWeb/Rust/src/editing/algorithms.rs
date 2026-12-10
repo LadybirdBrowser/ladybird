@@ -3022,17 +3022,6 @@ pub unsafe extern "C" fn rust_editing_is_modifiable_element(node: &NodeCell) -> 
     unsafe { with_node(node, |main_thread, node| is_modifiable_element(main_thread, node)) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#removeformat-candidate
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_remove_format_candidate(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |main_thread, node| is_remove_format_candidate(main_thread, node)) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
 ///
 /// # Safety
