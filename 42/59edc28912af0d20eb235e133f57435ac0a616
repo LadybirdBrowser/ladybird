@@ -1,0 +1,20 @@
+Ladybird now draws the blurred shadow of one path or one glyph in one
+color with a blur mask filter and a kSrcIn color filter, and no layer.
+Blink, going by its source, goes further: Its CanvasRenderingContext2D-
+State::GetFlags() gives a shape, text, or an opaque image the
+ShadowAndForegroundDrawLooper(), a cc::DrawLooper that gives the paint
+of the shadow a blur mask filter and a kSrcIn blend color filter. Only a
+non-opaque image or a filter gets ShadowAndForegroundImageFilter(), and
+only the blend modes that need one get Canvas2DRecorderContext::
+CompositedDraw(). Ladybird keeps the layer for text of several glyphs,
+where blurring each glyph on its own came out lighter than every engine
+on a dense run (49.0 to 44.6 in mean darkness, against 54.2 in Chrome,
+55.7 in Firefox, and 58.6 in WebKit), and for a gradient or pattern,
+whose striped shadow every engine blurs.
+
+Run in Chrome 158, Firefox 151, and Playwright’s WebKit, the blurred
+edge of the filled rectangle in the canvas-shadow test matches
+Ladybird’s within one level in every engine. And next to Chrome’s,
+Ladybird’s shadows of a scaled rectangle, a rotated stroke, a gradient
+that fades to transparent, a clipped circle, and emoji differ by less
+than a fifth of a level on average.
