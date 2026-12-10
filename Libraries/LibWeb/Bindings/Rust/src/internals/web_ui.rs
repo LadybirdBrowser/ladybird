@@ -12,10 +12,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{DEFAULT_ATTRIBUTES, PropertyKey, Root, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 unsafe extern "C" {
@@ -27,11 +28,11 @@ unsafe extern "C" {
     fn web_internals_web_ui_send_message(web_ui: *mut c_void, name: usize, context: *mut c_void, steps: JsonCloneSteps);
 }
 
-pub(crate) fn send_message(
+pub(crate) fn send_message<'w>(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'w>,
     name: Utf16String,
-    data: Value,
+    data: world::Value<'w>,
 ) -> WebIdlResult<()> {
     let vm = cx.vm();
     let web_ui = this.cell();
@@ -41,7 +42,7 @@ pub(crate) fn send_message(
         return Ok(());
     }
 
-    let data = Root::new(vm, data);
+    let data = Root::new(vm, data.raw());
     let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
         // SAFETY: The document of the WebUI keeps its browsing context alive.
         let mut session = unsafe { Session::new(vm, browsing_context, error) };

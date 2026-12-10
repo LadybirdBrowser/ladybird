@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Vm,
 };
 use liburl_rust::origin::Origin;
 
@@ -25,6 +25,7 @@ use crate::bindings::global_object::{
 };
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::html::structured_serialize::message_record::MessageRecord;
@@ -211,7 +212,11 @@ impl BroadcastChannel {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel-postmessage
-    pub(crate) fn post_message(this: &Ref<Self>, cx: &mut CallContext, message: Value) -> WebIdlResult<()> {
+    pub(crate) fn post_message<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        message: world::Value<'w>,
+    ) -> WebIdlResult<()> {
         // 1. If this is not eligible for messaging, then return.
         if !this.is_eligible_for_messaging() {
             return Ok(());
@@ -228,7 +233,7 @@ impl BroadcastChannel {
         // 3. Let serialized be StructuredSerialize(message). Rethrow any exceptions.
         // AD-HOC: This message reaches agents through the browser process, also those in this process, which then reference
         //         the same [[ArrayBufferData]] rather than a copy.
-        let serialized = structured_serialize_for_message(cx.vm(), cx.realm(), message)?;
+        let serialized = structured_serialize_for_message(cx.vm(), cx.realm(), message.raw())?;
 
         // 4. Let sourceOrigin be this's relevant settings object's origin.
         let source_origin = this.origin.clone();

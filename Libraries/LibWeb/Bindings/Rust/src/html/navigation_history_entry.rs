@@ -11,13 +11,14 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::session_history_entry::SessionHistoryEntry;
 use crate::html::structured_serialize::structured_deserialize_for_storage;
@@ -162,13 +163,16 @@ impl NavigationHistoryEntry {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-getstate
-    pub(crate) fn get_state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn get_state<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // 1. If this's relevant global object's associated Document is not fully active, then return undefined.
         if !self.associated_document_is_fully_active() {
-            return Ok(Value::UNDEFINED);
+            return Ok(world::Value::UNDEFINED);
         }
 
         // 2. Return StructuredDeserialize(this's session history entry's navigation API state). Rethrow any exceptions.
-        structured_deserialize_for_storage(cx, &self.session_history_entry.navigation_api_state())
+        Ok(
+            structured_deserialize_for_storage(cx, &self.session_history_entry.navigation_api_state())?
+                .to_world_value(cx),
+        )
     }
 }

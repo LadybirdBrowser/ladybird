@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Date, Gc, Object};
+use libjs_rust::api::{Date, Object, Value};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaSteps,
 };
@@ -17,7 +17,7 @@ use libweb_rust::dom::bindings::{
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::html::text_track::{TextTrack, TextTrackKind};
@@ -194,11 +194,11 @@ pub(crate) fn duration(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f64>
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-getstartdate
-pub(crate) fn get_start_date(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn get_start_date<'w>(this: &DomNode, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
     // The getStartDate() method must return a new Date object representing the current timeline offset.
     // SAFETY: The node is a live media element.
     let timeline_offset = unsafe { web_html_media_element_timeline_offset(this.as_ptr()) };
-    Ok(Date::create(cx.vm(), cx.realm(), timeline_offset).upcast::<Object>())
+    Ok(Value::from_object(Date::create(cx.vm(), cx.realm(), timeline_offset).upcast::<Object>()).to_world_value(cx))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-paused

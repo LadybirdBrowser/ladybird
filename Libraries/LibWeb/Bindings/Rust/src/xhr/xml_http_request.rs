@@ -42,6 +42,7 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow as _, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
@@ -752,7 +753,11 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-response
-    pub(crate) fn response(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn response<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.response_value(cx)?.to_world_value(cx))
+    }
+
+    fn response_value(&self, cx: &CallContext) -> WebIdlResult<Value> {
         let vm = cx.vm();
         let realm = cx.realm();
         let wrapper_world = wrapper_world_of(vm, realm);

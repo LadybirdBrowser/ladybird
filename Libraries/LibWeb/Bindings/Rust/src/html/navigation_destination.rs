@@ -10,12 +10,13 @@
 use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{Trace, Vm};
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::structured_serialize::structured_deserialize_for_storage;
@@ -115,9 +116,9 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-getstate
-    pub(crate) fn get_state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn get_state<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The getState() method steps are to return StructuredDeserialize(this's state).
         let state = self.state.borrow().clone();
-        structured_deserialize_for_storage(cx, &state)
+        Ok(structured_deserialize_for_storage(cx, &state)?.to_world_value(cx))
     }
 }

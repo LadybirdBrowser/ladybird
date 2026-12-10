@@ -9,12 +9,13 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, PropertyKey, Trace, Vm};
+use libjs_rust::api::{PropertyKey, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     InterfaceCell, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
 };
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/mediacapture-main/#dom-mediadevicekind
@@ -74,8 +75,8 @@ impl MediaDeviceInfo {
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-tojson
-    pub(crate) fn to_json(&self, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
-        let cx = &*cx;
+    pub(crate) fn to_json<'w>(&self, call_cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        let cx = &**call_cx;
         let result = create_dictionary_object(cx);
         let members = [
             ("deviceId", self.device_id.clone().to_js(cx)?),
@@ -89,7 +90,7 @@ impl MediaDeviceInfo {
         for (name, value) in members {
             set_dictionary_member(cx, result, &PropertyKey::from_utf8(name), value)?;
         }
-        Ok(result)
+        Ok(Value::from_object(result).to_world_value(call_cx))
     }
 }
 
