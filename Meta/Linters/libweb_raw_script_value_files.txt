@@ -58,7 +58,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_index.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_object_store.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs
-Libraries/LibWeb/Bindings/Rust/src/media_capabilities_api/media_capabilities.rs
 Libraries/LibWeb/Bindings/Rust/src/media_session/media_metadata.rs
 Libraries/LibWeb/Bindings/Rust/src/notifications_api/notification.rs
 Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs

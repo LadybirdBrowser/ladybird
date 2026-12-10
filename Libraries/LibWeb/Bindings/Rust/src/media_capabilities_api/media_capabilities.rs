@@ -24,10 +24,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, promise_realm, queue_a_global_task, reject_promise, reject_promise_with_exception,
-    resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
@@ -181,7 +178,7 @@ struct DecoderCapabilities {
 struct PendingDecodingInfo {
     #[gc(untraced)]
     request: u64,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     #[gc(untraced)]
     configuration: Rc<MediaDecodingConfiguration>,
 }
@@ -189,7 +186,7 @@ struct PendingDecodingInfo {
 /// What the task that resolves a promise of decodingInfo() captures.
 #[derive(Clone, Trace)]
 struct ResolveDecodingInfo {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     #[gc(untraced)]
     configuration: Rc<MediaDecodingConfiguration>,
     #[gc(untraced)]
@@ -334,7 +331,6 @@ impl MediaCapabilities {
         promise: StoredPromise,
         configuration: MediaDecodingConfiguration,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
 
         // The decodingInfo() method MUST run the following steps:
@@ -342,9 +338,8 @@ impl MediaCapabilities {
         // 1. If configuration is not a valid MediaDecodingConfiguration, return a Promise rejected with a newly
         //    created TypeError.
         if !is_valid_media_decoding_configuration(&configuration) {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 vm,
-                promise,
                 Exception::TypeError(Utf16String::from_ascii(
                     b"The given configuration is not a valid MediaDecodingConfiguration",
                 )),
@@ -408,7 +403,7 @@ impl MediaCapabilities {
         // https://w3c.github.io/media-capabilities/#queue-a-media-capabilities-task
         // When an algorithm queues a Media Capabilities task T, the user agent MUST queue a global task T on the
         // media capabilities task source using the global object of the the current realm record.
-        let global = promise_realm(pending.promise).global_object();
+        let global = pending.promise.realm().global_object();
         queue_a_global_task(
             vm,
             global,
@@ -419,13 +414,13 @@ impl MediaCapabilities {
                 capabilities,
             },
             |vm, captures| {
-                let realm = promise_realm(captures.promise);
+                let realm = captures.promise.realm();
                 with_temporary_execution_context_and_callbacks(realm, || {
                     let info =
                         create_a_media_capabilities_decoding_info(&captures.configuration, captures.capabilities);
                     match info.into_js(&CallContext::new(vm, realm)) {
-                        Ok(value) => resolve_promise(vm, captures.promise, value),
-                        Err(throw) => reject_promise(vm, captures.promise, throw.value()),
+                        Ok(value) => captures.promise.resolve(vm, value),
+                        Err(throw) => captures.promise.reject(vm, throw.value()),
                     }
                 });
             },
