@@ -26,7 +26,6 @@ Libraries/LibWeb/Bindings/Rust/src/dom/abort_signal.rs
 Libraries/LibWeb/Bindings/Rust/src/fetch/body.rs
 Libraries/LibWeb/Bindings/Rust/src/file_api/file_reader.rs
 Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_queue.rs
-Libraries/LibWeb/Bindings/Rust/src/gamepad/gamepad_haptic_actuator.rs
 Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs
 Libraries/LibWeb/Bindings/Rust/src/html/devtools_console.rs
 Libraries/LibWeb/Bindings/Rust/src/html/devtools_object_table.rs
