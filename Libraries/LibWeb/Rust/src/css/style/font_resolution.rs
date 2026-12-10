@@ -203,11 +203,38 @@ impl FontRequest {
     }
 }
 
+/// What the host resolved a request to, with one reference to the cascade it names: a lookup answers with a live
+/// cascade for as long as the resolution stands.
+struct HeldResolvedFont(FfiResolvedFont);
+
+impl HeldResolvedFont {
+    /// # Safety
+    /// `ffi` must name a live cascade, or none, with a reference that the caller gives up to this.
+    unsafe fn adopt(ffi: FfiResolvedFont) -> Self {
+        Self(ffi)
+    }
+}
+
+impl Clone for HeldResolvedFont {
+    fn clone(&self) -> Self {
+        // SAFETY: This owns one reference, so the cascade is live. The copy owns the one taken here.
+        std::mem::forget(unsafe { FrozenFontListRef::retain(self.0.font_cascade_list.as_pointer()) });
+        Self(self.0)
+    }
+}
+
+impl Drop for HeldResolvedFont {
+    fn drop(&mut self) {
+        // SAFETY: This owns one reference, which it gives up here.
+        drop(unsafe { FrozenFontListRef::adopt(self.0.font_cascade_list.as_pointer()) });
+    }
+}
+
 /// One resolution: the request it answers and what the host resolved it to.
 #[derive(Clone)]
 struct FontResolution {
     request: FontRequest,
-    ffi: FfiResolvedFont,
+    ffi: HeldResolvedFont,
 }
 
 /// The resolutions of one generation, with the indices a lookup finds them by.
@@ -252,16 +279,10 @@ impl FontResolutions {
 /// font-environment generation. This is retained engine state: an evaluation step reads it and
 /// never calls the host.
 ///
-/// It names the cascades it was given without holding a reference to any of them. The host's
-/// cascade memo keeps every cascade it resolves alive until it publishes the font faces of a later
-/// generation, which empties the cache, and a lookup answers only for the generation the cache was
-/// filled at. So the engine never gives up the last reference to a cascade, whose release
-/// releases fonts into host caches, and nothing in the cache stops it from moving to another
-/// thread.
+/// Each resolution holds a reference to the cascade it names, so the cache answers with live cascades whatever the
+/// host's memo forgets meanwhile. A lookup answers only for the generation the cache was filled at.
 ///
-/// A fork of the render state shares the resolutions until either side writes, and sees no
-/// publication, so its cache holds a reference of its own to each cascade they name instead. See
-/// [`Self::hold_cascades_for_fork`].
+/// A fork of the render state shares the resolutions, and so the references, until either side writes.
 #[derive(Clone, Default)]
 pub(super) struct FontResolutionCache {
     generation: Option<u64>,
@@ -269,9 +290,9 @@ pub(super) struct FontResolutionCache {
     /// Whether a lookup finds a resolution made for equal values by other identities, which a
     /// style pass needs: it computes the values its requests name anew each time.
     matches_by_content: bool,
-    /// The references a fork's cache holds to the cascades its resolutions name, and none in the
-    /// cache of the render state the host writes.
-    held_cascades: Option<Vec<FrozenFontListRef>>,
+    /// Whether this is the cache of a fork of the render state, which the host's memo keeps no record of what it
+    /// resolves for.
+    resolves_for_fork: bool,
     /// The requests the earlier generations resolved, which the next one is likely to be asked
     /// for again.
     carried: Vec<FontRequest>,
@@ -285,7 +306,6 @@ impl FontResolutionCache {
     pub(super) fn heap_size(&self) -> usize {
         use crate::heap_size::vec_bytes;
         self.resolutions.heap_size()
-            + self.held_cascades.as_ref().map_or(0, vec_bytes)
             + vec_bytes(&self.carried)
             + size_of_val::<[TreeScopeID]>(&self.feature_values_shadow_scopes)
     }
@@ -306,29 +326,14 @@ impl FontResolutionCache {
         &self.feature_values_shadow_scopes
     }
 
-    /// Has the cache of a fork of the render state hold a reference to each cascade it names, the shared resolutions'
-    /// and those it resolves from here on: the host frees the cascades of a generation once it publishes the next,
-    /// which the fork never sees. The fork resolves what the state it forked resolved as that state did, at the
-    /// generation of its inputs, whatever the host's font environment moved to since.
-    pub fn hold_cascades_for_fork(&mut self) {
-        if self.held_cascades.is_some() {
-            return;
-        }
-        let held = self
-            .resolutions
-            .resolutions
-            .iter()
-            .map(|resolution| {
-                // SAFETY: The host keeps the cascades of the generation the cache was filled at alive until it
-                //         publishes the font faces of the next, which empties the cache first.
-                unsafe { FrozenFontListRef::retain(resolution.ffi.font_cascade_list.as_pointer()) }
-            })
-            .collect();
-        self.held_cascades = Some(held);
+    /// Has the cache resolve as that of a fork of the render state does, from here on. The fork resolves what the
+    /// state it forked resolved as that state did, at the generation of its inputs, whatever the host's font
+    /// environment moved to since.
+    pub fn resolve_for_fork(&mut self) {
+        self.resolves_for_fork = true;
     }
 
-    /// Forget every resolution, as the host published the font faces of a later generation: it frees the cascades of
-    /// the earlier ones from here on.
+    /// Forget every resolution, as the host published the font faces of a later generation.
     pub fn forget_earlier_generations(&mut self) {
         self.generation = None;
         self.carry_requests();
@@ -346,9 +351,6 @@ impl FontResolutionCache {
         let resolutions = self.resolutions.take();
         self.carried
             .extend(resolutions.resolutions.into_iter().map(|resolution| resolution.request));
-        if let Some(held) = &mut self.held_cascades {
-            held.clear();
-        }
     }
 
     /// Take the requests the earlier generations resolved, which no resolution of this one
@@ -378,7 +380,7 @@ impl FontResolutionCache {
             return None;
         }
         if let Some(resolution) = self.resolutions.find(&request) {
-            return Some(resolution.ffi);
+            return Some(resolution.ffi.0);
         }
         if !self.matches_by_content {
             return None;
@@ -390,7 +392,7 @@ impl FontResolutionCache {
             resolution
                 .request
                 .names_values_equal_to(&request)
-                .then_some(resolution.ffi)
+                .then_some(resolution.ffi.0)
         })
     }
 
@@ -403,21 +405,15 @@ impl FontResolutionCache {
         };
         self.prepare(generation);
         self.carried.clear();
-        if let (Some(held), Some(resolved_held)) = (&mut self.held_cascades, resolved.held_cascades) {
-            held.extend(resolved_held);
-        }
         let resolutions = resolved.resolutions.take().resolutions;
         let count = resolutions.len();
         for resolution in resolutions {
-            self.insert(resolution.request, resolution.ffi, None);
+            self.insert(resolution.request, resolution.ffi);
         }
         count
     }
 
-    fn insert(&mut self, request: FontRequest, ffi: FfiResolvedFont, font_cascade_list: Option<FrozenFontListRef>) {
-        if let (Some(held), Some(font_cascade_list)) = (&mut self.held_cascades, font_cascade_list) {
-            held.push(font_cascade_list);
-        }
+    fn insert(&mut self, request: FontRequest, ffi: HeldResolvedFont) {
         let request_ffi = request.ffi();
         let identity_hash = request_identity_hash(&request_ffi);
         let resolutions = &mut *self.resolutions;
@@ -551,6 +547,7 @@ impl PublishedFontFaces {
 /// one thread at a time may call.
 #[derive(Clone)]
 pub(super) struct FontResolverHost {
+    /// Resolves for the cache of the render state the host writes, handing over a reference to the cascade.
     resolve: ResolveFontCallback,
     /// Resolves for a fork's cache, handing over a reference to the cascade.
     resolve_for_fork: ResolveFontCallback,
@@ -584,7 +581,7 @@ impl FontResolverHost {
     /// in the returned cascade and retain the host's rendering-triggered loading behavior.
     pub fn refill(&self, cache: &mut FontResolutionCache, request: FontRequest) {
         cache.prepare(request.generation);
-        let resolve = if cache.held_cascades.is_some() {
+        let resolve = if cache.resolves_for_fork {
             self.resolve_for_fork
         } else {
             self.resolve
@@ -596,12 +593,8 @@ impl FontResolverHost {
                 request.ffi(),
             )
         };
-        // SAFETY: A fork's resolution hands over a reference to the cascade it names.
-        let font_cascade_list = cache
-            .held_cascades
-            .is_some()
-            .then(|| unsafe { FrozenFontListRef::adopt(ffi.font_cascade_list.as_pointer()) });
-        cache.insert(request, ffi, font_cascade_list);
+        // SAFETY: A resolution hands over a reference to the cascade it names.
+        cache.insert(request, unsafe { HeldResolvedFont::adopt(ffi) });
     }
 }
 
@@ -619,7 +612,7 @@ impl PassFonts {
             resolver: resolver.clone(),
             resolved: std::sync::RwLock::new(FontResolutionCache {
                 matches_by_content: cache.matches_by_content,
-                held_cascades: cache.held_cascades.as_ref().map(|_| Vec::new()),
+                resolves_for_fork: cache.resolves_for_fork,
                 ..Default::default()
             }),
         }
@@ -668,7 +661,10 @@ mod tests {
         RESOLVES.fetch_add(1, Ordering::Relaxed);
         FfiResolvedFont {
             first_available_font: crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::dangling()),
-            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(Arc::as_ptr(&LIST).cast()),
+            // NB: A resolution hands over a reference to the cascade.
+            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(
+                Arc::into_raw(Arc::clone(&LIST)).cast(),
+            ),
             ..Default::default()
         }
     }
@@ -710,7 +706,8 @@ mod tests {
             first.font_cascade_list
         );
         assert_eq!(RESOLVES.load(Ordering::Relaxed), 1);
-        assert_eq!(Arc::strong_count(&LIST), references);
+        // The cache holds a reference to the cascade of each resolution, for as long as it answers with it.
+        assert_eq!(Arc::strong_count(&LIST), references + 1);
 
         request.font_environment_generation = 2;
         assert!(resolver.lookup(request).is_none());
@@ -719,22 +716,23 @@ mod tests {
         host.refill(&mut resolver, FontRequest::new(request));
         resolver.lookup(request).unwrap();
         assert_eq!(RESOLVES.load(Ordering::Relaxed), 2);
-        assert_eq!(Arc::strong_count(&LIST), references);
+        assert_eq!(Arc::strong_count(&LIST), references + 1);
 
-        // The host's memo owns the cascades, so neither a new generation nor dropping the cache
-        // takes or gives up a reference.
         drop(resolver);
         assert_eq!(Arc::strong_count(&LIST), references);
     }
 
-    unsafe extern "C" fn resolve_font_uncounted(
+    unsafe extern "C" fn resolve_fork_font(
         _memo: *const c_void,
         _snapshot: *const c_void,
         _request: FfiFontResolutionRequest,
     ) -> FfiResolvedFont {
         FfiResolvedFont {
             first_available_font: crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::dangling()),
-            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(Arc::as_ptr(&FORK_LIST).cast()),
+            // NB: A resolution hands over a reference to the cascade.
+            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(
+                Arc::into_raw(Arc::clone(&FORK_LIST)).cast(),
+            ),
             ..Default::default()
         }
     }
@@ -743,7 +741,7 @@ mod tests {
     fn a_forks_cache_answers_what_it_copied_and_holds_the_cascades() {
         let references = Arc::strong_count(&FORK_LIST);
         let family = RetainedStyleValueData::from_owned(StyleValueData::Keyword { keyword: 2 });
-        let host = FontResolverHost::with_callbacks(resolve_font_uncounted, resolve_font_uncounted, unsafe {
+        let host = FontResolverHost::with_callbacks(resolve_fork_font, resolve_fork_font, unsafe {
             PublishedFontFaces::adopt(std::ptr::dangling(), std::ptr::dangling())
         });
         let mut resolver = FontResolutionCache::default();
@@ -767,10 +765,14 @@ mod tests {
         host.refill(&mut resolver, FontRequest::new(request));
         assert!(resolver.lookup(request).is_some());
 
-        // The fork answers what the cache it copied answered, holding a reference to each cascade, which the host frees
-        // once it publishes another generation.
+        assert_eq!(Arc::strong_count(&FORK_LIST), references + 1);
+
+        // The fork answers what the cache it copied answered, and keeps the cascades alive once that cache forgets
+        // them, as it does when the host publishes another generation.
         let mut fork = resolver.clone();
-        fork.hold_cascades_for_fork();
+        fork.resolve_for_fork();
+        resolver.forget_earlier_generations();
+        assert!(resolver.lookup(request).is_none());
         assert!(fork.lookup(request).is_some());
         assert_eq!(Arc::strong_count(&FORK_LIST), references + 1);
         drop(fork);
