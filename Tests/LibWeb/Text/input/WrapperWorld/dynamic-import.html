@@ -22,9 +22,14 @@
     const unsupportedAttributeURL = moduleURL(`import "${helperURL}" with { unsupported: "attribute" };`);
     const badStaticImportURL = moduleURL(`import "a-bare-specifier-without-a-mapping";`);
     const badJSONURL = URL.createObjectURL(new Blob(["{ not JSON"], { type: "application/json" }));
+    const integrityURL = moduleURL(`export const value = "loaded";`);
+    const badIntegrity = "sha384-Li9vy3DqF8tnTXuiaAJuML3ky+er10rcgNR/VqsVpcw+ThHmYcwiB1pbOxEbzJr7";
     const importMap = document.createElement("script");
     importMap.type = "importmap";
-    importMap.textContent = JSON.stringify({ imports: { "counter-alias": counterURL } });
+    importMap.textContent = JSON.stringify({
+        imports: { "counter-alias": counterURL },
+        integrity: { [integrityURL]: badIntegrity },
+    });
     document.head.appendChild(importMap);
 
     asyncTest(async done => {
@@ -32,6 +37,7 @@
         mainNamespace.increment();
         mainNamespace.increment();
         println(`main world: count ${mainNamespace.count}, alias: ${(await import("counter-alias")) === mainNamespace}`);
+        println(`main world: integrity of the page's import map: ${await import(integrityURL).then(() => "loaded", error => error.name)}`);
 
         // The main world calls a listener of the other world, which imports while it runs.
         internals.evaluateInWorld("extension", `
@@ -74,6 +80,7 @@
             }
             await check("a module that throws", async () => { await import("${throwsURL}"); return "resolved"; });
             await check("a module that is missing", async () => { await import("./missing-module.mjs"); return "resolved"; });
+            await check("integrity of the page's import map", async () => (await import("${integrityURL}")).value);
             await check("a specifier of the page's import map", async () => { await import("counter-alias"); return "resolved"; });
             await check("a module with a syntax error", async () => { await import("${syntaxErrorURL}"); return "resolved"; });
             await check("a module with an unsupported import attribute", async () => { await import("${unsupportedAttributeURL}"); return "resolved"; });
