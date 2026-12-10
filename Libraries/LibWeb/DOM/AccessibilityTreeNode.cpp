@@ -11,6 +11,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/Font/Font.h>
+#include <LibUnicode/Segmenter.h>
 #include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -72,6 +73,21 @@ static float glyph_advance(Gfx::Font const& font, u32 code_point)
 {
     auto string = Utf16String::from_code_point(code_point);
     return font.width(string.utf16_view());
+}
+
+// Converts an offset into a password to an offset into its mask, which has one mark for each grapheme cluster (see
+// text_transform.rs). An offset inside of a cluster is at the start of its mark, which is where the caret is painted.
+static size_t password_mask_offset(Document const& document, Utf16View password, size_t offset)
+{
+    size_t mask_offset = 0;
+    document.grapheme_segmenter().clone()->for_each_boundary(password, [&](size_t boundary) {
+        if (boundary > offset)
+            return IterationDecision::Break;
+        if (boundary > 0)
+            ++mask_offset;
+        return IterationDecision::Continue;
+    });
+    return mask_offset;
 }
 
 static Optional<ARIA::AriaLive> parse_aria_live(Optional<Utf16String> const& value)
@@ -857,8 +873,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             }
 
             // The text a control now holds, which AT reads back as its value. A password field's is the mask the field
-            // renders — one U+25CF BLACK CIRCLE per code point, as text_transform.rs draws it — never the text typed,
-            // so an AT's caret and selection offsets stay valid without the password reaching every AT client. That's
+            // renders — one U+25CF BLACK CIRCLE for each mark text_transform.rs draws — never the text typed, so an
+            // AT's caret and selection offsets stay valid without the password reaching every AT client. That's
             // the rendered text WebKit (AccessibilityRenderObject::secureFieldValue()) and Blink (AXNodeObject::
             // GetValueForControl() masks with the text-security character) hand out; Gecko (HTMLTextFieldAccessible::
             // Value()) exposes no value for a password field at all.
@@ -871,7 +887,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                         node_data.details.ensure().value = value.to_utf8();
                 } else if (type == TAS::Password) {
                     node_data.is_password = true;
-                    if (auto length = input->relevant_value().length_in_code_points(); length > 0)
+                    auto password = input->relevant_value();
+                    if (auto length = password_mask_offset(document, password, password.length_in_code_units()); length > 0)
                         node_data.details.ensure().value = MUST(String::repeated(0x25CF, length));
                 }
             } else if (auto const* text_area = as_if<HTML::HTMLTextAreaElement>(element)) {
@@ -1154,7 +1171,11 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
         auto text = focused_control->relevant_value();
         auto view = text.utf16_view();
         auto offset = min(static_cast<size_t>(focused_control->selection_focus_offset()), view.length_in_code_units());
-        node_data.caret_offset = static_cast<i32>(view.code_point_offset_of(offset));
+        // The caret of a password field is an offset into its mask.
+        auto character_offset = node_data.is_password
+            ? password_mask_offset(document, view, offset)
+            : view.code_point_offset_of(offset);
+        node_data.caret_offset = static_cast<i32>(character_offset);
     } else if (auto selection = document.get_selection()) {
         auto* focus_node = selection->focus_node().ptr();
         auto* anchor_node = selection->anchor_node().ptr();
