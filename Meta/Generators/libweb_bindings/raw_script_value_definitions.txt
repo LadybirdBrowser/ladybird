@@ -13,7 +13,6 @@ IDBGetAllOptions
 IDBIndex
 IDBObjectStore
 Internals
-OffscreenCanvas
 WebGL2RenderingContext
 WebGLRenderingContext
 Window
