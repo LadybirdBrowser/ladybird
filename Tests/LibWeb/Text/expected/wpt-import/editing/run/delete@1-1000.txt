@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 1000 tests
 
-992 Pass
-8 Fail
+998 Pass
+2 Fail
 Pass	[["delete",""]] "foo[]bar": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "foo[]bar" checks for modifications to non-editable content
 Pass	[["delete",""]] "foo[]bar" compare innerHTML
@@ -83,7 +83,7 @@ Pass	[["delete",""]] "fo&ouml;[]bar" queryCommandState("delete") after
 Pass	[["delete",""]] "fo&ouml;[]bar" queryCommandValue("delete") after
 Pass	[["delete",""]] "foo&#x308;[]bar": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "foo&#x308;[]bar" checks for modifications to non-editable content
-Fail	[["delete",""]] "foo&#x308;[]bar" compare innerHTML
+Pass	[["delete",""]] "foo&#x308;[]bar" compare innerHTML
 Pass	[["delete",""]] "foo&#x308;[]bar" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "foo&#x308;[]bar" queryCommandState("delete") before
 Pass	[["delete",""]] "foo&#x308;[]bar" queryCommandValue("delete") before
@@ -92,7 +92,7 @@ Pass	[["delete",""]] "foo&#x308;[]bar" queryCommandState("delete") after
 Pass	[["delete",""]] "foo&#x308;[]bar" queryCommandValue("delete") after
 Pass	[["delete",""]] "foo&#x308;&#x327;[]bar": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "foo&#x308;&#x327;[]bar" checks for modifications to non-editable content
-Fail	[["delete",""]] "foo&#x308;&#x327;[]bar" compare innerHTML
+Pass	[["delete",""]] "foo&#x308;&#x327;[]bar" compare innerHTML
 Pass	[["delete",""]] "foo&#x308;&#x327;[]bar" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "foo&#x308;&#x327;[]bar" queryCommandState("delete") before
 Pass	[["delete",""]] "foo&#x308;&#x327;[]bar" queryCommandValue("delete") before
@@ -110,7 +110,7 @@ Pass	[["delete",""]] "&ouml;[]bar" queryCommandState("delete") after
 Pass	[["delete",""]] "&ouml;[]bar" queryCommandValue("delete") after
 Pass	[["delete",""]] "o&#x308;[]bar": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "o&#x308;[]bar" checks for modifications to non-editable content
-Fail	[["delete",""]] "o&#x308;[]bar" compare innerHTML
+Pass	[["delete",""]] "o&#x308;[]bar" compare innerHTML
 Pass	[["delete",""]] "o&#x308;[]bar" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "o&#x308;[]bar" queryCommandState("delete") before
 Pass	[["delete",""]] "o&#x308;[]bar" queryCommandValue("delete") before
@@ -119,7 +119,7 @@ Pass	[["delete",""]] "o&#x308;[]bar" queryCommandState("delete") after
 Pass	[["delete",""]] "o&#x308;[]bar" queryCommandValue("delete") after
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar" checks for modifications to non-editable content
-Fail	[["delete",""]] "o&#x308;&#x327;[]bar" compare innerHTML
+Pass	[["delete",""]] "o&#x308;&#x327;[]bar" compare innerHTML
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar" queryCommandState("delete") before
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar" queryCommandValue("delete") before
@@ -128,7 +128,7 @@ Pass	[["delete",""]] "o&#x308;&#x327;[]bar" queryCommandState("delete") after
 Pass	[["delete",""]] "o&#x308;&#x327;[]bar" queryCommandValue("delete") after
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" checks for modifications to non-editable content
-Fail	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" compare innerHTML
+Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" compare innerHTML
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" queryCommandState("delete") before
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" queryCommandValue("delete") before
@@ -137,7 +137,7 @@ Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" query
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;[]&#x5dc;&#x5d5;&#x5b9;&#x5dd;" queryCommandValue("delete") after
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;": execCommand("delete", false, "") return value
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" checks for modifications to non-editable content
-Fail	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" compare innerHTML
+Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" compare innerHTML
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" queryCommandIndeterm("delete") before
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" queryCommandState("delete") before
 Pass	[["delete",""]] "&#x5e9;&#x5c1;&#x5b8;&#x5dc;&#x5d5;&#x5b9;[]&#x5dd;" queryCommandValue("delete") before

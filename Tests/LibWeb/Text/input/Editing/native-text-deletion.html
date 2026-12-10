@@ -79,7 +79,8 @@ test(() => {
     input.disabled = false;
     reset(textarea, "a\u{1f600}e\u0301", 5);
     command(textarea, "DeleteBackward");
-    check("combining deletion", textarea.value, "a\u{1f600}");
+    check("combining deletion", textarea.value, "a\u{1f600}e");
+    command(textarea, "DeleteBackward");
     command(textarea, "DeleteBackward");
     check("surrogate deletion", textarea.value, "a");
     reset(textarea, "end", 3);

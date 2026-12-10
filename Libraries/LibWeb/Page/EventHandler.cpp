@@ -3368,6 +3368,7 @@ static GC::Ptr<DOM::StaticRange> collapsed_delete_target_range_for_input_event(D
     auto offset = range.start_offset();
     if (input_type == UIEvents::InputTypes::deleteContentBackward && offset > 0) {
         auto start_offset = text_node->grapheme_segmenter().previous_boundary(offset).value_or(offset - 1);
+        start_offset = DOM::RustFFI::rust_editing_backspace_start(text_node, start_offset, offset);
         return GC::Heap::the().allocate<DOM::StaticRange>(*text_node, start_offset, *text_node, offset);
     }
 
