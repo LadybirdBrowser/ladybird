@@ -362,7 +362,7 @@ fn consume_webassembly_response(
     // 8. Consume response’s body as an ArrayBuffer, and let bodyPromise be the result.
     let body_promise = create_promise(vm, promise_realm(return_value));
     response_object
-        .consume_body(vm, body_promise, ConsumeBodyType::ArrayBuffer)
+        .consume_body(vm, StoredPromise::from(body_promise), ConsumeBodyType::ArrayBuffer)
         .must();
     Ok(body_promise)
 }
