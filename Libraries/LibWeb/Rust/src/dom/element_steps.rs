@@ -63,6 +63,7 @@ use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::hyperlink;
 use crate::html::input_activation;
+use crate::html::input_attributes;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
@@ -192,6 +193,10 @@ pub(crate) struct ElementSteps {
     /// The attribute change steps of a class that Rust has none for are those of its C++ class, which the C++
     /// attribute change steps of every element run.
     pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
+    /// Whether the attribute change steps of the class run before the C++ attribute change steps of every element,
+    /// which tell the style engine of the change, as the steps decide state that the style engine reads then. Those of
+    /// other classes run after them.
+    pub(crate) attribute_change_steps_precede_cxx: bool,
     /// The insertion steps, the removing steps and the moving steps of a class, which its C++ class forwards to, see
     /// RUST_FORWARDED_STEPS. Those of a class that Rust has none for are those of its C++ class.
     pub(crate) insertion_steps: Option<InsertionStep>,
@@ -243,6 +248,7 @@ impl ElementSteps {
         presentational_hints: None,
         box_kind: None,
         attribute_change_steps: None,
+        attribute_change_steps_precede_cxx: false,
         insertion_steps: None,
         removing_steps: None,
         moving_steps: None,
@@ -269,6 +275,16 @@ impl ElementSteps {
     const fn with_attribute_change_steps(self, attribute_change_steps: AttributeChangeStep) -> Self {
         Self {
             attribute_change_steps: Some(attribute_change_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `attribute_change_steps` as the attribute change steps, which run before the C++ attribute
+    /// change steps of every element, see attribute_change_steps_precede_cxx.
+    const fn with_attribute_change_steps_before_cxx(self, attribute_change_steps: AttributeChangeStep) -> Self {
+        Self {
+            attribute_change_steps: Some(attribute_change_steps),
+            attribute_change_steps_precede_cxx: true,
             ..self
         }
     }
@@ -528,6 +544,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
                 radio_button_group::legacy_pre_activation_behavior,
                 radio_button_group::legacy_canceled_activation_behavior,
             )
+            .with_attribute_change_steps_before_cxx(input_attributes::attribute_change_steps)
             .with_reset_algorithm(input_state::reset_algorithm)
             .with_clear_algorithm(input_state::clear_algorithm)
             .with_cloning_steps(input_state::cloning_steps)
@@ -939,6 +956,23 @@ pub unsafe extern "C" fn rust_dom_has_activation_behavior(element: &NodeCell) ->
 /// value where `value_changed` says so. The caller has checked that the class has attribute change steps, or that the
 /// element is a form-associated custom element.
 #[inline(always)]
+/// Runs the attribute change steps that Rust has for the class of `element` where they run before the C++ attribute
+/// change steps of every element, see attribute_change_steps_precede_cxx.
+pub(super) fn run_attribute_change_steps_before_cxx(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString>,
+    value_changed: bool,
+) {
+    let steps = element_steps(element.class_id());
+    if let Some(attribute_change_steps) = steps.attribute_change_steps
+        && steps.attribute_change_steps_precede_cxx
+    {
+        attribute_change_steps(main_thread, element, name, old_value, value_changed);
+    }
+}
+
 pub(super) fn run_attribute_change_steps(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
@@ -946,7 +980,10 @@ pub(super) fn run_attribute_change_steps(
     old_value: Option<BorrowedString>,
     value_changed: bool,
 ) {
-    if let Some(attribute_change_steps) = element_steps(element.class_id()).attribute_change_steps {
+    let steps = element_steps(element.class_id());
+    if let Some(attribute_change_steps) = steps.attribute_change_steps
+        && !steps.attribute_change_steps_precede_cxx
+    {
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
     }
     if name.namespace().is_none() && is_form_associated_element(element) {

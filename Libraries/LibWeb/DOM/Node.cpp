@@ -3822,6 +3822,11 @@ public:
         return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag);
     }
 
+    static void input_type_changed(Node* input, u8 new_state)
+    {
+        as<HTML::HTMLInputElement>(*input).input_type_changed(static_cast<HTML::HTMLInputElement::TypeAttributeState>(new_state));
+    }
+
     static void text_area_step(Node* text_area, RustFFI::TextAreaStep step)
     {
         as<HTML::HTMLTextAreaElement>(*text_area).run_text_area_step(step);
@@ -5075,6 +5080,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
+        .input_type_changed = RustDOMHooks::input_type_changed,
         .format_date_time_parts = HTML::HTMLInputElement::format_date_time_parts,
         .text_area_step = RustDOMHooks::text_area_step,
         .text_control_step = RustDOMHooks::text_control_step,

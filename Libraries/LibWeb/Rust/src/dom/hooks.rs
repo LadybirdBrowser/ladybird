@@ -650,6 +650,8 @@ pub struct ElementStepHooks {
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
     pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
+    /// See [`input_type_changed`].
+    pub input_type_changed: unsafe extern "C" fn(input: RawNodeRef, new_state: u8),
     /// See [`format_date_time_parts`].
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
@@ -1180,6 +1182,19 @@ pub enum InputStep {
     /// Shows the picker of the target, if applicable.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     ShowThePickerIfApplicable,
+    /// Fetches the image of the target, an input element, for its src attribute, where it is in the Image Button state.
+    /// The flag says that its type attribute just changed back to that state, for which the image is fetched only where
+    /// the src attribute changed since the last time.
+    /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
+    HandleSrcAttribute,
+    /// Has the target show its placeholder attribute, which changed.
+    PlaceholderAttributeChanged,
+    /// Gives the text node of the target the maximum length its maxlength attribute says, where that applies.
+    HandleMaxlengthAttribute,
+    /// Has layout take the default preferred size of the target again, which an attribute changed.
+    DefaultPreferredSizeAttributeChanged,
+    /// Has the target show the suggestions of its suggestions source element, which changed.
+    SuggestionsSourceElementChanged,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
@@ -1254,6 +1269,18 @@ pub(crate) fn format_date_time_parts(
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag) }
+}
+
+/// Sets the type attribute state of `input` to `new_state`, a state other than the one it is in, and updates its
+/// rendering and behavior to that state: its style, its box, its image, its shadow tree, its radio button group and
+/// what its form owner shows as its default button, as step 4 of the input type change steps does.
+/// https://html.spec.whatwg.org/multipage/input.html#input-type-change
+///
+/// Allocates and changes the shadow tree of `input`. Runs no script.
+#[inline]
+pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRef, new_state: u8) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.input_type_changed)(input, new_state) }
 }
 
 /// A step that C++ takes for a textarea element, whose user interface C++ keeps, see [`text_area_step`].

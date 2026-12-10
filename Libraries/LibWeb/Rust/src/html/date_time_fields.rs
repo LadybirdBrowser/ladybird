@@ -1034,25 +1034,13 @@ pub unsafe extern "C" fn rust_html_input_update_date_time_fields(input: &NodeCel
     update(&mut main_thread, input);
 }
 
-/// Builds the date and time fields of `input` again where its step attribute changed whether they show seconds.
-///
-/// NB: A step that is not a whole number of minutes adds a seconds field to a time input, and one that is takes it
-///     away.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_update_date_time_fields_for_step(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+/// Builds the fields of `input` again where its step attribute changed whether they show seconds.
+pub(crate) fn update_for_step(main_thread: &mut MainThread<'_>, input: NodeRef) {
     if let Some(state) = state(input)
         && state.container.get().is_some()
-        && want_seconds(&main_thread, input) != state.show_seconds.get()
+        && want_seconds(main_thread, input) != state.show_seconds.get()
     {
-        create(&mut main_thread, input);
+        create(main_thread, input);
     }
 }
 
