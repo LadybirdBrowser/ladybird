@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="a"></div>
+<div id="b"></div>
+<script>
+    // Sets on a style object go to the property setters of its interface, to its indexed properties and to expando
+    // properties, also at a place in script that has set the same property many times.
+    test(() => {
+        const a = document.getElementById("a").style;
+        const b = document.getElementById("b").style;
+        const set = (style, name, value) => {
+            style[name] = value;
+        };
+        const setDisplay = (style, value) => {
+            style.display = value;
+        };
+        const setExpando = (style, value) => {
+            style.expando = value;
+        };
+
+        for (let i = 0; i < 100; i++) {
+            setDisplay(a, i & 1 ? "block" : "none");
+            setDisplay(b, i & 1 ? "flex" : "grid");
+        }
+        println(`after warm-up: ${a.display} ${b.display} / ${a.cssText} / ${b.cssText}`);
+
+        for (let i = 0; i < 100; i++) setExpando(a, i);
+        println(`expando: ${a.expando} ${Object.hasOwn(a, "expando")} ${b.expando}`);
+
+        Object.defineProperty(a, "display", { value: "own", writable: true, configurable: true });
+        setDisplay(a, "inline");
+        setDisplay(b, "inline");
+        println(`own property shadows: ${a.display} / ${a.cssText} / ${b.display}`);
+        delete a.display;
+        setDisplay(a, "table");
+        println(`after delete: ${a.display} / ${a.cssText}`);
+
+        a.cssText = "color: red; display: block";
+        for (let i = 0; i < 100; i++) set(a, 0, "x");
+        println(`indexed set changes nothing: ${a[0]} ${a[1]} ${a.length}`);
+
+        const c = document.createElement("div").style;
+        const original = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "display")
+            ?? Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "display");
+        let seen = [];
+        const holder = original === Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "display")
+            ? CSSStyleDeclaration.prototype
+            : CSSStyleProperties.prototype;
+        Object.defineProperty(holder, "display", {
+            configurable: true,
+            get: original.get,
+            set(value) {
+                seen.push(value);
+            },
+        });
+        setDisplay(c, "block");
+        Object.defineProperty(holder, "display", original);
+        setDisplay(c, "flex");
+        println(`replaced setter: ${seen} then ${c.display}`);
+    });
+</script>

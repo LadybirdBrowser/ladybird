@@ -1,0 +1,6 @@
+after warm-up: block flex / display: block; / display: flex;
+expando: 99 true undefined
+own property shadows: inline / display: block; / inline
+after delete: table / display: table;
+indexed set changes nothing: color display 2
+replaced setter: block then flex

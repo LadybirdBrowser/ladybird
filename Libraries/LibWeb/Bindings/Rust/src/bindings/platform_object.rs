@@ -28,7 +28,8 @@ use libjs_rust::api::{
     JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString,
     PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm,
     append_to_sink_of_hook, completion_into_abi, host_class_of, object_from_abi, property_descriptor_for_hook,
-    property_descriptor_lent_to_hook, property_key_lent_to_hook, wrappable_of,
+    lookup_phase_lent_to_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
+    set_cache_metadata_lent_to_hook, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -1030,18 +1031,30 @@ unsafe extern "C" fn legacy_platform_object_set(
     property_key: JSPropertyKey,
     value: JSValue,
     receiver: JSValue,
-    _: *mut JSSetCacheMetadata,
-    _: u8,
+    cache_metadata: *mut JSSetCacheMetadata,
+    phase: u8,
 ) -> JSCompletion {
-    // SAFETY: The runtime lends the hook a live wrapper of its class, a key, a value and a receiver.
-    let ((wrapper, vm), property_key, value, receiver) = unsafe {
+    // SAFETY: The runtime lends the hook a live wrapper of its class, a key, a value and a receiver, and its cache
+    //         metadata.
+    let ((wrapper, vm), property_key, value, receiver, cache_metadata) = unsafe {
         (
             wrapper_and_vm(wrapper),
             property_key_lent_to_hook(&property_key),
             Value::from_raw(value),
             Value::from_raw(receiver),
+            set_cache_metadata_lent_to_hook(cache_metadata),
         )
     };
+
+    // OPTIMIZATION: An interface that supports no named properties has indexed properties only, which a key that is
+    //               no array index cannot name. For such a key each of the object's internal methods is the ordinary
+    //               one, so this is OrdinarySet, and the runtime can keep what it finds for the next set at the same
+    //               place.
+    if !legacy_platform_object_info_of(wrapper).supports_named_properties && !property_key.is_number() {
+        let phase = lookup_phase_lent_to_hook(phase);
+        return completion_into_abi(wrapper.ordinary_set(vm, property_key, value, receiver, cache_metadata, phase));
+    }
+
     completion_into_abi(legacy_platform_object_set_steps(
         vm,
         wrapper,
