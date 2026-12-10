@@ -72,15 +72,19 @@ input::-webkit-search-cancel-button {
     margin: 0 2px;
     padding: 0;
     border: none;
-    border-radius: 50%;
-    background: AccentColor;
-    color: AccentColorText;
-    font: inherit;
-    font-weight: bold;
-    line-height: 1;
-    text-align: center;
+    background: none;
+    color: color-mix(in srgb, currentColor 55%, transparent);
+    cursor: default;
     opacity: 0;
     pointer-events: none;
+}
+
+input::-webkit-search-cancel-button:hover {
+    color: color-mix(in srgb, currentColor 75%, transparent);
+}
+
+input::-webkit-search-cancel-button:hover:active {
+    color: currentColor;
 }
 
 input[type="search" i]:enabled:read-write:is(:focus, :hover)::-webkit-search-cancel-button {

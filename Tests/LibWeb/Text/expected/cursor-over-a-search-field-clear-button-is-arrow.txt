@@ -1,0 +1,2 @@
+text: IBeam
+clear button: Arrow
