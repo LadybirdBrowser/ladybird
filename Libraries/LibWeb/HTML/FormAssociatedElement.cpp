@@ -433,6 +433,7 @@ GC::Ptr<DOM::StaticRange> FormAssociatedTextControlElement::deletion_target_rang
     if (start == end) {
         if (input_type == UIEvents::InputTypes::deleteContentBackward) {
             start = text->grapheme_segmenter().previous_boundary(start).value_or(start);
+            start = DOM::RustFFI::rust_editing_backspace_start(text.ptr(), start, end);
         } else if (input_type == UIEvents::InputTypes::deleteContentForward) {
             end = text->grapheme_segmenter().next_boundary(end).value_or(end);
         } else if (input_type == UIEvents::InputTypes::deleteWordBackward) {

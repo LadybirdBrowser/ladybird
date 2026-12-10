@@ -1,0 +1,57 @@
+Bengali word, 8 long
+    Backspace: 7 6 5 4 3 2 1 0
+    Backspace in a password: 5 0
+    Delete: 3 0
+Hebrew letter with points, 3 long
+    Backspace: 2 1 0
+    Backspace in a password: 0
+    Delete: 0
+Thai letter with vowel and tone, 3 long
+    Backspace: 2 1 0
+    Backspace in a password: 0
+    Delete: 0
+Hangul conjoining jamo, 3 long
+    Backspace: 2 1 0
+    Backspace in a password: 0
+    Delete: 0
+Latin letter with combining marks, 3 long
+    Backspace: 2 1 0
+    Backspace in a password: 0
+    Delete: 0
+Precomposed Latin letter, 1 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Letter outside of the BMP, 2 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Ideographic variation sequence, 3 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Family emoji, 11 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Emoji with skin tone, 4 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Emoji with variation selector, 2 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Keycap emoji, 3 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Two flags, 8 long
+    Backspace: 4 0
+    Backspace in a password: 4 0
+    Delete: 4 0
+Flag of England, 14 long
+    Backspace: 0
+    Backspace in a password: 0
+    Delete: 0
+Target ranges that are not what was deleted: 0
