@@ -33,6 +33,7 @@ use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
@@ -307,13 +308,16 @@ fn has_one_of_local_names(main_thread: &MainThread<'_>, element: NodeRef, local_
         .any(|local_name| has_local_name(main_thread, element, local_name))
 }
 
-/// The parent of `node` where it is an element.
-fn parent_element(node: NodeRef) -> Option<NodeRef> {
-    node.parent().filter(|parent| parent.is_element())
+/// The parent of `node` in the flat tree, where it is an element. The accessibility tree follows the flat tree, so the
+/// context a role depends on does too.
+fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
+    flat_tree_parent(node).filter(|parent| parent.is_element())
 }
 
 fn ancestor_elements(element: NodeRef) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(parent_element(element), |&ancestor| parent_element(ancestor))
+    core::iter::successors(flat_tree_parent_element(element), |&ancestor| {
+        flat_tree_parent_element(ancestor)
+    })
 }
 
 fn role_or_default(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
@@ -847,14 +851,14 @@ fn role_from_role_value(
         // without the required accessible parent of role list), User Agents MUST ignore the role token, and return the
         // computedrole as if the ignored role token had not been included.
         if let Some(context_roles) = required_context_roles(role) {
-            let mut ancestor = parent_element(element);
+            let mut ancestor = flat_tree_parent_element(element);
             while let Some(current) = ancestor {
                 if role_or_default(main_thread, current)
                     .is_some_and(|ancestor_role| context_roles.contains(&ancestor_role))
                 {
                     return Some(role);
                 }
-                ancestor = parent_element(current);
+                ancestor = flat_tree_parent_element(current);
             }
             continue;
         }

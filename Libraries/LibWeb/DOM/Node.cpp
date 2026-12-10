@@ -2366,6 +2366,44 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
+// Visits the assigned nodes of a slot, if it has any. Kept out of line, so that only a slot's level of the accessibility
+// tree build incurs the stack space of the copy.
+template<typename Callback>
+NEVER_INLINE static bool for_each_assigned_node_for_accessibility(HTML::HTMLSlotElement& slot, Callback& callback)
+{
+    HTML::assign_slottables_if_needed(slot);
+    // NB: The walk can update layout, which can assign the slottables again, so it goes over a copy.
+    GC::RootVector<GC::Ref<Node>> assigned_nodes;
+    for (auto const& assigned_node : HTML::assigned_nodes_internal(slot))
+        assigned_nodes.append(*assigned_node);
+    for (auto assigned_node : assigned_nodes)
+        callback(*assigned_node);
+    return !assigned_nodes.is_empty();
+}
+
+// Visits the children an accessibility subtree is built from, those of the flat tree: A shadow host's come from its
+// shadow root, and a slot's are its assigned nodes when it has any. A user agent shadow root stays out, since its host
+// is exposed as the one control it draws.
+template<typename Callback>
+static void for_each_flat_tree_child_for_accessibility(Node& node, Callback callback)
+{
+    if (auto* element = as_if<Element>(node)) {
+        if (auto shadow_root = element->shadow_root(); shadow_root && !shadow_root->is_user_agent_internal()) {
+            shadow_root->for_each_child([&](Node& child) {
+                callback(child);
+                return IterationDecision::Continue;
+            });
+            return;
+        }
+        if (auto* slot = as_if<HTML::HTMLSlotElement>(*element); slot && for_each_assigned_node_for_accessibility(*slot, callback))
+            return;
+    }
+    node.for_each_child([&](Node& child) {
+        callback(child);
+        return IterationDecision::Continue;
+    });
+}
+
 void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
 {
     // NB: What the walk computes for the nodes before this one, such as roles and accessible names, can leave layout
@@ -2385,11 +2423,9 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
         auto* document_element = document->document_element();
         if (document_element && document_element->include_in_accessibility_tree()) {
             parent.set_value(document_element);
-            if (document_element->has_child_nodes())
-                document_element->for_each_child([&parent](DOM::Node& child) {
-                    child.build_accessibility_tree(parent);
-                    return IterationDecision::Continue;
-                });
+            for_each_flat_tree_child_for_accessibility(*document_element, [&parent](DOM::Node& child) {
+                child.build_accessibility_tree(parent);
+            });
         }
     } else if (is_element()) {
         auto const* element = static_cast<DOM::Element const*>(this);
@@ -2439,10 +2475,9 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
                     }
                     return IterationDecision::Continue;
                 });
-            } else if (has_child_nodes()) {
-                for_each_child([&current_node](DOM::Node& child) {
+            } else {
+                for_each_flat_tree_child_for_accessibility(*this, [&current_node](DOM::Node& child) {
                     child.build_accessibility_tree(*current_node);
-                    return IterationDecision::Continue;
                 });
             }
         } else if ((!element->layout_node(read) && !is_display_contents) || element->is_aria_hidden()) {
@@ -2452,7 +2487,7 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
             // semantics specifying that the element is not displayed, such as CSS display:none, visibility:hidden, or
             // the HTML hidden attribute.
             return;
-        } else if (has_child_nodes()) {
+        } else {
             // An excluded element's children are flattened into its parent, each under its own checks.
             //
             // AD-HOC: The tree-exclusion text above lists visibility:hidden with display:none, descendants
@@ -2464,11 +2499,10 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
             // ignores the hidden object, and its ancestor walk checks display:none only, since visibility:visible
             // cancels out visibility:hidden) and Blink (AXObject::ComputeIsHiddenViaStyle judges each object by its
             // own style, with static text taking its parent's answer) all expose such a descendant.
-            for_each_child([&parent, is_visibility_hidden](DOM::Node& child) {
+            for_each_flat_tree_child_for_accessibility(*this, [&parent, is_visibility_hidden](DOM::Node& child) {
                 if (is_visibility_hidden && !child.is_element())
-                    return IterationDecision::Continue;
+                    return;
                 child.build_accessibility_tree(parent);
-                return IterationDecision::Continue;
             });
         }
     } else if (is_text()) {
@@ -3060,10 +3094,19 @@ public:
             SlottableMixin::set_assigned_slot(*element, new_slot_element);
             CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
             HTML::HTMLElement::update_inertness_after_assigned_slot_change(*element, old_slot, new_slot);
-            return;
+        } else {
+            SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
+            HTML::HTMLElement::update_inertness_after_assigned_slot_change(*slottable, old_slot, new_slot);
         }
-        SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
-        HTML::HTMLElement::update_inertness_after_assigned_slot_change(*slottable, old_slot, new_slot);
+
+        // The roles in the slottable's subtree can take their context from the elements around its slot, so they go
+        // as they would for a role change on it. And so do the names of the elements around the slot it left.
+        auto& document = slottable->document();
+        if (document.page().accessibility_interested()) {
+            document.invalidate_cached_accessibility_data(*slottable, ARIA::AttributeNames::role);
+            if (old_slot)
+                document.invalidate_cached_accessibility_data(*old_slot);
+        }
     }
 
     static void slot_changed(Node* slot, u8 steps)
@@ -3089,6 +3132,13 @@ public:
         if (steps & RustFFI::SLOT_CHANGE_INVALIDATE) {
             slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
             CSS::Invalidation::invalidate_style_after_slot_assignment_change(slot_element);
+        }
+
+        // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
+        //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
+        if (auto& page = slot_element.document().page(); (steps & RustFFI::SLOT_CHANGE_INVALIDATE) && page.accessibility_interested()) {
+            slot_element.document().invalidate_cached_accessibility_data(slot_element);
+            page.client().page_did_change_accessibility_tree();
         }
     }
 

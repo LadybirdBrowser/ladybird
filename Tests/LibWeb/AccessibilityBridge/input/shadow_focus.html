@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 16px sans-serif; margin: 40px;">
+<div id="host"></div>
+<input type="text" aria-label="Plain field">
+<script>
+    document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<button>Shadow button</button><button>Second shadow button</button>";
+</script>
+</body>
+</html>

@@ -164,6 +164,7 @@
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
+#include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCaptionElement.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
@@ -423,12 +424,25 @@ struct Document::AccessibilityRecordCache {
             auto* root = Node::from_unique_id(id);
             if (!root)
                 continue;
-            root->for_each_shadow_including_inclusive_descendant([&](Node const& descendant) {
-                records.remove(descendant.unique_id());
-                return TraversalDecision::Continue;
-            });
+            drop_records_of_flat_tree_subtree(*root);
         }
         subtrees_to_drop.clear();
+    }
+
+    // The records of a subtree go with those of the content slotted into it, whose roles can take their context from
+    // the elements around its slot.
+    void drop_records_of_flat_tree_subtree(Node& root)
+    {
+        root.for_each_shadow_including_inclusive_descendant([&](Node& descendant) {
+            records.remove(descendant.unique_id());
+            if (auto const* slot = as_if<HTML::HTMLSlotElement>(descendant)) {
+                for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot)) {
+                    if (!assigned_node->is_shadow_including_inclusive_descendant_of(root))
+                        drop_records_of_flat_tree_subtree(*assigned_node);
+                }
+            }
+            return TraversalDecision::Continue;
+        });
     }
 
     void clear()
@@ -4535,7 +4549,11 @@ void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses
 
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
+    // The active element stays a shadow host while the focus moves within its shadow tree, so report that move here.
+    auto old_active_element = m_active_element;
     update_active_element();
+    if (m_active_element == old_active_element)
+        report_accessibility_focus();
 
     if (navigable() && page().spell_checking_available())
         spell_check_controller().did_focus(m_focused_area);
@@ -4591,6 +4609,11 @@ void Document::set_active_element(GC::Ptr<Element> element)
 
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
+    report_accessibility_focus();
+}
+
+void Document::report_accessibility_focus()
+{
     // Tell the accessibility tree which node has the focus — once an assistive technology reads the tree. The first
     // tree it gets already marks the focused node (AccessibilityNodeData::is_focused), so staying quiet until then
     // loses nothing. Gecko, WebKit, and Blink also skip this until an assistive technology turns accessibility on:
@@ -4599,14 +4622,20 @@ void Document::set_active_element(GC::Ptr<Element> element)
     if (!page().accessibility_interested())
         return;
 
-    // The node with the focus is the active element while an element has it (retargeted out of any shadow tree, which
-    // the tree doesn't descend into), and the document element — the tree's root — once nothing does. activeElement
-    // falls back to body then, but body isn't focused; Gecko, WebKit, and Blink all put the focus on the document
-    // instead (FocusManager::FocusedDOMNode(), AXObjectCache::focusedObjectForPage(), AXObjectCacheImpl::
+    // The node with the focus is the focused element while an element has it (or the host of a user agent shadow root
+    // it's in, since the tree leaves those out), and the document element — the tree's root — once nothing does.
+    // activeElement falls back to body then, but body isn't focused; Gecko, WebKit, and Blink all put the focus on the
+    // document instead (FocusManager::FocusedDOMNode(), AXObjectCache::focusedObjectForPage(), AXObjectCacheImpl::
     // FocusedNode()), and the bridges hand the AT the document root when no node is focused.
     Element const* focused_node = document_element();
-    if (as_if<Element>(m_focused_area.ptr()) && m_active_element)
-        focused_node = m_active_element.ptr();
+    if (auto const* focused_element = as_if<Element>(m_focused_area.ptr())) {
+        focused_node = focused_element;
+        while (auto const* shadow_root = as_if<ShadowRoot>(focused_node->root())) {
+            if (!shadow_root->is_user_agent_internal())
+                break;
+            focused_node = shadow_root->host();
+        }
+    }
     // Only the top-level traversable's active document reports: the accessibility tree is built from that document
     // alone (it doesn't descend into iframes yet), so a same-process iframe document's focused element — or its
     // root, once nothing in it is focused — would name a node the tree doesn't have, and the bridges would drop the
@@ -7437,15 +7466,21 @@ void Document::invalidate_cached_accessibility_data(Node const& node, Optional<U
 
     // An element's name can come from its content, so a change to a node can change the name of every element that
     // contains it, across shadow roots too. And so can the names that come from the label elements and the elements
-    // referenced by ID that contain it.
-    for (auto const* ancestor = &node; ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        drop_text_and_record(ancestor->unique_id());
-        if (auto const* element = as_if<Element>(*ancestor)) {
+    // referenced by ID that contain it. Content comes from the flat tree, so the walk goes up the flat tree, and up the
+    // DOM from a node that isn't in it (an unassigned light child, e.g.).
+    auto note_ancestor = [&](Node const& ancestor) {
+        drop_text_and_record(ancestor.unique_id());
+        if (auto const* element = as_if<Element>(ancestor)) {
             if (is<HTML::HTMLLabelElement>(*element))
                 touches_labels = true;
             if (auto const& id = element->id(); id.has_value() && m_ids_referenced_by_cached_accessible_text.contains(*id))
                 touches_referenced_ids = true;
         }
+    };
+    for (auto const* ancestor = &node; ancestor;) {
+        note_ancestor(*ancestor);
+        auto const* flat_tree_parent = ancestor->flat_tree_parent();
+        ancestor = flat_tree_parent ? flat_tree_parent : ancestor->parent_or_shadow_host();
     }
 
     if (attribute_name.has_value()) {

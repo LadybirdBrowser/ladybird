@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 16px sans-serif; margin: 40px;">
+<div id="host"><span>First title</span><span>Second title</span></div>
+<button id="swap">Swap title later</button>
+<script>
+    const host = document.getElementById("host");
+    const shadow = host.attachShadow({ mode: "open", slotAssignment: "manual" });
+    shadow.innerHTML = "<h2><slot></slot></h2><p>Shadow body</p>";
+    const slot = shadow.querySelector("slot");
+    slot.assign(host.children[0]);
+    document.getElementById("swap").addEventListener("click", () => {
+        setTimeout(() => slot.assign(host.children[1]), 1000);
+    });
+</script>
+</body>
+</html>

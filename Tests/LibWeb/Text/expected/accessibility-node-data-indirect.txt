@@ -1,5 +1,5 @@
 == initial
-n0 generic bounds=8,8 784x188
+n0 generic bounds=8,8 784x268
   n1 alert bounds=8,10 124x16 live=assertive
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=140,10 93x16
@@ -15,10 +15,17 @@ n0 generic bounds=8,8 784x188
     n13 text leaf name="animated color" bounds=8,142 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n14 button name="first slotted" bounds=8,176 784x20
     n15 text leaf name="first slotted" bounds=8,178 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n16 text leaf name="second slotted" bounds=8,176 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n16 generic bounds=8,216 784x20
+    n17 heading name="slotted heading" bounds=8,216 784x20 heading_level=2
+      n18 text leaf name="slotted heading" bounds=8,214 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n19 generic bounds=8,256 784x20
+    n20 list bounds=8,256 784x0
+    n21 generic bounds=8,256 784x20
+      n22 generic bounds=8,256 784x20
+        n23 text leaf name="slotted item" bounds=8,258 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == ElementInternals role
-n0 generic bounds=8,8 784x188
+n0 generic bounds=8,8 784x268
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=140,10 93x16
@@ -34,10 +41,17 @@ n0 generic bounds=8,8 784x188
     n13 text leaf name="animated color" bounds=8,142 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n14 button name="first slotted" bounds=8,176 784x20
     n15 text leaf name="first slotted" bounds=8,178 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n16 text leaf name="second slotted" bounds=8,176 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n16 generic bounds=8,216 784x20
+    n17 heading name="slotted heading" bounds=8,216 784x20 heading_level=2
+      n18 text leaf name="slotted heading" bounds=8,214 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n19 generic bounds=8,256 784x20
+    n20 list bounds=8,256 784x0
+    n21 generic bounds=8,256 784x20
+      n22 generic bounds=8,256 784x20
+        n23 text leaf name="slotted item" bounds=8,258 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == region label emptied
-n0 generic bounds=8,8 784x188
+n0 generic bounds=8,8 784x268
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16
@@ -52,10 +66,17 @@ n0 generic bounds=8,8 784x188
     n12 text leaf name="animated color" bounds=8,142 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="first slotted" bounds=8,176 784x20
     n14 text leaf name="first slotted" bounds=8,178 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n15 text leaf name="second slotted" bounds=8,176 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n15 generic bounds=8,216 784x20
+    n16 heading name="slotted heading" bounds=8,216 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,214 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,256 784x20
+    n19 list bounds=8,256 784x0
+    n20 generic bounds=8,256 784x20
+      n21 generic bounds=8,256 784x20
+        n22 text leaf name="slotted item" bounds=8,258 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == first legend removed
-n0 generic bounds=8,8 784x186
+n0 generic bounds=8,8 784x266
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16
@@ -70,10 +91,17 @@ n0 generic bounds=8,8 784x186
     n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="first slotted" bounds=8,174 784x20
     n14 text leaf name="first slotted" bounds=8,176 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n15 text leaf name="second slotted" bounds=8,174 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n15 generic bounds=8,214 784x20
+    n16 heading name="slotted heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,212 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == design mode on
-n0 generic bounds=8,8 784x186 editable multi_line
+n0 generic bounds=8,8 784x266 editable multi_line
   n1 status bounds=8,10 124x16 live=polite editable multi_line
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16 editable multi_line
@@ -88,10 +116,17 @@ n0 generic bounds=8,8 784x186 editable multi_line
     n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="first slotted" bounds=8,174 784x20 editable multi_line
     n14 text leaf name="first slotted" bounds=8,176 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n15 text leaf name="second slotted" bounds=8,174 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n15 generic bounds=8,214 784x20 editable multi_line
+    n16 heading name="slotted heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,212 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,254 784x20 editable multi_line
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20 editable multi_line
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == design mode off
-n0 generic bounds=8,8 784x186
+n0 generic bounds=8,8 784x266
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16
@@ -106,10 +141,17 @@ n0 generic bounds=8,8 784x186
     n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#ff0000 characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="first slotted" bounds=8,174 784x20
     n14 text leaf name="first slotted" bounds=8,176 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n15 text leaf name="second slotted" bounds=8,174 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n15 generic bounds=8,214 784x20
+    n16 heading name="slotted heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,212 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == animated color sampled later
-n0 generic bounds=8,8 784x186
+n0 generic bounds=8,8 784x266
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16
@@ -124,10 +166,17 @@ n0 generic bounds=8,8 784x186
     n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="first slotted" bounds=8,174 784x20
     n14 text leaf name="first slotted" bounds=8,176 98x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@16
-    n15 text leaf name="second slotted" bounds=8,174 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@20
+  n15 generic bounds=8,214 784x20
+    n16 heading name="slotted heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,212 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
 
 == manual slot assignment
-n0 generic bounds=8,8 784x186
+n0 generic bounds=8,8 784x266
   n1 status bounds=8,10 124x16 live=polite
     n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
   n3 generic bounds=132,10 0x16
@@ -141,6 +190,113 @@ n0 generic bounds=8,8 784x186
   n11 paragraph bounds=8,138 784x20
     n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
   n13 button name="second slotted" bounds=8,174 784x20
-    n14 text leaf name="first slotted" bounds=8,174 784x20 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 53,0 57,0 67,0 74,0 81,0 90,0 lines=0@20
-    n15 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+    n14 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+  n15 generic bounds=8,214 784x20
+    n16 heading name="slotted heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="slotted heading" bounds=8,212 178x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 14,0 20,0 35,0 46,0 56,0 69,0 81,0 93,0 107,0 120,0 134,0 146,0 153,0 167,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
+
+== slotted heading text changed
+n0 generic bounds=8,8 784x266
+  n1 status bounds=8,10 124x16 live=polite
+    n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
+  n3 generic bounds=132,10 0x16
+  n4 generic bounds=8,28 784x20
+    n5 banner bounds=8,28 784x20
+      n6 text leaf name="section header" bounds=8,30 119x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 33,0 38,0 48,0 58,0 66,0 75,0 84,0 93,0 101,0 110,0 lines=0@16
+  n7 group bounds=10,48 780x38 disabled
+    n8 checkbox bounds=30,51 13x13 checked=false
+  n9 paragraph bounds=8,102 784x20
+    n10 text leaf name="becomes editable" bounds=8,104 135x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 27,0 37,0 49,0 58,0 67,0 75,0 84,0 92,0 96,0 103,0 113,0 122,0 126,0 lines=0@16
+  n11 paragraph bounds=8,138 784x20
+    n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
+  n13 button name="second slotted" bounds=8,174 784x20
+    n14 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+  n15 generic bounds=8,214 784x20
+    n16 heading name="changed heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="changed heading" bounds=8,212 189x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 13,0 27,0 41,0 55,0 67,0 80,0 91,0 103,0 117,0 130,0 145,0 156,0 163,0 178,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
+
+== slotted heading text replaced
+n0 generic bounds=8,8 784x266
+  n1 status bounds=8,10 124x16 live=polite
+    n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
+  n3 generic bounds=132,10 0x16
+  n4 generic bounds=8,28 784x20
+    n5 banner bounds=8,28 784x20
+      n6 text leaf name="section header" bounds=8,30 119x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 33,0 38,0 48,0 58,0 66,0 75,0 84,0 93,0 101,0 110,0 lines=0@16
+  n7 group bounds=10,48 780x38 disabled
+    n8 checkbox bounds=30,51 13x13 checked=false
+  n9 paragraph bounds=8,102 784x20
+    n10 text leaf name="becomes editable" bounds=8,104 135x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 27,0 37,0 49,0 58,0 67,0 75,0 84,0 92,0 96,0 103,0 113,0 122,0 126,0 lines=0@16
+  n11 paragraph bounds=8,138 784x20
+    n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
+  n13 button name="second slotted" bounds=8,174 784x20
+    n14 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+  n15 generic bounds=8,214 784x20
+    n16 heading name="replaced heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="replaced heading" bounds=8,212 196x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 13,0 26,0 40,0 46,0 60,0 74,0 87,0 99,0 111,0 125,0 138,0 152,0 163,0 170,0 185,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x0
+    n20 generic bounds=8,254 784x20
+      n21 generic bounds=8,254 784x20
+        n22 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
+
+== slotted item moved into a list
+n0 generic bounds=8,8 784x266
+  n1 status bounds=8,10 124x16 live=polite
+    n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
+  n3 generic bounds=132,10 0x16
+  n4 generic bounds=8,28 784x20
+    n5 banner bounds=8,28 784x20
+      n6 text leaf name="section header" bounds=8,30 119x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 33,0 38,0 48,0 58,0 66,0 75,0 84,0 93,0 101,0 110,0 lines=0@16
+  n7 group bounds=10,48 780x38 disabled
+    n8 checkbox bounds=30,51 13x13 checked=false
+  n9 paragraph bounds=8,102 784x20
+    n10 text leaf name="becomes editable" bounds=8,104 135x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 27,0 37,0 49,0 58,0 67,0 75,0 84,0 92,0 96,0 103,0 113,0 122,0 126,0 lines=0@16
+  n11 paragraph bounds=8,138 784x20
+    n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
+  n13 button name="second slotted" bounds=8,174 784x20
+    n14 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+  n15 generic bounds=8,214 784x20
+    n16 heading name="replaced heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="replaced heading" bounds=8,212 196x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 13,0 26,0 40,0 46,0 60,0 74,0 87,0 99,0 111,0 125,0 138,0 152,0 163,0 170,0 185,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 list bounds=8,254 784x20
+      n20 listitem bounds=8,254 784x20
+        n21 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
+    n22 generic bounds=8,274 784x0
+
+== list around a slotted item became a group
+n0 generic bounds=8,8 784x266
+  n1 status bounds=8,10 124x16 live=polite
+    n2 text leaf name="custom element" bounds=8,10 124x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 18,0 28,0 34,0 45,0 57,0 65,0 74,0 78,0 87,0 99,0 108,0 117,0 lines=0@16
+  n3 generic bounds=132,10 0x16
+  n4 generic bounds=8,28 784x20
+    n5 banner bounds=8,28 784x20
+      n6 text leaf name="section header" bounds=8,30 119x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 33,0 38,0 48,0 58,0 66,0 75,0 84,0 93,0 101,0 110,0 lines=0@16
+  n7 group bounds=10,48 780x38 disabled
+    n8 checkbox bounds=30,51 13x13 checked=false
+  n9 paragraph bounds=8,102 784x20
+    n10 text leaf name="becomes editable" bounds=8,104 135x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 27,0 37,0 49,0 58,0 67,0 75,0 84,0 92,0 96,0 103,0 113,0 122,0 126,0 lines=0@16
+  n11 paragraph bounds=8,138 784x20
+    n12 text leaf name="animated color" bounds=8,140 119x16 font="SerenitySans" 16 400 normal color=#0000ff characters=0,0 9,0 18,0 23,0 35,0 45,0 51,0 60,0 68,0 76,0 85,0 95,0 99,0 110,0 lines=0@16
+  n13 button name="second slotted" bounds=8,174 784x20
+    n14 text leaf name="second slotted" bounds=8,176 117x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 72,0 76,0 86,0 93,0 100,0 109,0 lines=0@16
+  n15 generic bounds=8,214 784x20
+    n16 heading name="replaced heading" bounds=8,214 784x20 heading_level=2
+      n17 text leaf name="replaced heading" bounds=8,212 196x24 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 13,0 26,0 40,0 46,0 60,0 74,0 87,0 99,0 111,0 125,0 138,0 152,0 163,0 170,0 185,0 lines=0@24
+  n18 generic bounds=8,254 784x20
+    n19 group bounds=8,254 784x20
+      n20 generic bounds=8,254 784x20
+        n21 text leaf name="slotted item" bounds=8,256 94x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 23,0 30,0 37,0 46,0 54,0 62,0 66,0 73,0 82,0 lines=0@16
+    n22 generic bounds=8,274 784x0
 

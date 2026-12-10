@@ -1925,6 +1925,8 @@ protected:
 private:
     bool script_edits_for_the_user() const;
 
+    void report_accessibility_focus();
+
     void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
 
     void cancel_active_refresh();
