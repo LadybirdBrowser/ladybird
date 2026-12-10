@@ -597,6 +597,7 @@ set(SOURCES
     WebDriver/JSON.cpp
     WebDriver/Screenshot.cpp
     WebDriver/UserPrompt.cpp
+    WebExtensions/ExtensionAPI.cpp
     WebGL/WebGLRenderingContextBase.cpp
     WebIDL/AbstractOperations.cpp
     WebIDL/CallbackType.cpp
@@ -632,6 +633,8 @@ generate_html_implementation()
 
 generate_picture_in_picture_implementation()
 
+generate_web_extensions_implementation()
+
 set(GENERATED_SOURCES
     CSS/DefaultStyleSheetSource.cpp
     CSS/DescriptorID.cpp
@@ -649,6 +652,7 @@ set(GENERATED_SOURCES
     SVG/SVGStyleSheetSource.cpp
     HTML/MediaControlsDOM.cpp
     PictureInPicture/PictureInPicturePlayerDOM.cpp
+    WebExtensions/ExtensionAPISurfaceScriptSource.cpp
 )
 
 ladybird_lib(LibWeb web EXPLICIT_SYMBOL_EXPORT)

@@ -257,6 +257,7 @@
 #include <LibWeb/UIEvents/Touch.h>
 #include <LibWeb/ViewTransition/ViewTransition.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
+#include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -659,6 +660,9 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // 19. Run CSP initialization for a Document given document.
     document->run_csp_initialization();
+
+    // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
+    WebExtensions::document_was_created(*document);
 
     // 20. If navigationParams's request is non-null:
     //     1. Set document's referrer to the empty string.
@@ -6566,6 +6570,9 @@ void Document::run_unloading_cleanup_steps()
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
 void Document::destroy()
 {
+    // AD-HOC: The WebExtension API of the document stops working when it goes away.
+    WebExtensions::document_is_going_away(*this);
+
     page().active_media_session_tracker().document_became_inactive(*this);
     page().cancel_web_authentication_requests_of_document(id());
 

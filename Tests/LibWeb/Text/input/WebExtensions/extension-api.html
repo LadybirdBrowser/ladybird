@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The pages of an extension get its API. Other pages, such as a web page that an extension page embeds, do not.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const webPageUrl = await httpServer.createEcho("GET", "/extension-api-web-page", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>parent.postMessage("web page: " + typeof browser + " " + typeof chrome, "*")<\/script>`,
+        });
+        println(`this page: ${typeof browser} ${typeof chrome}`);
+
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = `ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/api-page.html#${encodeURIComponent(webPageUrl)}`;
+        document.body.appendChild(iframe);
+        for (const line of await report)
+            println(line);
+    });
+</script>

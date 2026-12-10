@@ -182,6 +182,18 @@ function (generate_html_implementation)
     set(LIBWEB_ALL_GENERATED_HEADERS ${LIBWEB_ALL_GENERATED_HEADERS} PARENT_SCOPE)
 endfunction()
 
+function (generate_web_extensions_implementation)
+    set(LIBWEB_INPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    embed_as_string(
+        "ExtensionAPISurfaceScriptSource.cpp"
+        "${LIBWEB_INPUT_FOLDER}/WebExtensions/ExtensionAPI.js"
+        "WebExtensions/ExtensionAPISurfaceScriptSource.cpp"
+        "extension_api_surface_script_source"
+        NAMESPACE "Web::WebExtensions"
+    )
+endfunction()
+
 function (generate_picture_in_picture_implementation)
     set(LIBWEB_INPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
 

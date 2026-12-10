@@ -344,6 +344,7 @@ private:
     virtual void did_change_picture_in_picture_player_controls_visibility(bool shown) override;
     virtual void did_request_file(ByteString path, i32 request_id) override;
     virtual void did_request_extension_resource(URL::URL url, i32 request_id) override;
+    virtual void did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json) override;
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;

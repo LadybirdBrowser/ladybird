@@ -1,0 +1,8 @@
+{
+    "greeting": {
+        "message": "Hello, $1!"
+    },
+    "price": {
+        "message": "$$5"
+    }
+}

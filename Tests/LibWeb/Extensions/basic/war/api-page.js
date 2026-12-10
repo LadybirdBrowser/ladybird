@@ -1,0 +1,55 @@
+// Reports what the extension's API gives this page, a frame of its own origin, and a web page that it embeds, whose
+// URL the fragment names.
+(async () => {
+    const lines = [];
+    const report = line => lines.push(line);
+    const failure = async promise => {
+        try {
+            await promise;
+            return "fulfilled";
+        } catch (error) {
+            return error.message;
+        }
+    };
+
+    report(`typeof browser: ${typeof browser}, typeof chrome: ${typeof chrome}, same: ${browser === chrome}`);
+    report(`runtime.id: ${browser.runtime.id}`);
+    report(`runtime.getURL(): ${browser.runtime.getURL("/war/page.html")}`);
+    report(`runtime.getManifest().name: ${browser.runtime.getManifest().name}`);
+    report(`runtime.getManifest() is a copy: ${browser.runtime.getManifest() !== browser.runtime.getManifest()}`);
+    report(`i18n.getMessage("greeting"): ${browser.i18n.getMessage("greeting", "extension")}`);
+    report(`i18n.getMessage("price"): ${browser.i18n.getMessage("price")}`);
+    report(`i18n.getMessage("@@extension_id"): ${browser.i18n.getMessage("@@extension_id")}`);
+    report(`i18n.getMessage("missing"): "${browser.i18n.getMessage("missing")}"`);
+
+    const info = await browser.runtime.getPlatformInfo();
+    report(`runtime.getPlatformInfo(): ${typeof info.os} ${typeof info.arch}`);
+    report(`runtime.getPlatformInfo(1): ${await failure(browser.runtime.getPlatformInfo(1))}`);
+    report(`runtime.getPlatformInfo(function): ${await failure(browser.runtime.getPlatformInfo(() => {}))}`);
+    report(`runtime.nothing: ${typeof browser.runtime.nothing}`);
+    await new Promise(resolve =>
+        chrome.runtime.getPlatformInfo(info => {
+            report(`chrome callback: ${typeof info.os}, lastError: ${chrome.runtime.lastError}`);
+            resolve();
+        })
+    );
+    await new Promise(resolve =>
+        chrome.runtime.getPlatformInfo(1, () => {
+            report(`chrome callback of a failed call: lastError: ${chrome.runtime.lastError.message}`);
+            resolve();
+        })
+    );
+
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const frameInfo = await frame.contentWindow.browser.runtime.getPlatformInfo();
+    report(`about:blank frame: ${typeof frameInfo.os}`);
+
+    const webPage = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+    const webFrame = document.createElement("iframe");
+    webFrame.src = decodeURIComponent(location.hash.substring(1));
+    document.body.appendChild(webFrame);
+    report(await webPage);
+
+    parent.postMessage(lines, "*");
+})();

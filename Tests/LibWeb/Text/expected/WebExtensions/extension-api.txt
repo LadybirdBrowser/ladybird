@@ -1,0 +1,18 @@
+this page: undefined undefined
+typeof browser: object, typeof chrome: object, same: false
+runtime.id: basic@extensions.tests.ladybird.org
+runtime.getURL(): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
+runtime.getManifest().name: Basic test extension
+runtime.getManifest() is a copy: true
+i18n.getMessage("greeting"): Hello, extension!
+i18n.getMessage("price"): $5
+i18n.getMessage("@@extension_id"): c0ffee00-0000-4000-8000-000000000001
+i18n.getMessage("missing"): ""
+runtime.getPlatformInfo(): string string
+runtime.getPlatformInfo(1): Too many arguments
+runtime.getPlatformInfo(function): A function cannot be sent
+runtime.nothing: undefined
+chrome callback: string, lastError: undefined
+chrome callback of a failed call: lastError: Too many arguments
+about:blank frame: string
+web page: undefined undefined

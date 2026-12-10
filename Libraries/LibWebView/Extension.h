@@ -43,6 +43,12 @@ struct ExtensionResource {
     Vector<HTTP::Header> response_headers;
 };
 
+// The answer to a request of an extension page: the JSON of its result, or the message of the error it fails with.
+struct ExtensionAPIResult {
+    Optional<String> result_json;
+    Optional<String> error;
+};
+
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
 class WEBVIEW_API Extension final : public RefCounted<Extension> {
 public:
@@ -77,6 +83,11 @@ public:
     // back on this thread later. A file that the access does not allow is missing, as one that does not exist is.
     void read_resource_in_background(StringView url_path, ExtensionResourceAccess, Function<void(Optional<ExtensionResource>)> on_complete) const;
 
+    // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
+    String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
+    // Runs the function of the namespace that an extension page called, with its arguments as a JSON array.
+    static ExtensionAPIResult handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json);
+
     bool is_loaded() const { return m_extension; }
     void did_unload(Badge<ExtensionRegistry>);
 
@@ -94,6 +105,7 @@ private:
     bool m_background_is_persistent { false };
     Optional<URL::URL> m_background_page_url;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
+    String m_api_bootstrap_json;
 };
 
 }
