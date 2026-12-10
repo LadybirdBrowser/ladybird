@@ -266,8 +266,7 @@ fn decoder_capabilities_for_codecs(codecs_parameter: &str) -> Option<DecoderCapa
             combined_capabilities = Some(codec_capabilities);
             continue;
         };
-        combined_capabilities.smooth &= codec_capabilities.smooth;
-        combined_capabilities.power_efficient &= codec_capabilities.power_efficient;
+        combined_capabilities.intersect_with(codec_capabilities);
     }
     combined_capabilities
 }
