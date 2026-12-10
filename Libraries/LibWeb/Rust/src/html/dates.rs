@@ -14,6 +14,7 @@
 //! https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#dates-and-times
 
 use crate::html::microsyntaxes::is_ascii_digit;
+use ak::time::{day_of_week, days_in_month, days_since_epoch};
 
 pub(crate) const MS_PER_SECOND: f64 = 1000.0;
 pub(crate) const MS_PER_MINUTE: f64 = 60_000.0;
@@ -86,70 +87,11 @@ fn split(units: &[u16], separator: u8) -> impl Iterator<Item = &[u16]> {
     units.split(move |&unit| unit == u16::from(separator))
 }
 
-pub(crate) fn is_leap_year(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-/// The number of days in the month `month`, from 1, of the year `year`.
-pub(crate) fn days_in_month(year: i64, month: u32) -> u32 {
-    match month {
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-/// The number of days from 1970-01-01 to the date `year`-`month`-`day`, with `month` and `day` from 1, in the proleptic
-/// Gregorian calendar.
-pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month = i64::from(month);
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The year, the month from 1, and the day from 1 of the date `days` days after 1970-01-01, in the proleptic Gregorian
-/// calendar.
-pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let day_of_era = days.rem_euclid(146_097);
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    } as u32;
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
-/// The day of the week of the date `year`-`month`-`day`, 0 for Sunday.
-pub(crate) fn day_of_week(year: i64, month: u32, day: u32) -> u32 {
-    (days_from_civil(year, month, day) + 4).rem_euclid(7) as u32
-}
-
-/// The number of ISO 8601 weeks in the year `year`.
-pub(crate) fn iso8601_weeks_in_year(year: i64) -> u32 {
-    if day_of_week(year, 12, 31) == 4 || day_of_week(year - 1, 12, 31) == 3 {
-        53
-    } else {
-        52
-    }
-}
-
 /// The number of days from 1970-01-01 to the Monday of the ISO 8601 week `week` of the week-year `week_year`.
 pub(crate) fn days_from_iso8601_week(week_year: u32, week: u32) -> i64 {
     let week_year = i64::from(week_year);
     let day_of_week_january_4th = i64::from((day_of_week(week_year, 1, 4) + 6) % 7);
-    days_from_civil(week_year, 1, 4) - day_of_week_january_4th + (i64::from(week) - 1) * 7
+    days_since_epoch(week_year, 1, 4) - day_of_week_january_4th + (i64::from(week) - 1) * 7
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#week-number-of-the-last-day
@@ -250,7 +192,7 @@ pub(crate) fn is_valid_date_string(value: &[u16]) -> bool {
     });
     let month = two_digit_value(month_part);
     let day = two_digit_value(day_part);
-    day >= 1 && day <= days_in_month(year, month)
+    day >= 1 && day <= u32::from(days_in_month(year, month))
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-local-date-and-time-string
@@ -510,7 +452,7 @@ fn parse_a_date_component(input: &mut Lexer<'_>) -> Option<YearMonthDay> {
     let month_component = parse_a_month_component(input)?;
 
     // 2. Let maxday be the number of days in month month of year year.
-    let maxday = days_in_month(i64::from(month_component.year), month_component.month);
+    let maxday = u32::from(days_in_month(i64::from(month_component.year), month_component.month));
 
     // 3. If position is beyond the end of input or if the character at position is not a U+002D HYPHEN-MINUS
     //    character, then fail. Otherwise, move position forwards one character.
@@ -712,7 +654,7 @@ pub(crate) fn milliseconds_since_epoch(date_and_time: &DateAndTime) -> f64 {
     let time = &date_and_time.time;
     // NB: The total is worked out as an integer and rounded to a double once, as a sum of doubles would round after
     //     each part for the dates of years far from 1970.
-    let days = i128::from(days_from_civil(i64::from(date.year), date.month, date.day));
+    let days = i128::from(days_since_epoch(i64::from(date.year), date.month, i64::from(date.day)));
     let milliseconds = days * 86_400_000
         + i128::from(time.hour) * 3_600_000
         + i128::from(time.minute) * 60_000
