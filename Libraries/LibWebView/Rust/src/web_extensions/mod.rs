@@ -6,6 +6,7 @@
 
 //! WebExtensions, as the browser loads them.
 
+pub mod extension_uuids;
 #[cfg(test)]
 mod ffi_test_stubs;
 pub mod manifest;
