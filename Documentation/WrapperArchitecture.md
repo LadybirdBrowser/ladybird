@@ -234,7 +234,9 @@ Two lists track the code that does not use the brand yet. Both only shrink:
   that is not on it gets branded bindings. The generator fails when a definition
   on the list no longer takes, returns or holds a script value.
 - `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that may
-  still keep raw values in their structs and enums.
+  still keep raw values in their structs and enums, each with its reason, in two
+  sections: the binding infrastructure that holds raw values by design, and the
+  files to convert, each with the design decision that its conversion needs.
   `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
   does, when a file on the list no longer keeps a raw value or settles a promise
   raw, and when a file outside `world.rs` uses the conversions of

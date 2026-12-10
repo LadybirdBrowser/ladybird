@@ -3,65 +3,71 @@
 # the call that loads it. Meta/Linters/check_libweb_raw_script_values.py fails when a file on this list no longer
 # names a raw script value type. Do not add files: see the section "Values of a wrapper world" of
 # Documentation/WrapperArchitecture.md.
-Libraries/LibWeb/Bindings/Rust/src/bindings/async_iterable.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/location.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/mod.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs
-Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs
-Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_key.rs
-Libraries/LibWeb/Bindings/Rust/src/crypto/subtle_crypto.rs
-Libraries/LibWeb/Bindings/Rust/src/css/css_style_properties.rs
-Libraries/LibWeb/Bindings/Rust/src/css/style_property_map_read_only.rs
-Libraries/LibWeb/Bindings/Rust/src/dom/abort_signal.rs
-Libraries/LibWeb/Bindings/Rust/src/file_api/file_reader.rs
-Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_queue.rs
-Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs
-Libraries/LibWeb/Bindings/Rust/src/html/devtools_console.rs
-Libraries/LibWeb/Bindings/Rust/src/html/devtools_object_table.rs
-Libraries/LibWeb/Bindings/Rust/src/html/environments.rs
-Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs
-Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs
-Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs
-Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs
-Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs
-Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs
-Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/memory.rs
-Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/message_record.rs
-Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs
-Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/writer.rs
-Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs
-Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs
-Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs
-Libraries/LibWeb/Bindings/Rust/src/streams/generic_transform_stream.rs
-Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs
-Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/instance.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/memory.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_node.rs
-Libraries/LibWeb/Bindings/Rust/src/web_gl/buffer_source.rs
-Libraries/LibWeb/Bindings/Rust/src/web_gl/extensions.rs
-Libraries/LibWeb/Bindings/Rust/src/web_gl/types.rs
-Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl2_rendering_context_base.rs
-Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl_rendering_context_overloads.rs
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_stats_report.rs
-Libraries/LibWeb/Bindings/Rust/src/webdriver/bidi.rs
-Libraries/LibWeb/Bindings/Rust/src/webdriver/execute_script.rs
-Libraries/LibWeb/Bindings/Rust/src/webdriver/json.rs
-Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs
-Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs
+#
+# Each entry gives its reason after a `#`. The entries of each section stay sorted.
+
+# Binding infrastructure: holds raw values by design.
+Libraries/LibWeb/Bindings/Rust/src/bindings/async_iterable.rs # the async iterator machinery of the bindings
+Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs # the callback types and their conversions
+Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs # the conversions of IDL values
+Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs # the wrapper mechanism
+Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs # the intrinsics of each realm
+Libraries/LibWeb/Bindings/Rust/src/bindings/location.rs # the wrapper mechanism of Location
+Libraries/LibWeb/Bindings/Rust/src/bindings/mod.rs # the exception type of the bindings
+Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs # the property hooks of legacy platform objects
+Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs # the promise infrastructure
+Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs # the data of each realm
+Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs # the wrapper mechanism
+Libraries/LibWeb/Bindings/Rust/src/css/css_style_properties.rs # the type of the generated property accessors
+Libraries/LibWeb/Bindings/Rust/src/dom/abort_signal.rs # internal native functions, never given to script
+Libraries/LibWeb/Bindings/Rust/src/html/devtools_console.rs # DevTools
+Libraries/LibWeb/Bindings/Rust/src/html/devtools_object_table.rs # DevTools
+Libraries/LibWeb/Bindings/Rust/src/html/environments.rs # the set-up of environments
+Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs # running scripts: errors to rethrow in the realm of the script
+Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs # internal native functions, never given to script
+Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs # running scripts: errors and promises of the script realm
+Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs # running scripts: results in the realm of the script
+Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs # running scripts: errors in the realm of the script
+Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/memory.rs # structured serialize
+Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/message_record.rs # structured serialize
+Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs # structured serialize
+Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/writer.rs # structured serialize
+Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs # the wrapper mechanism of WindowProxy
+Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs # the conversions of the results of requests
+Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs # the message steps of cross-realm streams
+Libraries/LibWeb/Bindings/Rust/src/streams/generic_transform_stream.rs # the type of the transform steps
+Libraries/LibWeb/Bindings/Rust/src/web_gl/buffer_source.rs # the conversions of IDL arguments
+Libraries/LibWeb/Bindings/Rust/src/web_gl/types.rs # the conversions of IDL arguments
+Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl2_rendering_context_base.rs # the conversions of IDL arguments
+Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl_rendering_context_overloads.rs # the conversions of IDL arguments
+Libraries/LibWeb/Bindings/Rust/src/webdriver/bidi.rs # WebDriver, which evaluates in a realm that it is given
+Libraries/LibWeb/Bindings/Rust/src/webdriver/execute_script.rs # WebDriver, which evaluates in a realm that it is given
+Libraries/LibWeb/Bindings/Rust/src/webdriver/json.rs # WebDriver, which evaluates in a realm that it is given
+Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs # the conversions of IDL values
+Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs # the promise infrastructure
+
+# To convert: needs a design decision.
+Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # the world of the prototype of a definition
+Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs # generated dictionaries that keep ArrayBuffers
+Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_key.rs # a cache for each wrapper that WorldEntries would make weak
+Libraries/LibWeb/Bindings/Rust/src/crypto/subtle_crypto.rs # a generated union that keeps an ArrayBuffer
+Libraries/LibWeb/Bindings/Rust/src/css/style_property_map_read_only.rs # value pairs of the iterable machinery
+Libraries/LibWeb/Bindings/Rust/src/file_api/file_reader.rs # ArrayBuffers for each world, without WorldEntries
+Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_queue.rs # task steps that return raw values, for 11 callers
+Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs # constructors and when-defined promises of worlds
+Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs # which world sees an error that another world threw
+Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # byte stream buffers across worlds
+Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs # byte stream views across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/instance.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/memory.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs # WebAssembly objects across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs # channel views across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_node.rs # build the options object in the task, not before
+Libraries/LibWeb/Bindings/Rust/src/web_gl/extensions.rs # extension objects for each world, without WorldEntries
+Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs # the data ArrayBuffer across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs # the data ArrayBuffer across worlds
+Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_stats_report.rs # report objects given to every world as they are
