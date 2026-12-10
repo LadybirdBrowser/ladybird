@@ -5,11 +5,8 @@
  */
 
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/Internal/Algorithms.h>
-#include <LibWeb/Editing/LegacyFontStyle.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLFontElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -39,17 +36,6 @@ bool RustEditingHooks::materialized_legacy_font_color(DOM::Node* node, size_t* c
     }
     *color = static_cast<size_t>(move(materialized_color).into_raw());
     return true;
-}
-
-void materialize_single_run_legacy_font_style(DOM::Node& node, DOM::Node& rendered_style_source)
-{
-    if (node.child_count() != 1 || !is<HTML::HTMLFontElement>(node.last_child()))
-        return;
-    auto color = resolved_value(rendered_style_source, CSS::PropertyID::Color);
-    if (!color)
-        return;
-    auto color_string = Utf16String::from_utf8(color->to_string(CSS::SerializationMode::Normal));
-    DOM::RustFFI::rust_editing_materialize_single_run_legacy_font_style(&node, color_string.raw_identity());
 }
 
 }

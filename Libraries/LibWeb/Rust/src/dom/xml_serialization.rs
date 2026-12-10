@@ -1283,6 +1283,20 @@ pub unsafe extern "C" fn rust_dom_xml_serialization(
     }
 }
 
+/// The XML serialization of each child of `node` given `require_well_formed`, concatenated, as the fragment serializing
+/// algorithm steps take it for a node of an XML document.
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
+pub(crate) fn xml_serialization_of_children(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    require_well_formed: bool,
+) -> core::result::Result<Vec<u16>, XmlSerializationException> {
+    let mut markup = Vec::new();
+    core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .try_for_each(|child| xml_serialization(main_thread, child, require_well_formed, &mut markup))?;
+    Ok(markup)
+}
+
 /// The XML serialization of `node`, the root that serializeToString() is given.
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
 pub(crate) fn serialize_to_string(

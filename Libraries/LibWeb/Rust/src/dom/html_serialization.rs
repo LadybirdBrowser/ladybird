@@ -431,6 +431,21 @@ impl Serializer<'_, '_> {
     }
 }
 
+/// The HTML fragment serialization of `node`, given false and no shadow roots, as the fragment serializing algorithm
+/// steps take it for a node of an HTML document.
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
+pub(crate) fn html_fragment_serialization(main_thread: &mut MainThread<'_>, node: NodeRef) -> Vec<u16> {
+    let mut markup = Vec::new();
+    let mut serializer = Serializer {
+        main_thread,
+        serializable_shadow_roots: false,
+        shadow_roots: &[],
+        markup: &mut markup,
+    };
+    serializer.serialize_fragment(node);
+    markup
+}
+
 /// The HTML fragment serialization of `node` given `serializable_shadow_roots` and the `shadow_root_count` shadow roots
 /// at `shadow_roots`, or with `outer`, the serialization of the element `node` itself, which outerHTML returns.
 /// Returns the raw word of the markup, owned.

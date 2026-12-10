@@ -34,8 +34,13 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocat
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
-    /// The stringifier of the selection of the document, whose range is the range, or null.
-    fn web_selection_stringify(document: *mut c_void, range: *mut c_void) -> usize;
+    /// Writes the selected text of the text control the selection of the document is within to `text`, and answers
+    /// whether there is one. Otherwise, brings the layout up to date where `range_has_contents` holds.
+    fn web_selection_stringify_text_control_or_update_layout(
+        document: *mut c_void,
+        range_has_contents: bool,
+        text: &mut usize,
+    ) -> bool;
     /// Steps 5 to 11 of modify(), which need the directionality of the focus and caret navigation.
     fn web_selection_modify(selection: *mut c_void, move_selection: bool, direction: u8, granularity: u8);
 }
@@ -431,15 +436,29 @@ impl Selection {
         Ok(unsafe { selection_core::contains_node(&self.core, node.cell(), allow_partial_containment) })
     }
 
+    // https://w3c.github.io/selection-api/#dom-selection-stringifier
     fn stringify(&self) -> Utf16String {
-        // SAFETY: The document and the range are live, and C++ returns a string whose reference passes to the caller.
-        unsafe {
-            Utf16String::from_raw_owned(web_selection_stringify(
+        let range = self.core.range();
+        // SAFETY: The selection keeps the range alive.
+        let range_has_contents =
+            range.is_some_and(|range| unsafe { !libweb_rust::dom::range::range_collapsed(range.as_ref()) });
+        // If the selection is within a textarea or input element, it must return the selected substring in its value.
+        let mut text = 0;
+        // SAFETY: The document is live, and C++ writes a string whose reference passes to the caller.
+        if unsafe {
+            web_selection_stringify_text_control_or_update_layout(
                 selection_core::document_cell(&self.core).as_ptr(),
-                self.core
-                    .range()
-                    .map_or(core::ptr::null_mut(), |range| range.as_ptr().cast()),
-            ))
+                range_has_contents,
+                &mut text,
+            )
+        } {
+            // SAFETY: As above.
+            return unsafe { Utf16String::from_raw_owned(text) };
+        }
+        match range {
+            // SAFETY: The selection keeps the range alive, and the bindings run on the main thread.
+            Some(range) if range_has_contents => unsafe { selection_core::stringify_range(range.as_ref()) },
+            _ => Utf16String::default(),
         }
     }
 

@@ -15,13 +15,12 @@ use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editing_host};
 use crate::dom::hooks::{self, ElementCreation, InlineStyleRedundancy};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::{BorrowedString, units_equal, units_equal_ascii};
+use crate::dom::strings::{units_equal, units_equal_ascii};
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, active_range, block_node_of_node, canonicalize_whitespace,
     child_at_index, editing_ignores_content, end_boundary_of_node, has_visible_children, index_of, is_block_node,
@@ -34,15 +33,12 @@ use crate::editing::formatting::{
     boundary_points_of, child_count, fix_disallowed_ancestors_of_node, set_range_boundary,
 };
 use crate::editing::history;
+use crate::editing::visible_position::VisiblePosition;
 use crate::selection::caret_navigation::{
-    AdjacentContent, EditingCaretLocation, SelectionDirection, adjacent_content_for_editing,
-    canonical_location_for_editing, canonical_location_for_extension_for_editing, deep_equivalent_location_for_editing,
-    is_before_or_after_containing_block_for_editing, move_caret_location_by_character_for_editing,
+    SelectionDirection, canonical_location_for_editing, canonical_location_for_extension_for_editing,
 };
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const NO_BREAK_SPACE: u16 = 0xa0;
 
@@ -139,104 +135,6 @@ fn unwrap_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef) {
 /// The block node of `node`, if it has one, as the editing specification has it.
 fn block_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     block_node_of_node(main_thread, node)
-}
-
-// A rendered editing position keeps the script-visible DOM boundary separate from its canonical caret equivalent.
-// Structural editing decisions use the former to retain explicit br boundaries, while caret painting can use the
-// latter. This is the same distinction represented by Position and VisiblePosition in Blink and WebKit, and by
-// EditorDOMPoint plus layout-aware scanners in Gecko.
-#[derive(Clone, Copy)]
-struct VisiblePosition {
-    document: NodeRef,
-    boundary: EditingCaretLocation,
-    deep_equivalent: EditingCaretLocation,
-}
-
-impl VisiblePosition {
-    fn create(main_thread: &mut MainThread<'_>, (node, offset): BoundaryPoint) -> Self {
-        Self::create_with_affinity(main_thread, (node, offset as usize, true))
-    }
-
-    fn create_with_affinity(main_thread: &mut MainThread<'_>, boundary: EditingCaretLocation) -> Self {
-        let document = boundary.0.document();
-        let deep_equivalent = deep_equivalent_location_for_editing(main_thread, document, boundary);
-        Self {
-            document,
-            boundary,
-            deep_equivalent,
-        }
-    }
-
-    fn deep_equivalent(&self) -> BoundaryPoint {
-        (self.deep_equivalent.0, offset_u32(self.deep_equivalent.1))
-    }
-
-    fn adjacent(&self, main_thread: &mut MainThread<'_>, direction: SelectionDirection) -> Option<Self> {
-        // INTEROP: Blink and WebKit find the next visually distinct position from the canonical deep equivalent.
-        //          Starting at the DOM boundary instead can count another representation of the same rendered caret
-        //          as a move.
-        let destination =
-            move_caret_location_by_character_for_editing(main_thread, self.document, self.deep_equivalent, direction)?;
-        Some(Self::create_with_affinity(main_thread, destination))
-    }
-
-    fn next(&self, main_thread: &mut MainThread<'_>) -> Option<Self> {
-        self.adjacent(main_thread, SelectionDirection::Forward)
-    }
-
-    fn previous(&self, main_thread: &mut MainThread<'_>) -> Option<Self> {
-        self.adjacent(main_thread, SelectionDirection::Backward)
-    }
-
-    /// Where the position moves by a character in `direction`, from its DOM boundary.
-    fn move_by_character(&self, main_thread: &mut MainThread<'_>, direction: SelectionDirection) -> Option<Self> {
-        let mut destination =
-            move_caret_location_by_character_for_editing(main_thread, self.document, self.boundary, direction)?;
-        let mut deep_equivalent = deep_equivalent_location_for_editing(main_thread, self.document, destination);
-        // INTEROP: A character move from a DOM boundary between elements, such as before an inline element after text,
-        //          can land on another representation of the same rendered caret. Other engines move by a visible
-        //          position, so move once more from there. A move to another block is never one of these, even when
-        //          the equivalent of its destination is upstream across the block boundary.
-        if deep_equivalent == self.deep_equivalent
-            && block_of(main_thread, self.boundary.0) == block_of(main_thread, destination.0)
-            && let Some(next_destination) =
-                move_caret_location_by_character_for_editing(main_thread, self.document, destination, direction)
-        {
-            destination = next_destination;
-            deep_equivalent = deep_equivalent_location_for_editing(main_thread, self.document, destination);
-        }
-        Some(Self {
-            document: self.document,
-            boundary: destination,
-            deep_equivalent,
-        })
-    }
-
-    fn adjacent_content(&self, main_thread: &mut MainThread<'_>, forward: bool) -> Option<AdjacentContent> {
-        adjacent_content_for_editing(main_thread, self.document, self.boundary, forward)
-    }
-
-    fn is_start_of_paragraph(&self, main_thread: &mut MainThread<'_>) -> bool {
-        self.adjacent_content(main_thread, false)
-            .is_some_and(|content| content != AdjacentContent::RenderedContent)
-    }
-
-    fn is_end_of_paragraph(&self, main_thread: &mut MainThread<'_>) -> bool {
-        self.adjacent_content(main_thread, true)
-            .is_some_and(|content| content != AdjacentContent::RenderedContent)
-    }
-
-    fn is_start_of_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
-        self.adjacent_content(main_thread, false) == Some(AdjacentContent::BlockBoundary)
-    }
-
-    fn is_end_of_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
-        self.adjacent_content(main_thread, true) == Some(AdjacentContent::BlockBoundary)
-    }
-
-    fn is_before_or_after_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
-        is_before_or_after_containing_block_for_editing(main_thread, self.document, self.deep_equivalent)
-    }
 }
 
 fn offset_u32(offset: usize) -> u32 {
@@ -691,7 +589,7 @@ fn is_ascii_whitespace_text(main_thread: &MainThread<'_>, node: NodeRef) -> bool
 }
 
 /// A token of the whitespace of text for interchange: text, or a protected space.
-enum InterchangeWhitespaceToken {
+pub(crate) enum InterchangeWhitespaceToken {
     Text(Vec<u16>),
     ProtectedSpace,
 }
@@ -700,7 +598,7 @@ enum InterchangeWhitespaceToken {
 //          content between documents. Keeping that policy as representation-neutral tokens lets clipboard serialization
 //          wrap protected spaces in spans while replacement can use the same policy for unprotected external HTML
 //          without coupling either operation to the other's DOM shape.
-fn rebalance_whitespace_for_interchange(input: Utf16StringUnits<'_>) -> Vec<InterchangeWhitespaceToken> {
+pub(crate) fn rebalance_whitespace_for_interchange(input: Utf16StringUnits<'_>) -> Vec<InterchangeWhitespaceToken> {
     let mut tokens = Vec::new();
     let mut pending_text = Vec::new();
     let flush_text = |tokens: &mut Vec<InterchangeWhitespaceToken>, pending_text: &mut Vec<u16>| {
@@ -757,34 +655,6 @@ fn rebalance_whitespace_for_interchange(input: Utf16StringUnits<'_>) -> Vec<Inte
     }
     flush_text(&mut tokens, &mut pending_text);
     tokens
-}
-
-/// Calls `callback` with the kind and the text of each token of the whitespace of the string `input` for interchange,
-/// for the C++ clipboard serialization: true and the text for a text token, false and an empty string for a protected
-/// space.
-///
-/// # Safety
-///
-/// The string must be live, and the callback must be callable with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_rebalance_whitespace_for_interchange(
-    input: usize,
-    context: *mut core::ffi::c_void,
-    callback: unsafe extern "C" fn(context: *mut core::ffi::c_void, is_text: bool, text: usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let input = unsafe { BorrowedString::from_raw(input) };
-    for token in rebalance_whitespace_for_interchange(input.units()) {
-        match token {
-            InterchangeWhitespaceToken::Text(text) => {
-                let text = history::string_of_units(Utf16StringUnits::Utf16(&text));
-                // SAFETY: Guaranteed by the caller; the callback reads the string during the call.
-                unsafe { callback(context, true, text.raw_identity()) };
-            }
-            // SAFETY: Guaranteed by the caller.
-            InterchangeWhitespaceToken::ProtectedSpace => unsafe { callback(context, false, 0) },
-        }
-    }
 }
 
 /// A clipboard fragment together with the structural information that is lost once its children are inserted.
@@ -1130,7 +1000,7 @@ fn prepare_inline_insertion_boundary(
 // Convert between a single legacy <font> run and the inline style form used while moving rendered editing content.
 // Styled serialization and paragraph transfer share this compatibility policy, independently of paste cleanup.
 
-fn single_legacy_font_run(node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn single_legacy_font_run(node: NodeRef) -> Option<NodeRef> {
     if child_count(node) != 1 {
         return None;
     }
@@ -1236,29 +1106,22 @@ fn materialize_single_run_legacy_font_style(main_thread: &mut MainThread<'_>, no
 }
 
 /// Materializes the single legacy font run of `node`, if it has one, in the color `color`, keeping each child of the
-/// font element a run of its own, for the C++ styled markup serialization.
-///
-/// # Safety
-///
-/// The node and the string must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_materialize_single_run_legacy_font_style(node: &NodeCell, color: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+/// font element a run of its own, for the styled markup serialization of the clipboard.
+pub(crate) fn materialize_single_run_legacy_font_style_in_color(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    color: &Utf16String,
+) {
     let Some(font) = single_legacy_font_run(node) else {
         return;
     };
-    // SAFETY: The string is live for the call.
-    let color = unsafe { BorrowedString::from_raw(color) }.to_utf16_string();
     // The serializer has already isolated protected whitespace in child wrappers. Materializing each child as its own
     // styled run lets fragment cleanup discard those transport wrappers without erasing the inherited style seam.
     materialize_legacy_font_run(
-        &mut main_thread,
+        main_thread,
         node,
         font,
-        &color,
+        color,
         ChildRunMaterialization::PreserveAllChildRuns,
     );
 }

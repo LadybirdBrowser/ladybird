@@ -1568,6 +1568,41 @@ pub(crate) fn remove_staging_attribute(main_thread: &mut MainThread<'_>, element
     set_or_remove_attribute(main_thread, element, name, None);
 }
 
+/// Sets the attribute `local_name` of `element` in no namespace to `value`, where `element` is detached staging content
+/// whose eventual insertion records it whole.
+pub(crate) fn set_staging_attribute_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    local_name: &ak::Utf16FlyString,
+    value: ak::Utf16String,
+) {
+    let document = element.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    set_or_remove_attribute(main_thread, element, local_name, Some(value));
+}
+
+/// Replaces `count` code units at `offset` of the data of the CharacterData node `node` with `data`, as replaceData()
+/// does, where `node` is detached staging content whose eventual insertion records it whole. The offset must be at most
+/// the length of the data.
+pub(crate) fn replace_staging_data(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    offset: usize,
+    count: usize,
+    data: Utf16StringUnits<'_>,
+) {
+    let document = node.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    assert!(character_data::replace_data(
+        main_thread,
+        node,
+        offset,
+        count,
+        data,
+        None
+    ));
+}
+
 /// Inserts `node` into `parent` before `child`, as Node::insert_before() does, where `parent` is detached staging content
 /// whose eventual insertion records it whole.
 pub(crate) fn insert_staging_node_before(

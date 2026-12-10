@@ -829,6 +829,14 @@ impl StyleNodeField {
 #[repr(transparent)]
 pub struct CppNodeFlags(Cell<u8>);
 
+impl CppNodeFlags {
+    /// Whether the node has a layout box, as DOM::Node::has_layout_box() reads it: the first bit of the flags.
+    #[inline(always)]
+    pub(crate) fn has_layout_box(&self) -> bool {
+        self.0.get() & 1 != 0
+    }
+}
+
 // The flags of a node's core, a bit each in its flags byte, which C++ reads and writes as well.
 
 /// Whether the node is connected.
@@ -1029,6 +1037,12 @@ impl NodeCore {
     #[inline(always)]
     pub fn style_node_id(&self) -> Option<StyleNodeID> {
         self.style_node_id.get()
+    }
+
+    /// Whether the node has a layout box, as DOM::Node::has_layout_box() reads it.
+    #[inline(always)]
+    pub(crate) fn has_layout_box(&self) -> bool {
+        self.cpp_flags.has_layout_box()
     }
 
     #[inline(always)]

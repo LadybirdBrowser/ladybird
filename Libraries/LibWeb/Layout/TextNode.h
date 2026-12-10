@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Layout/Box.h>
-#include <LibWeb/Layout/RenderedText.h>
 
 namespace Web::Layout {
 
@@ -29,7 +28,6 @@ public:
     virtual DOM::Text const* dom_text() const { return static_cast<DOM::Text const*>(Node::dom_node()); }
 
     Utf16String rendered_text_for_dom() const;
-    RenderedTextForDOM rendered_text_for_dom_with_offset_mapping() const;
     RustFFI::FfiTextSourceRange word_range_at(size_t dom_offset) const;
 
 private:

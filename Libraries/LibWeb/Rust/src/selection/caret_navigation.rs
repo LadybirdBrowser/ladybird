@@ -1792,12 +1792,12 @@ pub(crate) struct EditingEntry {
     _private: (),
 }
 
-/// Runs `steps` with a navigation over `document`, as an editing command that reads layout does: in the forced read of
-/// the call that runs the command. Answers none where no style engine tracks the document.
-fn navigate_for_editing<R>(
+/// Runs `steps` with the layout of `document` as an editing command reads it: with the host of its style engine, in the
+/// forced read of the call that runs the command. Answers none where no style engine tracks the document.
+pub(crate) fn read_layout_for_editing<R>(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    steps: impl FnOnce(&mut Navigator<'_, '_>) -> R,
+    steps: impl FnOnce(&mut MainThread<'_>, &DocumentHost, &BegunRead) -> R,
 ) -> Option<R> {
     let host: *const DocumentHost = document.read(main_thread).document_core().style_engine_host()?;
     // SAFETY: The host of the document's style engine lives as long as the document, which the caller keeps alive.
@@ -1805,14 +1805,26 @@ fn navigate_for_editing<R>(
     let read = host.begun_read_of_script_call(crate::render_state::ScriptForcedRead::at_script_entry(&EditingEntry {
         _private: (),
     }));
-    let mut navigator = Navigator {
-        main_thread,
-        document,
-        host,
-        read,
-        layout_updated_for: None,
-    };
-    Some(steps(&mut navigator))
+    Some(steps(main_thread, host, read))
+}
+
+/// Runs `steps` with a navigation over `document`, as an editing command that reads layout does: in the forced read of
+/// the call that runs the command. Answers none where no style engine tracks the document.
+fn navigate_for_editing<R>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    steps: impl FnOnce(&mut Navigator<'_, '_>) -> R,
+) -> Option<R> {
+    read_layout_for_editing(main_thread, document, |main_thread, host, read| {
+        let mut navigator = Navigator {
+            main_thread,
+            document,
+            host,
+            read,
+            layout_updated_for: None,
+        };
+        steps(&mut navigator)
+    })
 }
 
 /// Where a caret at offset `offset` of `node` in `document`, with a downstream affinity where `downstream` holds, moves

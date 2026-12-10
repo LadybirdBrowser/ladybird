@@ -3315,7 +3315,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/editing/exec_command.rs"),
             manifest_dir.join("src/editing/formatting.rs"),
             manifest_dir.join("src/editing/history.rs"),
-            manifest_dir.join("src/editing/replacement.rs"),
+            manifest_dir.join("src/editing/clipboard.rs"),
         ],
         &out_dir,
         Path::new("DOM/RustFFI.h"),
@@ -3873,8 +3873,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiNodeIdentity".to_string(),
         "FfiPseudoElement".to_string(),
         "FfiRenderedTextView".to_string(),
-        "FfiRenderedTextOffset".to_string(),
-        "FfiRenderedTextWithOffsetsView".to_string(),
         "FfiStylePayloads".to_string(),
         "FfiUtf16View".to_string(),
         // Lent and handed back through the layout header, which builds on this one.
