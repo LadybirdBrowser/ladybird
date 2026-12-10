@@ -21,6 +21,10 @@
 #include <RequestServer/CertificateBundle.h>
 #include <RequestServer/Sandbox.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h> // Needed because curl.h includes winsock2.h
+#endif
+
 #include <curl/curl.h>
 
 #if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
