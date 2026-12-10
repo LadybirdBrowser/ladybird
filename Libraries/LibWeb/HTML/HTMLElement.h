@@ -210,6 +210,8 @@ protected:
     virtual void prepare_for_style_computation() override;
 
 private:
+    GC::Ptr<DOM::Element> offset_parent_in_up_to_date_layout(Layout::BegunRead const&) const;
+
     // Gives the slider track of a progress or meter element the style of the element's appearance.
     void update_slider_track_style(DOM::Element& slider_track) const;
 
