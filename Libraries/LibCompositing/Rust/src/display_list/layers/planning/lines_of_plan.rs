@@ -9,11 +9,28 @@
 use super::{AnimatedNode, PlannedLayers, WhyEffectIsComposited};
 use crate::display_list::layers::{
     EffectGroup, LayerContent, LayerIndex, NodeNamesFromIndices, VisualContextNodeNamer,
-    WindowServerPresentationOfMedia, media_name, wire,
+    WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::ListPosition;
 use libgfx_rust::{CornerRadii, IntRect};
+
+// The most note lines a plan holds, and the most bytes a line holds. A plan holds only the first lines, each cut to that
+// length, to bound the overlay description the compositor keeps.
+pub(super) const MAXIMUM_NOTE_LINE_COUNT_OF_PLAN: usize = 1 << 10;
+pub(super) const MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN: usize = 1 << 10;
+
+/// The note lines a plan holds of `lines`: as many of the first lines as a plan holds, each cut at a character boundary
+/// to the length a plan holds.
+pub(super) fn note_lines_a_plan_holds(lines: impl Iterator<Item = String>) -> Vec<String> {
+    lines
+        .take(MAXIMUM_NOTE_LINE_COUNT_OF_PLAN)
+        .map(|mut line| {
+            line.truncate(line.floor_char_boundary(MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN));
+            line
+        })
+        .collect()
+}
 
 impl PlannedLayers {
     // Each effect the stack composites, with why it is composited and what it reads of what is composited below it, as
@@ -104,7 +121,7 @@ impl PlannedLayers {
             return Vec::new();
         }
         let presentation_of_no_frame = WindowServerPresentationOfMedia::default();
-        wire::note_lines_a_plan_holds(
+        note_lines_a_plan_holds(
             self.lines_of_composited_effects(&NodeNamesFromIndices, &presentation_of_no_frame)
                 .chain(self.lines_of_media_without_layers())
                 .chain(self.lines_of_effects_reading_only_own_layer(&NodeNamesFromIndices)),

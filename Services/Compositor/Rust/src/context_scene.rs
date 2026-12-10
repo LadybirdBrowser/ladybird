@@ -8,7 +8,7 @@
 
 use crate::layer_plan::{LayerPlan, PreparedLayerPlan, WantedLayerPlan};
 use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
-use libcompositing_rust::display_list::layers::compositor_takes_plans_within;
+use libcompositing_rust::display_list::layers::rect_is_within_coordinate_limit;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
 use libcompositing_rust::visual_animation::VisualAnimationSample;
@@ -316,7 +316,7 @@ impl ContextScene {
     ) -> Option<(Weak<DisplayList>, WantedLayerPlan<'a>)> {
         let list = self.display_list.as_ref()?;
         let tree = self.tree_of_layer_plans.as_ref()?;
-        if viewport_rect.is_empty() || !compositor_takes_plans_within(viewport_rect) {
+        if viewport_rect.is_empty() || !rect_is_within_coordinate_limit(viewport_rect) {
             return None;
         }
         let earlier = self

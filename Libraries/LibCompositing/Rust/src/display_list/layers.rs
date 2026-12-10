@@ -33,14 +33,24 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 pub mod planning;
-mod wire;
-
-pub use wire::compositor_takes_plans_within;
 
 // Twice the extent limit of a plan, which leaves room for the margins that planning adds past the extent of a space.
 // The rects of a stack are within it, and so are the offsets a frame composites spaces at, so that
 // a rect offset by such an offset still fits in an `IntRect`.
 const COORDINATE_LIMIT_IN_DEVICE_PIXELS: i32 = 2 * EXTENT_LIMIT_IN_DEVICE_PIXELS as i32;
+
+/// Whether `rect` lies within the coordinate limit that the rects of a stack keep to. The compositor plans layers only
+/// within a viewport that does.
+pub fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
+    let limit = i64::from(COORDINATE_LIMIT_IN_DEVICE_PIXELS);
+    let (x, y, width, height) = (
+        i64::from(rect.x),
+        i64::from(rect.y),
+        i64::from(rect.width),
+        i64::from(rect.height),
+    );
+    width >= 0 && height >= 0 && x >= -limit && y >= -limit && x + width <= limit && y + height <= limit
+}
 
 /// The most carets and scroll bars that get layers, each of which the compositor paints into a small surface of its
 /// own.
@@ -93,7 +103,7 @@ pub enum WhyListIsOneLayer {
     EmptyDisplayList,
     RootIsolationEffectIsNotPlainGroup,
     CompositedEffectsNestTooDeep,
-    PlanHoldsMoreThanCompositorDecodes,
+    PlanHoldsTooManyNodesOrSpans,
     /// What an effect that replays into a layer of its own applies to is not one stretch of the list: other content is
     /// painted in between, or a depth sort replays some of it.
     EffectIsEnteredTwice,
@@ -116,7 +126,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
                     "composited effects nest deeper than {MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS}"
                 );
             }
-            WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes => {
+            WhyListIsOneLayer::PlanHoldsTooManyNodesOrSpans => {
                 "plan exceeds the limit on compositing nodes or run spans"
             }
             WhyListIsOneLayer::EffectIsEnteredTwice => "an effect is entered twice",

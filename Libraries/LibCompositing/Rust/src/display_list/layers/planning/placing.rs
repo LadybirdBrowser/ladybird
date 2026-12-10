@@ -24,13 +24,10 @@ use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
     filter_read_reach_in_device_pixels,
 };
-use crate::display_list::layers::wire::{
-    MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK, plan_holds_more_than_compositor_decodes,
-};
 use crate::display_list::layers::{
-    AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayeredPlan,
-    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, WhyCompositorCannotCompositeEffect, WhyListIsOneLayer,
-    rect_at_raster_scale,
+    AnimatedContentReach, CompositingNode, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS,
+    LayeredPlan, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, WhyCompositorCannotCompositeEffect,
+    WhyListIsOneLayer, rect_at_raster_scale,
 };
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, CompositeClip, DepthSorting, FiltersAndClipsOfList, RasterSpace,
@@ -63,6 +60,18 @@ use placement_tables::{PlacementTables, lowest_common_ancestor_space};
 use scene::{Scene, SceneItem};
 use scene_placement::PlacedScene;
 
+// A plan past these gives the list one layer, which bounds the compositor's work for a hostile page.
+pub(super) const MAXIMUM_COMPOSITING_NODE_COUNT_OF_PLAN: usize = 1 << 16;
+const MAXIMUM_RUN_SPAN_COUNT_OF_PAINTED_LAYER: usize = 1 << 20;
+
+fn plan_holds_too_many_nodes_or_spans(plan: &LayeredPlan) -> bool {
+    plan.groups.len() > MAXIMUM_COMPOSITING_NODE_COUNT_OF_PLAN
+        || plan.groups.iter().map(|g| g.0.len()).sum::<usize>() > MAXIMUM_COMPOSITING_NODE_COUNT_OF_PLAN
+        || plan.groups.iter().flat_map(|group| &group.0).any(
+            |node| matches!(node, CompositingNode::Painted(layer) if layer.runs.len() > MAXIMUM_RUN_SPAN_COUNT_OF_PAINTED_LAYER),
+        )
+}
+
 /// Choose raster spaces and pack the list. A reader moving with an animated transform can use that space
 /// only if its tiles replay the reader with its backdrop.
 pub(super) fn place_list(
@@ -94,11 +103,8 @@ pub(super) fn place_list(
         swept_reach_in_parent_space_by_space_index: placed.swept,
         tiles_hold_content_moving_within_space_by_space_index: placed.moving_tiles,
     };
-    if plan_holds_more_than_compositor_decodes(&plan) {
-        return (
-            placed.placement,
-            Err(WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes),
-        );
+    if plan_holds_too_many_nodes_or_spans(&plan) {
+        return (placed.placement, Err(WhyListIsOneLayer::PlanHoldsTooManyNodesOrSpans));
     }
     (placed.placement, Ok(plan))
 }
