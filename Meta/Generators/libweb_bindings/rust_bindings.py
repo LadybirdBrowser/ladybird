@@ -582,6 +582,30 @@ def branded_rust_type(idl_type: IDLType, context: GenerationContext, what: str, 
     return rust_type(idl_type, context, what, is_result)
 
 
+def implementation_parameter_list(
+    context: GenerationContext, what: str, parameters: List[OperationParameter], branded: bool
+) -> str:
+    """The parameters of the method of the implementation that the bindings call for an operation, after the call
+    context. Those of a member whose bindings brand its script values take branded types, see brands_member()."""
+    if not branded:
+        return "".join(
+            f", {rust_identifier(parameter.name)}: {rust_parameter_type(parameter, context, what)}"
+            for parameter in parameters
+        )
+
+    def parameter_type(parameter: OperationParameter) -> str:
+        if passes_stored_values(parameter):
+            with stored_script_values():
+                return rust_parameter_type(parameter, context, what)
+        if not is_branded_type(parameter.type):
+            return rust_parameter_type(parameter, context, what)
+        if parameter.optional and parameter.default_value is None:
+            return f"Option<{branded_rust_type(parameter.type, context, what)}>"
+        return branded_rust_type(parameter.type, context, what)
+
+    return "".join(f", {rust_identifier(parameter.name)}: {parameter_type(parameter)}" for parameter in parameters)
+
+
 def implementation_method_signatures(
     context: GenerationContext, interface: Interface, members: RustMembers
 ) -> List[str]:
@@ -589,23 +613,7 @@ def implementation_method_signatures(
     its script values takes a BrandedCallContext, see brands_member()."""
 
     def parameter_list(what: str, parameters: List[OperationParameter], branded: bool = False) -> str:
-        if not branded:
-            return "".join(
-                f", {rust_identifier(parameter.name)}: {rust_parameter_type(parameter, context, what)}"
-                for parameter in parameters
-            )
-
-        def parameter_type(parameter: OperationParameter) -> str:
-            if passes_stored_values(parameter):
-                with stored_script_values():
-                    return rust_parameter_type(parameter, context, what)
-            if not is_branded_type(parameter.type):
-                return rust_parameter_type(parameter, context, what)
-            if parameter.optional and parameter.default_value is None:
-                return f"Option<{branded_rust_type(parameter.type, context, what)}>"
-            return branded_rust_type(parameter.type, context, what)
-
-        return "".join(f", {rust_identifier(parameter.name)}: {parameter_type(parameter)}" for parameter in parameters)
+        return implementation_parameter_list(context, what, parameters, branded)
 
     def receiver(branded: bool) -> str:
         return "<'w>(&self, cx: &mut BrandedCallContext<'w>" if branded else "(&self, cx: &mut CallContext"
@@ -1690,6 +1698,11 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
     signatures = []
     for attribute in members.attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
+        if brands_member(interface, [attribute.attribute.type], what, context):
+            raise UnsupportedByRustBindings(
+                f"{what} returns script values, which the Rust bindings do not brand for an attribute of a namespace "
+                "yet"
+            )
         result_type = (
             "Value"
             if attribute.returns_js_value
@@ -1698,15 +1711,19 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
         signatures.append(f"fn {attribute.getter_method}(cx: &mut CallContext) -> WebIdlResult<{result_type}>")
     for operation_set in members.operation_sets:
         for overload in operation_set.overloads:
+            operation = overload.operation
             what = f"{interface.name}.{operation_set.name}()"
-            parameters = "".join(
-                f", {rust_identifier(parameter.name)}: {rust_parameter_type(parameter, context, what)}"
-                for parameter in overload.operation.parameters
+            branded = not has_cpp_steps(operation) and brands_member(
+                interface, operation_value_types(operation), what, context
             )
-            signatures.append(
-                f"fn {overload.method}(cx: &mut CallContext{parameters}) -> "
-                f"WebIdlResult<{rust_type(overload.operation.return_type, context, what, is_result=True)}>"
+            parameters = implementation_parameter_list(context, what, operation.parameters, branded)
+            receiver = "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &mut CallContext"
+            result_type = (
+                branded_rust_type(operation.return_type, context, what, is_result=True)
+                if branded
+                else rust_type(operation.return_type, context, what, is_result=True)
             )
+            signatures.append(f"fn {overload.method}{receiver}{parameters}) -> WebIdlResult<{result_type}>")
     if "WithInitializer" in interface.extended_attributes:
         signatures.append("fn initialize(cx: &mut CallContext, namespace_object: Gc<Object>)")
     return signatures
@@ -2250,12 +2267,7 @@ def write_rust_static_operation_function(
     operation = overload.operation
     what = f"{interface.name}.{name}()"
     cpp_steps = has_cpp_steps(operation)
-    # FIXME: Brand the script values of the operations of a namespace.
-    branded = (
-        not cpp_steps
-        and not interface.is_namespace
-        and brands_member(interface, operation_value_types(operation), what, context)
-    )
+    branded = not cpp_steps and brands_member(interface, operation_value_types(operation), what, context)
     steps = StringIO()
     steps.write('        let realm = vm.current_realm().expect("a native function runs in a realm");\n')
     write_argument_count_check(steps, name, overload.length)
