@@ -12,13 +12,14 @@ use core::cell::Cell;
 
 use libjs_rust::api::{DeferGc, GcRefCell, Trace, Value, Vm};
 
+use crate::bindings::world::StoredValue;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::abstract_operations::is_non_negative_number;
 
 /// https://streams.spec.whatwg.org/#value-with-size
 #[derive(Clone, Copy, Trace)]
 pub(crate) struct ValueWithSize {
-    pub(crate) value: Value,
+    pub(crate) value: StoredValue,
     #[gc(untraced)]
     pub(crate) size: f64,
 }
@@ -73,7 +74,7 @@ impl QueueWithSizes {
         }
 
         // 7. Return valueWithSize’s value.
-        value_with_size.value
+        value_with_size.value.raw()
     }
 
     // https://streams.spec.whatwg.org/#enqueue-value-with-size
@@ -91,7 +92,10 @@ impl QueueWithSizes {
         }
 
         // 4. Append a new value-with-size with value value and size size to container.[[queue]].
-        self.queue.borrow_mut(vm).push_back(ValueWithSize { value, size });
+        self.queue.borrow_mut(vm).push_back(ValueWithSize {
+            value: value.into(),
+            size,
+        });
 
         // 5. Set container.[[queueTotalSize]] to container.[[queueTotalSize]] + size.
         self.queue_total_size.set(self.queue_total_size.get() + size);
@@ -109,6 +113,7 @@ impl QueueWithSizes {
             .front()
             .expect("a container peeks at a queue that is not empty")
             .value
+            .raw()
     }
 
     // https://streams.spec.whatwg.org/#reset-queue

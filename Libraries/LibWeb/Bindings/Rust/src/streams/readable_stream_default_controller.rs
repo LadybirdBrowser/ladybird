@@ -582,8 +582,10 @@ pub(crate) fn set_up_readable_stream_default_controller_from_underlying_source(
     if let Some(start) = underlying_source_dict.start {
         start_algorithm = StartAlgorithm::Callback {
             start,
-            this_value: underlying_source,
-            controller: ReadableStreamController::ReadableStreamDefaultController(controller).to_js(cx),
+            this_value: underlying_source.into(),
+            controller: ReadableStreamController::ReadableStreamDefaultController(controller)
+                .to_js(cx)
+                .into(),
         };
     }
 
@@ -593,7 +595,7 @@ pub(crate) fn set_up_readable_stream_default_controller_from_underlying_source(
     if let Some(pull) = underlying_source_dict.pull {
         pull_algorithm = PullAlgorithm::Callback {
             pull,
-            underlying_source,
+            underlying_source: underlying_source.into(),
             controller: ReadableStreamController::ReadableStreamDefaultController(controller),
         };
     }
@@ -604,7 +606,7 @@ pub(crate) fn set_up_readable_stream_default_controller_from_underlying_source(
     if let Some(cancel) = underlying_source_dict.cancel {
         cancel_algorithm = CancelAlgorithm::Callback {
             cancel,
-            this_value: underlying_source,
+            this_value: underlying_source.into(),
         };
     }
 

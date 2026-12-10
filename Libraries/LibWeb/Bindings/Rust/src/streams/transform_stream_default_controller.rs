@@ -195,7 +195,7 @@ pub(crate) fn set_up_transform_stream_default_controller_from_transformer(
     if let Some(transform) = transformer_dict.transform {
         transform_algorithm = TransformAlgorithm::Callback {
             transform,
-            transformer,
+            transformer: transformer.into(),
             controller,
         };
     }
@@ -205,7 +205,7 @@ pub(crate) fn set_up_transform_stream_default_controller_from_transformer(
     if let Some(flush) = transformer_dict.flush {
         flush_algorithm = FlushAlgorithm::Callback {
             flush,
-            transformer,
+            transformer: transformer.into(),
             controller,
         };
     }
@@ -216,7 +216,7 @@ pub(crate) fn set_up_transform_stream_default_controller_from_transformer(
     if let Some(cancel) = transformer_dict.cancel {
         cancel_algorithm = CancelAlgorithm::Callback {
             cancel,
-            this_value: transformer,
+            this_value: transformer.into(),
         };
     }
 

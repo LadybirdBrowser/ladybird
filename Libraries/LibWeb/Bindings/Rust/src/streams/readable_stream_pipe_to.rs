@@ -19,7 +19,7 @@ use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callb
 use crate::bindings::promise::{
     exception_value, get_promise_for_wait_for_all, is_promise_fulfilled, queue_a_microtask,
 };
-use crate::bindings::world::{self, BrandedCallContext, ReactionSteps, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, ReactionSteps, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::streams::read_request::ReadRequest;
@@ -47,11 +47,11 @@ enum ShutdownAction {
     /// ! ReadableStreamCancel(source, dest.[[storedError]])
     CancelSourceWithDestinationError,
     /// ! ReadableStreamCancel(source, destClosed)
-    CancelSource(Value),
+    CancelSource(StoredValue),
     /// ! WritableStreamDefaultWriterCloseWithErrorPropagation(writer)
     CloseDestination,
     /// Getting a promise to wait for all of the actions of the abortAlgorithm, given the signal's abort reason.
-    AbortAlgorithm(Value),
+    AbortAlgorithm(StoredValue),
 }
 
 /// What shutting down the pipe does once every chunk that has been read has been written.
@@ -60,10 +60,10 @@ enum ShutdownSteps {
     /// The steps of shutting down with an action, passing along originalError if it was given.
     WithAction {
         action: ShutdownAction,
-        original_error: Option<Value>,
+        original_error: Option<StoredValue>,
     },
     /// The steps of shutting down, passing along error if it was given.
-    WithoutAction { error: Option<Value> },
+    WithoutAction { error: Option<StoredValue> },
 }
 
 /// The state of a pipe, https://streams.spec.whatwg.org/#ref-for-in-parallel
@@ -78,7 +78,7 @@ pub(crate) struct PipeTo {
     #[gc(untraced)]
     signal_algorithm_id: Cell<Option<u64>>,
     last_write_promise: Cell<Option<StoredPromise>>,
-    unwritten_chunks: GcRefCell<VecDeque<Value>>,
+    unwritten_chunks: GcRefCell<VecDeque<StoredValue>>,
     #[gc(untraced)]
     prevent_close: bool,
     #[gc(untraced)]
@@ -149,7 +149,7 @@ impl PipeTo {
 
             // 5. Shutdown with an action consisting of getting a promise to wait for all of the actions in actions,
             //    and with error.
-            Self::shutdown_with_action(this, vm, ShutdownAction::AbortAlgorithm(error), Some(error));
+            Self::shutdown_with_action(this, vm, ShutdownAction::AbortAlgorithm(error.into()), Some(error));
         });
     }
 
@@ -161,7 +161,7 @@ impl PipeTo {
             ShutdownAction::CancelSourceWithDestinationError => {
                 readable_stream_cancel(cx, this.source, this.destination.stored_error())
             }
-            ShutdownAction::CancelSource(error) => readable_stream_cancel(cx, this.source, error),
+            ShutdownAction::CancelSource(error) => readable_stream_cancel(cx, this.source, error.raw()),
             ShutdownAction::CloseDestination => {
                 writable_stream_default_writer_close_with_error_propagation(vm, this.writer)
             }
@@ -173,7 +173,7 @@ impl PipeTo {
                 if !this.prevent_abort {
                     // 1. If dest.[[state]] is "writable", return ! WritableStreamAbort(dest, error).
                     if this.destination.state() == WritableStreamState::Writable {
-                        actions.push(writable_stream_abort(cx, this.destination, error));
+                        actions.push(writable_stream_abort(cx, this.destination, error.raw()));
                     }
                     // 2. Otherwise, return a promise resolved with undefined.
                     else {
@@ -185,7 +185,7 @@ impl PipeTo {
                 if !this.prevent_cancel {
                     // 1. If source.[[state]] is "readable", return ! ReadableStreamCancel(source, error).
                     if this.source.state() == ReadableStreamState::Readable {
-                        actions.push(readable_stream_cancel(cx, this.source, error));
+                        actions.push(readable_stream_cancel(cx, this.source, error.raw()));
                     }
                     // 2. Otherwise, return a promise resolved with undefined.
                     else {
@@ -212,7 +212,10 @@ impl PipeTo {
         // 2. Set shuttingDown to true.
         this.shutting_down.set(true);
 
-        let steps = ShutdownSteps::WithAction { action, original_error };
+        let steps = ShutdownSteps::WithAction {
+            action,
+            original_error: original_error.map(StoredValue::from),
+        };
 
         // 3. If dest.[[state]] is "writable" and ! WritableStreamCloseQueuedOrInFlight(dest) is false,
         if this.destination.state() == WritableStreamState::Writable
@@ -239,7 +242,9 @@ impl PipeTo {
         // 2. Set shuttingDown to true.
         this.shutting_down.set(true);
 
-        let steps = ShutdownSteps::WithoutAction { error };
+        let steps = ShutdownSteps::WithoutAction {
+            error: error.map(StoredValue::from),
+        };
 
         // 3. If dest.[[state]] is "writable" and ! WritableStreamCloseQueuedOrInFlight(dest) is false,
         if this.destination.state() == WritableStreamState::Writable
@@ -268,7 +273,7 @@ impl PipeTo {
                     (this, original_error),
                     // 5. Upon fulfillment of p, finalize, passing along originalError if it was given.
                     Some(|cx, (this, original_error), _| {
-                        Self::finish(this, cx.vm(), original_error);
+                        Self::finish(this, cx.vm(), original_error.map(StoredValue::raw));
                         Ok(world::Value::UNDEFINED)
                     }),
                     // 6. Upon rejection of p with reason newError, finalize with newError.
@@ -280,7 +285,7 @@ impl PipeTo {
             }
             ShutdownSteps::WithoutAction { error } => {
                 // 4. Finalize, passing along error if it was given.
-                Self::finish(this, vm, error);
+                Self::finish(this, vm, error.map(StoredValue::raw));
             }
         });
     }
@@ -300,7 +305,7 @@ impl PipeTo {
 
     // chunk steps, given chunk, of the read request of the pipe
     pub(crate) fn read_request_chunk_steps(this: PipeToRef, vm: &Vm, chunk: Value) {
-        this.unwritten_chunks.borrow_mut(vm).push_back(chunk);
+        this.unwritten_chunks.borrow_mut(vm).push_back(chunk.into());
 
         if Self::check_for_error_and_close_states(this, vm) {
             return;
@@ -339,7 +344,7 @@ impl PipeTo {
         let Some(chunk) = this.unwritten_chunks.borrow_mut(vm).pop_front() else {
             return;
         };
-        let promise = writable_stream_default_writer_write(vm, this.writer, chunk);
+        let promise = writable_stream_default_writer_write(vm, this.writer, chunk.raw());
         promise.mark_as_handled(vm);
 
         this.last_write_promise.set(Some(promise));
@@ -487,7 +492,7 @@ impl PipeTo {
                 Self::shutdown_with_action(
                     this,
                     vm,
-                    ShutdownAction::CancelSource(destination_closed),
+                    ShutdownAction::CancelSource(destination_closed.into()),
                     Some(destination_closed),
                 );
             }

@@ -14,7 +14,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Val
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, buffer_source_type_of};
 use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{exception_value, queue_a_microtask};
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
 use crate::streams::abstract_operations::{clone_as_uint8_array, structured_clone};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, StartAlgorithm};
@@ -50,8 +50,8 @@ pub(crate) struct DefaultTeeState {
     read_again: Cell<bool>,
     canceled1: Cell<bool>,
     canceled2: Cell<bool>,
-    reason1: Cell<Value>,
-    reason2: Cell<Value>,
+    reason1: Cell<StoredValue>,
+    reason2: Cell<StoredValue>,
     branch1: Cell<Option<Ref<ReadableStream>>>,
     branch2: Cell<Option<Ref<ReadableStream>>>,
     cancel_promise: StoredPromise,
@@ -113,12 +113,12 @@ impl DefaultTeeState {
         this.canceled1.set(true);
 
         // 2. Set reason1 to reason.
-        this.reason1.set(reason);
+        this.reason1.set(reason.into());
 
         // 3. If canceled2 is true,
         if this.canceled2.get() {
             // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get(), this.reason2.get()]);
+            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
 
             // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
@@ -137,12 +137,12 @@ impl DefaultTeeState {
         this.canceled2.set(true);
 
         // 2. Set reason2 to reason.
-        this.reason2.set(reason);
+        this.reason2.set(reason.into());
 
         // 3. If canceled1 is true,
         if this.canceled1.get() {
             // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get(), this.reason2.get()]);
+            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
 
             // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
@@ -272,8 +272,8 @@ pub(crate) struct ByteTeeState {
     read_again_for_branch2: Cell<bool>,
     canceled1: Cell<bool>,
     canceled2: Cell<bool>,
-    reason1: Cell<Value>,
-    reason2: Cell<Value>,
+    reason1: Cell<StoredValue>,
+    reason2: Cell<StoredValue>,
     branch1: Cell<Option<Ref<ReadableStream>>>,
     branch2: Cell<Option<Ref<ReadableStream>>>,
     cancel_promise: StoredPromise,
@@ -478,12 +478,12 @@ impl ByteTeeState {
         this.canceled1.set(true);
 
         // 2. Set reason1 to reason.
-        this.reason1.set(reason);
+        this.reason1.set(reason.into());
 
         // 3. If canceled2 is true,
         if this.canceled2.get() {
             // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get(), this.reason2.get()]);
+            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
 
             // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
@@ -502,12 +502,12 @@ impl ByteTeeState {
         this.canceled2.set(true);
 
         // 2. Set reason2 to reason.
-        this.reason2.set(reason);
+        this.reason2.set(reason.into());
 
         // 3. If canceled1 is true,
         if this.canceled1.get() {
             // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get(), this.reason2.get()]);
+            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
 
             // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
@@ -904,8 +904,8 @@ pub(crate) fn readable_stream_default_tee(
         read_again: Cell::new(false),
         canceled1: Cell::new(false),
         canceled2: Cell::new(false),
-        reason1: Cell::new(Value::UNDEFINED),
-        reason2: Cell::new(Value::UNDEFINED),
+        reason1: Cell::new(StoredValue::UNDEFINED),
+        reason2: Cell::new(StoredValue::UNDEFINED),
         branch1: Cell::new(None),
         branch2: Cell::new(None),
         cancel_promise,
@@ -1009,8 +1009,8 @@ pub(crate) fn readable_byte_stream_tee(
         read_again_for_branch2: Cell::new(false),
         canceled1: Cell::new(false),
         canceled2: Cell::new(false),
-        reason1: Cell::new(Value::UNDEFINED),
-        reason2: Cell::new(Value::UNDEFINED),
+        reason1: Cell::new(StoredValue::UNDEFINED),
+        reason2: Cell::new(StoredValue::UNDEFINED),
         branch1: Cell::new(None),
         branch2: Cell::new(None),
         cancel_promise,

@@ -299,8 +299,8 @@ pub(crate) fn set_up_writable_stream_default_controller_from_underlying_sink(
     if let Some(start) = underlying_sink_dict.start {
         start_algorithm = StartAlgorithm::Callback {
             start,
-            this_value: underlying_sink,
-            controller: Value::from_object(wrap(cx, controller)),
+            this_value: underlying_sink.into(),
+            controller: Value::from_object(wrap(cx, controller)).into(),
         };
     }
 
@@ -310,7 +310,7 @@ pub(crate) fn set_up_writable_stream_default_controller_from_underlying_sink(
     if let Some(write) = underlying_sink_dict.write {
         write_algorithm = WriteAlgorithm::Callback {
             write,
-            underlying_sink,
+            underlying_sink: underlying_sink.into(),
             controller,
         };
     }
@@ -318,14 +318,20 @@ pub(crate) fn set_up_writable_stream_default_controller_from_underlying_sink(
     // 8. If underlyingSinkDict["close"] exists, then set closeAlgorithm to an algorithm which returns the result of
     //    invoking underlyingSinkDict["close"] with argument list «» and callback this value underlyingSink.
     if let Some(close) = underlying_sink_dict.close {
-        close_algorithm = CloseAlgorithm::Callback { close, underlying_sink };
+        close_algorithm = CloseAlgorithm::Callback {
+            close,
+            underlying_sink: underlying_sink.into(),
+        };
     }
 
     // 9. If underlyingSinkDict["abort"] exists, then set abortAlgorithm to an algorithm which takes an argument reason
     //    and returns the result of invoking underlyingSinkDict["abort"] with argument list « reason » and callback this
     //    value underlyingSink.
     if let Some(abort) = underlying_sink_dict.abort {
-        abort_algorithm = AbortAlgorithm::Callback { abort, underlying_sink };
+        abort_algorithm = AbortAlgorithm::Callback {
+            abort,
+            underlying_sink: underlying_sink.into(),
+        };
     }
 
     // 10. Perform ? SetUpWritableStreamDefaultController(stream, controller, startAlgorithm, writeAlgorithm,
