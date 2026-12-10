@@ -160,6 +160,15 @@ AbstractRange* RustCharacterDataHooks::selection_range(Node* document)
     return nullptr;
 }
 
+static Utf16String text_for_word_segmentation(CharacterData const& character_data)
+{
+    // INTEROP: Like in other browsers, a password is a single word. Moving, selecting or deleting by word would
+    //          otherwise give away where it has spaces and punctuation.
+    if (auto const* text = as_if<Text>(character_data); text && text->is_password_input())
+        return Utf16String::repeated('x', text->length_in_utf16_code_units());
+    return character_data.data();
+}
+
 // What replacing the data of the node does to its spelling markers, its style and its layout, where the new data is not
 // the old data.
 void CharacterData::did_replace_data(Utf16String const& old_data, size_t offset, size_t count, size_t data_length)
@@ -209,7 +218,7 @@ void CharacterData::did_replace_data(Utf16String const& old_data, size_t offset,
         // lazy getter re-pick the implementation against the new data.
         rare_data->line_segmenter = nullptr;
         if (rare_data->word_segmenter)
-            rare_data->word_segmenter->set_segmented_text(m_character_data_core.data);
+            rare_data->word_segmenter->set_segmented_text(text_for_word_segmentation(*this));
     }
 
     if (is<Text>(*this)) {
@@ -263,7 +272,7 @@ Unicode::Segmenter& CharacterData::word_segmenter() const
     auto& segmenter = ensure_character_data_rare_data().word_segmenter;
     if (!segmenter) {
         segmenter = document().word_segmenter().clone();
-        segmenter->set_segmented_text(m_character_data_core.data);
+        segmenter->set_segmented_text(text_for_word_segmentation(*this));
     }
 
     return *segmenter;
