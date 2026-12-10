@@ -273,7 +273,7 @@ impl WriteAlgorithm {
             Self::TransformStream(stream) => transform_stream_default_sink_write_algorithm(cx, *stream, chunk),
             Self::CrossRealm(state) => CrossRealmWritableState::write_algorithm(*state, cx, chunk),
             Self::FileSystemWritableFileStream(stream) => write_a_chunk(cx, *stream, chunk),
-            Self::RTCRtpScriptTransformer(transformer) => transformer.write_algorithm(cx, chunk).into(),
+            Self::RTCRtpScriptTransformer(transformer) => transformer.write_algorithm(cx, chunk),
         }
     }
 }

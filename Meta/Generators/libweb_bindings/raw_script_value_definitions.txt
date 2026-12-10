@@ -52,7 +52,6 @@ Permissions
 PublicKeyCredential
 ReadableStream
 Response
-RTCRtpScriptTransformer
 ScreenOrientation
 ServiceWorker
 ShadowRoot

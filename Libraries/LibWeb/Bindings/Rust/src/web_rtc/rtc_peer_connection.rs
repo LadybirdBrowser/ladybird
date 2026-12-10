@@ -11,14 +11,15 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, PropertyKey, Trace, Value, Vm, wrappable_of};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, PropertyKey, Trace, Vm, wrappable_of};
 use libweb_rust::dom::hooks::HookException;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi};
-use crate::bindings::promise::{promise_from_abi, react_to_promise};
+use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_rtc::rtc_sctp_transport::RTCSctpTransport;
 use crate::web_rtc::rtc_session_description::RTCSessionDescription;
@@ -239,14 +240,15 @@ impl EmbedderValue for GeneratedSdpSteps {
     const CLASS: &'static EmbedderClass<Self> = &GENERATED_SDP_STEPS_CLASS;
 }
 
-fn run_generated_sdp_steps(
-    cx: &CallContext,
+fn run_generated_sdp_steps<'p>(
+    cx: &BrandedCallContext<'p>,
     steps: Gc<EmbedderCell<GeneratedSdpSteps>>,
-    description: Value,
-) -> WebIdlResult<Value> {
+    description: world::Value<'p>,
+) -> WebIdlResult<world::Value<'p>> {
     // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value that
     //     throws, which then rejects the promise.
     let sdp = description
+        .raw()
         .as_object()
         .get(cx.vm(), &PropertyKey::from_utf8("sdp"))?
         .to_utf16_string(cx.vm())?;
@@ -265,7 +267,7 @@ fn run_generated_sdp_steps(
         return Err(hook_exception_in_realm(cx.realm(), &mut exception));
     }
     // SAFETY: C++ writes a live promise.
-    Ok(Value::from_object(unsafe { promise_from_abi(result) }.promise()))
+    Ok(StoredPromise::from(unsafe { promise_from_abi(result) }).to_world_value(cx))
 }
 
 /// Reacts to the fulfillment of the promise of the offer or answer that setLocalDescription() generated with the steps,
@@ -282,10 +284,8 @@ pub unsafe extern "C" fn web_rust_rtc_peer_connection_react_to_generated_descrip
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
+    let promise = StoredPromise::from(unsafe { promise_from_abi(promise) });
     // SAFETY: The caller passes live steps.
     let steps = GENERATED_SDP_STEPS_CLASS.allocate(vm, |_| GeneratedSdpSteps(unsafe { CppCell::from_raw(steps) }));
-    react_to_promise(vm, promise, steps, Some(run_generated_sdp_steps), None)
-        .as_ptr()
-        .cast()
+    promise.react(vm, steps, Some(run_generated_sdp_steps), None).as_ptr()
 }
