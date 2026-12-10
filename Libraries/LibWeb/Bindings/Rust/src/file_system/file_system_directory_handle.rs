@@ -9,7 +9,7 @@
 use core::cell::RefCell;
 use std::rc::Rc;
 
-use libjs_rust::api::{Gc, Object, Realm, Trace, Value};
+use libjs_rust::api::{Gc, Realm, Trace, Value};
 
 use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION, pair_iteration_result};
 use crate::bindings::conversions::{ToJs, UsvString, sequence_to_js};
@@ -360,7 +360,7 @@ impl FileSystemDirectoryHandle {
     ) -> WebIdlResult<FileSystemDirectoryHandleIteratorState> {
         // 1. Set iterator's past results to an empty set.
         Ok(FileSystemDirectoryHandleIteratorState {
-            global: relevant_global_object(self),
+            global_realm: relevant_global_object(self).shape().realm(),
             locator: self.handle.queued_locator(),
             last_result: Rc::new(RefCell::new(None)),
         })
@@ -370,8 +370,8 @@ impl FileSystemDirectoryHandle {
 /// The state of an asynchronous iterator of a FileSystemDirectoryHandle, with what it needs of its target.
 #[derive(Trace)]
 pub(crate) struct FileSystemDirectoryHandleIteratorState {
-    /// The relevant global object of the handle.
-    global: Gc<Object>,
+    /// The realm of the relevant global object of the handle.
+    global_realm: Gc<Realm>,
     /// The locator of the handle.
     #[gc(untraced)]
     locator: QueuedLocator,
@@ -396,7 +396,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
         enqueue_steps(
             cx.vm(),
             promise,
-            iterator.global,
+            iterator.global_realm.global_object(),
             (iterator.locator.clone(), iterator.last_result.clone()),
             |environment, (locator, last_result)| {
                 // 1. Let directory be the result of locating an entry given handle's locator.

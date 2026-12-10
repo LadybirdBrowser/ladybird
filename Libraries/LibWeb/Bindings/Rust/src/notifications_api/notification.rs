@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Vm};
+use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Value, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
@@ -265,7 +265,6 @@ fn notification_permission_from(permission_state: PermissionState) -> Notificati
 #[derive(Clone, Trace)]
 struct PermissionRequest {
     realm: Gc<Realm>,
-    global: Gc<Object>,
     promise: StoredPromise,
     deprecated_callback: Option<CallbackFunction>,
     settings: CppEnvironmentSettingsObject,
@@ -823,6 +822,7 @@ impl Notification {
         let vm = cx.vm();
 
         // 1. Let global be the current global object.
+        // NB: The request keeps the settings object of global.
         let settings = current_settings_object(vm);
         let global = settings.global_object();
 
@@ -837,7 +837,6 @@ impl Notification {
         //    2. Queue a global task on the DOM manipulation task source given global to run these steps:
         let request = PermissionRequest {
             realm,
-            global,
             promise,
             deprecated_callback,
             settings: settings.clone(),
@@ -891,7 +890,7 @@ impl Notification {
         //         for it, and the page would then take a shrug for a refusal. The state the store holds once the
         //         answer is in is reported instead: "default" after a dismissal, so the page may ask again later.
         let permission_state = get_the_notifications_permission_state(&request.settings);
-        let global = request.global;
+        let global = request.settings.global_object();
         queue_a_global_task(
             vm,
             global,
