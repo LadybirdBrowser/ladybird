@@ -18,7 +18,10 @@
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Popover.h>
 
+#include <QPointer>
+
 class QLabel;
+class QMenu;
 class QPushButton;
 class QToolButton;
 class QVBoxLayout;
@@ -61,6 +64,7 @@ private:
     virtual void content_settings_changed() override;
     virtual void autoplay_settings_changed() override { update_autoplay(); }
 
+    void show_value_menu(QMenu&, QPushButton&);
     void update_autoplay();
     void update_reset_link();
     void update_icons();
@@ -93,6 +97,7 @@ private:
     bool m_has_decided_permissions { false };
     QLabel* m_autoplay_icon { nullptr };
     QPushButton* m_autoplay_button { nullptr };
+    QPointer<QMenu> m_value_menu;
     QPushButton* m_reset_permissions_link { nullptr };
     QLabel* m_content_blocking_icon { nullptr };
     PopoverSwitch* m_content_blocking_switch { nullptr };
