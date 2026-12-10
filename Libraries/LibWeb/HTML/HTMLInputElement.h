@@ -96,8 +96,6 @@ public:
     bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
-    void commit_pending_changes();
-    void clear_search_value();
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { create_shadow_tree_if_needed(); }
@@ -126,7 +124,6 @@ public:
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
     bool handle_radio_button_key(UIEvents::KeyCode, u32 modifiers);
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
-    void finish_slider_drag(Utf16String const& value_before_edit);
 
     // NB: libweb_rust formats the parts of a date and time for the fields of a date and time input with this, see
     //     Rust/src/html/date_time_fields.rs.
@@ -156,16 +153,11 @@ public:
 
     Color value_as_color() const;
 
-    enum class StepDirection : u8 {
-        Up,
-        Down,
-    };
     enum class CommitChange : u8 {
         No,
         Yes,
     };
     void set_slider_value_from_user(double, CommitChange);
-    void step_for_user_interaction(StepDirection, CommitChange);
     bool before_stepping_by_user_interaction(Utf16String const& value_as_string);
 
     WebIDL::ExceptionOr<void> show_picker();
@@ -252,7 +244,6 @@ private:
     bool installed_style_needs_shadow_tree() const;
 
     virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
-    bool blocks_implicit_submission() const;
 
     // ^DOM::EventTarget
     virtual void did_lose_focus() override;
@@ -270,8 +261,6 @@ private:
 
     Optional<double> convert_string_to_number(Utf16View input) const;
     Utf16String convert_number_to_string(double input) const;
-
-    void step_for_range_key(bool is_down, i32 n);
 
     Utf16String button_label() const;
 
@@ -400,8 +389,6 @@ private:
 
     void update_slider_shadow_tree_elements();
     void update_slider_ticks();
-    void slider_value_did_change(CommitChange);
-    void commit_slider_change();
 
     GC::Ptr<DecodedImageData> image_data() const;
     bool is_image_pending() const;

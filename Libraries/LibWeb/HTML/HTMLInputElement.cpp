@@ -728,7 +728,10 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         update_shadow_tree();
         return false;
     case DOM::RustFFI::InputStep::UserInteractionDidChangeValue:
-        user_interaction_did_change_input_value();
+        if (flag)
+            user_interaction_did_change_input_value(UIEvents::InputTypes::insertText, value());
+        else
+            user_interaction_did_change_input_value();
         return false;
     case DOM::RustFFI::InputStep::ForgetUndoHistory:
         if (document().has_editing_history())
@@ -799,46 +802,6 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
     if (!DOM::RustFFI::rust_html_input_set_value(this, Utf16String::from_utf16(value).into_raw()))
         return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
     return {};
-}
-
-void HTMLInputElement::clear_search_value()
-{
-    if (type_state() != TypeAttributeState::Search || !is_mutable() || m_text_control_core.value.is_empty())
-        return;
-    MUST(set_value({}));
-    set_has_uncommitted_changes(true);
-    dispatch_event(create_event_for_element(*this, EventNames::input, { .bubbles = true, .composed = true }));
-}
-
-void HTMLInputElement::commit_pending_changes()
-{
-    // The change event fires when the value is committed, if that makes sense for the control,
-    // or else when the control loses focus
-    switch (type_state()) {
-    case TypeAttributeState::Email:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::Text:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::Range:
-    case TypeAttributeState::Color:
-    case TypeAttributeState::FileUpload:
-        if (!has_uncommitted_changes())
-            return;
-        break;
-
-    default:
-        break;
-    }
-
-    set_has_uncommitted_changes(false);
-
-    auto change_event = create_event_for_element(*this, HTML::EventNames::change, { .bubbles = true });
-    dispatch_event(change_event);
 }
 
 static GC::Ref<CSS::CSSStyleProperties> stepper_button_style_when_visible()
@@ -1289,13 +1252,13 @@ void HTMLInputElement::create_text_input_shadow_tree()
 
         auto& settings_object = HTML::relevant_settings_object(*this);
         auto mouseup_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            self.commit_pending_changes();
+            DOM::RustFFI::rust_html_input_commit_pending_changes(&self);
         }));
         DOM::EventTarget::AddEventListenerOptions mouseup_listener_options;
         mouseup_listener_options.once = true;
 
         auto step_up_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            self.step_for_user_interaction(StepDirection::Up, CommitChange::No);
+            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, false, false);
         }));
         state.up_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback), {});
         state.up_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
@@ -1318,7 +1281,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
         MUST(stepper_container->append_child(*state.down_button_element));
 
         auto step_down_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            self.step_for_user_interaction(StepDirection::Down, CommitChange::No);
+            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, true, false);
         }));
         state.down_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback), {});
         state.down_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
@@ -1543,42 +1506,28 @@ void HTMLInputElement::create_range_input_shadow_tree()
     update_slider_shadow_tree_elements();
 }
 
-void HTMLInputElement::step_for_range_key(bool is_down, i32 n)
-{
-    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, is_down, n, false);
-    VERIFY(outcome != DOM::RustFFI::StepOutcome::Threw);
-}
-
+// NB: libweb_rust steps the value, see Rust/src/html/input_interaction.rs.
 bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
 {
-    if (type_state() != TypeAttributeState::Range || !is_mutable() || !allowed_value_step().has_value())
+    if (type_state() != TypeAttributeState::Range)
         return false;
     if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
         return false;
 
-    auto value_before_key = value();
     switch (key) {
     case UIEvents::KeyCode::Key_Left:
     case UIEvents::KeyCode::Key_Down:
-        step_for_range_key(true, 1);
-        break;
+        return DOM::RustFFI::rust_html_input_step_for_range_key(this, true, 1);
     case UIEvents::KeyCode::Key_PageDown:
-        step_for_range_key(true, 10);
-        break;
+        return DOM::RustFFI::rust_html_input_step_for_range_key(this, true, 10);
     case UIEvents::KeyCode::Key_Right:
     case UIEvents::KeyCode::Key_Up:
-        step_for_range_key(false, 1);
-        break;
+        return DOM::RustFFI::rust_html_input_step_for_range_key(this, false, 1);
     case UIEvents::KeyCode::Key_PageUp:
-        step_for_range_key(false, 10);
-        break;
+        return DOM::RustFFI::rust_html_input_step_for_range_key(this, false, 10);
     default:
         return false;
     }
-
-    if (value() != value_before_key)
-        slider_value_did_change(CommitChange::Yes);
-    return true;
 }
 
 bool HTMLInputElement::handle_radio_button_key(UIEvents::KeyCode key, u32 modifiers)
@@ -1615,52 +1564,20 @@ bool HTMLInputElement::handle_radio_button_key(UIEvents::KeyCode key, u32 modifi
     return true;
 }
 
+// NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
 {
     auto const* state = m_type_specific_state.ptr();
     if (type_state() != TypeAttributeState::Range || !state || !state->slider_runnable_track || !state->slider_thumb)
         return;
-    auto fraction = slider_fraction_at_position(*state->slider_runnable_track, *state->slider_thumb, viewport_position);
-    if (!fraction.has_value())
-        return;
-    double minimum = *min();
-    double maximum = *max();
-    if (minimum > maximum)
-        return;
-    // NB: Weight the bounds rather than scale maximum - minimum, which overflows for bounds near the double limits.
-    set_slider_value_from_user(minimum * (1 - *fraction) + maximum * *fraction, CommitChange::No);
+    if (auto fraction = slider_fraction_at_position(*state->slider_runnable_track, *state->slider_thumb, viewport_position); fraction.has_value())
+        DOM::RustFFI::rust_html_input_set_slider_value_from_fraction(this, *fraction);
 }
 
+// NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs. WebContent sets it through this.
 void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
 {
-    if (type_state() != TypeAttributeState::Range || !is_mutable() || !isfinite(number))
-        return;
-    auto previous_value = value();
-    MUST(set_value(convert_number_to_string(number)));
-    if (value() != previous_value)
-        slider_value_did_change(commit);
-}
-
-void HTMLInputElement::slider_value_did_change(CommitChange commit)
-{
-    user_interaction_did_change_input_value();
-    if (commit == CommitChange::Yes)
-        commit_slider_change();
-}
-
-void HTMLInputElement::finish_slider_drag(Utf16String const& value_before_edit)
-{
-    if (value() == value_before_edit)
-        set_has_uncommitted_changes(false);
-    commit_slider_change();
-}
-
-void HTMLInputElement::commit_slider_change()
-{
-    if (type_state() != TypeAttributeState::Range || !has_uncommitted_changes())
-        return;
-    set_user_validity(true);
-    commit_pending_changes();
+    DOM::RustFFI::rust_html_input_set_slider_value_from_user(this, number, commit == CommitChange::Yes);
 }
 
 void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString const& input_type, Optional<Utf16String> const& data)
@@ -1819,13 +1736,7 @@ void HTMLInputElement::did_lose_focus()
     if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node)
         text_input_parts->placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    // NB: Removal discards pending changes, as does switching to a type to which change does not apply.
-    if (!is_connected() || !change_event_applies()) {
-        set_has_uncommitted_changes(false);
-        return;
-    }
-    if (has_uncommitted_changes())
-        commit_pending_changes();
+    DOM::RustFFI::rust_html_input_commit_changes_that_lost_focus(this);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#input-type-change
@@ -2276,37 +2187,11 @@ void HTMLInputElement::form_owner_changed()
     update_radio_button_group_registration();
 }
 
+// NB: libweb_rust handles the key, see Rust/src/html/input_interaction.rs.
 EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
 {
-    // NB: Without a default button, only a field that blocks implicit submission submits its form on Enter.
-    auto* form = this->form();
-    if (form && (form_default_button(*form) || blocks_implicit_submission()))
-        implicitly_submit_form(*form);
-    else if (has_uncommitted_changes())
-        commit_pending_changes();
+    DOM::RustFFI::rust_html_input_handle_return_key(this);
     return EventResult::Handled;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#field-that-blocks-implicit-submission
-bool HTMLInputElement::blocks_implicit_submission() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
-        return true;
-    default:
-        return false;
-    }
 }
 
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
@@ -2436,23 +2321,6 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
     if (!dispatch_event(before_input_event) || !document().is_fully_active())
         return false;
     return type_state() == type_state_before_event && is_mutable();
-}
-
-// AD-HOC: Steps the value of the element for the user's interaction with its spin buttons or arrow keys, and fires the
-//         events that such a change of the value fires.
-void HTMLInputElement::step_for_user_interaction(StepDirection direction, CommitChange commit_change)
-{
-    if (type_state() != TypeAttributeState::Number || !is_mutable() || !allowed_value_step().has_value())
-        return;
-
-    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, direction == StepDirection::Down, 1, true);
-    if (outcome != DOM::RustFFI::StepOutcome::Stepped)
-        return;
-
-    set_has_uncommitted_changes(true);
-    user_interaction_did_change_input_value(UIEvents::InputTypes::insertText, value());
-    if (commit_change == CommitChange::Yes)
-        commit_pending_changes();
 }
 
 // NB: libweb_rust runs the activation behavior, see Rust/src/html/input_activation.rs.

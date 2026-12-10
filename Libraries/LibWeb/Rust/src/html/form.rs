@@ -388,25 +388,32 @@ fn number_of_fields_blocking_implicit_submission(form: NodeRef) -> usize {
         .map(|index| elements.get(index))
         .filter(|element| {
             element.class_id() == NodeClassId::HTMLInputElement
-                && element.element_core().is_some_and(|core| {
-                    matches!(
-                        core.class_state(),
-                        INPUT_TYPE_STATE_TEXT
-                            | INPUT_TYPE_STATE_SEARCH
-                            | INPUT_TYPE_STATE_TELEPHONE
-                            | INPUT_TYPE_STATE_URL
-                            | INPUT_TYPE_STATE_EMAIL
-                            | INPUT_TYPE_STATE_PASSWORD
-                            | INPUT_TYPE_STATE_DATE
-                            | INPUT_TYPE_STATE_MONTH
-                            | INPUT_TYPE_STATE_WEEK
-                            | INPUT_TYPE_STATE_TIME
-                            | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME
-                            | INPUT_TYPE_STATE_NUMBER
-                    )
-                })
+                && element
+                    .element_core()
+                    .is_some_and(|core| blocks_implicit_submission(core.class_state()))
         })
         .count()
+}
+
+/// Whether an input element whose type attribute is in the state `type_state` is a field that blocks implicit
+/// submission of its form owner.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#field-that-blocks-implicit-submission
+pub(crate) fn blocks_implicit_submission(type_state: u8) -> bool {
+    matches!(
+        type_state,
+        INPUT_TYPE_STATE_TEXT
+            | INPUT_TYPE_STATE_SEARCH
+            | INPUT_TYPE_STATE_TELEPHONE
+            | INPUT_TYPE_STATE_URL
+            | INPUT_TYPE_STATE_EMAIL
+            | INPUT_TYPE_STATE_PASSWORD
+            | INPUT_TYPE_STATE_DATE
+            | INPUT_TYPE_STATE_MONTH
+            | INPUT_TYPE_STATE_WEEK
+            | INPUT_TYPE_STATE_TIME
+            | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME
+            | INPUT_TYPE_STATE_NUMBER
+    )
 }
 
 /// The user navigation involvement of `event`, as HTML::UserNavigationInvolvement numbers it.
@@ -1293,21 +1300,6 @@ unsafe fn form_ref(form: &NodeCell, main_thread: &MainThread<'_>) -> NodeRef {
     let form = unsafe { NodeRef::from_cell(form, main_thread) };
     assert!(form.class_id() == NodeClassId::HTMLFormElement);
     form
-}
-
-/// Submits `form` implicitly, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_implicitly_submit_form(form: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    implicitly_submit_form(&mut main_thread, form);
 }
 
 /// Restyles the old and the new default button of `form` and `element`, an input element whose :default state was

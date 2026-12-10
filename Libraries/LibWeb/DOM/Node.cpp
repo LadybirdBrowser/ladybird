@@ -3792,14 +3792,9 @@ public:
         return as<Document>(*document).is_fully_active();
     }
 
-    static bool clear_search_input_of_cancel_button(Node* button)
+    static bool is_search_cancel_button(Node* button)
     {
-        auto& element = as<HTML::HTMLButtonElement>(*button);
-        if (element.associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton)
-            return false;
-        if (auto root = element.containing_shadow_root())
-            as<HTML::HTMLInputElement>(*root->host()).clear_search_value();
-        return true;
+        return as<HTML::HTMLButtonElement>(*button).associated_shadow_host_pseudo_element() == CSS::PseudoElement::WebkitSearchCancelButton;
     }
 
     static u16 constraint_flags(Node* element, u16 wanted)
@@ -4256,14 +4251,6 @@ public:
         static_assert(to_underlying(HTML::FocusTrigger::Other) == to_underlying(RustFFI::FocusTrigger::Other));
 
         switch (action) {
-        case RustFFI::FocusAction::CommitUncommittedChanges: {
-            auto& input_element = as<HTML::HTMLInputElement>(*node);
-            if (input_element.change_event_applies() && !input_element.has_input_activation_behavior() && input_element.has_uncommitted_changes()) {
-                input_element.set_user_validity(true);
-                input_element.commit_pending_changes();
-            }
-            return;
-        }
         case RustFFI::FocusAction::FireFocusEvent:
         case RustFFI::FocusAction::FireBlurEvent:
         case RustFFI::FocusAction::FireFocusinEvent:
@@ -5077,7 +5064,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .meter_value_state_changed = RustDOMHooks::meter_value_state_changed,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .is_fully_active = RustDOMHooks::is_fully_active,
-        .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
+        .is_search_cancel_button = RustDOMHooks::is_search_cancel_button,
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
         .input_type_changed = RustDOMHooks::input_type_changed,

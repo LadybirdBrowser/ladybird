@@ -35,12 +35,6 @@ inline DOM::Node const* form_default_button(HTMLFormElement const& form)
     return DOM::RustFFI::rust_html_form_default_button(&form);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
-inline void implicitly_submit_form(HTMLFormElement& form)
-{
-    DOM::RustFFI::rust_html_implicitly_submit_form(&form);
-}
-
 // Restyles the old and the new default button of the form and the element, whose :default state was was_default.
 inline void form_default_button_state_maybe_changed(HTMLFormElement& form, DOM::Element& element, bool was_default)
 {
