@@ -1928,6 +1928,53 @@ pub unsafe extern "C" fn rust_html_is_focusable_area(node: &NodeCell) -> bool {
     is_focusable_area(&mut main_thread, node)
 }
 
+/// The node a press at `node` focuses: the first of its shadow-including inclusive ancestors that is focusable, or that
+/// is a shadow host whose focusing steps would find a focusable area.
+fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+    // NB: A shadow host whose shadow root delegates focus is no focusable area, but the focusing steps find one for it,
+    //     its focus delegate, or leave the focus where it is while the host contains it. A host for which they find
+    //     neither is passed over like any other element.
+    //     https://html.spec.whatwg.org/multipage/interaction.html#get-the-focusable-area
+    let delegates_focus = |main_thread: &mut MainThread<'_>, element: NodeRef| {
+        if !element.shadow_root().is_some_and(slots::delegates_focus) {
+            return false;
+        }
+        if focused_area(main_thread, element.document())
+            .is_some_and(|focused_area| is_shadow_including_inclusive_descendant_of(focused_area, element))
+        {
+            return true;
+        }
+        get_the_focusable_area(main_thread, element, FocusTrigger::Click).is_some()
+    };
+    let mut candidate = Some(node);
+    while let Some(node) = candidate {
+        if node.is_element()
+            && (hooks::focus_step(main_thread, node, FocusStep::IsFocusable).0 || delegates_focus(main_thread, node))
+        {
+            return Some(node);
+        }
+        candidate = node
+            .parent()
+            .or_else(|| node.is_shadow_root().then(|| node.host()).flatten());
+    }
+    None
+}
+
+/// See focus_candidate_inclusive_ancestor().
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_focus_candidate_inclusive_ancestor(node: &NodeCell) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    focus_candidate_inclusive_ancestor(&mut main_thread, node)
+        .map_or(core::ptr::null(), |candidate| core::ptr::from_ref(candidate.cell()))
+}
+
 /// The element that a press of Space, or of Enter where `key_is_space` is false, activates as its key events are
 /// dispatched at `target`, or none.
 fn keyboard_activation_target(
@@ -1996,26 +2043,6 @@ pub unsafe extern "C" fn rust_html_keyboard_activation_target(
     let target = unsafe { NodeRef::from_cell(target, &main_thread) };
     keyboard_activation_target(&mut main_thread, target, key_is_space)
         .map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell()))
-}
-
-/// The result of getting the focusable area for `focus_target` given `focus_trigger`, or null.
-/// https://html.spec.whatwg.org/multipage/interaction.html#get-the-focusable-area
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_get_the_focusable_area(
-    focus_target: &NodeCell,
-    focus_trigger: FocusTrigger,
-) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let focus_target = unsafe { NodeRef::from_cell(focus_target, &main_thread) };
-    get_the_focusable_area(&mut main_thread, focus_target, focus_trigger).map_or(core::ptr::null(), |focusable_area| {
-        core::ptr::from_ref(focusable_area.cell())
-    })
 }
 
 /// Moves the focus sequentially, as the user requests the next control, or the previous one where `direction` is
