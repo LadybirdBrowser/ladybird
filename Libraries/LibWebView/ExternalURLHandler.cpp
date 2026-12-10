@@ -5,6 +5,7 @@
  */
 
 #include <AK/Array.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebView/ExternalURLHandler.h>
 
 namespace WebView {
@@ -32,6 +33,9 @@ bool ExternalURLRequestPolicy::is_denied_scheme(StringView scheme)
 {
     // Block all single-letter schemes.
     if (scheme.length() == 1)
+        return true;
+    // WebExtension URLs belong to the browser alone.
+    if (scheme == URL::extension_scheme())
         return true;
     return denied_schemes.contains_slow(scheme);
 }
