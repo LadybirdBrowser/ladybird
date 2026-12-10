@@ -8,7 +8,5 @@ IDBGetAllOptions
 IDBIndex
 IDBObjectStore
 Internals
-WebGL2RenderingContext
-WebGLRenderingContext
 Window
 WorkerGlobalScope

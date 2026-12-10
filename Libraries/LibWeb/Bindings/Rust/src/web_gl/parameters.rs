@@ -178,6 +178,7 @@ fn sanitized_renderer(context: &ContextState) -> Utf16String {
     Utf16String::from_utf8(&text)
 }
 use crate::bindings::interface::{Ref, wrap};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 
 fn is_cube_map_face(target: u32) -> bool {
@@ -489,7 +490,16 @@ fn parameter_of_webgl2(context: &ContextState, cx: &CallContext, pname: u32) -> 
 
 impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.2
-    pub(crate) fn get_indexed_parameter(&self, cx: &mut CallContext, target: u32, index: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_indexed_parameter<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        target: u32,
+        index: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_indexed_parameter_steps(cx, target, index)?.to_world_value(cx))
+    }
+
+    fn get_indexed_parameter_steps(&self, cx: &CallContext, target: u32, index: u32) -> WebIdlResult<Value> {
         let count_of_indices = match target {
             GL_TRANSFORM_FEEDBACK_BUFFER_BINDING
             | GL_TRANSFORM_FEEDBACK_BUFFER_SIZE
@@ -525,7 +535,16 @@ impl RenderingContext<WebGL2> {
 }
 
 impl<V: Version> RenderingContext<V> {
-    pub(crate) fn get_buffer_parameter(&self, _: &mut CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_buffer_parameter<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        target: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_buffer_parameter_steps(cx, target, pname)?.to_world_value(cx))
+    }
+
+    fn get_buffer_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
         match pname {
             GL_BUFFER_SIZE | GL_BUFFER_USAGE => {
                 let mut result = [0];
@@ -537,7 +556,15 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
-    pub(crate) fn get_parameter(&self, cx: &mut CallContext, pname: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_parameter<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_parameter_steps(cx, pname)?.to_world_value(cx))
+    }
+
+    fn get_parameter_steps(&self, cx: &CallContext, pname: u32) -> WebIdlResult<Value> {
         if let Some(value) = parameter_of_either_version(self, cx, pname) {
             return Ok(value);
         }
@@ -549,9 +576,21 @@ impl<V: Version> RenderingContext<V> {
         Ok(null_with_invalid_enum_error(self))
     }
 
-    pub(crate) fn get_framebuffer_attachment_parameter(
+    pub(crate) fn get_framebuffer_attachment_parameter<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        target: u32,
+        attachment: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self
+            .get_framebuffer_attachment_parameter_steps(cx, target, attachment, pname)?
+            .to_world_value(cx))
+    }
+
+    fn get_framebuffer_attachment_parameter_steps(
+        &self,
+        cx: &CallContext,
         target: u32,
         attachment: u32,
         pname: u32,
@@ -610,9 +649,18 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
-    pub(crate) fn get_program_parameter(
+    pub(crate) fn get_program_parameter<'w>(
         &self,
-        _: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        program: Ref<WebGLProgram>,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_program_parameter_steps(cx, program, pname)?.to_world_value(cx))
+    }
+
+    fn get_program_parameter_steps(
+        &self,
+        _: &CallContext,
         program: Ref<WebGLProgram>,
         pname: u32,
     ) -> WebIdlResult<Value> {
@@ -640,12 +688,18 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
-    pub(crate) fn get_renderbuffer_parameter(
+    pub(crate) fn get_renderbuffer_parameter<'w>(
         &self,
-        _: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         target: u32,
         pname: u32,
-    ) -> WebIdlResult<Value> {
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self
+            .get_renderbuffer_parameter_steps(cx, target, pname)?
+            .to_world_value(cx))
+    }
+
+    fn get_renderbuffer_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
         match pname {
             GL_RENDERBUFFER_WIDTH
             | GL_RENDERBUFFER_HEIGHT
@@ -667,12 +721,16 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
-    pub(crate) fn get_shader_parameter(
+    pub(crate) fn get_shader_parameter<'w>(
         &self,
-        _: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         shader: Ref<WebGLShader>,
         pname: u32,
-    ) -> WebIdlResult<Value> {
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_shader_parameter_steps(cx, shader, pname)?.to_world_value(cx))
+    }
+
+    fn get_shader_parameter_steps(&self, _: &CallContext, shader: Ref<WebGLShader>, pname: u32) -> WebIdlResult<Value> {
         let Some(shader_handle) = self.handle_of_program_or_shader(shader) else {
             return Ok(Value::NULL);
         };
@@ -688,7 +746,16 @@ impl<V: Version> RenderingContext<V> {
         }
     }
 
-    pub(crate) fn get_tex_parameter(&self, _: &mut CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_tex_parameter<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        target: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_tex_parameter_steps(cx, target, pname)?.to_world_value(cx))
+    }
+
+    fn get_tex_parameter_steps(&self, _: &CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
         if !self.has_texture_bound_to(target, TextureTargets::Texture) {
             return Ok(Value::NULL);
         }
@@ -735,9 +802,18 @@ impl<V: Version> RenderingContext<V> {
     /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.10
     /// "Return the uniform value at the passed location in the passed program. The type returned is dictated by the
     ///  uniform type."
-    pub(crate) fn get_uniform(
+    pub(crate) fn get_uniform<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        program: Ref<WebGLProgram>,
+        location: Ref<WebGLUniformLocation>,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_uniform_steps(cx, program, location)?.to_world_value(cx))
+    }
+
+    fn get_uniform_steps(
+        &self,
+        cx: &CallContext,
         program: Ref<WebGLProgram>,
         location: Ref<WebGLUniformLocation>,
     ) -> WebIdlResult<Value> {
@@ -811,7 +887,16 @@ impl<V: Version> RenderingContext<V> {
         })
     }
 
-    pub(crate) fn get_vertex_attrib(&self, cx: &mut CallContext, index: u32, pname: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_vertex_attrib<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        index: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_vertex_attrib_steps(cx, index, pname)?.to_world_value(cx))
+    }
+
+    fn get_vertex_attrib_steps(&self, cx: &CallContext, index: u32, pname: u32) -> WebIdlResult<Value> {
         match pname {
             GL_CURRENT_VERTEX_ATTRIB => Ok(match self.current_vertex_attrib_value_type(index) {
                 VertexAttribValueType::Float => {

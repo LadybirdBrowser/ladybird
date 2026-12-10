@@ -50,6 +50,7 @@ use super::web_gl_uniform_location::WebGLUniformLocation;
 use super::web_gl_vertex_array_object::WebGLVertexArrayObject;
 use crate::bindings::conversions::ArrayBufferView;
 use crate::bindings::interface::{Inherits, Ref};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 
 pub(crate) enum Uint32List {
@@ -214,9 +215,21 @@ impl RenderingContext<WebGL2> {
         Ok(())
     }
 
-    pub(crate) fn get_internalformat_parameter(
+    pub(crate) fn get_internalformat_parameter<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        target: u32,
+        internalformat: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self
+            .get_internalformat_parameter_steps(cx, target, internalformat, pname)?
+            .to_world_value(cx))
+    }
+
+    fn get_internalformat_parameter_steps(
+        &self,
+        cx: &CallContext,
         target: u32,
         internalformat: u32,
         pname: u32,
@@ -1253,12 +1266,16 @@ impl RenderingContext<WebGL2> {
         Ok(active_query_binding.get())
     }
 
-    pub(crate) fn get_query_parameter(
+    pub(crate) fn get_query_parameter<'w>(
         &self,
-        _: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         query: Ref<WebGLQuery>,
         pname: u32,
-    ) -> WebIdlResult<Value> {
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_query_parameter_steps(cx, query, pname)?.to_world_value(cx))
+    }
+
+    fn get_query_parameter_steps(&self, _: &CallContext, query: Ref<WebGLQuery>, pname: u32) -> WebIdlResult<Value> {
         let Some(query_handle) = self.handle_of(query) else {
             return Ok(Value::NULL);
         };
@@ -1432,12 +1449,16 @@ impl RenderingContext<WebGL2> {
         Ok(())
     }
 
-    pub(crate) fn get_sync_parameter(
+    pub(crate) fn get_sync_parameter<'w>(
         &self,
-        _: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         sync: Ref<WebGLSync>,
         pname: u32,
-    ) -> WebIdlResult<Value> {
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_sync_parameter_steps(cx, sync, pname)?.to_world_value(cx))
+    }
+
+    fn get_sync_parameter_steps(&self, _: &CallContext, sync: Ref<WebGLSync>, pname: u32) -> WebIdlResult<Value> {
         let Ok(sync_handle) = sync.sync_handle(self) else {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(Value::NULL);
@@ -1710,9 +1731,21 @@ impl RenderingContext<WebGL2> {
         Ok(Some(uniform_indices))
     }
 
-    pub(crate) fn get_active_uniforms(
+    pub(crate) fn get_active_uniforms<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        program: Ref<WebGLProgram>,
+        uniform_indices: Vec<u32>,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self
+            .get_active_uniforms_steps(cx, program, uniform_indices, pname)?
+            .to_world_value(cx))
+    }
+
+    fn get_active_uniforms_steps(
+        &self,
+        cx: &CallContext,
         program: Ref<WebGLProgram>,
         uniform_indices: Vec<u32>,
         pname: u32,
@@ -1768,9 +1801,21 @@ impl RenderingContext<WebGL2> {
             .get_uniform_block_index(program_handle, &utf8_bytes(&uniform_block_name)))
     }
 
-    pub(crate) fn get_active_uniform_block_parameter(
+    pub(crate) fn get_active_uniform_block_parameter<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
+        program: Ref<WebGLProgram>,
+        uniform_block_index: u32,
+        pname: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
+        Ok(self
+            .get_active_uniform_block_parameter_steps(cx, program, uniform_block_index, pname)?
+            .to_world_value(cx))
+    }
+
+    fn get_active_uniform_block_parameter_steps(
+        &self,
+        cx: &CallContext,
         program: Ref<WebGLProgram>,
         uniform_block_index: u32,
         pname: u32,
