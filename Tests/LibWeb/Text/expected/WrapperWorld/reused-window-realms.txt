@@ -1,0 +1,38 @@
+From the initial about:blank document:
+main world, before: (no title)
+extension, before: (no title)
+Main world:
+the held WindowProxy is frames[0]: true
+the title of the new document: second
+the new document is another: true
+the global variable of the first document: string
+the same Object: true
+the expando: set on the first window
+the listener ran for an event after the navigation: 1
+Extension world:
+the held WindowProxy is frames[0]: true
+the title of the new document: second
+the new document is another: true
+the global variable of the first document: string
+the same Object: true
+the expando: set on the first window
+the listener ran for an event after the navigation: 1
+From another document:
+main world, before: first
+extension, before: first
+Main world:
+the held WindowProxy is frames[0]: true
+the title of the new document: second
+the new document is another: true
+the global variable of the first document: undefined
+the same Object: false
+the expando: undefined
+the listener ran for an event after the navigation: undefined
+Extension world:
+the held WindowProxy is frames[0]: true
+the title of the new document: second
+the new document is another: true
+the global variable of the first document: undefined
+the same Object: false
+the expando: undefined
+the listener ran for an event after the navigation: undefined

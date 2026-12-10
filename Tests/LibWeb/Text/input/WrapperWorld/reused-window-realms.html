@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A same-origin navigation away from the initial about:blank document of a child navigable reuses its Window, and
+    // with it the realm that the Window has in each world, the main one and another one: the global variables, the
+    // expandos and the listeners that script of either world left on it stay. A navigation away from a document that
+    // is not the initial about:blank one gives both worlds a new Window.
+    promiseTest(async () => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const setUp = `
+            var held = frames[0];
+            var firstDocument = held.document;
+            var firstObject = held.Object;
+            held.expando = "set on the first window";
+            held.eval("var worldGlobal = 'first'; addEventListener('probe', () => globalThis.probeCount = (globalThis.probeCount || 0) + 1);");
+            held.document.title || "(no title)";
+        `;
+        const checks = `
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                check("the held WindowProxy is frames[0]", () => held === frames[0]);
+                check("the title of the new document", () => held.document.title);
+                check("the new document is another", () => held.document !== firstDocument);
+                check("the global variable of the first document", () => held.eval("typeof worldGlobal"));
+                check("the same Object", () => held.Object === firstObject);
+                check("the expando", () => held.expando);
+                check("the listener ran for an event after the navigation", () => held.eval("globalThis.probeCount"));
+                return lines.join("\\n");
+            })()
+        `;
+        const navigate = async (iframe, title) => {
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.srcdoc = `<title>${title}</title>`;
+            await loaded;
+        };
+
+        for (const initial of [true, false]) {
+            println(initial ? "From the initial about:blank document:" : "From another document:");
+            const iframe = document.createElement("iframe");
+            document.body.appendChild(iframe);
+            if (!initial)
+                await navigate(iframe, "first");
+            println(`main world, before: ${eval(setUp)}`);
+            println(`extension, before: ${inWorld(setUp)}`);
+
+            await navigate(iframe, "second");
+            frames[0].dispatchEvent(new Event("probe"));
+
+            println("Main world:");
+            println(eval(checks));
+            println("Extension world:");
+            println(inWorld(checks));
+            iframe.remove();
+        }
+    });
+</script>
