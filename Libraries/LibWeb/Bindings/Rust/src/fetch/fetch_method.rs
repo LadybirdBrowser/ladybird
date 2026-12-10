@@ -18,9 +18,8 @@ use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
-use crate::bindings::promise::{
-    OnceSteps, WebIdlPromise, exception_value, reject_promise, reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{OnceSteps, exception_value};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortAlgorithm;
 use crate::fetch::headers::Guard;
@@ -49,7 +48,7 @@ unsafe extern "C" {
 /// The state of a call of fetch() that its processResponse and its abort steps share.
 #[derive(Trace)]
 struct FetchCall {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     request_object: Ref<Request>,
     relevant_realm: Gc<Realm>,
     response_object: Cell<Option<Ref<Response>>>,
@@ -74,7 +73,7 @@ impl FetchCall {
 
 /// Steps 3 and onward of fetch(input, init), given this's relevant realm, p and requestObject,
 /// https://fetch.spec.whatwg.org/#dom-global-fetch
-pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_object: Ref<Request>) {
+pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_object: Ref<Request>) {
     // 3. Let request be requestObject’s request.
     // NB: LibWeb's C++ code reads the request of requestObject when it fetches it.
 
@@ -214,7 +213,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
             let message = response
                 .network_error_message()
                 .unwrap_or_else(|| Utf16String::from_ascii(b"Response is a network error"));
-            reject_promise_with_exception(vm, promise, Exception::TypeError(message));
+            promise.reject_with_exception(vm, Exception::TypeError(message));
             return;
         }
 
@@ -225,7 +224,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
 
         // 5. Resolve p with responseObject.
         let response_value = wrap(&CallContext::new(vm, relevant_realm), response_object);
-        resolve_promise(vm, promise, Value::from_object(response_value));
+        promise.resolve(vm, Value::from_object(response_value));
     });
 }
 
@@ -288,14 +287,14 @@ pub(crate) unsafe fn deserialize_a_serialized_abort_reason(
 /// NB: request is given as the Request object holding its body's stream.
 fn abort_the_fetch_call(
     vm: &Vm,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     request_object: Ref<Request>,
     response_object: Option<Ref<Response>>,
     error: Value,
 ) {
     // 1. Reject promise with error.
     // NOTE: This is a no-op if promise has already fulfilled.
-    reject_promise(vm, promise, error);
+    promise.reject(vm, error);
 
     // 2. If request’s body is non-null and is readable, then cancel request’s body with error.
     if let Some(body) = request_object.associated_body() {

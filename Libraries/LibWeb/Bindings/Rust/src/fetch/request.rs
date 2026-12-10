@@ -784,7 +784,7 @@ pub(crate) fn fetch_steps(vm: &Vm, realm: Gc<Realm>, input: &RequestInfo, init: 
         }
     };
 
-    fetch_method::fetch(vm, realm, promise, request_object);
+    fetch_method::fetch(vm, realm, promise.into(), request_object);
     promise
 }
 
