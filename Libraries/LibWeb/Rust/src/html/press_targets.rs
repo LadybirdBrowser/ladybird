@@ -186,3 +186,112 @@ pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell
     let click_target = unsafe { NodeRef::from_cell(click_target, &main_thread) };
     link_reached_by_click(&main_thread, click_target).map_or(core::ptr::null(), |link| core::ptr::from_ref(link.cell()))
 }
+
+/// The URL-like token around `offset` in the data of the Text node `text`, which a context menu press selects as a
+/// whole, as the offsets of its start and end, or none.
+fn context_menu_url_token(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> Option<(usize, usize)> {
+    let text = text.read(main_thread);
+    if text.core().is_password_input_text() {
+        return None;
+    }
+
+    let data = text.data().units();
+    let length = data.len();
+    let hit_index = offset.min(length);
+
+    let is_url_code_unit = |code_unit: u16| {
+        code_unit <= 0x7f
+            && !matches!(code_unit as u8, b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ')
+            && !matches!(code_unit as u8, b'"' | b'\'' | b'`' | b'<' | b'>')
+    };
+    let is_url_leading_punctuation =
+        |code_unit: u16| matches!(code_unit, 0x22 | 0x27 | 0x60 | 0x28 | 0x5b | 0x7b | 0x3c);
+    let is_url_trailing_punctuation = |code_unit: u16| {
+        code_unit <= 0x7f
+            && matches!(
+                code_unit as u8,
+                b'"' | b'\'' | b'`' | b'.' | b',' | b';' | b':' | b'!' | b'?' | b')' | b']' | b'}' | b'>'
+            )
+    };
+
+    let mut token_start = hit_index;
+    while token_start > 0 && is_url_code_unit(data.code_unit_at(token_start - 1)) {
+        token_start -= 1;
+    }
+    let mut token_end = hit_index;
+    while token_end < length && is_url_code_unit(data.code_unit_at(token_end)) {
+        token_end += 1;
+    }
+
+    while token_start < token_end && is_url_leading_punctuation(data.code_unit_at(token_start)) {
+        token_start += 1;
+    }
+    while token_end > token_start && is_url_trailing_punctuation(data.code_unit_at(token_end - 1)) {
+        token_end -= 1;
+    }
+
+    if token_start == token_end {
+        return None;
+    }
+
+    (token_start..token_end)
+        .any(|index| matches!(data.code_unit_at(index), 0x2e | 0x3a | 0x2f | 0x40))
+        .then_some((token_start, token_end))
+}
+
+/// Whether a context menu press selects the text under it, which only one on macOS does.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_context_menu_press_selects_text() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// See context_menu_url_token(). Answers false where there is no token.
+///
+/// # Safety
+///
+/// The node must be a live Text node, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_context_menu_url_token(
+    text: &NodeCell,
+    offset: usize,
+    start: &mut usize,
+    end: &mut usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let Some((token_start, token_end)) = context_menu_url_token(&main_thread, text, offset) else {
+        return false;
+    };
+    *start = token_start;
+    *end = token_end;
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dom::node_core::NodeType;
+    use crate::dom::test_tree::character_data;
+
+    fn token(data: &str, offset: usize) -> Option<(usize, usize)> {
+        let main_thread = MainThread::for_test();
+        let text = character_data(&main_thread, NodeType::TEXT_NODE, data);
+        context_menu_url_token(&main_thread, NodeRef::from(text), offset)
+    }
+
+    #[test]
+    fn context_menu_url_token_trims_punctuation_around_the_url() {
+        assert_eq!(token("see (https://example.com/a).", 10), Some((5, 26)));
+        assert_eq!(token("mail me@example.org, now", 5), Some((5, 19)));
+        assert_eq!(token("\"example.com\"", 5), Some((1, 12)));
+    }
+
+    #[test]
+    fn context_menu_url_token_needs_url_punctuation() {
+        assert_eq!(token("just words here", 6), None);
+        assert_eq!(token("a  b", 2), None);
+        assert_eq!(token("caf\u{e9}.example", 1), None);
+    }
+}

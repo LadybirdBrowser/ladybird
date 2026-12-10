@@ -856,6 +856,12 @@ impl NodeCore {
         self.has_flag(NODE_IS_CONNECTED)
     }
 
+    /// Whether the node is a Text node that holds the value of a password input, see NODE_IS_PASSWORD_INPUT_TEXT.
+    #[inline(always)]
+    pub fn is_password_input_text(&self) -> bool {
+        self.has_flag(NODE_IS_PASSWORD_INPUT_TEXT)
+    }
+
     /// Sets or clears NODE_IS_CONNECTED, and clears NODE_AWAITS_CONNECTION_STEPS.
     #[inline(always)]
     pub(super) fn set_is_connected(&self, value: bool) {
