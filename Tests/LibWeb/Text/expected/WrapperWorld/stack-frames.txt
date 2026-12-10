@@ -1,6 +1,6 @@
 main listener stack has main frames: true
 main listener stack has extension frames: false
-main listener stack frame count: 5
+main listener stack frame count: 6
 main thrown error stack has extension frames: false
 main captureStackTrace has extension frames: false
 main listener caller: null
@@ -10,3 +10,15 @@ extension captureStackTrace has main frames: false
 extension listener caller: null
 extension onerror stack has main frames: false
 extension onerror stack has extension frames: true
+limit 0, called by the main world: [], called by the extension: []
+limit 0, from a timer of the main world: [], of the extension: []
+limit 1, called by the main world: [limitedListener], called by the extension: [limitedListener]
+limit 1, from a timer of the main world: [limitedListener], of the extension: [limitedListener]
+limit 2, called by the main world: [limitedListener, <unknown>], called by the extension: [limitedListener, <unknown>]
+limit 2, from a timer of the main world: [limitedListener, <unknown>], of the extension: [limitedListener, <unknown>]
+limit 3, called by the main world: [limitedListener, <unknown>, <unknown>], called by the extension: [limitedListener, <unknown>, <unknown>]
+limit 3, from a timer of the main world: [limitedListener, <unknown>, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
+limit 10, called by the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, (anonymous), (anonymous), <unknown>, <unknown>], called by the extension: [limitedListener, <unknown>, <unknown>, inWorld, (anonymous), (anonymous), <unknown>, <unknown>]
+limit 10, from a timer of the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
+limit 100, called by the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, (anonymous), (anonymous), <unknown>, <unknown>], called by the extension: [limitedListener, <unknown>, <unknown>, inWorld, (anonymous), (anonymous), <unknown>, <unknown>]
+limit 100, from a timer of the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
