@@ -3374,21 +3374,6 @@ pub unsafe extern "C" fn rust_editing_rebalance_whitespace_in_text_node(text: &N
     }
 }
 
-/// The alignment value of the node, which may be null.
-/// https://w3c.github.io/editing/docs/execCommand/#alignment-value
-///
-/// # Safety
-///
-/// The node must be null or live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_alignment_value_of_node(node: *const NodeCell) -> JustifyAlignment {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live where it is not null.
-    let node = unsafe { node.as_ref() }.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
-    alignment_value_of_node(&mut main_thread, node)
-}
-
 /// Where the extraneous line breaks that C++ asks to remove are.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3632,18 +3617,6 @@ pub unsafe extern "C" fn rust_editing_subscript_or_superscript_indeterminate(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_active_range_and_command(range, raw_command, subscript_or_superscript_indeterminate) }
-}
-
-/// The value of the justify commands for `alignment`, as the raw word of a new string, which C++ adopts.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_justify_alignment_to_string(alignment: JustifyAlignment) -> usize {
-    let value: &[u8] = match alignment {
-        JustifyAlignment::Center => b"center",
-        JustifyAlignment::Justify => b"justify",
-        JustifyAlignment::Left => b"left",
-        JustifyAlignment::Right => b"right",
-    };
-    ak::Utf16String::from_ascii(value).into_raw()
 }
 
 /// Whether nothing visible precedes the boundary point on its line, i.e. whether it is at the start of a block, or
