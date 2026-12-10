@@ -340,8 +340,13 @@ GC::Ptr<DOM::Element> HTMLElement::offset_parent() const
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
     Layout::ForcedReadScope read { document() };
     const_cast<DOM::Document&>(document()).update_layout_if_needed_for_node(*this, DOM::UpdateLayoutReason::HTMLElementOffsetParent);
-    Layout::BegunRead const* begun_read = read;
-    return static_cast<DOM::Element*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_offset_parent(this, begun_read)));
+    return offset_parent_in_up_to_date_layout(read);
+}
+
+// The offsetParent of the element, found without updating layout.
+GC::Ptr<DOM::Element> HTMLElement::offset_parent_in_up_to_date_layout(Layout::BegunRead const& read) const
+{
+    return static_cast<DOM::Element*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_offset_parent(this, &read)));
 }
 
 bool HTMLElement::rust_offset_parent_step(void const* read, DOM::Node* node, DOM::RustFFI::OffsetParentStep step)
@@ -405,7 +410,8 @@ int HTMLElement::offset_top() const
     //    return the y-coordinate of the top border edge of the first CSS layout box associated with the element,
     //    relative to the initial containing block origin,
     //    ignoring any transforms that apply to the element and its ancestors, and terminate this algorithm.
-    auto offset_parent = this->offset_parent();
+    // NB: Another layout update here could remove the box found above.
+    auto offset_parent = offset_parent_in_up_to_date_layout(read);
     auto const* offset_parent_layout_node = offset_parent ? offset_parent->layout_node(read) : nullptr;
     if (!offset_parent_layout_node || !Painting::has_committed_box(*offset_parent_layout_node)) {
         return round(CSS::unscaled(top_border_edge_of_element, CSS::effective_zoom(*layout_node))).to_int();
@@ -451,7 +457,8 @@ int HTMLElement::offset_left() const
     //    return the x-coordinate of the left border edge of the first CSS layout box associated with the element,
     //    relative to the initial containing block origin,
     //    ignoring any transforms that apply to the element and its ancestors, and terminate this algorithm.
-    auto offset_parent = this->offset_parent();
+    // NB: Another layout update here could remove the box found above.
+    auto offset_parent = offset_parent_in_up_to_date_layout(read);
     auto const* offset_parent_layout_node = offset_parent ? offset_parent->layout_node(read) : nullptr;
     if (!offset_parent_layout_node || !Painting::has_committed_box(*offset_parent_layout_node)) {
         return round(CSS::unscaled(left_border_edge_of_element, CSS::effective_zoom(*layout_node))).to_int();
