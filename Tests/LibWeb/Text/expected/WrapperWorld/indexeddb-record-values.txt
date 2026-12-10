@@ -1,0 +1,2 @@
+value of a record of the main world: true, 1,2
+value of a record of its own world is the same value: true

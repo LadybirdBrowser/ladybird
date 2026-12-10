@@ -343,7 +343,7 @@ pub(crate) fn records_conversion(
                             IDBRecord::create(
                                 vm,
                                 Rc::new(record.key.clone()),
-                                value,
+                                value.into(),
                                 Rc::new(record.primary_key.clone()),
                             )
                             .to_js(cx)?

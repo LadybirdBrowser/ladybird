@@ -36,7 +36,6 @@ IDBGetAllOptions
 IDBIndex
 IDBKeyRange
 IDBObjectStore
-IDBRecord
 Instance
 InternalGamepad
 Internals
