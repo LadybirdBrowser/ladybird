@@ -5011,7 +5011,7 @@ void TabWidget::update_all_tabs_entries()
         auto* tab = this->tab(index);
         auto url = tab->url();
         entries.unchecked_append({
-            .icon = tab->favicon(),
+            .icon = tab->favicon_on_panel(),
             .title = tab->title(),
             .detail = url.host().has_value() ? qstring_from_ak_string(url.serialized_host()) : QString {},
             .is_current = index == current_index(),

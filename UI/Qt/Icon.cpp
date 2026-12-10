@@ -75,6 +75,72 @@ QIcon favicon_from_png(ReadonlyBytes favicon_png, int logical_size)
     return icon;
 }
 
+// Draws an icon in a single color, as it draws for each size and device pixel ratio.
+class RecoloredIconEngine : public QIconEngine {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    RecoloredIconEngine(QIcon icon, QColor color)
+        : m_icon(AK::move(icon))
+        , m_color(color)
+    {
+    }
+
+    virtual QIconEngine* clone() const override { return new RecoloredIconEngine(m_icon, m_color); }
+    virtual QSize actualSize(QSize const& size, QIcon::Mode mode, QIcon::State state) override { return m_icon.actualSize(size, mode, state); }
+    virtual QList<QSize> availableSizes(QIcon::Mode mode, QIcon::State state) override { return m_icon.availableSizes(mode, state); }
+    virtual QPixmap pixmap(QSize const& size, QIcon::Mode mode, QIcon::State state) override { return scaledPixmap(size, mode, state, 1); }
+
+    virtual QPixmap scaledPixmap(QSize const& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        auto pixmap = m_icon.pixmap(size, scale, mode, state);
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), m_color);
+        return pixmap;
+    }
+
+    virtual void paint(QPainter* painter, QRect const& rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        auto device_pixel_ratio = painter->device() ? painter->device()->devicePixelRatio() : 1;
+        painter->drawPixmap(rect, scaledPixmap(rect.size(), mode, state, device_pixel_ratio));
+    }
+
+private:
+    QIcon m_icon;
+    QColor m_color;
+};
+
+QIcon favicon_in_color(QIcon const& favicon, QColor const& color)
+{
+    auto is_close = [](QRgb first, QRgb second) {
+        return abs(qRed(first) - qRed(second)) <= 8 && abs(qGreen(first) - qGreen(second)) <= 8 && abs(qBlue(first) - qBlue(second)) <= 8;
+    };
+
+    auto sizes = favicon.availableSizes();
+    if (sizes.isEmpty())
+        return favicon;
+    for (auto size : sizes) {
+        auto image = favicon.pixmap(size, 1).toImage().convertToFormat(QImage::Format_ARGB32);
+        Optional<QRgb> ink;
+        for (int y = 0; y < image.height(); ++y) {
+            auto const* line = reinterpret_cast<QRgb const*>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x) {
+                // The faint edges of the drawing are left out, as their colors are the least exact.
+                if (qAlpha(line[x]) < 192)
+                    continue;
+                if (!ink.has_value())
+                    ink = line[x];
+                else if (!is_close(*ink, line[x]))
+                    return favicon;
+            }
+        }
+        if (!ink.has_value())
+            return favicon;
+    }
+    return QIcon(new RecoloredIconEngine(favicon, color));
+}
+
 // Parses the path data of an SVG <path> element. Only the commands used by the icons below are understood: moveto,
 // lineto, horizontal and vertical lineto, cubic and quadratic Bézier curves and their smooth forms, elliptical arcs and
 // closepath, absolute and relative.

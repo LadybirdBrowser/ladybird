@@ -5,7 +5,18 @@ set(FONTS
 list(TRANSFORM FONTS PREPEND "${LADYBIRD_SOURCE_DIR}/Base/res/fonts/")
 
 set(16x16_ICONS
+    ladybird.svg
     open-parent-directory.png
+    page-bookmarks.svg
+    page-certificate.svg
+    page-crashes.svg
+    page-downloads.svg
+    page-history.svg
+    page-info.svg
+    page-licenses.svg
+    page-newtab.svg
+    page-settings.svg
+    page-support.svg
 )
 set(32x32_ICONS
     filetype-folder.png

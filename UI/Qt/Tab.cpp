@@ -437,7 +437,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             return;
         }
         hide_hover_label();
-        m_javascript_dialog->set_title_icon(tab_icon());
+        m_javascript_dialog->set_title_icon(favicon_on_panel());
         m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
@@ -445,7 +445,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         hide_hover_label();
         m_before_unload_completion = AK::move(on_complete);
         m_window->raise_for_close_prompt();
-        m_javascript_dialog->set_title_icon(tab_icon());
+        m_javascript_dialog->set_title_icon(favicon_on_panel());
         m_javascript_dialog->show_before_unload(qstring_from_ak_string(source));
     };
 
@@ -455,7 +455,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             return;
         }
         hide_hover_label();
-        m_javascript_dialog->set_title_icon(tab_icon());
+        m_javascript_dialog->set_title_icon(favicon_on_panel());
         m_javascript_dialog->show_confirm(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
@@ -465,7 +465,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             return;
         }
         hide_hover_label();
-        m_javascript_dialog->set_title_icon(tab_icon());
+        m_javascript_dialog->set_title_icon(favicon_on_panel());
         m_javascript_dialog->show_prompt(javascript_dialog_title(), qstring_from_utf16_string(message), qstring_from_utf16_string(default_), offer_to_block_further_dialogs());
     };
 
@@ -1250,12 +1250,28 @@ void Tab::location_edit_return_pressed(String input, Optional<URL::URL> fallback
     view().setFocus();
 }
 
+// The browser's own pages have favicons in a single color, which take the color of the chrome's icons.
+QIcon Tab::favicon() const
+{
+    if (url().scheme() != "about"sv)
+        return m_favicon;
+    return favicon_in_color(m_favicon, Theme::single_color_favicon(*this));
+}
+
+// On a panel, a favicon in a single color takes the color of the panel's icons instead.
+QIcon Tab::favicon_on_panel() const
+{
+    if (url().scheme() != "about"sv)
+        return m_favicon;
+    return favicon_in_color(m_favicon, Theme::panel().body);
+}
+
 // A tab whose page crashed shows a warning in place of its favicon.
 QIcon Tab::tab_icon() const
 {
     if (is_loaded() && view().crash_overlay_active())
         return create_chrome_icon(ChromeIcon::Warning, Theme::chrome(*this).warning);
-    return m_favicon;
+    return favicon();
 }
 
 QString Tab::title() const
@@ -1567,12 +1583,12 @@ bool Tab::event(QEvent* event)
         update_permission_prompts();
     }
 
-    if (event->type() == QEvent::PaletteChange && is_loaded()) {
-        update_chrome_style();
-        view().update_action_icons();
-        if (m_is_loading)
-            update_tab_icon();
-        return QWidget::event(event);
+    if (event->type() == QEvent::PaletteChange) {
+        update_tab_icon();
+        if (is_loaded()) {
+            update_chrome_style();
+            view().update_action_icons();
+        }
     }
 
     return QWidget::event(event);
@@ -1744,7 +1760,7 @@ void Tab::show_site_settings_popover()
     if (origin.is_opaque()) {
         // NB: The popover no longer shows the site it was last opened for.
         m_site_settings_popover_origin = {};
-        m_site_settings_popover->set_page_without_site(title(), explanation_for_page_without_site(url()), m_favicon);
+        m_site_settings_popover->set_page_without_site(title(), explanation_for_page_without_site(url()), favicon_on_panel());
     } else {
         m_site_settings_popover_origin = origin;
         m_site_settings_popover->set_site({

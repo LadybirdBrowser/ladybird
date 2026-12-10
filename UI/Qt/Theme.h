@@ -133,4 +133,6 @@ QColor selected_row();
 // so the window shows a single hue.
 QColor logomark();
 
+QColor single_color_favicon(QWidget const&);
+
 }
