@@ -7,7 +7,7 @@
 //! https://registry.khronos.org/webgl/specs/latest/1.0/#5.14
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
+use libjs_rust::api::{MarkedVec, Trace, Value};
 
 use super::buffer_kind::BufferKind;
 use super::buffer_source::copy_of_first_numbers;
@@ -42,6 +42,7 @@ use super::web_gl_texture::WebGLTexture;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::Ref;
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::offscreen_canvas::OffscreenCanvas;
 
@@ -164,8 +165,15 @@ impl<V: Version> RenderingContext<V> {
         Ok(Some(self.supported_extensions()))
     }
 
-    pub(crate) fn get_extension(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<Gc<Object>>> {
-        Ok(self.extension(cx, &name))
+    pub(crate) fn get_extension<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        name: Utf16String,
+    ) -> WebIdlResult<Option<world::Object<'w>>> {
+        // NB: The object is of the world of the call, see extension().
+        Ok(self
+            .extension(cx, &name)
+            .and_then(|object| Value::from_object(object).to_world_value(cx).as_object()))
     }
 
     pub(crate) fn active_texture(&self, _: &mut CallContext, texture: u32) -> WebIdlResult<()> {

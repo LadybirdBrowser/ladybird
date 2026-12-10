@@ -70,7 +70,7 @@ pub(crate) struct Value<'w> {
     brand: Brand<'w>,
 }
 
-impl Value<'_> {
+impl<'w> Value<'w> {
     pub(crate) const UNDEFINED: Self = Self::new(raw::Value::UNDEFINED);
     pub(crate) const NULL: Self = Self::new(raw::Value::NULL);
 
@@ -89,6 +89,11 @@ impl Value<'_> {
 
     pub(crate) fn is_undefined(self) -> bool {
         self.value.is_undefined()
+    }
+
+    /// The object that the value is, which is of the world of the value too.
+    pub(crate) fn as_object(self) -> Option<Object<'w>> {
+        self.value.is_object().then(|| Object::new(self.value.as_object()))
     }
 }
 
