@@ -14,11 +14,19 @@
 #include <AK/StringBuilder.h>
 #include <AK/Utf16View.h>
 #include <AK/Utf8View.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
 #include <LibURL/RustIntegration.h>
 
 namespace URL {
+
+StringView extension_scheme()
+{
+    size_t length = 0;
+    auto const* data = FFI::rust_url_extension_scheme(&length);
+    return { reinterpret_cast<char const*>(data), length };
+}
 
 static bool s_file_scheme_urls_have_tuple_origins = false;
 

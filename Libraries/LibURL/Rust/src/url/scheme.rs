@@ -46,6 +46,10 @@ impl SchemeType {
     }
 }
 
+// The scheme of the URLs that WebExtensions serve their files under, as ladybird-extension://<extension id>/<path>.
+// It is not a special scheme. This is the one place that names it: C++ reads it with URL::extension_scheme().
+pub const EXTENSION_SCHEME: &str = "ladybird-extension";
+
 // https://url.spec.whatwg.org/#special-scheme
 pub(crate) fn special_schemes() -> &'static [&'static str] {
     &["ftp", "file", "http", "https", "ws", "wss"]

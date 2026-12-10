@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
@@ -45,6 +46,9 @@ Trustworthiness is_origin_potentially_trustworthy(URL::Origin const& origin)
 
     // 7. If origin’s scheme component is one which the user agent considers to be authenticated, return "Potentially Trustworthy".
     // Note: See § 7.1 Packaged Applications for detail here.
+    // NB: The user agent serves the files of a WebExtension from the extension's own directory.
+    if (origin.scheme() == URL::extension_scheme())
+        return Trustworthiness::PotentiallyTrustworthy;
 
     // 8. If origin has been configured as a trustworthy origin, return "Potentially Trustworthy".
     // Note: See § 7.2 Development Environments for detail here.
