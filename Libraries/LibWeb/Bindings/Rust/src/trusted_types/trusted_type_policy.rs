@@ -14,16 +14,17 @@ use libjs_rust::api::{
     Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted,
 };
 
-use crate::bindings::callback::CallbackFunction;
+use crate::bindings::callback::{CallbackFunction, TypedCallbackFunction};
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
-use crate::bindings::conversions::{to_dom_string, to_usv_string};
+use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
 use crate::bindings::pending_exception::set_pending_exception;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
+use crate::bindings::world::Variadic;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
@@ -44,10 +45,10 @@ use crate::trusted_types::trusted_type_policy_factory::{
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy-options
 pub(crate) struct TrustedTypePolicyOptions {
-    pub(crate) create_html: Option<CallbackFunction>,
+    pub(crate) create_html: Option<TypedCallbackFunction<Option<Utf16String>>>,
     pub(crate) create_parser_options: Option<CallbackFunction>,
-    pub(crate) create_script: Option<CallbackFunction>,
-    pub(crate) create_script_url: Option<CallbackFunction>,
+    pub(crate) create_script: Option<TypedCallbackFunction<Option<Utf16String>>>,
+    pub(crate) create_script_url: Option<TypedCallbackFunction<Option<UsvString>>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -123,21 +124,14 @@ impl TrustedTypeOrString {
     }
 }
 
-fn stringify(vm: &Vm, trusted_type_name: TrustedTypeName, policy_value: Value) -> WebIdlResult<Utf16String> {
-    match trusted_type_name {
-        TrustedTypeName::TrustedHTML | TrustedTypeName::TrustedScript => Ok(to_dom_string(vm, policy_value)?),
-        TrustedTypeName::TrustedScriptURL => Ok(to_usv_string(vm, policy_value)?.into()),
-    }
-}
-
 /// https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy
 #[derive(Trace)]
 pub(crate) struct TrustedTypePolicy {
     realm: Gc<Realm>,
     name: Utf16String,
-    create_html: Option<CallbackFunction>,
-    create_script: Option<CallbackFunction>,
-    create_script_url: Option<CallbackFunction>,
+    create_html: Option<TypedCallbackFunction<Option<Utf16String>>>,
+    create_script: Option<TypedCallbackFunction<Option<Utf16String>>>,
+    create_script_url: Option<TypedCallbackFunction<Option<UsvString>>>,
     create_parser_options: Option<CallbackFunction>,
 }
 
@@ -304,12 +298,9 @@ impl TrustedTypePolicy {
             self.get_trusted_type_policy_value(vm, trusted_type_name, value, &arguments.values(), true)?;
 
         // 3. Let dataString be the result of stringifying policyValue.
-        let mut data_string = stringify(vm, trusted_type_name, policy_value)?;
-
         // 4. If policyValue is null or undefined, set dataString to the empty string.
-        if policy_value.is_nullish() {
-            data_string = Utf16String::default();
-        }
+        // NB: The callback converted policyValue to a string, or to null if it was null or undefined.
+        let data_string = policy_value.unwrap_or_default();
 
         // 5. Return a new instance of an interface with a type name trustedTypeName, with its associated data value set to dataString.
         Ok(TrustedType::create(vm, trusted_type_name, data_string))
@@ -323,17 +314,11 @@ impl TrustedTypePolicy {
         value: &Utf16String,
         values: &[Value],
         throw_if_missing: bool,
-    ) -> WebIdlResult<Value> {
+    ) -> WebIdlResult<Option<Utf16String>> {
         // 1. Let functionName be a function name for the given trustedTypeName, based on the following table:
         // 2. Let function be policy’s options[functionName].
-        let function = match trusted_type_name {
-            TrustedTypeName::TrustedHTML => &self.create_html,
-            TrustedTypeName::TrustedScript => &self.create_script,
-            TrustedTypeName::TrustedScriptURL => &self.create_script_url,
-        };
-
         // 3. If function is null, then:
-        let Some(function) = function else {
+        let missing = || {
             // 1. If throwIfMissing throw a TypeError.
             if throw_if_missing {
                 return Err(Exception::type_error(
@@ -342,18 +327,28 @@ impl TrustedTypePolicy {
             }
 
             // 2. Else return null
-            return Ok(Value::NULL);
+            Ok(None)
         };
 
         // 4. Let args be << value >>.
-        let args = MarkedVec::new(vm);
-        args.push(Value::from_string(PrimitiveString::create(vm, value.clone())));
-
         // 5. Append each item in arguments to args.
-        args.extend_from_slice(values);
-
         // 6. Let policyValue be the result of invoking function with args and "rethrow".
-        let policy_value = function.invoke_raw(vm, None, &args.values())?;
+        // NB: The function of each type name is a callback of its own type, which converts policyValue to a string, or
+        //     to null, in the realm of the function.
+        let policy_value = match trusted_type_name {
+            TrustedTypeName::TrustedHTML => match &self.create_html {
+                Some(function) => function.invoke(vm, Variadic((value.clone(),), values))?,
+                None => return missing(),
+            },
+            TrustedTypeName::TrustedScript => match &self.create_script {
+                Some(function) => function.invoke(vm, Variadic((value.clone(),), values))?,
+                None => return missing(),
+            },
+            TrustedTypeName::TrustedScriptURL => match &self.create_script_url {
+                Some(function) => function.invoke(vm, Variadic((value.clone(),), values))?.map(Into::into),
+                None => return missing(),
+            },
+        };
 
         // 7. Return policyValue.
         Ok(policy_value)
@@ -472,7 +467,7 @@ fn get_parser_options_policy_value(
 
     // 7. Let policyValue be the result of invoking function with args and "rethrow".
     // 8. Return policyValue.
-    Ok(function.invoke_raw(vm, None, &args.values())?)
+    Ok(function.invoke_detached(vm, (), &*args.values())?.raw())
 }
 
 // NB: A SetHTMLUnsafeOptions or ParseHTMLUnsafeOptions options needs vetting if options["runScripts"] exists and is
@@ -663,12 +658,13 @@ pub(crate) fn process_value_with_a_default_policy(
         default_policy.get_trusted_type_policy_value(vm, trusted_type_name, &input.stringified(), &arguments, false)?;
 
     //  4. If policyValue is null or undefined, return policyValue.
-    if policy_value.is_nullish() {
+    let Some(policy_value) = policy_value else {
         return Ok(None);
-    }
+    };
 
     //  5. Let dataString be the result of stringifying policyValue.
-    let data_string = stringify(vm, trusted_type_name, policy_value)?;
+    // NB: The callback converted policyValue to a string.
+    let data_string = policy_value;
 
     //  6. Return a new instance of an interface with a type name trustedTypeName, with its associated data value set to dataString.
     Ok(Some(TrustedType::create(vm, trusted_type_name, data_string)))

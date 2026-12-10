@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The callback of a TrustedTypePolicy of the main world gets the arguments that script of another world passes to
+    // the policy as its own world sees them.
+    test(() => {
+        window.marker = "main";
+        const describe = value => {
+            if (!(value instanceof Object) && typeof value === "object")
+                return "an object of the world of " + value.constructor.constructor("return this")().marker;
+            return "an object of this world, with the name " + value.name;
+        };
+        const policy = trustedTypes.createPolicy("policy", {
+            createHTML(input, argument) {
+                println("createHTML(): " + input + ", " + describe(argument));
+                return input;
+            },
+        });
+        internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            document.body.addEventListener("policy", event => {
+                event.detail.createHTML("<b>text</b>", { name: "the argument of the extension" });
+            });
+        `);
+        document.body.dispatchEvent(new CustomEvent("policy", { detail: policy }));
+    });
+</script>

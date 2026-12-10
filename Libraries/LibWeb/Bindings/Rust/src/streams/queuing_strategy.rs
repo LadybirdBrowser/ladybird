@@ -7,14 +7,14 @@
 //! QueuingStrategy, https://streams.spec.whatwg.org/#qs-api, and the abstract operations that read it,
 //! https://streams.spec.whatwg.org/#qs-abstract-ops
 
-use crate::bindings::callback::CallbackFunction;
+use crate::bindings::callback::TypedCallbackFunction;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::algorithms::SizeAlgorithm;
 
 /// The dictionary QueuingStrategy of Streams/QueuingStrategy.idl, whose members the bindings convert.
 pub(crate) struct QueuingStrategy {
     pub(crate) high_water_mark: Option<f64>,
-    pub(crate) size: Option<CallbackFunction>,
+    pub(crate) size: Option<TypedCallbackFunction<f64>>,
 }
 
 // https://streams.spec.whatwg.org/#validate-and-normalize-high-water-mark

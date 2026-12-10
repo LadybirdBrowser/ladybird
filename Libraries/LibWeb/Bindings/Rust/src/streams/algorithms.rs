@@ -10,8 +10,7 @@
 
 use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace, Value, Vm};
 
-use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction};
-use crate::bindings::conversions::to_unrestricted_double;
+use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction, TypedCallbackFunction};
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -220,7 +219,7 @@ pub(crate) enum SizeAlgorithm {
     /// An algorithm that returns 1.
     ReturnsOne,
     /// An algorithm that returns the result of invoking strategy["size"] with argument list « chunk ».
-    Strategy(CallbackFunction),
+    Strategy(TypedCallbackFunction<f64>),
 }
 
 impl SizeAlgorithm {
@@ -228,10 +227,10 @@ impl SizeAlgorithm {
         match self {
             Self::ReturnsOne => Ok(Value::from_i32(1)),
             Self::Strategy(size) => {
-                // NB: The result is converted to an unrestricted double in the realm of the callback, before it leaves
-                //     its world.
+                // NB: The callback converts the result to an unrestricted double in its realm, before it leaves its
+                //     world.
                 let size = size
-                    .invoke_returning(cx.vm(), (), (chunk,), to_unrestricted_double)
+                    .invoke(cx.vm(), (chunk,))
                     .map_err(|exception| exception.throw(cx))?;
                 Ok(Value::from_f64(size))
             }

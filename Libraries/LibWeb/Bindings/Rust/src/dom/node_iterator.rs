@@ -23,8 +23,8 @@ use libweb_rust::dom::traversal::{
     self, Filter, NodeFilterCall, NodeIteratorCore, NodeIteratorDirection, TraversalError, TraverserCore,
 };
 
-use crate::bindings::callback::CallbackInterface;
-use crate::bindings::conversions::{CppInterface, to_unsigned_short};
+use crate::bindings::callback::TypedCallbackInterface;
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
@@ -35,6 +35,10 @@ pub(super) fn node_of_wrapper(node: CppInterface) -> DomNode {
     DomNode::of_wrapper(&node.wrapper(), NodeClassId::Node).expect("the bindings converted the value to a Node")
 }
 
+/// A callback interface value of NodeFilter, whose acceptNode() returns an unsigned short,
+/// https://dom.spec.whatwg.org/#callbackdef-nodefilter
+pub(crate) type NodeFilter = TypedCallbackInterface<u16>;
+
 /// The wrapper of the node, which `_holder` keeps alive.
 pub(super) fn node_to_js<T>(cx: &CallContext, _holder: &T, node: &NodeCell) -> CppInterface {
     // SAFETY: The holder keeps the node alive, and the wrapper is a wrapper of a Node.
@@ -44,7 +48,7 @@ pub(super) fn node_to_js<T>(cx: &CallContext, _holder: &T, node: &NodeCell) -> C
 /// https://dom.spec.whatwg.org/#concept-traversal-filter
 /// NB: Script of a wrapper world other than that of the filter gets null, as it must never get an object of another
 ///     world, which would give it the global of that world.
-pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&CallbackInterface>) -> Option<Gc<Object>> {
+pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&NodeFilter>) -> Option<Gc<Object>> {
     let filter = filter?.callback_object();
     if is_of_another_world(cx.vm(), cx.realm(), filter.shape().realm()) {
         return None;
@@ -57,7 +61,7 @@ pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&CallbackInterface>)
 /// filter throws.
 pub(super) fn traverse_with_filter(
     cx: &mut CallContext,
-    filter: Option<&CallbackInterface>,
+    filter: Option<&NodeFilter>,
     active_error_message: &str,
     traversal: impl FnOnce(&mut Filter<'_>) -> Result<Option<NonNull<NodeCell>>, TraversalError>,
 ) -> WebIdlResult<Option<CppInterface>> {
@@ -72,8 +76,8 @@ pub(super) fn traverse_with_filter(
             // NB: The node is wrapped in the associated realm of the filter.
             // SAFETY: The traverser passes a live node.
             let node = unsafe { DomNode::from_cell(node) };
-            // NB: The result is converted to an unsigned short in the realm of the filter, before it leaves its world.
-            let result = filter.call_user_object_operation_returning(vm, "acceptNode", (node,), to_unsigned_short);
+            // NB: The filter converts the result to an unsigned short in its realm, before it leaves its world.
+            let result = filter.call(vm, (node,));
             match result {
                 // NB: The result is one of the NodeFilter constants, which C++ took as a u8.
                 Ok(result) => NodeFilterCall {
@@ -120,19 +124,14 @@ pub(crate) struct NodeIterator {
     core: NodeIteratorCore,
 
     // https://dom.spec.whatwg.org/#concept-traversal-filter
-    filter: Option<CallbackInterface>,
+    filter: Option<NodeFilter>,
 }
 
 impl Wrappable for NodeIterator {}
 
 impl NodeIterator {
     // https://dom.spec.whatwg.org/#dom-document-createnodeiterator
-    pub(crate) fn create(
-        cx: &CallContext,
-        root: DomNode,
-        what_to_show: u32,
-        filter: Option<CallbackInterface>,
-    ) -> Ref<Self> {
+    pub(crate) fn create(cx: &CallContext, root: DomNode, what_to_show: u32, filter: Option<NodeFilter>) -> Ref<Self> {
         // 1. Let iterator be a new NodeIterator object.
         // 2. Set iterator’s root and iterator’s reference to root.
         // 3. Set iterator’s pointer before reference to true.

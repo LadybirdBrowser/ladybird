@@ -1,0 +1,1 @@
+createHTML(): <b>text</b>, an object of this world, with the name the argument of the extension

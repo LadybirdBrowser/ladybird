@@ -176,13 +176,15 @@ for the world of the callback in its realm, and returns the result as a
 `invoke_and_report()` are for steps that run outside of a call,
 `PromiseCallbackFunction::invoke()` returns a `StoredPromise`, and
 `CallbackInterface::call_user_object_operation()` converts as `invoke()` does.
-A callback whose return type holds no script value goes through
-`invoke_returning()` or `call_user_object_operation_returning()`, which convert
-the result to its IDL type in the realm of the callback. A value is converted
-to its IDL type in the realm it comes from, before it crosses into another
-world; a branded value is never coerced, and the lint rejects a `to_*` method
-on the branded types. The raw forms end in `_raw`, and the lint rejects them in
-files off its list.
+An implementation gets a callback whose results are plain data, such as a
+`NodeFilter`, as a `TypedCallbackFunction<T>` or a `TypedCallbackInterface<T>`.
+Its `invoke()` or `call()` converts the result to the return type `T` in the
+realm of the callback, with the conversion that the generated bindings give
+it, and it has no method that returns a script value. A value is converted to
+its IDL type in the realm it comes from, before it crosses into another world;
+a branded value is never coerced, and the lint rejects a `to_*` method on the
+branded types. The raw forms end in `_raw`, and the lint rejects them in files
+off its list.
 
 An exception that script threw stays raw in `Exception::Thrown`, and
 `Exception::throw()` converts its value for the world of the realm it throws

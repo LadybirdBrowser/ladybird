@@ -10,10 +10,10 @@
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use super::XPathNSResolver;
 use super::x_path_expression::{XPathExpression, node_of_wrapper};
 use super::x_path_result::XPathResult;
 use super::{compile, evaluate};
-use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -35,7 +35,7 @@ impl XPathEvaluator {
         &self,
         cx: &mut CallContext,
         expression: Utf16String,
-        resolver: Option<CallbackInterface>,
+        resolver: Option<XPathNSResolver>,
     ) -> WebIdlResult<Ref<XPathExpression>> {
         let expression = compile(cx.vm(), &expression, resolver.as_ref())?;
         Ok(XPathExpression::create(cx.vm(), expression))
@@ -56,7 +56,7 @@ impl XPathEvaluator {
         cx: &mut CallContext,
         expression: Utf16String,
         context_node: CppInterface,
-        resolver: Option<CallbackInterface>,
+        resolver: Option<XPathNSResolver>,
         r#type: u16,
         result: Option<Ref<XPathResult>>,
     ) -> WebIdlResult<Ref<XPathResult>> {

@@ -695,6 +695,28 @@ def is_window_proxy(idl_type: IDLType) -> bool:
     return not isinstance(idl_type, (IDLParameterizedType, IDLUnionType)) and idl_type.name == "WindowProxy"
 
 
+def typed_callback_return_type(idl_type: IDLType, context: GenerationContext) -> Optional[IDLType]:
+    """The return type of the callback function, or of the operation of the callback interface, that the type names, if
+    its values are plain data. The implementation gets such a callback as a TypedCallbackFunction or a
+    TypedCallbackInterface, which converts the result to the return type in the realm of the callback, before it
+    crosses into the world of the caller, and has no method that returns a script value."""
+    if isinstance(idl_type, (IDLParameterizedType, IDLUnionType)):
+        return None
+    callback_function = context.callback_function(idl_type)
+    if callback_function is not None:
+        return_type = callback_function.return_type
+    elif is_callback_interface(idl_type, context):
+        operations = context.interfaces[idl_type.name].regular_operations
+        if len(operations) != 1:
+            return None
+        return_type = operations[0].return_type
+    else:
+        return None
+    if isinstance(return_type, (IDLParameterizedType, IDLUnionType)) or return_type.name == "undefined":
+        return None
+    return return_type if return_type.name in PLAIN_DATA_TYPES else None
+
+
 def is_callback_interface(idl_type: IDLType, context: GenerationContext) -> bool:
     """Whether the type names a callback interface."""
     if isinstance(idl_type, (IDLParameterizedType, IDLUnionType)):
@@ -1028,11 +1050,17 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         #     returns is a function that it created.
         if is_result:
             return "Gc<FunctionObject>"
+        return_type = typed_callback_return_type(idl_type, context)
+        if return_type is not None:
+            return f"crate::bindings::callback::TypedCallbackFunction<{rust_type(return_type, context, what)}>"
         return "PromiseCallbackFunction" if is_promise_type(callback_function.return_type) else "CallbackFunction"
     if is_callback_interface(idl_type, context):
         # NB: A callback interface value that the implementation returns is the object that it represents.
         if is_result:
             return "Gc<Object>"
+        return_type = typed_callback_return_type(idl_type, context)
+        if return_type is not None and not _holds_dom_node_handles:
+            return f"crate::bindings::callback::TypedCallbackInterface<{rust_type(return_type, context, what)}>"
         return callback_interface_rust_type()
     interface = rust_interface(idl_type, context)
     if interface is not None:
