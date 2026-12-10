@@ -66,9 +66,7 @@ Libraries/LibWeb/Bindings/Rust/src/dom/document.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/document_or_shadow_root.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/element.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/event.rs
-Libraries/LibWeb/Bindings/Rust/src/dom/event_handler_processing.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/event_handlers.rs
-Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/node_iterator.rs
 Libraries/LibWeb/Bindings/Rust/src/dom/tree_walker.rs
 Libraries/LibWeb/Bindings/Rust/src/domurl/origin.rs

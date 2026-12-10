@@ -733,17 +733,25 @@ impl CallbackInterface {
         })?)
     }
 
-    /// Calls the user object's handleEvent operation with the this value and the arguments, as inner invoke does for
-    /// an event listener, https://webidl.spec.whatwg.org/#call-a-user-objects-operation. Inner invoke has skipped the
-    /// listener already if the Window of its callback has a Document that is not fully active.
-    pub(crate) fn call_handle_event_raw(
+    /// Calls the user object's handleEvent operation with the this value and the arguments, converted for the world of
+    /// the user object in its associated realm, as inner invoke does for an event listener, and returns what it throws,
+    /// https://webidl.spec.whatwg.org/#call-a-user-objects-operation. Inner invoke has skipped the listener already if
+    /// the Window of its callback has a Document that is not fully active.
+    pub(crate) fn call_handle_event(
         &self,
         vm: &Vm,
-        this_argument: Option<Value>,
-        arguments: &[Value],
-    ) -> ThrowCompletionOr<Value> {
-        self.0
-            .call_user_object_operation(vm, "handleEvent", this_argument, arguments, false, |_, value| Ok(value))
+        this_value: impl ToWorldValue,
+        arguments: impl CallbackArguments,
+    ) -> WebIdlResult<()> {
+        let (this_value, arguments) = CallContext::new(vm, self.associated_realm())
+            .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
+        arguments.with_values(|arguments| {
+            self.0
+                .call_user_object_operation(vm, "handleEvent", Some(this_value), arguments, false, |_, value| {
+                    Ok(value)
+                })
+        })?;
+        Ok(())
     }
 
     /// The object of the callback interface value.
