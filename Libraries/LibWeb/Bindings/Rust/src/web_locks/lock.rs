@@ -5,10 +5,10 @@
  */
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{WebIdlPromise, resolve_promise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_locks::abstract_operations::queue_web_locks_task;
 use crate::web_locks::agent::{act_on_notices, agent_id, take_lock};
@@ -56,8 +56,8 @@ pub(crate) struct LockData {
     pub(crate) name: Utf16String,
     #[gc(untraced)]
     pub(crate) mode: LockMode,
-    pub(crate) released_promise: WebIdlPromise,
-    pub(crate) waiting_promise: WebIdlPromise,
+    pub(crate) released_promise: StoredPromise,
+    pub(crate) waiting_promise: StoredPromise,
 }
 
 pub(crate) static LOCK_DATA_CLASS: EmbedderClass<LockData> = EmbedderClass::new("LockData");
@@ -88,7 +88,11 @@ impl LockData {
     }
 
     // https://w3c.github.io/web-locks/#concept-lock
-    pub(crate) fn waiting_promise_settled(cx: &CallContext, lock: LockDataRef, _: Value) -> WebIdlResult<Value> {
+    pub(crate) fn waiting_promise_settled<'p>(
+        cx: &BrandedCallContext<'p>,
+        lock: LockDataRef,
+        _: world::Value<'p>,
+    ) -> WebIdlResult<world::Value<'p>> {
         // When lock lock’s waiting promise settles (fulfills or rejects), enqueue the following steps on the lock task
         // queue:
         queue_web_locks_task(cx.vm(), lock.realm, lock, |vm, lock| {
@@ -96,12 +100,8 @@ impl LockData {
             Self::release_lock(lock, vm);
 
             // 2. Resolve lock’s released promise with lock’s waiting promise.
-            resolve_promise(
-                vm,
-                lock.released_promise,
-                Value::from_object(lock.waiting_promise.promise()),
-            );
+            lock.released_promise.resolve(vm, lock.waiting_promise);
         });
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     }
 }

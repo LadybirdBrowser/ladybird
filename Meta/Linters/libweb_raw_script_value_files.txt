@@ -272,9 +272,6 @@ Libraries/LibWeb/Bindings/Rust/src/web_gl/values.rs
 Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl2_rendering_context_base.rs
 Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl_rendering_context_base.rs
 Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl_rendering_context_overloads.rs
-Libraries/LibWeb/Bindings/Rust/src/web_locks/lock.rs
-Libraries/LibWeb/Bindings/Rust/src/web_locks/lock_manager.rs
-Libraries/LibWeb/Bindings/Rust/src/web_locks/lock_request.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_data_channel.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs

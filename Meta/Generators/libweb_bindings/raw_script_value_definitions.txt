@@ -43,7 +43,6 @@ Instance
 InternalGamepad
 Internals
 KeyframeEffect
-LockManager
 MediaDeviceInfo
 MediaMetadata
 MessagePort

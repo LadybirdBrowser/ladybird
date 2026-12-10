@@ -11,7 +11,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Tra
 
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::interface::Ref;
-use crate::bindings::promise::{WebIdlPromise, reject_promise};
+use crate::bindings::world::StoredPromise;
 use crate::dom::abort_signal::AbortSignal;
 use crate::web_locks::abstract_operations::queue_web_locks_task;
 use crate::web_locks::agent::{act_on_notices, agent_id, take_request};
@@ -37,7 +37,7 @@ pub(crate) struct LockRequest {
     #[gc(untraced)]
     pub(crate) mode: LockMode,
     pub(crate) callback: PromiseCallbackFunction,
-    pub(crate) promise: WebIdlPromise,
+    pub(crate) promise: StoredPromise,
     pub(crate) signal: Option<Ref<AbortSignal>>,
     pub(crate) abort_algorithm_id: Cell<Option<u64>>,
 }
@@ -87,6 +87,6 @@ impl LockRequest {
         });
 
         // 2. Reject request’s promise with signal’s abort reason.
-        reject_promise(vm, this.promise, signal.reason());
+        this.promise.reject(vm, signal.reason());
     }
 }
