@@ -89,11 +89,12 @@ ErrorOr<void> AnonymousBuffer::validate_backing_size() const
     return {};
 }
 
-void AnonymousBuffer::populate_for_reading() const
+void AnonymousBuffer::populate_for_reading(size_t byte_count) const
 {
-    if (!is_valid() || size() == 0)
+    if (!is_valid() || byte_count == 0)
         return;
-    WIN32_MEMORY_RANGE_ENTRY range { const_cast<void*>(m_impl->data()), size() };
+    VERIFY(byte_count <= size());
+    WIN32_MEMORY_RANGE_ENTRY range { const_cast<void*>(m_impl->data()), byte_count };
     (void)PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
 }
 
