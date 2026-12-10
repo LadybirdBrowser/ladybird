@@ -117,7 +117,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs
 Libraries/LibWeb/Bindings/Rust/src/html/exports.rs
 Libraries/LibWeb/Bindings/Rust/src/html/finalization_registry_cleanup.rs
 Libraries/LibWeb/Bindings/Rust/src/html/host_hooks.rs
-Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_constructor.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_image_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_input_element.rs

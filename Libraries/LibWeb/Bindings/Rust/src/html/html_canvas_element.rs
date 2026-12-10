@@ -22,9 +22,10 @@ use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi, wrap};
+use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_on_screen_context;
@@ -209,9 +210,9 @@ pub(crate) fn convert_rendering_context_options(
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
 pub(crate) fn get_context(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'_>,
     context_id: Utf16String,
-    options: Value,
+    options: world::Value<'_>,
 ) -> WebIdlResult<Option<RenderingContext>> {
     // NB: The WebGL spec says "experimental-webgl" is also acceptable and must be equivalent to "webgl". Other engines
     //     accept this, so we do too.
@@ -245,7 +246,7 @@ pub(crate) fn get_context(
     };
 
     // 1. Let settings be the result of converting rendering context options given contextId and options.
-    let settings = convert_rendering_context_options(cx.vm(), settings_type, options)?;
+    let settings = convert_rendering_context_options(cx.vm(), settings_type, options.raw())?;
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
@@ -463,8 +464,9 @@ pub extern "C" fn web_html_canvas_element_create_2d_context(canvas: &NodeCell) {
 /// The quality that the serialization of the bitmap as a file is passed.
 /// NB: The serialization only treats a quality that is a Number as the desired quality level,
 ///     https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
-fn quality_if_number(quality: Option<Value>) -> Option<f64> {
+fn quality_if_number(quality: Option<world::Value<'_>>) -> Option<f64> {
     quality
+        .map(world::Value::raw)
         .filter(|quality| quality.is_number())
         .map(|quality| quality.as_f64())
 }
@@ -498,9 +500,9 @@ fn copy_of_bitmap(this: &DomNode, r#type: &Utf16String) -> WebIdlResult<Option<I
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-todataurl
 pub(crate) fn to_data_url(
     this: &DomNode,
-    _: &mut CallContext,
+    _: &mut BrandedCallContext<'_>,
     r#type: Utf16String,
-    quality: Option<Value>,
+    quality: Option<world::Value<'_>>,
 ) -> WebIdlResult<UsvString> {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError"
     //    DOMException.
@@ -554,10 +556,10 @@ struct BlobSerialization {
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-toblob
 pub(crate) fn to_blob(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &mut BrandedCallContext<'_>,
     callback: CallbackFunction,
     r#type: Utf16String,
-    quality: Option<Value>,
+    quality: Option<world::Value<'_>>,
 ) -> WebIdlResult<()> {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError"
     //    DOMException.
@@ -588,19 +590,14 @@ pub(crate) fn to_blob(
         let cell = pending_steps(vm, serialization, |vm, serialization| {
             // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this
             //    canvas element, representing result. [FILEAPI]
-            // NB: The Blob is created in the associated realm of the callback, which is that of the world of the
-            //     caller.
-            let result = match serialization.file.take() {
-                Some((bytes, mime_type)) => {
-                    let blob = allocate(vm, |_| Blob::new(bytes, Utf16String::from_utf8(mime_type)));
-                    let cx = CallContext::new(vm, serialization.callback.associated_realm());
-                    Value::from_object(wrap(&cx, blob))
-                }
-                None => Value::NULL,
-            };
+            // NB: The Blob is wrapped in the realm of the callback, which is that of the world of the caller.
+            let result = serialization
+                .file
+                .take()
+                .map(|(bytes, mime_type)| allocate(vm, |_| Blob::new(bytes, Utf16String::from_utf8(mime_type))));
 
             // 2. Invoke callback with « result » and "report".
-            serialization.callback.invoke_and_report_raw(vm, &[result]);
+            serialization.callback.invoke_and_report(vm, (), (result,));
         });
         // SAFETY: The canvas element and the cell are live.
         unsafe { web_html_canvas_element_queue_blob_serialization_task(canvas, cell, run_pending_steps) };
