@@ -72,7 +72,6 @@ extern "C" {
 
 void* web_bindings_wrapper_world(HostDefined*, bool* is_main_world);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
-void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject*, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_settings_object, u8 task_source, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
@@ -601,15 +600,6 @@ bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_o
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))
 {
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
-        steps(cell.ptr());
-    }));
-}
-
-void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject* settings_object, void* cell, void (*steps)(void*))
-{
-    // NB: The function's captures, which the collector traces, keep the cell alive until the steps run.
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *settings_object }, GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& settings_object, auto& cell, auto& steps) {
-        HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         steps(cell.ptr());
     }));
 }

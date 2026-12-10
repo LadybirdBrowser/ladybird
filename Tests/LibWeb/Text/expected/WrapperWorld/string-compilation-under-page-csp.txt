@@ -6,15 +6,15 @@ main WebAssembly.compile(): rejected with CompileError
 main WebAssembly.instantiate(): rejected with CompileError
 main WebAssembly.compileStreaming(): rejected with CompileError
 main WebAssembly.instantiateStreaming(): rejected with CompileError
-extension eval(): EvalError
-extension new Function(): EvalError
+extension eval(): returned 2
+extension new Function(): returned 2
 extension setTimeout() of a string: returned number
-extension string timer ran: false
-extension new WebAssembly.Module(): CompileError
-extension WebAssembly.compile(): rejected with Error
-extension WebAssembly.instantiate(): rejected with Error
-extension WebAssembly.compileStreaming(): rejected with Error
-extension WebAssembly.instantiateStreaming(): rejected with Error
+extension string timer ran: true
+extension new WebAssembly.Module(): returned object
+extension WebAssembly.compile(): resolved to object
+extension WebAssembly.instantiate(): resolved to object
+extension WebAssembly.compileStreaming(): resolved to object
+extension WebAssembly.instantiateStreaming(): resolved to object
 inline script that the extension inserted ran: false
 inline event handler that the extension set ran: false
 main string timer ran: false

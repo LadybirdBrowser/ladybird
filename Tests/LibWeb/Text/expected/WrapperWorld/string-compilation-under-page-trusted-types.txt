@@ -1,9 +1,9 @@
 main eval(): EvalError
 main new Function(): EvalError
 main setTimeout() of a string: TypeError
-extension eval(): EvalError
-extension new Function(): EvalError
-extension setTimeout() of a string: TypeError
-extension string timer ran: false
+extension eval(): returned 2
+extension new Function(): returned 2
+extension setTimeout() of a string: returned number
+extension string timer ran: true
 extension sets the text of a script: TypeError
 main string timer ran: false

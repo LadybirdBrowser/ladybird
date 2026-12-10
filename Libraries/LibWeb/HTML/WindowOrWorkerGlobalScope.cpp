@@ -319,7 +319,14 @@ void WindowOrWorkerGlobalScopeMixin::clear_map_of_active_timers()
 WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initialization_steps(TimerHandler handler, i32 timeout, GC::Ptr<GC::Cell> arguments, GC::Ptr<GC::Cell> world_realm, Repeat repeat, Optional<i32> previous_id)
 {
     // 1. If handler is not a Function and previousId was not given:
-    if (!handler.has<GC::Ref<WebIDL::CallbackType>>() && !previous_id.has_value()) {
+    // INTEROP: The policies of the page do not govern the strings that script of a wrapper world other than the main
+    //          one compiles. The string of a handler of such a world is a script of its realm, so the world skips the
+    //          steps that check them, and only takes the data of a TrustedScript.
+    // FIXME: An extension world should get the content script policy of its extension.
+    if (world_realm) {
+        if (auto const* trusted_script = handler.get_pointer<GC::Ref<TrustedTypes::TrustedScript>>())
+            handler = (*trusted_script)->to_string();
+    } else if (!handler.has<GC::Ref<WebIDL::CallbackType>>() && !previous_id.has_value()) {
         // 1. Let globalName be "Window" if global is a Window object; "WorkerGlobalScope" otherwise.
         // 2. Let methodName be "setInterval" if repeat is true; "setTimeout" otherwise.
         // 3. Let sink be a concatenation of globalName, U+0020 SPACE, and methodName.

@@ -57,7 +57,9 @@ use libwasm_engine::types::FuncType;
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Interface, Ref, Wrapped, implementation_if_wrapper};
-use crate::content_security_policy::blocking_algorithms::ensure_csp_does_not_block_wasm_byte_compilation;
+use crate::content_security_policy::blocking_algorithms::{
+    ensure_csp_does_not_block_wasm_byte_compilation, policies_of_global_govern_compilation_in,
+};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::exception::Exception;
 use crate::web_assembly::memory::{Memory, refresh_the_memory_buffer};
@@ -310,6 +312,11 @@ pub(crate) fn compile_a_webassembly_module(
 
 // https://webassembly.github.io/content-security-policy/js-api/#abstract-opdef-hostensurecancompilewasmbytes
 pub(crate) fn host_ensure_can_compile_wasm_bytes(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<()> {
+    // NB: See policies_of_global_govern_compilation_in().
+    if !policies_of_global_govern_compilation_in(vm, realm) {
+        return Ok(());
+    }
+
     // 2. Perform EnsureCSPDoesNotBlockWasmByteCompilation(realm)
     // This algorithm does not return a value, but raises a CompileError exception if the operation cannot complete
     // successfully.
