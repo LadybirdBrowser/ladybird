@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const version of ["webgl", "webgl2"]) {
+            for (const options of [{ depth: false, stencil: false }, { depth: true, stencil: true }]) {
+                const canvas = document.createElement("canvas");
+                canvas.width = 4;
+                canvas.height = 4;
+                const gl = canvas.getContext(version, { antialias: true, ...options });
+
+                const renderbuffer = gl.createRenderbuffer();
+                gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+                gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA4, 2, 2);
+
+                const texture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, texture);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                const framebuffer = gl.createFramebuffer();
+                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+
+                canvas.width = 8;
+                gl.clearColor(0, 1, 0, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA4, 3, 5);
+
+                const attachment = new Uint8Array(4);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, attachment);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                const drawingBuffer = new Uint8Array(4);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, drawingBuffer);
+                const width = gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_WIDTH);
+                const height = gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_HEIGHT);
+                println(`${version} depth ${options.depth}: renderbuffer ${width}x${height}, attachment ${attachment}, drawing buffer ${drawingBuffer}, error ${gl.getError()}`);
+            }
+        }
+    });
+</script>

@@ -704,6 +704,20 @@ void OpenGLContext::allocate_painting_surface_if_needed()
         return;
     m_drawing_buffer_needs_allocation = false;
 
+    // The page's framebuffer and renderbuffer bindings outlive the drawing buffer, and those of the old default ones
+    // move to the new ones.
+    eglMakeCurrent(m_impl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_impl->context);
+    auto webgl2 = m_webgl_version == WebGLVersion::WebGL2;
+    GLint draw_framebuffer = 0;
+    GLint read_framebuffer = 0;
+    GLint renderbuffer = 0;
+    glGetIntegerv(webgl2 ? GL_DRAW_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING, &draw_framebuffer);
+    if (webgl2)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    auto old_framebuffer = m_impl->framebuffer;
+    auto old_renderbuffer = m_impl->depth_buffer;
+
     free_surface_resources();
 
     VERIFY(!m_size.is_empty());
@@ -774,6 +788,17 @@ void OpenGLContext::allocate_painting_surface_if_needed()
         VERIFY(!m_impl->uses_cpu_painting_surface);
         m_impl->uses_cpu_painting_surface = true;
     }
+
+    auto framebuffer_after_allocation = [&](GLint framebuffer) {
+        return static_cast<GLuint>(framebuffer) == old_framebuffer ? m_impl->framebuffer : static_cast<GLuint>(framebuffer);
+    };
+    if (webgl2) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_after_allocation(draw_framebuffer));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_after_allocation(read_framebuffer));
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_after_allocation(draw_framebuffer));
+    }
+    glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(renderbuffer) == old_renderbuffer ? m_impl->depth_buffer : static_cast<GLuint>(renderbuffer));
 #endif
 }
 

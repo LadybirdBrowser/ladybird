@@ -1,0 +1,4 @@
+webgl depth false: renderbuffer 3x5, attachment 0,255,0,255, drawing buffer 0,0,0,0, error 0
+webgl depth true: renderbuffer 3x5, attachment 0,255,0,255, drawing buffer 0,0,0,0, error 0
+webgl2 depth false: renderbuffer 3x5, attachment 0,255,0,255, drawing buffer 0,0,0,0, error 0
+webgl2 depth true: renderbuffer 3x5, attachment 0,255,0,255, drawing buffer 0,0,0,0, error 0
