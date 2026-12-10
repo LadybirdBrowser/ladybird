@@ -5054,7 +5054,11 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
                 break;
         }
     }
-    if (all_of(range->to_string(), Unicode::code_point_has_white_space_property) || !range_contains_viewport_position(*range, coordinates.viewport_position))
+
+    // NB: Selecting nothing in a password of white space alone would give away that it has nothing else.
+    if (!hit_node->is_password_input() && all_of(range->to_string(), Unicode::code_point_has_white_space_property))
+        return false;
+    if (!range_contains_viewport_position(*range, coordinates.viewport_position))
         return false;
 
     // NB: The range follows what a listener changes, unless the listener takes the text away.
