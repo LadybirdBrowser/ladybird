@@ -18,61 +18,15 @@
 namespace Web {
 
 static constexpr int auto_scroll_interval_ms = 16;
-static constexpr CSSPixels auto_scroll_edge_threshold { 7 };
-static constexpr CSSPixels viewport_edge_inset { 25 };
 
-// Returns the scrollport shrunk by per-side effective auto scroll edge thresholds. Sides close to a viewport edge get
-// a larger inset so the distance-based speed ramp works predictably, even if the user's mouse is limited in reach (e.g.
-// by the window/screen boundary).
-static CSSPixelRect compute_effective_auto_scroll_edge(CSSPixelRect const& scrollport, CSSPixelRect const& viewport_rect)
+// What an auto scroll does with the pointer at `mouse_position` over the scrollport of `layout_node`, if it has one.
+static Optional<Layout::RustFFI::FfiAutoScrollStep> auto_scroll_step(HTML::LocalNavigable& navigable, Layout::Node const& layout_node, CSSPixelPoint mouse_position)
 {
-    auto effective = [](CSSPixels distance_to_viewport_edge) {
-        return auto_scroll_edge_threshold + max(CSSPixels(0), viewport_edge_inset - distance_to_viewport_edge);
-    };
-    return scrollport.shrunken(
-        effective(scrollport.top() - viewport_rect.top()),
-        effective(viewport_rect.right() - scrollport.right()),
-        effective(viewport_rect.bottom() - scrollport.bottom()),
-        effective(scrollport.left() - viewport_rect.left()));
-}
-
-static Optional<CSSPixelRect> scrollport_rect_in_viewport(Layout::Node const& layout_node)
-{
-    auto scrollport = Painting::absolute_padding_box_rect(layout_node);
-
-    // The viewport's scrollport is already in viewport coordinates.
-    if (!Painting::is_viewport_paintable(layout_node))
-        scrollport = Painting::rect_to_viewport(layout_node, scrollport, Layout::RustFFI::ViewportSpace::VisualViewport);
-
-    // A scrollport smaller than a pixel has no point the mouse can be constrained to.
-    if (scrollport.width() < 1 || scrollport.height() < 1)
+    Layout::RustFFI::FfiAutoScrollStep step {};
+    auto viewport_size = navigable.viewport_size();
+    if (!Layout::RustFFI::layout_script_auto_scroll_step(layout_node.document_host(), Painting::committed_row_slot(layout_node), Painting::viewport_mapping(layout_node.document()), &viewport_size, &mouse_position, &step))
         return {};
-
-    return scrollport;
-}
-
-// Returns scroll speed in CSS pixels per second for each axis, based on how far the mouse is past the auto scroll edge.
-static CSSPixelPoint compute_auto_scroll_speed(CSSPixelPoint mouse, CSSPixelRect const& edge)
-{
-    static CSSPixels constexpr distance_to_speed_factor { 100 };
-    static CSSPixels constexpr max_speed_per_second { 5000 };
-
-    auto compute_axis_speed = [&](CSSPixels mouse_pos, CSSPixels edge_start, CSSPixels edge_end) -> CSSPixels {
-        if (mouse_pos < edge_start) {
-            auto distance = edge_start - mouse_pos;
-            return -min(distance * distance_to_speed_factor, max_speed_per_second);
-        }
-        if (mouse_pos > edge_end) {
-            auto distance = mouse_pos - edge_end;
-            return min(distance * distance_to_speed_factor, max_speed_per_second);
-        }
-        return 0;
-    };
-
-    return {
-        compute_axis_speed(mouse.x(), edge.x(), edge.x() + edge.width()),
-        compute_axis_speed(mouse.y(), edge.y(), edge.y() + edge.height()),
-    };
+    return step;
 }
 
 AutoScrollHandler::AutoScrollHandler(HTML::LocalNavigable& navigable, DOM::Element& container)
@@ -94,7 +48,10 @@ Optional<CSSPixelRect> AutoScrollHandler::scrollport_in_viewport(Layout::BegunRe
     auto* layout_node = auto_scroll_layout_node(read, m_container_element);
     if (!layout_node)
         return {};
-    return scrollport_rect_in_viewport(*layout_node);
+    auto step = auto_scroll_step(m_navigable, *layout_node, m_mouse_position);
+    if (!step.has_value())
+        return {};
+    return step->scrollport;
 }
 
 CSSPixelPoint AutoScrollHandler::process(CSSPixelPoint mouse_position)
@@ -108,19 +65,16 @@ CSSPixelPoint AutoScrollHandler::process(CSSPixelPoint mouse_position)
     if (!layout_node)
         return mouse_position;
 
-    auto scrollport = scrollport_rect_in_viewport(*layout_node);
-    if (!scrollport.has_value())
+    auto step = auto_scroll_step(m_navigable, *layout_node, mouse_position);
+    if (!step.has_value())
         return mouse_position;
-
-    CSSPixelRect viewport_rect { {}, m_navigable->viewport_size() };
-    auto effective_edge = compute_effective_auto_scroll_edge(*scrollport, viewport_rect);
-    if (effective_edge.contains(mouse_position)) {
+    if (!step->scrolls) {
         deactivate();
         return mouse_position;
     }
 
     activate();
-    return constrained(mouse_position, *scrollport);
+    return constrained(mouse_position, step->scrollport);
 }
 
 GC::Ptr<DOM::Element> AutoScrollHandler::find_scrollable_ancestor(Layout::Node const& layout_node)
@@ -188,21 +142,14 @@ void AutoScrollHandler::perform_tick()
         return;
     }
 
-    auto scrollport = scrollport_rect_in_viewport(*layout_node);
-    if (!scrollport.has_value()) {
-        deactivate();
-        return;
-    }
-
-    CSSPixelRect viewport_rect { {}, m_navigable->viewport_size() };
-    auto effective_edge = compute_effective_auto_scroll_edge(*scrollport, viewport_rect);
-    if (effective_edge.contains(m_mouse_position)) {
+    auto step = auto_scroll_step(m_navigable, *layout_node, m_mouse_position);
+    if (!step.has_value() || !step->scrolls) {
         deactivate();
         return;
     }
 
     auto elapsed_seconds = static_cast<double>(auto_scroll_interval_ms) / 1000.0;
-    auto speed = compute_auto_scroll_speed(m_mouse_position, effective_edge);
+    auto speed = step->speed;
 
     // Accumulate sub-pixel deltas across ticks, since scroll_by() only accepts whole pixels.
     m_fractional_delta += CSSPixelPoint {
@@ -219,7 +166,7 @@ void AutoScrollHandler::perform_tick()
     if (Painting::scroll_by(*layout_node, scroll_x, scroll_y) == Painting::ScrollHandled::No)
         return;
 
-    m_navigable->event_handler().apply_mouse_selection(read, constrained(m_mouse_position, *scrollport));
+    m_navigable->event_handler().apply_mouse_selection(read, constrained(m_mouse_position, step->scrollport));
 }
 
 }
