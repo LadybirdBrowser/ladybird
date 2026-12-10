@@ -103,9 +103,9 @@ static Layout::RustFFI::FfiPageCursor ffi_page_cursor(PageCursor& cursor)
         .cursor = &cursor,
         .retain = [](void const* cursor) { static_cast<PageCursor const*>(cursor)->ref(); },
         .release = [](void const* cursor) { static_cast<PageCursor const*>(cursor)->unref(); },
-        .request = [](void const* cursor, u8 css_cursor) {
+        .request = [](void const* cursor, Layout::RustFFI::StandardCursor standard_cursor) {
             auto& page_cursor = const_cast<PageCursor&>(*static_cast<PageCursor const*>(cursor));
-            page_cursor.request(css_to_gfx_cursor(static_cast<CSS::CursorPredefined>(css_cursor))); },
+            page_cursor.request(static_cast<Gfx::StandardCursor>(standard_cursor)); },
     };
 }
 

@@ -6765,7 +6765,7 @@ static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layo
             auto predefined = static_cast<CSS::CursorPredefined>(cursor.predefined);
             if (predefined == CSS::CursorPredefined::Auto)
                 return auto_cursor;
-            return css_to_gfx_cursor(predefined);
+            return static_cast<Gfx::StandardCursor>(Layout::RustFFI::render_state_standard_cursor_for_css_cursor(to_underlying(predefined)));
         }
         auto cursor_style_value = index < cursor_style_values.size() ? cursor_style_values[index] : nullptr;
         if (!cursor_style_value)
@@ -6804,7 +6804,7 @@ void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node con
     auto cursor = [&] -> Gfx::Cursor {
         if (chrome_widget) {
             if (auto cursor_override = chrome_widget->cursor(); cursor_override.has_value())
-                return css_to_gfx_cursor(cursor_override.value());
+                return static_cast<Gfx::StandardCursor>(Layout::RustFFI::render_state_standard_cursor_for_css_cursor(to_underlying(cursor_override.value())));
         }
 
         if (layout_node) {

@@ -11,7 +11,6 @@
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
 #include <LibGfx/Cursor.h>
-#include <LibWeb/CSS/Enums.h>
 #include <LibWeb/Export.h>
 
 namespace Web {
@@ -41,7 +40,5 @@ private:
     Gfx::Cursor m_current { Gfx::StandardCursor::Arrow };
     Send m_send;
 };
-
-Gfx::Cursor css_to_gfx_cursor(CSS::CursorPredefined);
 
 }
