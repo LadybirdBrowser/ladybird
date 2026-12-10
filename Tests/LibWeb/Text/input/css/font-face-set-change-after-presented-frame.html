@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    #animated {
+        width: 20px;
+        height: 20px;
+        animation: spin 1s linear infinite;
+    }
+</style>
+<div id="animated"></div>
+<div id="target">Some text</div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        // Resolves in a task that follows a rendering update. The running animation has the frame of that update
+        // keep the render state it shows, apart from the one this task goes on to write.
+        const presentedFrame = () => new Promise(resolve => {
+            requestAnimationFrame(() => setTimeout(resolve, 0));
+        });
+
+        for (let round = 0; round < 3; ++round) {
+            // A font cascade is resolved for a family with no face, and the element lets go of it again, before a
+            // frame is presented.
+            const family = `Round${round}`;
+            target.style.fontFamily = `"${family}", serif`;
+            getComputedStyle(target).fontFamily;
+            target.style.fontFamily = "";
+            getComputedStyle(target).fontFamily;
+            await presentedFrame();
+
+            // A new face changes what the family resolves to.
+            document.fonts.add(new FontFace(family, 'url("../../../Assets/HashSans.woff")'));
+            getComputedStyle(target).fontFamily;
+            await presentedFrame();
+        }
+
+        // The frames of the rounds above are let go of as later frames replace them.
+        for (let frame = 0; frame < 4; ++frame)
+            await presentedFrame();
+
+        println("PASS (didn't crash)");
+        done();
+    });
+</script>
