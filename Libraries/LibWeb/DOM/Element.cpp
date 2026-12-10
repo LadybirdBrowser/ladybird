@@ -81,7 +81,6 @@
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Geometry/DOMRect.h>
@@ -387,10 +386,6 @@ void RustAttributeHooks::attribute_changed(Node* node, QualifiedName::Impl* name
     Optional<Utf16String> new_value;
     if (!(steps & RustFFI::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL))
         new_value = Utf16String::from_raw(new_raw_value);
-
-    // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-    if (steps & RustFFI::ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY)
-        element.document().editing_history_if_exists()->notify_dom_mutation();
 
     // NB: libweb_rust queues the mutation record of step 1 before this, see Rust/src/dom/attributes.rs.
 
@@ -2159,8 +2154,8 @@ void Element::did_update_inline_style()
         }
     }
 
-    if (auto history = document().editing_history_if_exists())
-        history->notify_dom_mutation();
+    if (document().has_editing_history())
+        RustFFI::rust_editing_history_notify_dom_mutation(&document());
 
     if (!m_element_core.style_attribute_is_dirty)
         document().mark_style_attribute_dirty(*this);

@@ -6,7 +6,6 @@
 
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/LegacyFontStyle.h>
 #include <LibWeb/Editing/MutationTrackedRange.h>
@@ -37,7 +36,7 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
     }
 
     if (!source_paragraph.has_children()) {
-        remove_node(source_paragraph);
+        DOM::RustFFI::rust_editing_remove_node(&source_paragraph);
         auto insertion_point = tracked_destination.range().start();
         return ParagraphTransferResult {
             .first_node = insertion_point.node,
@@ -57,7 +56,7 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
         auto insertion_offset = insertion_point.offset;
         while (source_paragraph.first_child())
             move_node_preserving_ranges(*source_paragraph.first_child(), *insertion_point.node, insertion_offset++);
-        remove_node(source_paragraph);
+        DOM::RustFFI::rust_editing_remove_node(&source_paragraph);
     }
 
     auto start = tracked_destination.range().start();
@@ -68,8 +67,8 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
         auto* inserted_text = destination_text ? as_if<DOM::Text>(destination_text->previous_sibling()) : nullptr;
         if (inserted_text) {
             auto inserted_length = inserted_text->length_in_utf16_code_units();
-            MUST(insert_data(*destination_text, 0, inserted_text->data()));
-            remove_node(*inserted_text);
+            DOM::RustFFI::rust_editing_replace_data(&*destination_text, 0, 0, inserted_text->data().raw_identity());
+            DOM::RustFFI::rust_editing_remove_node(&*inserted_text);
             destination_text_seam = DOM::BoundaryPoint { *destination_text, inserted_length };
             start = *destination_text_seam;
             end = end_boundary_of_node(*last_moved_node);

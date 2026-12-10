@@ -42,7 +42,6 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -844,8 +843,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         user_interaction_did_change_input_value();
         return false;
     case DOM::RustFFI::InputStep::ForgetUndoHistory:
-        if (auto history = document().editing_history_if_exists())
-            history->forget_steps_for(*this);
+        if (document().has_editing_history())
+            DOM::RustFFI::rust_editing_history_forget_steps_for(this);
         return false;
     case DOM::RustFFI::InputStep::UpdateTextInputDecorations:
         update_text_input_decorations();

@@ -45,6 +45,7 @@ use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
+use crate::editing::history::{DocumentSelectionSnapshot, HistoryAction};
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
 use crate::html::media_data::MediaBufferedAhead;
@@ -469,16 +470,23 @@ pub struct DomHooks {
     pub editing: EditingHooks,
 }
 
-/// The callbacks through which the editing algorithms change the tree, through the steps of Editing::EditCommand,
-/// which record each change in the editing history of the document, so that undoing the command reverts it.
+/// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
+/// events and the user interface that C++ keeps.
 #[repr(C)]
 pub struct EditingHooks {
-    /// See [`editing_insert_data`].
-    pub insert_data: unsafe extern "C" fn(node: RawNodeRef, offset: usize, data: *const u16, length: usize),
-    /// See [`editing_delete_data`].
-    pub delete_data: unsafe extern "C" fn(node: RawNodeRef, offset: usize, count: usize),
-    /// See [`editing_remove_node`].
-    pub remove_node: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`capture_document_selection`].
+    pub capture_document_selection:
+        unsafe extern "C" fn(editing_host: RawNodeRef, snapshot: *mut DocumentSelectionSnapshot),
+    /// See [`restore_document_selection`].
+    pub restore_document_selection:
+        unsafe extern "C" fn(document: RawNodeRef, snapshot: *const DocumentSelectionSnapshot),
+    /// See [`dispatch_history_input_event`].
+    pub dispatch_history_input_event:
+        unsafe extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
+    /// See [`editing_history_state_changed`].
+    pub editing_history_state_changed: unsafe extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
+    /// See [`text_area_record_user_edit`].
+    pub text_area_record_user_edit: unsafe extern "C" fn(text_area: RawNodeRef, previous_value: usize),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -803,8 +811,6 @@ pub struct PresentationalHintHooks {
 
 // What the character_data_replaced hook runs, a bit each in its steps byte.
 
-/// Tell the document's editing history of the mutation.
-pub const CHARACTER_DATA_NOTIFY_EDITING_HISTORY: u8 = 1 << 0;
 /// Run the children changed steps for the node's parent.
 pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
 /// The data is not what it was, so its spelling markers, its style, its layout and its version move.
@@ -817,8 +823,6 @@ pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
 pub const ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL: u8 = 1 << 0;
 /// The new value is null.
 pub const ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL: u8 = 1 << 1;
-/// Tell the document's editing history of the mutation.
-pub const ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY: u8 = 1 << 2;
 /// Enqueue a custom element callback reaction with callback name "attributeChangedCallback".
 pub const ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION: u8 = 1 << 3;
 /// Run the attribute change steps, but for what attributes.rs does after the hook returns.
@@ -828,8 +832,7 @@ pub const ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE: u8 = 1 << 5;
 /// The old and the new value are the same, or both null.
 pub const ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED: u8 = 1 << 6;
 /// The bits that name steps to run, rather than what the values are.
-pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 = ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY
-    | ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION
+pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 = ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION
     | ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS
     | ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
 
@@ -852,18 +855,15 @@ fn insertion_hooks<I: Inserter>(main_thread: &mut MainThread<'_>) -> &'static In
     }
 }
 
-/// Whether `document` has an editing history to tell of a mutation, or its style engine may have deferred a style change
-/// event to consume before one.
+/// Tells the editing history of `document`, if it has one, of a mutation, and answers whether its style engine may have
+/// deferred a style change event to consume before one.
 #[inline(always)]
-fn document_has_editing_history_or_deferred_style_change_event(document: NodeRef) -> bool {
-    document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
-        || document.document_core().may_have_deferred_style_change_event()
-}
-
-/// Whether `document` has an editing history.
-#[inline(always)]
-pub(crate) fn document_has_editing_history(document: NodeRef) -> bool {
-    document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
+fn notify_editing_history_and_check_deferred_style_change_event(document: NodeRef) -> bool {
+    // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
+    if document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0 {
+        crate::editing::history::notify_dom_mutation(document);
+    }
+    document.document_core().may_have_deferred_style_change_event()
 }
 
 #[inline]
@@ -904,7 +904,7 @@ pub(crate) fn begin_insertion(main_thread: &mut MainThread<'_>, parent: NodeRef,
     let node_document = node
         .map(|node| node.document())
         .filter(|&document| document != parent_document);
-    if !document_has_editing_history_or_deferred_style_change_event(parent_document)
+    if !notify_editing_history_and_check_deferred_style_change_event(parent_document)
         && !node_document.is_some_and(|document| document.document_core().may_have_deferred_style_change_event())
     {
         return;
@@ -1160,8 +1160,6 @@ pub enum TextControlStep {
     /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
     /// selectionchange event, and repaints the target.
     SelectionWasChanged,
-    /// Ends typing coalescence in the editing history of the node document of the target.
-    EndTypingCoalescence,
     /// Restyles the target, whose directionality may have changed with its relevant value.
     InvalidateStyleAfterDirectionalityChange,
     /// Focuses the target without scrolling it into view.
@@ -3680,10 +3678,12 @@ pub(crate) fn end_insertion<I: Inserter>(
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) -> ChildrenRemoval {
-    // OPTIMIZATION: The callback tells the editing history, which only a document with one has, consumes the deferred
-    //               style change event, which only a document whose style engine may have deferred one has, and finds
-    //               whether a child holds the focused area of the document, which is connected.
-    if !parent.is_connected() && !document_has_editing_history_or_deferred_style_change_event(parent.document()) {
+    // OPTIMIZATION: The callback consumes the deferred style change event, which only a document whose style engine
+    //               may have deferred one has, and finds whether a child holds the focused area of the document, which
+    //               is connected.
+    let may_have_deferred_style_change_event =
+        notify_editing_history_and_check_deferred_style_change_event(parent.document());
+    if !parent.is_connected() && !may_have_deferred_style_change_event {
         return ChildrenRemoval {
             a_child_holds_a_propagating_state_source: false,
             list_owner_renumber_scheduled: false,
@@ -3726,19 +3726,18 @@ pub(crate) fn prepare_removal(
     children_removal: Option<&mut ChildrenRemoval>,
 ) -> RemovalFacts {
     // OPTIMIZATION: What the callback does, and when it does it:
-    //               - For a node removed on its own, it tells the editing history, which only a document with one
-    //                 has, and consumes the deferred style change event, which only a document whose style engine may
-    //                 have deferred one has.
+    //               - For a node removed on its own, it consumes the deferred style change event, which only a
+    //                 document whose style engine may have deferred one has.
     //               - It tells the page of the removal of a connected node, and reports the removal of a node the style
     //                 engine tracks, which is connected, to layout and the style engine.
     //               - It finds whether the subtree holds the focused area of the document, which is connected.
     //               - It schedules the renumbering of the list of an element's list owner, which an element without
     //                 one has none of, see element_has_list_owner().
     //               Where it does none of that, the facts it answers are all false.
-    if !node.is_connected()
-        && (children_removal.is_some() || !document_has_editing_history_or_deferred_style_change_event(node.document()))
-        && !element_has_list_owner(node)
-    {
+    // NB: The removal of all children told the editing history for each of them, see begin_removing_all_children().
+    let may_have_deferred_style_change_event =
+        children_removal.is_none() && notify_editing_history_and_check_deferred_style_change_event(node.document());
+    if !node.is_connected() && !may_have_deferred_style_change_event && !element_has_list_owner(node) {
         return RemovalFacts {
             was_connected: false,
             was_tracked_by_style_engine: false,
@@ -4817,33 +4816,81 @@ pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRe
     unsafe { (hooks(main_thread).element_steps.directionality_step)(node, step) }
 }
 
-/// Inserts `data` at `offset` into the data of the CharacterData node `node`, as insertData() does, and records the
-/// change in the editing history. The offset must be at most the length of the node.
+/// The selection of the document of `editing_host`, as an undo step stores it: a collapsed selection as the canonical
+/// position of its caret.
 ///
-/// Allocates. Runs no script.
+/// Allocates, and can update layout. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn editing_insert_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, data: &[u16]) {
-    // SAFETY: The callback is called on the main thread with a live node, and C++ copies the data during the call.
-    unsafe { (hooks(main_thread).editing.insert_data)(node, offset, data.as_ptr(), data.len()) }
+pub(crate) fn capture_document_selection(
+    main_thread: &mut MainThread<'_>,
+    editing_host: NodeRef,
+) -> DocumentSelectionSnapshot {
+    let mut snapshot = DocumentSelectionSnapshot {
+        anchor_node: None.into(),
+        anchor_offset: 0,
+        focus_node: None.into(),
+        focus_offset: 0,
+        focus_affinity: 0,
+    };
+    // SAFETY: The callback is called on the main thread with a live node, and fills in the snapshot during the call.
+    unsafe { (hooks(main_thread).editing.capture_document_selection)(editing_host, &raw mut snapshot) };
+    snapshot
 }
 
-/// Deletes `count` code units at `offset` from the data of the CharacterData node `node`, as deleteData() does, and
-/// records the change in the editing history. The offset must be at most the length of the node.
+/// Sets the selection of `document` to the one `snapshot` holds, whose boundary points are valid.
 ///
-/// Allocates. Runs no script.
+/// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn editing_delete_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, count: usize) {
-    // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).editing.delete_data)(node, offset, count) }
+pub(crate) fn restore_document_selection(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    snapshot: &DocumentSelectionSnapshot,
+) {
+    // SAFETY: The callback is called on the main thread with a live node, and reads the snapshot during the call.
+    unsafe { (hooks(main_thread).editing.restore_document_selection)(document, snapshot) }
 }
 
-/// Removes `node`, which must have a parent, from its parent, and records the change in the editing history.
+/// Fires an input event with the inputType of `action` at `editing_host`, or a cancelable beforeinput event where
+/// `before_input` is set, and answers whether the event was not canceled.
 ///
-/// Allocates. Runs no script.
+/// Runs script.
 #[inline]
-pub(crate) fn editing_remove_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn dispatch_history_input_event(
+    main_thread: &mut MainThread<'_>,
+    editing_host: NodeRef,
+    action: HistoryAction,
+    before_input: bool,
+) -> bool {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).editing.remove_node)(node) }
+    unsafe { (hooks(main_thread).editing.dispatch_history_input_event)(editing_host, action, before_input) }
+}
+
+/// Tells the user interface of the page of `document` whether undo and redo are available.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn editing_history_state_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    can_undo: bool,
+    can_redo: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).editing.editing_history_state_changed)(document, can_undo, can_redo) }
+}
+
+/// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a
+/// pending change.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn text_area_record_user_edit(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    previous_value: &ak::Utf16String,
+) {
+    // SAFETY: The callback is called on the main thread with a live node, and copies the string during the call.
+    unsafe { (hooks(main_thread).editing.text_area_record_user_edit)(text_area, previous_value.raw_identity()) }
 }
 
 /// The units into which a text node's cached segmenter splits its data.

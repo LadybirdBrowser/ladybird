@@ -212,7 +212,6 @@ set(SOURCES
     Editing/Commands.cpp
     Editing/ClipboardSanitizer.cpp
     Editing/ClipboardSerializer.cpp
-    Editing/EditCommand.cpp
     Editing/EditingHistory.cpp
     Editing/ExecCommand.cpp
     Editing/InlineInsertion.cpp

@@ -20,7 +20,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -193,8 +192,8 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         m_value_before_first_user_edit.clear();
         return;
     case DOM::RustFFI::TextAreaStep::ForgetUndoHistory:
-        if (auto history = document().editing_history_if_exists())
-            history->forget_steps_for(*this);
+        if (document().has_editing_history())
+            DOM::RustFFI::rust_editing_history_forget_steps_for(this);
         return;
     }
     VERIFY_NOT_REACHED();

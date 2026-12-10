@@ -11,7 +11,6 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/InsertedContent.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/MutationTrackedRange.h>
@@ -119,13 +118,13 @@ void InsertedContent::insert_before(DOM::Node& parent, GC::Ptr<DOM::Node> refere
     track_insertion_boundary({ parent, insertion_offset });
 
     for (auto& node : m_nodes.connected_nodes())
-        insert_node_before(node, parent, reference_node);
+        DOM::RustFFI::rust_editing_insert_node_before(&*node, &parent, reference_node.ptr());
 }
 
 void InsertedContent::insert_into_range(DOM::Range& range, DOM::DocumentFragment& fragment)
 {
     track_insertion_boundary(range.start());
-    MUST(insert_node_into_range(range, fragment));
+    DOM::RustFFI::rust_editing_insert_node_into_range(&range, &fragment);
 }
 
 void InsertedContent::track_insertion_boundary(DOM::BoundaryPoint boundary)

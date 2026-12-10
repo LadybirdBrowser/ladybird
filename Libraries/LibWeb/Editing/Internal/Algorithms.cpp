@@ -31,7 +31,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/CommandNames.h>
 #include <LibWeb/Editing/Commands.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/MutationTrackedRange.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -201,7 +200,7 @@ GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const& command
             move_node_preserving_ranges(child, *element->parent(), element_index++);
 
         // 3. Remove element from its parent.
-        remove_node(*element);
+        DOM::RustFFI::rust_editing_remove_node(&*element);
 
         // 4. Return children.
         return children;
@@ -263,20 +262,20 @@ GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const& command
     if (is<HTML::HTMLFontElement>(*element)) {
         // 1. If command is "foreColor", unset element's color attribute, if set.
         if (command == CommandNames::foreColor)
-            remove_attribute(*element, HTML::AttributeNames::color);
+            DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::color.raw_identity());
 
         // 2. If command is "fontName", unset element's face attribute, if set.
         if (command == CommandNames::fontName)
-            remove_attribute(*element, HTML::AttributeNames::face);
+            DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::face.raw_identity());
 
         // 3. If command is "fontSize", unset element's size attribute, if set.
         if (command == CommandNames::fontSize)
-            remove_attribute(*element, HTML::AttributeNames::size);
+            DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::size.raw_identity());
     }
 
     // 9. If element is an a element and command is "createLink" or "unlink", unset the href property of element.
     if (is<HTML::HTMLAnchorElement>(*element) && command.is_one_of(CommandNames::createLink, CommandNames::unlink))
-        remove_attribute(*element, HTML::AttributeNames::href);
+        DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::href.raw_identity());
 
     // 10. If element's specified command value for command is null, return the empty list.
     if (!specified_command_value(element, command).has_value())
@@ -352,7 +351,7 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
         for (GC::Ptr<DOM::Node> node = child; node; node = node->next_in_pre_order(child.ptr())) {
             if (is<HTML::HTMLBRElement>(*node) && node->is_editable()) {
                 line_end = DOM::BoundaryPoint { *node->parent(), static_cast<WebIDL::UnsignedLong>(node->index()) };
-                remove_node(*node);
+                DOM::RustFFI::rust_editing_remove_node(&*node);
                 break;
             }
 
@@ -363,10 +362,10 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
             if (!newline_offset.has_value())
                 continue;
 
-            MUST(delete_data(*text, *newline_offset, 1));
+            DOM::RustFFI::rust_editing_replace_data(&*text, *newline_offset, 1, Utf16String {}.raw_identity());
             if (text->length() == 0) {
                 line_end = DOM::BoundaryPoint { *text->parent(), static_cast<WebIDL::UnsignedLong>(text->index()) };
-                remove_node(*text);
+                DOM::RustFFI::rust_editing_remove_node(&*text);
             } else {
                 line_end = DOM::BoundaryPoint { *text, static_cast<WebIDL::UnsignedLong>(*newline_offset) };
             }
@@ -385,11 +384,11 @@ static GC::RootVector<GC::Ref<DOM::Node>> isolate_first_line_of_inline_run(GC::R
             } else if (line_end->offset >= node->length()) {
                 line_end = DOM::BoundaryPoint { parent, index + 1 };
             } else if (auto* text = as_if<DOM::Text>(*node)) {
-                MUST(split_text(*text, line_end->offset));
+                DOM::RustFFI::rust_editing_split_text(&*text, line_end->offset);
                 line_end = DOM::BoundaryPoint { parent, index + 1 };
             } else {
-                auto clone = MUST(clone_node_for_editing(node, false));
-                insert_node_before(clone, parent, node->next_sibling());
+                auto clone = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*node) };
+                DOM::RustFFI::rust_editing_insert_node_before(&*clone, &*parent, node->next_sibling());
                 while (node->child_count() > line_end->offset)
                     move_node_preserving_ranges(*node->child_at_index(line_end->offset), clone, clone->child_count());
                 line_end = DOM::BoundaryPoint { parent, index + 1 };
@@ -548,7 +547,7 @@ static void restore_white_space_of_nodes(Vector<RecordedWhiteSpace> const& recor
         }
 
         auto span = MUST(DOM::create_element(document, HTML::TagNames::span, Namespace::HTML));
-        insert_node_before(span, *first.node->parent(), first.node);
+        DOM::RustFFI::rust_editing_insert_node_before(&*span, &*first.node->parent(), first.node.ptr());
         MUST(static_cast<HTML::HTMLElement&>(*span).style()->set_property(CSS::PropertyID::WhiteSpace, *value));
         for (auto node : group)
             move_node_preserving_ranges(node, span, span->child_count());
@@ -597,7 +596,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             if (link->is_connected()) {
                 if (DOM::RustFFI::rust_editing_has_visible_children(&*link))
                     continue;
-                remove_node(*link);
+                DOM::RustFFI::rust_editing_remove_node(&*link);
             }
             document.clear_command_value_override(CommandNames::createLink);
             document.clear_command_state_override(CommandNames::underline);
@@ -708,7 +707,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     // 21. If start node and end node are the same, and start node is an editable Text node:
     if (start.node == end.node && is<DOM::Text>(*start.node) && start.node->is_editable()) {
         // 1. Call deleteData(start offset, end offset − start offset) on start node.
-        MUST(delete_data(static_cast<DOM::Text&>(*start.node), start.offset, end.offset - start.offset));
+        DOM::RustFFI::rust_editing_replace_data(start.node.ptr(), start.offset, end.offset - start.offset, Utf16String {}.raw_identity());
 
         // 2. Canonicalize whitespace at (start node, start offset), with fix collapsed space false.
         canonicalize_whitespace(start, DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
@@ -738,7 +737,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     // 22. If start node is an editable Text node, call deleteData() on it, with start offset as the first argument and
     //     (length of start node − start offset) as the second argument.
     if (is<DOM::Text>(*start.node) && start.node->is_editable())
-        MUST(delete_data(static_cast<DOM::Text&>(*start.node), start.offset, start.node->length() - start.offset));
+        DOM::RustFFI::rust_editing_replace_data(start.node.ptr(), start.offset, start.node->length() - start.offset, Utf16String {}.raw_identity());
 
     // 23. Let node list be a list of nodes, initially empty.
     GC::RootVector<GC::Ref<DOM::Node>> node_list;
@@ -772,7 +771,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         GC::Ptr<DOM::Node> parent = *node->parent();
 
         // 2. Remove node from parent.
-        remove_node(*node);
+        DOM::RustFFI::rust_editing_remove_node(&*node);
 
         // INTEROP: Browsers remove the inline elements that the deletion leaves empty before they add a line break to
         //          an empty block, so that the line break is not inside them. The overrides keep their formatting for
@@ -785,7 +784,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             if (strip_wrappers || !parent->is_inclusive_ancestor_of(start.node)) {
                 while (parent->parent() && parent->is_editable() && DOM::RustFFI::rust_editing_is_inline_node(&*parent) && parent->length() == 0) {
                     auto grandparent = parent->parent();
-                    remove_node(*parent);
+                    DOM::RustFFI::rust_editing_remove_node(&*parent);
                     parent = grandparent;
                 }
             }
@@ -802,14 +801,14 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //    createElement("br") on the context object and append the result as the last child of parent.
         block_node_of_parent = DOM::RustFFI::rust_editing_block_node_of_node(&*parent);
         if (block_node_of_parent && !DOM::RustFFI::rust_editing_has_visible_children(&*block_node_of_parent) && parent->is_editable_or_editing_host())
-            MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *parent));
+            DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)).ptr(), &*parent);
 
         strip_empty_wrappers();
     }
 
     // 26. If end node is an editable Text node, call deleteData(0, end offset) on it.
     if (end.node->is_editable() && is<DOM::Text>(*end.node))
-        MUST(delete_data(static_cast<DOM::Text&>(*end.node), 0, end.offset));
+        DOM::RustFFI::rust_editing_replace_data(end.node.ptr(), 0, end.offset, Utf16String {}.raw_identity());
 
     // 27. Canonicalize whitespace at the active range's start, with fix collapsed space false.
     canonicalize_whitespace(active_range(document)->start(), DOM::RustFFI::CanonicalizeWhitespaceMode::KeepCollapsedSpace);
@@ -849,7 +848,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
     // 31. If start block has one child, which is a collapsed block prop, remove its child from it.
     if (start_block->child_count() == 1 && DOM::RustFFI::rust_editing_is_collapsed_block_prop(&*start_block->first_child()))
-        remove_node(*start_block->first_child());
+        DOM::RustFFI::rust_editing_remove_node(&*start_block->first_child());
 
     // 32. If start block is an ancestor of end block:
     GC::RootVector<RecordedNodeValue> values;
@@ -874,7 +873,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
                 // AD-HOC: Set end_block's parent instead of end_block itself.
                 //         See: https://github.com/w3c/editing/issues/473
                 auto parent = end_block->parent();
-                remove_node(*end_block);
+                DOM::RustFFI::rust_editing_remove_node(&*end_block);
                 end_block = parent;
             }
 
@@ -884,12 +883,12 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             if (end_block->is_editable() && !DOM::RustFFI::rust_editing_is_inline_node(&*end_block) && end_block->previous_sibling() && end_block->next_sibling()
                 && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->previous_sibling()) && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->next_sibling())) {
                 auto br = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-                insert_node_before(br, *end_block->parent(), end_block->next_sibling());
+                DOM::RustFFI::rust_editing_insert_node_before(&*br, &*end_block->parent(), end_block->next_sibling());
             }
 
             // 3. If end block is editable, remove it from its parent.
             if (end_block->is_editable())
-                remove_node(*end_block);
+                DOM::RustFFI::rust_editing_remove_node(&*end_block);
 
             // 4. Restore states and values from overrides.
             restore_states_and_values(document, overrides);
@@ -914,7 +913,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         auto children = isolate_first_line_of_inline_run(*end_block, *end_block->first_child());
         if (children.is_empty()) {
             if (!end_block->has_children() && end_block->is_editable())
-                remove_node(*end_block);
+                DOM::RustFFI::rust_editing_remove_node(&*end_block);
             restore_states_and_values(document, overrides);
             return;
         }
@@ -929,7 +928,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
 
         // 11. If children's first member's previousSibling is an editable br, remove that br from its parent.
         if (is<HTML::HTMLBRElement>(children.first()->previous_sibling()) && children.first()->previous_sibling()->is_editable())
-            remove_node(*children.first()->previous_sibling());
+            DOM::RustFFI::rust_editing_remove_node(&*children.first()->previous_sibling());
     }
 
     // 33. Otherwise, if start block is a descendant of end block:
@@ -949,7 +948,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //    block's lastChild from it.
         if (reference_node->next_sibling() && DOM::RustFFI::rust_editing_is_inline_node(&*reference_node->next_sibling())
             && is<HTML::HTMLBRElement>(start_block->last_child()))
-            remove_node(*start_block->last_child());
+            DOM::RustFFI::rust_editing_remove_node(&*start_block->last_child());
 
         // 5. Let nodes to move be a list of nodes, initially empty.
         GC::RootVector<GC::Ref<DOM::Node>> nodes_to_move;
@@ -982,7 +981,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //    lastChild from it.
         if (end_block->first_child() && DOM::RustFFI::rust_editing_is_inline_node(&*end_block->first_child())
             && start_block->last_child() && is<HTML::HTMLBRElement>(*start_block->last_child()))
-            remove_node(*start_block->last_child());
+            DOM::RustFFI::rust_editing_remove_node(&*start_block->last_child());
 
         // 3. Record the values of end block's children, and let values be the result.
         // INTEROP: If end block starts with an inline node and has another white-space style than start block, only
@@ -1011,7 +1010,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
         //    then set end block to parent.
         while (end_block->parent() && !end_block->has_children()) {
             GC::Ptr<DOM::Node> parent = end_block->parent();
-            remove_node(*end_block);
+            DOM::RustFFI::rust_editing_remove_node(&*end_block);
             end_block = parent;
         }
     }
@@ -1056,7 +1055,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
             move_node_preserving_ranges(*ancestor->next_sibling()->first_child(), *ancestor, new_position++);
 
         // 3. Remove ancestor's nextSibling from its parent.
-        remove_node(*ancestor->next_sibling());
+        DOM::RustFFI::rust_editing_remove_node(&*ancestor->next_sibling());
     }
 
     // 38. Restore the values from values.
@@ -1067,7 +1066,7 @@ void delete_the_selection(Selection& selection, bool block_merging, bool strip_w
     // 39. If start block has no children, call createElement("br") on the context object and append the result as the
     //     last child of start block.
     if (!start_block->has_children())
-        MUST(append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)), *start_block));
+        DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML)).ptr(), &*start_block);
 
     // 40. Remove extraneous line breaks at the end of start block.
     DOM::RustFFI::rust_editing_remove_extraneous_line_breaks(&*start_block, DOM::RustFFI::ExtraneousLineBreaks::AtTheEndOf);
@@ -1280,7 +1279,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
 
                 // 2. Set the color attribute of new parent to the result of applying the rules for serializing simple color
                 //    values to new value (interpreted as a simple color).
-                set_attribute_value(*new_parent, HTML::AttributeNames::color, new_value_color->to_utf16_string_without_alpha());
+                DOM::RustFFI::rust_editing_set_attribute_value(&*new_parent, HTML::AttributeNames::color.raw_identity(), new_value_color->to_utf16_string_without_alpha().raw_identity());
             }
         }
 
@@ -1288,7 +1287,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         //    ownerDocument of node, then set the face attribute of new parent to new value.
         if (command == CommandNames::fontName) {
             new_parent = MUST(DOM::create_element(document, HTML::TagNames::font, Namespace::HTML));
-            set_attribute_value(*new_parent, HTML::AttributeNames::face, new_value.value());
+            DOM::RustFFI::rust_editing_set_attribute_value(&*new_parent, HTML::AttributeNames::face.raw_identity(), Utf16String::from_utf16(new_value.value()).raw_identity());
         }
     }
 
@@ -1298,7 +1297,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         new_parent = MUST(DOM::create_element(document, HTML::TagNames::a, Namespace::HTML));
 
         // 2. Set the href attribute of new parent to new value.
-        set_attribute_value(*new_parent, HTML::AttributeNames::href, new_value.value());
+        DOM::RustFFI::rust_editing_set_attribute_value(&*new_parent, HTML::AttributeNames::href.raw_identity(), Utf16String::from_utf16(new_value.value()).raw_identity());
 
         // 3. Let ancestor be node's parent.
         GC::Ptr<DOM::Node> ancestor = node->parent();
@@ -1331,7 +1330,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         // * xx-large: 6
         // * xxx-large: 7
         auto size = font_sizes.first_index_of(new_value.value()).value() + 1;
-        set_attribute_value(*new_parent, HTML::AttributeNames::size, Utf16String::number(size));
+        DOM::RustFFI::rust_editing_set_attribute_value(&*new_parent, HTML::AttributeNames::size.raw_identity(), Utf16String::number(size).raw_identity());
     }
 
     // 13. If command is "subscript" or "superscript" and new value is "subscript", let new parent be the result of
@@ -1350,7 +1349,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         new_parent = MUST(DOM::create_element(document, HTML::TagNames::span, Namespace::HTML));
 
     // 16. Insert new parent in node's parent before node.
-    insert_node_before(*new_parent, *node->parent(), node);
+    DOM::RustFFI::rust_editing_insert_node_before(&*new_parent, &*node->parent(), node.ptr());
 
     // 17. If the effective command value of command for new parent is not loosely equivalent to new value, and the
     //     relevant CSS property for command is not null, set that CSS property of new parent to new value (if the new
@@ -1391,7 +1390,7 @@ void force_the_value(GC::Ref<DOM::Node> node, Utf16FlyString const& command, Opt
         move_node_preserving_ranges(node, *new_parent->parent(), new_parent->index());
 
         // 2. Remove new parent from its parent.
-        remove_node(*new_parent);
+        DOM::RustFFI::rust_editing_remove_node(&*new_parent);
 
         // 3. Let children be all children of node, omitting any that are Elements whose specified command value for
         //    command is neither null nor equivalent to new value.
@@ -1523,7 +1522,7 @@ void justify_the_selection(DOM::Document& document, DOM::RustFFI::JustifyAlignme
         // 1. If element has an attribute in the HTML namespace whose local name is "align", remove that attribute.
         // AD-HOC: See the note at step 2.
         if (element->has_attribute(HTML::AttributeNames::align))
-            remove_attribute(*element, HTML::AttributeNames::align);
+            DOM::RustFFI::rust_editing_remove_attribute(&*element, HTML::AttributeNames::align.raw_identity());
 
         // 2. Unset the CSS property "text-align" on element, if it's set by a style attribute.
         auto inline_style = element->style();
@@ -1666,10 +1665,10 @@ void move_node_preserving_ranges(GC::Ref<DOM::Node> node, GC::Ref<DOM::Node> new
     auto* old_parent = node->parent();
     auto old_index = node->index();
     if (old_parent)
-        remove_node(*node);
+        DOM::RustFFI::rust_editing_remove_node(&*node);
 
     auto* new_next_sibling = new_parent->child_at_index(new_index);
-    insert_node_before(node, *new_parent, new_next_sibling);
+    DOM::RustFFI::rust_editing_insert_node_before(&*node, &*new_parent, new_next_sibling);
 
     for (size_t index = 0; index < ranges.size(); ++index) {
         DOM::BoundaryPoint start { start_nodes[index], start_offsets[index] };
@@ -1709,7 +1708,7 @@ void unwrap_node_preserving_ranges(GC::Ref<DOM::Node> node)
     auto parent = GC::Ref { *node->parent() };
     while (node->first_child())
         move_node_preserving_ranges(*node->first_child(), parent, node->index());
-    remove_node(node);
+    DOM::RustFFI::rust_editing_remove_node(&*node);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
@@ -1750,7 +1749,7 @@ void normalize_sublists_in_node(GC::Ref<DOM::Node> item)
             //    immediately after item.
             if (!new_item) {
                 new_item = MUST(DOM::create_element(*item->owner_document(), HTML::TagNames::li, Namespace::HTML));
-                insert_node_before(*new_item, *item->parent(), item->next_sibling());
+                DOM::RustFFI::rust_editing_insert_node_before(&*new_item, &*item->parent(), item->next_sibling());
             }
 
             // 2. Insert child into new item as its first child, preserving ranges.
@@ -1776,7 +1775,7 @@ void outdent(GC::Ref<DOM::Node> node)
     if (DOM::RustFFI::rust_editing_is_indentation_element(&*node)) {
         // 1. Unset the dir attribute of node, if any.
         auto& element = static_cast<DOM::Element&>(*node);
-        remove_attribute(element, HTML::AttributeNames::dir);
+        DOM::RustFFI::rust_editing_remove_attribute(&element, HTML::AttributeNames::dir.raw_identity());
 
         // 2. Unset the margin, padding, and border CSS properties of node.
         if (auto inline_style = element.inline_style()) {
@@ -1837,9 +1836,9 @@ void outdent(GC::Ref<DOM::Node> node)
         && !(current_ancestor->is_editable() && DOM::RustFFI::rust_editing_is_indentation_element(current_ancestor.ptr()))) {
         // 1. Unset the reversed, start, and type attributes of node, if any are set.
         auto& node_element = static_cast<DOM::Element&>(*node);
-        remove_attribute(node_element, HTML::AttributeNames::reversed);
-        remove_attribute(node_element, HTML::AttributeNames::start);
-        remove_attribute(node_element, HTML::AttributeNames::type);
+        DOM::RustFFI::rust_editing_remove_attribute(&node_element, HTML::AttributeNames::reversed.raw_identity());
+        DOM::RustFFI::rust_editing_remove_attribute(&node_element, HTML::AttributeNames::start.raw_identity());
+        DOM::RustFFI::rust_editing_remove_attribute(&node_element, HTML::AttributeNames::type.raw_identity());
 
         // 2. Let children be the children of node.
         GC::RootVector<GC::Ref<DOM::Node>> children;
@@ -1902,7 +1901,7 @@ void outdent(GC::Ref<DOM::Node> node)
         // 4. If target is an inline node that is not a br, and its nextSibling is a br, remove target's nextSibling
         //    from its parent.
         if (DOM::RustFFI::rust_editing_is_inline_node(&*target) && !is<HTML::HTMLBRElement>(*target) && is<HTML::HTMLBRElement>(target->next_sibling()))
-            remove_node(*target->next_sibling());
+            DOM::RustFFI::rust_editing_remove_node(&*target->next_sibling());
 
         // 5. Let preceding siblings be the precedings siblings of target, and let following siblings be the followings
         //    siblings of target.
@@ -2166,7 +2165,7 @@ void remove_node_preserving_its_descendants(GC::Ref<DOM::Node> node)
     }
 
     // If it has no children, instead remove it from its parent.
-    remove_node(*node);
+    DOM::RustFFI::rust_editing_remove_node(&*node);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#reorder-modifiable-descendants
@@ -2207,9 +2206,9 @@ void reorder_modifiable_descendants(GC::Ref<DOM::Node> node, Utf16FlyString cons
 
     // 5. Insert candidate into node's parent immediately after node.
     if (node->next_sibling())
-        insert_node_before(*candidate, *node->parent(), node->next_sibling());
+        DOM::RustFFI::rust_editing_insert_node_before(&*candidate, &*node->parent(), node->next_sibling());
     else
-        MUST(append_node(*candidate, *node->parent()));
+        DOM::RustFFI::rust_editing_append_node(&*candidate, &*node->parent());
 
     // 6. Append the node as the last child of candidate, preserving ranges.
     move_node_preserving_ranges(node, *candidate, candidate->child_count());
@@ -2504,7 +2503,7 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
     auto range = active_range(document);
     auto start = range->start();
     if (start.node->is_editable() && is<DOM::Text>(*start.node) && start.offset != 0 && start.offset != start.node->length()) {
-        auto new_node = MUST(split_text(static_cast<DOM::Text&>(*start.node), start.offset));
+        auto new_node = GC::Ref { static_cast<DOM::Text&>(*DOM::RustFFI::rust_editing_split_text(start.node.ptr(), start.offset)) };
         MUST(range->set_start(new_node, 0));
     }
 
@@ -2512,7 +2511,7 @@ void set_the_selections_value(DOM::Document& document, Utf16FlyString const& com
     //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
     auto end = range->end();
     if (end.node->is_editable() && is<DOM::Text>(*end.node) && end.offset != 0 && end.offset != end.node->length())
-        MUST(split_text(static_cast<DOM::Text&>(*end.node), end.offset));
+        DOM::RustFFI::rust_editing_split_text(end.node.ptr(), end.offset);
 
     // 5. Let element list be all editable Elements effectively contained in the active range.
     GC::RootVector<GC::Ref<DOM::Element>> element_list;
@@ -2564,11 +2563,11 @@ GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element> element, Utf16FlySt
     auto replacement_element = MUST(element->owner_document()->create_element(new_name, DOM::Document::ElementCreationOptions {}));
 
     // 4. Insert replacement element into element's parent immediately before element.
-    insert_node_before(replacement_element, *element->parent(), element);
+    DOM::RustFFI::rust_editing_insert_node_before(&*replacement_element, &*element->parent(), element.ptr());
 
     // 5. Copy all attributes of element to replacement element, in order.
     element->for_each_attribute([&replacement_element](Utf16FlyString const& name, Utf16View value) {
-        set_attribute_value(*replacement_element, name, value);
+        DOM::RustFFI::rust_editing_set_attribute_value(&*replacement_element, name.raw_identity(), Utf16String::from_utf16(value).raw_identity());
     });
 
     // 6. While element has children, append the first child of element as the last child of replacement element, preserving ranges.
@@ -2576,7 +2575,7 @@ GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element> element, Utf16FlySt
         move_node_preserving_ranges(*element->first_child(), *replacement_element, replacement_element->child_count());
 
     // 7. Remove element from its parent.
-    remove_node(*element);
+    DOM::RustFFI::rust_editing_remove_node(&*element);
 
     // 8. Return replacement element.
     return replacement_element;
@@ -2633,7 +2632,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
         //    list.
         if (precedes_line_break && !DOM::RustFFI::rust_editing_precedes_a_line_break(&*last_node)) {
             auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-            MUST(append_node(br_element, *last_node->parent()));
+            DOM::RustFFI::rust_editing_append_node(&*br_element, &*last_node->parent());
         }
 
         // 3. Remove extraneous line breaks at the end of original parent.
@@ -2646,15 +2645,15 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     // 7. If the first child of original parent is not in node list:
     if (!first_child_in_nodes_list) {
         // 1. Let cloned parent be the result of calling cloneNode(false) on original parent.
-        auto cloned_parent = MUST(clone_node_for_editing(original_parent, false));
+        auto cloned_parent = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*original_parent) };
 
         // 2. If original parent has an id attribute, unset it.
         auto& original_parent_element = static_cast<DOM::Element&>(*original_parent);
         if (original_parent_element.has_attribute(HTML::AttributeNames::id))
-            remove_attribute(original_parent_element, HTML::AttributeNames::id);
+            DOM::RustFFI::rust_editing_remove_attribute(&original_parent_element, HTML::AttributeNames::id.raw_identity());
 
         // 3. Insert cloned parent into the parent of original parent immediately before original parent.
-        insert_node_before(cloned_parent, *original_parent->parent(), original_parent);
+        DOM::RustFFI::rust_editing_insert_node_before(&*cloned_parent, &*original_parent->parent(), original_parent.ptr());
         original_parent_index = original_parent->index();
 
         // 4. While the previousSibling of the first member of node list is not null, append the first child of original
@@ -2673,7 +2672,7 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     //    list.
     if (follows_line_break && !DOM::RustFFI::rust_editing_follows_a_line_break(&*first_node)) {
         auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-        insert_node_before(br_element, *first_node->parent(), first_node);
+        DOM::RustFFI::rust_editing_insert_node_before(&*br_element, &*first_node->parent(), first_node.ptr());
     }
 
     // 10. If the last member of node list is an inline node other than a br, and the first child of original parent is
@@ -2682,20 +2681,20 @@ void split_the_parent_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
     if (auto* original_parent_first_child = original_parent->first_child(); original_parent_first_child
         && DOM::RustFFI::rust_editing_is_inline_node(&*last_node) && !is<HTML::HTMLBRElement>(*last_node) && is<HTML::HTMLBRElement>(*original_parent_first_child)
         && !DOM::RustFFI::rust_editing_is_inline_node(&*original_parent)) {
-        remove_node(*original_parent_first_child);
+        DOM::RustFFI::rust_editing_remove_node(&*original_parent_first_child);
     }
 
     // 11. If original parent has no children:
     if (original_parent->child_count() == 0) {
         // 1. Remove original parent from its parent.
-        remove_node(*original_parent);
+        DOM::RustFFI::rust_editing_remove_node(&*original_parent);
 
         // 2. If precedes line break is true, and the last member of node list does not precede a line break, call
         //    createElement("br") on the context object and insert the result immediately after the last member of node
         //    list.
         if (precedes_line_break && !DOM::RustFFI::rust_editing_precedes_a_line_break(&*last_node)) {
             auto br_element = MUST(DOM::create_element(document, HTML::TagNames::br, Namespace::HTML));
-            insert_node_before(br_element, *last_node->parent(), last_node->next_sibling());
+            DOM::RustFFI::rust_editing_insert_node_before(&*br_element, &*last_node->parent(), last_node->next_sibling());
         }
     }
 
@@ -2982,7 +2981,7 @@ void toggle_lists(DOM::Document& document, Utf16FlyString const& tag_name)
                     //    createElement(tag name) on the context object, and append the result as the last child of list.
                     if (!list->last_child()->is_editable() || !is<HTML::HTMLElement>(list->last_child())
                         || static_cast<DOM::Element&>(*list->last_child()).local_name() != tag_name)
-                        MUST(append_node(MUST(DOM::create_element(document, tag_name, Namespace::HTML)), *list));
+                        DOM::RustFFI::rust_editing_append_node(MUST(DOM::create_element(document, tag_name, Namespace::HTML)).ptr(), &*list);
 
                     // 5. Return the last child of list.
                     return list->last_child();
@@ -3149,7 +3148,7 @@ GC::Ptr<DOM::Node> wrap(
         // 1. Insert new parent into the parent of the first member of node list immediately before the first member of
         //    node list.
         auto first_member = node_list.first();
-        insert_node_before(*new_parent, *first_member->parent(), first_member);
+        DOM::RustFFI::rust_editing_insert_node_before(&*new_parent, &*first_member->parent(), first_member.ptr());
 
         // 2. If any range has a boundary point with node equal to the parent of new parent and offset equal to the
         //    index of new parent, add one to that boundary point's offset.
@@ -3189,7 +3188,7 @@ GC::Ptr<DOM::Node> wrap(
             if (last_visible_child && DOM::RustFFI::rust_editing_is_inline_node(&*last_visible_child) && first_visible_member && DOM::RustFFI::rust_editing_is_inline_node(&*first_visible_member)
                 && !is<HTML::HTMLBRElement>(new_parent->last_child())) {
                 auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
-                MUST(append_node(br_element, *new_parent));
+                DOM::RustFFI::rust_editing_append_node(&*br_element, &*new_parent);
             }
         }
 
@@ -3224,7 +3223,7 @@ GC::Ptr<DOM::Node> wrap(
             if (DOM::RustFFI::rust_editing_is_inline_node(&*first_visible_child) && DOM::RustFFI::rust_editing_is_inline_node(&*last_visible_member)
                 && !is<HTML::HTMLBRElement>(*node_list.last())) {
                 auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
-                insert_node_before(br_element, *new_parent, new_parent->first_child());
+                DOM::RustFFI::rust_editing_insert_node_before(&*br_element, &*new_parent, new_parent->first_child());
             }
         }
 
@@ -3236,7 +3235,7 @@ GC::Ptr<DOM::Node> wrap(
 
     // 14. If original parent is editable and has no children, remove it from its parent.
     if (original_parent->is_editable() && !original_parent->has_children())
-        remove_node(*original_parent);
+        DOM::RustFFI::rust_editing_remove_node(&*original_parent);
 
     // 15. If new parent's nextSibling is editable and running sibling criteria on it returns true:
     GC::Ptr<DOM::Node> next_sibling = new_parent->next_sibling();
@@ -3247,7 +3246,7 @@ GC::Ptr<DOM::Node> wrap(
         if (!DOM::RustFFI::rust_editing_is_inline_node(&*new_parent) && DOM::RustFFI::rust_editing_is_inline_node(&*new_parent->last_child())
             && DOM::RustFFI::rust_editing_is_inline_node(&*next_sibling->first_child()) && !is<HTML::HTMLBRElement>(new_parent->last_child())) {
             auto br_element = MUST(DOM::create_element(*new_parent->owner_document(), HTML::TagNames::br, Namespace::HTML));
-            MUST(append_node(br_element, *new_parent));
+            DOM::RustFFI::rust_editing_append_node(&*br_element, &*new_parent);
         }
 
         // 2. While new parent's nextSibling has children, append its first child as the last child of new parent,
@@ -3257,7 +3256,7 @@ GC::Ptr<DOM::Node> wrap(
             move_node_preserving_ranges(*next_sibling->first_child(), *new_parent, new_position++);
 
         // 3. Remove new parent's nextSibling from its parent.
-        remove_node(*next_sibling);
+        DOM::RustFFI::rust_editing_remove_node(&*next_sibling);
     }
 
     // 16. Remove extraneous line breaks from new parent.

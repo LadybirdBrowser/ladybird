@@ -20,7 +20,6 @@
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
@@ -157,8 +156,8 @@ void Range::update_associated_selection()
 
     // NB: A selection change ends typing coalescence in the editing history, like Blink closing its open typing
     //     command whenever the frame selection is set.
-    if (auto history = document.editing_history_if_exists())
-        history->selection_changed();
+    if (document.has_editing_history())
+        RustFFI::rust_editing_history_selection_changed(&document);
 }
 
 // https://dom.spec.whatwg.org/#concept-range-root

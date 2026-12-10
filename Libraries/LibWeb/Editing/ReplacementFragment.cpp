@@ -122,7 +122,7 @@ static void remove_empty_inline_staging_wrappers(DOM::DocumentFragment& fragment
 ReplacementFragment::ReplacementFragment(DOM::Range& range, DOM::DocumentFragment& fragment)
     : m_fragment(fragment)
 {
-    EditingHistory::ProxyMutationScope mutation_scope { *range.start_container() };
+    ProxyMutationScope mutation_scope { *range.start_container() };
     remove_formatting_whitespace_between_blocks(*m_fragment);
 
     auto* first_leaf = m_fragment->first_child();

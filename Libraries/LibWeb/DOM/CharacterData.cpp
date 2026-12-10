@@ -18,7 +18,6 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Selection/Selection.h>
@@ -139,10 +138,6 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
 {
     auto& character_data = static_cast<CharacterData&>(*node);
     auto old_data = Utf16String::from_raw(old_raw_data);
-
-    // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-    if (steps & RustFFI::CHARACTER_DATA_NOTIFY_EDITING_HISTORY)
-        character_data.document().editing_history_if_exists()->notify_dom_mutation();
 
     // NB: libweb_rust queues the mutation record of step 4 before this, see Rust/src/dom/character_data.rs.
 

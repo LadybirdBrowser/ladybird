@@ -27,6 +27,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
+use crate::editing::history;
 use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
@@ -163,7 +164,7 @@ pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
 }
 
 #[inline(always)]
-fn is_text_control(element: &NodeRef) -> bool {
+pub(crate) fn is_text_control(element: &NodeRef) -> bool {
     matches!(
         element.class_id(),
         NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement
@@ -881,14 +882,8 @@ pub(crate) fn set_range_text(
 
     // NB: A script's replacement ends typing coalescence in the editing history even when the selection ends up where
     //     it was, so the next typed text doesn't join the undo step of the text typed before it.
-    if selection_source == SelectionSource::Dom && hooks::document_has_editing_history(text_control.document()) {
-        hooks::text_control_step(
-            main_thread,
-            text_control,
-            TextControlStep::EndTypingCoalescence,
-            false,
-            selection_source,
-        );
+    if selection_source == SelectionSource::Dom {
+        history::selection_changed(main_thread, text_control.document());
     }
 
     Ok(())

@@ -43,7 +43,6 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -4655,7 +4654,7 @@ void LocalNavigable::undo()
     if (!document)
         return;
 
-    (void)Editing::perform_history_action(*document, Editing::HistoryAction::Undo);
+    DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Undo);
 }
 
 void LocalNavigable::redo()
@@ -4664,7 +4663,7 @@ void LocalNavigable::redo()
     if (!document)
         return;
 
-    (void)Editing::perform_history_action(*document, Editing::HistoryAction::Redo);
+    DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
 }
 
 bool LocalNavigable::dispatch_composition_event(Utf16FlyString const& event_name, Utf16View data)

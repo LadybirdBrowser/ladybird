@@ -7,7 +7,6 @@
 #include <AK/CharacterTypes.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/EditCommand.h>
 #include <LibWeb/Editing/InsertedContent.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/MutationTrackedRange.h>
@@ -37,17 +36,17 @@ public:
     void merge_left_into_right(DOM::Text& left, DOM::Text& right)
     {
         auto left_length = left.length_in_utf16_code_units();
-        MUST(insert_data(right, 0, left.data()));
+        DOM::RustFFI::rust_editing_replace_data(&right, 0, 0, left.data().raw_identity());
         m_endpoints.prepare_for_merging_left_text_into_right(left, right, left_length);
-        remove_node(left);
+        DOM::RustFFI::rust_editing_remove_node(&left);
     }
 
     void merge_right_into_left(DOM::Text& left, DOM::Text& right)
     {
         auto left_length = left.length_in_utf16_code_units();
-        MUST(insert_data(left, left_length, right.data()));
+        DOM::RustFFI::rust_editing_replace_data(&left, left_length, 0, right.data().raw_identity());
         m_endpoints.prepare_for_merging_right_text_into_left(left, right, left_length);
-        remove_node(right);
+        DOM::RustFFI::rust_editing_remove_node(&right);
     }
 
 private:
@@ -105,7 +104,7 @@ static GC::RootVector<GC::Ref<DOM::Text>> normalize_inserted_nbsp(InsertedConten
             replacement.append_code_point(code_unit);
         }
         if (changed) {
-            MUST(replace_data(*text, 0, text->length_in_utf16_code_units(), replacement.to_string()));
+            DOM::RustFFI::rust_editing_replace_data(&*text, 0, text->length_in_utf16_code_units(), replacement.to_string().raw_identity());
             if (all_of(text->data().utf16_view(), is_ascii_space))
                 normalized_whitespace.append(text);
         }
@@ -236,7 +235,7 @@ static void remove_empty_modifiable_containers(InsertedContent const& inserted_c
     //          atomic inline content remain meaningful even without ordinary children.
     for (auto& container : empty_containers) {
         if (container->parent())
-            remove_node(container);
+            DOM::RustFFI::rust_editing_remove_node(&*container);
     }
 }
 
