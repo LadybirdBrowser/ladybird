@@ -61,7 +61,7 @@ bool command_back_color_action(DOM::Document& document, Utf16View value)
         return true;
 
     // 3. Set the selection's value to value.
-    set_the_selections_value(document, CommandNames::backColor, resulting_value);
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::backColor.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
 
     // 4. Return true.
     return true;
@@ -84,12 +84,12 @@ bool command_bold_action(DOM::Document& document, Utf16View)
 {
     // If queryCommandState("bold") returns true, set the selection's value to "normal".
     if (MUST(document.query_command_state(CommandNames::bold))) {
-        set_the_selections_value(document, CommandNames::bold, "normal"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::bold.raw_identity(), Utf16String::from_utf16(u"normal"sv).raw_identity());
     }
 
     // Otherwise set the selection's value to "bold".
     else {
-        set_the_selections_value(document, CommandNames::bold, "bold"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::bold.raw_identity(), Utf16String::from_utf16(u"bold"sv).raw_identity());
     }
 
     // Either way, return true.
@@ -123,7 +123,7 @@ bool command_create_link_action(DOM::Document& document, Utf16View value)
     });
 
     // 3. Set the selection's value to value.
-    set_the_selections_value(document, CommandNames::createLink, value);
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::createLink.raw_identity(), Utf16String::from_utf16(value).raw_identity());
 
     // 4. Return true.
     return true;
@@ -485,11 +485,11 @@ bool command_delete_action(DOM::Document& document, Utf16View)
                 return IterationDecision::Continue;
             });
             if (!allowed_child_of_any_ancestor)
-                node = set_the_tag_name(node_element, document.default_single_line_container_name());
+                node = DOM::RustFFI::rust_editing_set_the_tag_name(&node_element, document.default_single_line_container_name().raw_identity());
         }
 
         // 7. Fix disallowed ancestors of node.
-        fix_disallowed_ancestors_of_node(*node);
+        DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(node.ptr());
 
         // 8. Return true.
         return true;
@@ -574,7 +574,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
 
             // 4. Outdent each node in node list.
             for (auto current_node : node_list)
-                outdent(current_node);
+                DOM::RustFFI::rust_editing_outdent(current_node.ptr());
 
             // 5. Return true.
             return true;
@@ -723,7 +723,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
 bool command_font_name_action(DOM::Document& document, Utf16View value)
 {
     // Set the selection's value to value, then return true.
-    set_the_selections_value(document, CommandNames::fontName, value);
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::fontName.raw_identity(), Utf16String::from_utf16(value).raw_identity());
     return true;
 }
 
@@ -804,7 +804,7 @@ bool command_font_size_action(DOM::Document& document, Utf16View value)
     resulting_value = font_sizes[number - 1];
 
     // 12. Set the selection's value to value.
-    set_the_selections_value(document, CommandNames::fontSize, resulting_value);
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::fontSize.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
 
     // 13. Return true.
     return true;
@@ -846,7 +846,7 @@ bool command_fore_color_action(DOM::Document& document, Utf16View value)
         return true;
 
     // 3. Set the selection's value to value.
-    set_the_selections_value(document, CommandNames::foreColor, resulting_value);
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::foreColor.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
 
     // 4. Return true.
     return true;
@@ -993,19 +993,14 @@ bool command_format_block_action(DOM::Document& document, Utf16View value)
         //    HTML element with local name value and no attributes, and false otherwise. New parent instructions return
         //    the result of running createElement(value) on the context object. Then fix disallowed ancestors of the
         //    result.
-        auto result = wrap(
-            sublist,
-            [&](GC::Ref<DOM::Node> sibling) {
-                // INTEROP: Browsers do not merge the sectioning and grouping elements that they also support with
-                //          their siblings.
-                if (resulting_value.is_one_of("div"sv, "p"sv) || DOM::RustFFI::rust_editing_local_name_is(local_name->raw_identity(), DOM::RustFFI::LocalNameQuestion::IsAdditionalFormattableBlockName))
-                    return false;
-                auto const* html_element = as_if<HTML::HTMLElement>(*sibling);
-                return html_element && html_element->local_name() == resulting_value && !html_element->has_attributes();
-            },
-            [&] { return MUST(DOM::create_element(document, *local_name, Namespace::HTML)); });
+        // INTEROP: Browsers do not merge the sectioning and grouping elements that they also support with their
+        //          siblings.
+        auto sibling_criteria = resulting_value.is_one_of("div"sv, "p"sv) || DOM::RustFFI::rust_editing_local_name_is(local_name->raw_identity(), DOM::RustFFI::LocalNameQuestion::IsAdditionalFormattableBlockName)
+            ? DOM::RustFFI::WrapSiblingCriteria::None
+            : DOM::RustFFI::WrapSiblingCriteria::HtmlElementWithoutAttributes;
+        GC::Ptr<DOM::Node> result = DOM::RustFFI::rust_editing_wrap(sublist.data(), sublist.size(), sibling_criteria, local_name->raw_identity(), false);
         if (result)
-            fix_disallowed_ancestors_of_node(*result);
+            DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(result.ptr());
     }
 
     // 11. Return true.
@@ -1390,7 +1385,7 @@ bool command_indent_action(DOM::Document& document, Utf16View)
             sublist.append(node_list.take_first());
 
         // 4. Indent sublist.
-        indent(sublist);
+        DOM::RustFFI::rust_editing_indent(sublist.data(), sublist.size());
     }
 
     // AD-HOC: Return true.
@@ -1456,7 +1451,7 @@ bool command_insert_horizontal_rule_action(DOM::Document& document, Utf16View)
     DOM::RustFFI::rust_editing_insert_node_into_range(&*active_range(document), &*hr);
 
     // 12. Fix disallowed ancestors of hr.
-    fix_disallowed_ancestors_of_node(hr);
+    DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(hr.ptr());
 
     // 13. Run collapse() on the context object's selection, with first argument hr's parent and the second argument
     //     equal to one plus hr's index.
@@ -1837,7 +1832,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
 bool command_insert_ordered_list_action(DOM::Document& document, Utf16View)
 {
     // Toggle lists with tag name "ol", then return true.
-    toggle_lists(document, HTML::TagNames::ol);
+    DOM::RustFFI::rust_editing_toggle_lists(&document, HTML::TagNames::ol.raw_identity());
     return true;
 }
 
@@ -1845,14 +1840,14 @@ bool command_insert_ordered_list_action(DOM::Document& document, Utf16View)
 bool command_insert_ordered_list_indeterminate(DOM::Document const& document)
 {
     // True if the selection's list state is "mixed" or "mixed ol", false otherwise.
-    return first_is_one_of(selections_list_state(document), SelectionsListState::Mixed, SelectionsListState::MixedOl);
+    return first_is_one_of(DOM::RustFFI::rust_editing_selections_list_state(&document), DOM::RustFFI::SelectionsListState::Mixed, DOM::RustFFI::SelectionsListState::MixedOl);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-insertorderedlist-command
 bool command_insert_ordered_list_state(DOM::Document const& document)
 {
     // True if the selection's list state is "ol", false otherwise.
-    return selections_list_state(document) == SelectionsListState::Ol;
+    return DOM::RustFFI::rust_editing_selections_list_state(&document) == DOM::RustFFI::SelectionsListState::Ol;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-insertparagraph-command
@@ -2062,10 +2057,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         //    calling createElement(tag) on the context object. Set container to the result.
         // AD-HOC: wrap() does not always return something, but the rest of this algorithm expects it to be a valid
         //         node. Therefore, we only change the container if we successfully wrapped the node list.
-        auto new_container = wrap(
-            node_list,
-            [](auto) { return false; },
-            [&] { return MUST(DOM::create_element(document, tag, Namespace::HTML)); }, PreservePrecedingLineBreak::Yes);
+        GC::Ptr<DOM::Node> new_container = DOM::RustFFI::rust_editing_wrap(node_list.data(), node_list.size(), DOM::RustFFI::WrapSiblingCriteria::None, tag.raw_identity(), true);
         if (new_container)
             container = new_container;
     }
@@ -2127,11 +2119,11 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
                 return IterationDecision::Continue;
             });
             if (!allowed_child_of_any_ancestor)
-                container = set_the_tag_name(static_cast<DOM::Element&>(*container), document.default_single_line_container_name());
+                container = DOM::RustFFI::rust_editing_set_the_tag_name(container.ptr(), document.default_single_line_container_name().raw_identity());
         }
 
         // 4. Fix disallowed ancestors of container.
-        fix_disallowed_ancestors_of_node(*container);
+        DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(container.ptr());
 
         // 5. Return true.
         return true;
@@ -2152,7 +2144,7 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
             break;
         }
         auto* element = as_if<HTML::HTMLElement>(*ancestor);
-        if (element && DOM::RustFFI::rust_editing_is_inline_node(&*element) && element_changes_formatting(*element))
+        if (element && DOM::RustFFI::rust_editing_is_inline_node(&*element) && DOM::RustFFI::rust_editing_element_changes_formatting(element))
             inline_ancestors_to_clone.prepend(*element);
     }
     auto append_line_break = [&](DOM::Node& parent, GC::Ptr<DOM::Node> line_break) -> GC::Ref<DOM::Node> {
@@ -2616,7 +2608,7 @@ bool command_insert_text_action(DOM::Document& document, Utf16View value)
 bool command_insert_unordered_list_action(DOM::Document& document, Utf16View)
 {
     // Toggle lists with tag name "ul", then return true.
-    toggle_lists(document, HTML::TagNames::ul);
+    DOM::RustFFI::rust_editing_toggle_lists(&document, HTML::TagNames::ul.raw_identity());
     return true;
 }
 
@@ -2624,14 +2616,14 @@ bool command_insert_unordered_list_action(DOM::Document& document, Utf16View)
 bool command_insert_unordered_list_indeterminate(DOM::Document const& document)
 {
     // True if the selection's list state is "mixed" or "mixed ul", false otherwise.
-    return first_is_one_of(selections_list_state(document), SelectionsListState::Mixed, SelectionsListState::MixedUl);
+    return first_is_one_of(DOM::RustFFI::rust_editing_selections_list_state(&document), DOM::RustFFI::SelectionsListState::Mixed, DOM::RustFFI::SelectionsListState::MixedUl);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-insertunorderedlist-command
 bool command_insert_unordered_list_state(DOM::Document const& document)
 {
     // True if the selection's list state is "ul", false otherwise.
-    return selections_list_state(document) == SelectionsListState::Ul;
+    return DOM::RustFFI::rust_editing_selections_list_state(&document) == DOM::RustFFI::SelectionsListState::Ul;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-italic-command
@@ -2639,12 +2631,12 @@ bool command_italic_action(DOM::Document& document, Utf16View)
 {
     // If queryCommandState("italic") returns true, set the selection's value to "normal".
     if (MUST(document.query_command_state(CommandNames::italic))) {
-        set_the_selections_value(document, CommandNames::italic, "normal"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::italic.raw_identity(), Utf16String::from_utf16(u"normal"sv).raw_identity());
     }
 
     // Otherwise set the selection's value to "italic".
     else {
-        set_the_selections_value(document, CommandNames::italic, "italic"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::italic.raw_identity(), Utf16String::from_utf16(u"italic"sv).raw_identity());
     }
 
     // Either way, return true.
@@ -2733,7 +2725,7 @@ static Utf16String justify_value(DOM::Document const& document)
 bool command_justify_center_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "center", then return true.
-    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Center);
+    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Center);
     return true;
 }
 
@@ -2759,7 +2751,7 @@ Utf16String command_justify_center_value(DOM::Document const& document)
 bool command_justify_full_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "justify", then return true.
-    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Justify);
+    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Justify);
     return true;
 }
 
@@ -2785,7 +2777,7 @@ Utf16String command_justify_full_value(DOM::Document const& document)
 bool command_justify_left_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "left", then return true.
-    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Left);
+    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Left);
     return true;
 }
 
@@ -2811,7 +2803,7 @@ Utf16String command_justify_left_value(DOM::Document const& document)
 bool command_justify_right_action(DOM::Document& document, Utf16View)
 {
     // Justify the selection with alignment "right", then return true.
-    justify_the_selection(document, DOM::RustFFI::JustifyAlignment::Right);
+    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Right);
     return true;
 }
 
@@ -2889,7 +2881,7 @@ bool command_outdent_action(DOM::Document& document, Utf16View)
         // 1. While the first member of node list is an ol or ul or is not the child of an ol or ul, outdent it and
         //    remove it from node list.
         while (!node_list.is_empty() && (is_ol_or_ul(node_list.first()) || !is_ol_or_ul(node_list.first()->parent())))
-            outdent(node_list.take_first());
+            DOM::RustFFI::rust_editing_outdent(node_list.take_first().ptr());
 
         // 2. If node list is empty, break from these substeps.
         if (node_list.is_empty())
@@ -2914,7 +2906,7 @@ bool command_outdent_action(DOM::Document& document, Utf16View)
 
         // 8. Fix disallowed ancestors of each member of sublist.
         for (auto member : sublist)
-            fix_disallowed_ancestors_of_node(member);
+            DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(member.ptr());
 
         // 9. Restore the values from values.
         restore_the_values_of_nodes(values);
@@ -3003,7 +2995,7 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
     for (auto command_name : { CommandNames::subscript, CommandNames::bold, CommandNames::fontName,
              CommandNames::fontSize, CommandNames::foreColor, CommandNames::hiliteColor, CommandNames::italic,
              CommandNames::strikethrough, CommandNames::underline }) {
-        set_the_selections_value(document, command_name, {});
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, command_name.raw_identity(), 0);
     }
 
     // 8. Return true.
@@ -3050,12 +3042,12 @@ bool command_strikethrough_action(DOM::Document& document, Utf16View)
 {
     // If queryCommandState("strikethrough") returns true, set the selection's value to null.
     if (MUST(document.query_command_state(CommandNames::strikethrough))) {
-        set_the_selections_value(document, CommandNames::strikethrough, {});
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::strikethrough.raw_identity(), 0);
     }
 
     // Otherwise set the selection's value to "line-through".
     else {
-        set_the_selections_value(document, CommandNames::strikethrough, "line-through"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::strikethrough.raw_identity(), Utf16String::from_utf16(u"line-through"sv).raw_identity());
     }
 
     // Either way, return true.
@@ -3087,11 +3079,11 @@ bool command_subscript_action(DOM::Document& document, Utf16View)
     auto state = MUST(document.query_command_state(CommandNames::subscript));
 
     // 2. Set the selection's value to null.
-    set_the_selections_value(document, CommandNames::subscript, {});
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::subscript.raw_identity(), 0);
 
     // 3. If state is false, set the selection's value to "subscript".
     if (!state)
-        set_the_selections_value(document, CommandNames::subscript, "subscript"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::subscript.raw_identity(), Utf16String::from_utf16(u"subscript"sv).raw_identity());
 
     // 4. Return true.
     return true;
@@ -3110,11 +3102,11 @@ bool command_superscript_action(DOM::Document& document, Utf16View)
     auto state = MUST(document.query_command_state(CommandNames::superscript));
 
     // 2. Set the selection's value to null.
-    set_the_selections_value(document, CommandNames::superscript, {});
+    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::superscript.raw_identity(), 0);
 
     // 3. If state is false, set the selection's value to "superscript".
     if (!state)
-        set_the_selections_value(document, CommandNames::superscript, "superscript"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::superscript.raw_identity(), Utf16String::from_utf16(u"superscript"sv).raw_identity());
 
     // 4. Return true.
     return true;
@@ -3142,12 +3134,12 @@ bool command_underline_action(DOM::Document& document, Utf16View)
 {
     // If queryCommandState("underline") returns true, set the selection's value to null.
     if (MUST(document.query_command_state(CommandNames::underline))) {
-        set_the_selections_value(document, CommandNames::underline, {});
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::underline.raw_identity(), 0);
     }
 
     // Otherwise set the selection's value to "underline".
     else {
-        set_the_selections_value(document, CommandNames::underline, "underline"sv);
+        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::underline.raw_identity(), Utf16String::from_utf16(u"underline"sv).raw_identity());
     }
 
     // Either way, return true.
@@ -3183,7 +3175,7 @@ bool command_unlink_action(DOM::Document& document, Utf16View)
 
     // 2. Clear the value of each member of hyperlinks.
     for (auto member : hyperlinks)
-        clear_the_value(CommandNames::unlink, member);
+        DOM::RustFFI::rust_editing_clear_the_value(member.ptr(), CommandNames::unlink.raw_identity());
 
     // 3. Return true.
     return true;

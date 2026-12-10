@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div contenteditable="true">A<b>B</b><b></b></div>
+<script>
+    test(() => {
+        const div = document.querySelector("div");
+        getSelection().setBaseAndExtent(div.firstChild, 0, div.firstChild, 1);
+        println(document.execCommand("bold"));
+        println(div.innerHTML);
+    });
+</script>

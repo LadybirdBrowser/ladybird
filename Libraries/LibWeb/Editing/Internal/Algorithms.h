@@ -16,29 +16,18 @@
 
 namespace Web::Editing {
 
+// The values that "record the values" records for a list of nodes, nine for each node, which the editing algorithms in
+// Rust record and restore.
 // https://w3c.github.io/editing/docs/execCommand/#record-the-values
-struct RecordedNodeValue {
-    GC::Ref<DOM::Node> node;
-    Utf16FlyString command;
-    Optional<Utf16String> specified_command_value;
-
-    void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(node); }
+struct RecordedNodeValues {
+    GC::RootVector<GC::Ref<DOM::Node>> nodes;
+    Vector<Optional<Utf16String>> values;
 };
 
 // https://w3c.github.io/editing/docs/execCommand/#record-current-states-and-values
 struct RecordedOverride {
     Utf16FlyString command;
     Variant<Utf16String, bool> value;
-};
-
-// https://w3c.github.io/editing/docs/execCommand/#selection's-list-state
-enum class SelectionsListState : u8 {
-    Ol,
-    Ul,
-    Mixed,
-    MixedOl,
-    MixedUl,
-    None,
 };
 
 using Selection::Selection;
@@ -67,15 +56,10 @@ inline void canonicalize_whitespace(DOM::BoundaryPoint point, DOM::RustFFI::Cano
 
 GC::Ptr<DOM::Range> active_range(DOM::Document const&);
 void autolink(DOM::BoundaryPoint);
-bool element_changes_formatting(DOM::Element&);
 void canonicalize_collapsed_selection_for_editing(Selection&);
 bool white_space_is_from_default_style(GC::Ref<DOM::Node>);
-GC::RootVector<GC::Ref<DOM::Node>> clear_the_value(Utf16FlyString const&, GC::Ref<DOM::Element>);
 Optional<Utf16String> effective_command_value(GC::Ptr<DOM::Node>, Utf16FlyString const& command);
 void delete_the_selection(Selection&, bool block_merging = true, bool strip_wrappers = true, Selection::Direction = Selection::Direction::Forwards);
-void fix_disallowed_ancestors_of_node(GC::Ref<DOM::Node>);
-void force_the_value(GC::Ref<DOM::Node>, Utf16FlyString const&, Optional<Utf16View>);
-void indent(GC::RootVector<GC::Ref<DOM::Node>>);
 struct CaretTextPosition {
     GC::Ref<DOM::Text> text;
     size_t offset { 0 };
@@ -83,34 +67,18 @@ struct CaretTextPosition {
 };
 Optional<CaretTextPosition> caret_text_position(DOM::Document&);
 Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
-void justify_the_selection(DOM::Document&, DOM::RustFFI::JustifyAlignment);
-void outdent(GC::Ref<DOM::Node>);
-Optional<Color> parse_a_css_color(Utf16View, GC::Ptr<DOM::Node const> context = {});
-void push_down_values(Utf16FlyString const&, GC::Ref<DOM::Node>, Optional<Utf16View>);
 Vector<RecordedOverride> record_current_overrides(DOM::Document const&);
 void restore_overrides_that_add_formatting(DOM::Document&, Vector<RecordedOverride> const&);
 Vector<RecordedOverride> record_current_states_and_values(DOM::Document const&);
-GC::RootVector<RecordedNodeValue> record_the_values_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
-void reorder_modifiable_descendants(GC::Ref<DOM::Node>, Utf16FlyString const&, Optional<Utf16View>);
+RecordedNodeValues record_the_values_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
 void restore_states_and_values(DOM::Document&, Vector<RecordedOverride> const&);
-void restore_the_values_of_nodes(Vector<RecordedNodeValue> const&);
-SelectionsListState selections_list_state(DOM::Document const&);
-void set_the_selections_value(DOM::Document&, Utf16FlyString const&, Optional<Utf16View>);
-GC::Ref<DOM::Element> set_the_tag_name(GC::Ref<DOM::Element>, Utf16FlyString const&);
-Optional<Utf16String> specified_command_value(GC::Ref<DOM::Element>, Utf16FlyString const& command);
-void toggle_lists(DOM::Document&, Utf16FlyString const&);
-bool values_are_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>, GC::Ptr<DOM::Node const> context = {});
-bool values_are_loosely_equivalent(Utf16FlyString const&, Optional<Utf16View>, Optional<Utf16View>, GC::Ref<DOM::Node> context);
-enum class PreservePrecedingLineBreak {
-    No,
-    Yes,
-};
-GC::Ptr<DOM::Node> wrap(GC::RootVector<GC::Ref<DOM::Node>>, Function<bool(GC::Ref<DOM::Node>)> sibling_criteria, Function<GC::Ptr<DOM::Node>()> new_parent_instructions, PreservePrecedingLineBreak = PreservePrecedingLineBreak::No);
+void restore_the_values_of_nodes(RecordedNodeValues const&);
 
 // Utility methods:
 
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::RustFFI::EffectivelyContainedFilter, Function<TraversalDecision(GC::Ref<DOM::Node>)>);
 Array<Utf16View, 7> named_font_sizes();
+Optional<Color> parse_a_css_color(Utf16View, GC::Ptr<DOM::Node const> context = {});
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
 Optional<CSS::Keyword> resolved_keyword(GC::Ref<DOM::Node>, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node>, CSS::PropertyID);

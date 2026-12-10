@@ -5146,6 +5146,12 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
         .text_area_record_user_edit = Editing::RustEditingHooks::text_area_record_user_edit,
+        .create_element_named = Editing::RustEditingHooks::create_element_named,
+        .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
+        .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
+        .css_styling_flag = Editing::RustEditingHooks::css_styling_flag,
+        .default_single_line_container_name = Editing::RustEditingHooks::default_single_line_container_name,
+        .set_command_override = Editing::RustEditingHooks::set_command_override,
     },
 };
 

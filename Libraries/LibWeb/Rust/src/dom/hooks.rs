@@ -487,6 +487,21 @@ pub struct EditingHooks {
     pub editing_history_state_changed: unsafe extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
     /// See [`text_area_record_user_edit`].
     pub text_area_record_user_edit: unsafe extern "C" fn(text_area: RawNodeRef, previous_value: usize),
+    /// See [`create_element_named`].
+    pub create_element_named:
+        unsafe extern "C" fn(document: RawNodeRef, local_name: usize, creation: ElementCreation) -> RawNodeRef,
+    /// See [`set_inline_style_property`].
+    pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
+    /// See [`parse_a_css_color`].
+    pub parse_a_css_color:
+        unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
+    /// See [`css_styling_flag`].
+    pub css_styling_flag: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`default_single_line_container_name`].
+    pub default_single_line_container_name: unsafe extern "C" fn(document: RawNodeRef) -> usize,
+    /// See [`set_command_override`].
+    pub set_command_override:
+        unsafe extern "C" fn(document: RawNodeRef, command: usize, change: CommandOverrideChange, value: usize),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -4878,6 +4893,151 @@ pub(crate) fn editing_history_state_changed(
 ) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).editing.editing_history_state_changed)(document, can_undo, can_redo) }
+}
+
+/// How [`create_element_named`] creates an element.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElementCreation {
+    /// As createElement() on the document does.
+    /// https://dom.spec.whatwg.org/#dom-document-createelement
+    CreateElementMethod,
+    /// As creating an element given the document, the local name and the HTML namespace does.
+    /// https://dom.spec.whatwg.org/#concept-create-element
+    HtmlNamespace,
+}
+
+/// The result of creating an element named `local_name` in `document`, as `creation` says. The editing algorithms
+/// only create elements whose names are those of HTML elements, which no custom element definition has.
+///
+/// Allocates from the heap. Runs no script, throws nothing, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_element_named(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    local_name: &ak::Utf16FlyString,
+    creation: ElementCreation,
+) -> NodeRef {
+    // SAFETY: The callback is called on the main thread with a live document, and reads the name during the call.
+    unsafe { (hooks(main_thread).editing.create_element_named)(document, local_name.raw_identity(), creation) }
+}
+
+/// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, or
+/// removes it, as removeProperty() does, where `value` is none and `element` has an inline style.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn set_inline_style_property(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    property: u16,
+    value: Option<&ak::Utf16String>,
+) {
+    let value = value.map_or(0, ak::Utf16String::raw_identity);
+    // SAFETY: The callback is called on the main thread with a live element, and reads the value during the call.
+    unsafe { (hooks(main_thread).editing.set_inline_style_property)(element, property, value) }
+}
+
+/// Set by the parse_a_css_color hook where the value is currentColor.
+pub const CSS_COLOR_IS_CURRENT_COLOR: u8 = 1 << 0;
+/// Set by the parse_a_css_color hook where the color the value resolves to depends on where it applies: on the
+/// element's currentcolor or its color scheme.
+pub const CSS_COLOR_DEPENDS_ON_CONTEXT: u8 = 1 << 1;
+
+/// What parse_a_css_color() answers about a value.
+#[derive(Clone, Copy)]
+pub(crate) struct ParsedCssColor {
+    /// The sRGB color the value resolves to, packed as 0xAARRGGBB, or none where it is not a valid CSS color.
+    pub rgba: Option<u32>,
+    /// Whether the value is currentColor.
+    pub is_current_color: bool,
+    /// Whether the color the value resolves to depends on context: a system color, currentColor, light-dark(), or a
+    /// color-mix() over one.
+    pub depends_on_context: bool,
+}
+
+/// https://drafts.csswg.org/css-color/#parse-a-css-color-value
+///
+/// Parses `value` with the CSS parser and resolves it to an sRGB color at `context`, if given: a system color or
+/// currentColor resolves to its value there.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn parse_a_css_color(
+    main_thread: &mut MainThread<'_>,
+    value: &ak::Utf16String,
+    context: Option<NodeRef>,
+) -> ParsedCssColor {
+    let mut rgba = 0;
+    let mut flags = 0;
+    // SAFETY: The callback is called on the main thread with a live context node, if any, and reads the value during
+    //         the call.
+    let is_color = unsafe {
+        (hooks(main_thread).editing.parse_a_css_color)(value.raw_identity(), context.into(), &mut rgba, &mut flags)
+    };
+    ParsedCssColor {
+        rgba: is_color.then_some(rgba),
+        is_current_color: flags & CSS_COLOR_IS_CURRENT_COLOR != 0,
+        depends_on_context: flags & CSS_COLOR_DEPENDS_ON_CONTEXT != 0,
+    }
+}
+
+/// The CSS styling flag of `document`.
+/// https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn css_styling_flag(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.css_styling_flag)(document) }
+}
+
+/// The default single-line container name of `document`.
+/// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn default_single_line_container_name(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> ak::Utf16FlyString {
+    // SAFETY: The callback is called on the main thread with a live document, and lends a name that the document
+    //         holds, which is retained here.
+    unsafe {
+        ak::Utf16FlyString::from_raw_borrowed((hooks(main_thread).editing.default_single_line_container_name)(
+            document,
+        ))
+    }
+}
+
+/// How [`set_command_override`] changes the overrides of a document.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandOverrideChange {
+    SetStateFalse,
+    SetStateTrue,
+    UnsetState,
+    SetValue,
+    UnsetValue,
+}
+
+/// Changes the state override or the value override of `document` for `command`, as `change` says, setting the value
+/// override to `value`.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+/// https://w3c.github.io/editing/docs/execCommand/#value-override
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_command_override(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    command: &ak::Utf16FlyString,
+    change: CommandOverrideChange,
+    value: Option<&ak::Utf16String>,
+) {
+    let value = value.map_or(0, ak::Utf16String::raw_identity);
+    // SAFETY: The callback is called on the main thread with a live document, and copies the strings during the call.
+    unsafe { (hooks(main_thread).editing.set_command_override)(document, command.raw_identity(), change, value) }
 }
 
 /// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a

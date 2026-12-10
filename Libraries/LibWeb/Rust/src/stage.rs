@@ -193,6 +193,7 @@ ffi_entry!(crate::html::constraint_validation::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
 ffi_entry!(crate::selection::caret_navigation::MainThreadFfiEntry);
 ffi_entry!(crate::editing::algorithms::MainThreadFfiEntry);
+ffi_entry!(crate::editing::formatting::MainThreadFfiEntry);
 ffi_entry!(crate::editing::history::MainThreadFfiEntry);
 ffi_entry!(crate::html::input::MainThreadFfiEntry);
 ffi_entry!(crate::html::input_state::MainThreadFfiEntry);

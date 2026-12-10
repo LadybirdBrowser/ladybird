@@ -4,12 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGfx/Color.h>
+#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
+#include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -75,6 +79,88 @@ void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool c
 void RustEditingHooks::text_area_record_user_edit(DOM::Node* text_area, size_t previous_value)
 {
     as<HTML::HTMLTextAreaElement>(*text_area).record_user_edit(Utf16String::from_raw(previous_value));
+}
+
+DOM::Node* RustEditingHooks::create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation creation)
+{
+    auto& owner_document = as<DOM::Document>(*document);
+    auto name = Utf16FlyString::from_raw(local_name);
+    // NB: No custom element definition has the name of an HTML element, so creating one runs no script, and throws
+    //     nothing.
+    if (creation == DOM::RustFFI::ElementCreation::CreateElementMethod)
+        return MUST(owner_document.create_element(name, DOM::Document::ElementCreationOptions {})).ptr();
+    return MUST(DOM::create_element(owner_document, name, Namespace::HTML)).ptr();
+}
+
+void RustEditingHooks::set_inline_style_property(DOM::Node* element, u16 property, size_t value)
+{
+    auto& target = as<DOM::Element>(*element);
+    auto property_id = static_cast<CSS::PropertyID>(property);
+    if (!value) {
+        if (auto inline_style = target.inline_style())
+            (void)MUST(inline_style->remove_property(property_id));
+        return;
+    }
+    MUST(target.style()->set_property(property_id, Utf16String::from_raw(value)));
+}
+
+// https://drafts.csswg.org/css-color/#parse-a-css-color-value
+// NB: A system color or currentColor resolves to its value at context, if given.
+bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags)
+{
+    auto color = parse_css_value(CSS::Parser::ParsingParams {}, Utf16String::from_raw(value), CSS::PropertyID::Color);
+    *flags = 0;
+    if (!color)
+        return false;
+    if (color->to_keyword() == CSS::Keyword::Currentcolor)
+        *flags |= DOM::RustFFI::CSS_COLOR_IS_CURRENT_COLOR;
+    if (color->color_depends_on_context())
+        *flags |= DOM::RustFFI::CSS_COLOR_DEPENDS_ON_CONTEXT;
+    if (!color->has_color())
+        return false;
+    CSS::ColorResolutionStyle resolution_style;
+    if (context) {
+        GC::Ptr<DOM::Element const> element = is<DOM::Element>(*context) ? static_cast<DOM::Element const*>(context) : context->parent_element().ptr();
+        if (element)
+            resolution_style = CSS::ColorResolutionStyle::for_element(DOM::AbstractElement { *element });
+    }
+    Optional<Color> resolved_color = color->to_color(resolution_style);
+    if (!resolved_color.has_value())
+        return false;
+    *rgba = resolved_color->value();
+    return true;
+}
+
+bool RustEditingHooks::css_styling_flag(DOM::Node* document)
+{
+    return as<DOM::Document>(*document).css_styling_flag();
+}
+
+size_t RustEditingHooks::default_single_line_container_name(DOM::Node* document)
+{
+    return as<DOM::Document>(*document).default_single_line_container_name().raw_identity();
+}
+
+void RustEditingHooks::set_command_override(DOM::Node* document, size_t raw_command, DOM::RustFFI::CommandOverrideChange change, size_t value)
+{
+    auto& target = as<DOM::Document>(*document);
+    auto command = Utf16FlyString::from_raw(raw_command);
+    switch (change) {
+    case DOM::RustFFI::CommandOverrideChange::SetStateFalse:
+    case DOM::RustFFI::CommandOverrideChange::SetStateTrue:
+        target.set_command_state_override(command, change == DOM::RustFFI::CommandOverrideChange::SetStateTrue);
+        return;
+    case DOM::RustFFI::CommandOverrideChange::UnsetState:
+        target.clear_command_state_override(command);
+        return;
+    case DOM::RustFFI::CommandOverrideChange::SetValue:
+        target.set_command_value_override(command, Utf16String::from_raw(value));
+        return;
+    case DOM::RustFFI::CommandOverrideChange::UnsetValue:
+        target.clear_command_value_override(command);
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 ProxyMutationScope::ProxyMutationScope(DOM::Node& node)
