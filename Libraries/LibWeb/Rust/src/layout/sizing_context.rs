@@ -2108,9 +2108,12 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             SizingAxis::Inline => (style.width(), style.min_width()),
             SizingAxis::Block => (style.height(), style.min_height()),
         };
-        // INTEROP: Other engines only apply this minimum when the preferred size is auto, not when it is a percentage
-        //          that is treated as auto.
-        if !preferred_size.is_auto() || !self.has_automatic_minimum_size_from_aspect_ratio(node, min_size) {
+        // INTEROP: Other engines only apply this minimum when the preferred size is auto or an intrinsic size keyword,
+        //          not when it is a percentage that is treated as auto. For a flex or grid item, they disagree on
+        //          the keywords, so only auto applies.
+        let preferred_size_is_automatic = preferred_size.is_auto()
+            || (preferred_size.is_intrinsic_sizing_constraint() && !self.facts(node).is_flex_or_grid_item());
+        if !preferred_size_is_automatic || !self.has_automatic_minimum_size_from_aspect_ratio(node, min_size) {
             return None;
         }
         let minimum = content_size.unwrap_or_else(|| {
@@ -2251,9 +2254,19 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
     ) -> bool {
         let node = sized.node;
-        self.style(node).height().is_auto()
-            && self.has_automatic_minimum_size_from_aspect_ratio(node, self.style(node).min_height())
-            && !self.should_treat_block_size_as_auto(sized, available_space, constraints)
+        let height = self.style(node).height();
+        if !self.has_automatic_minimum_size_from_aspect_ratio(node, self.style(node).min_height()) {
+            return false;
+        }
+        if height.is_auto() {
+            return !self.should_treat_block_size_as_auto(sized, available_space, constraints);
+        }
+        // NB: An intrinsic size keyword for the block size of a box with a definite inline size resolves through its
+        //     aspect ratio, as should_treat_block_size_as_auto() has it. The automatic minimum of a flex or grid item is
+        //     the one its container gives it instead.
+        height.is_intrinsic_sizing_constraint()
+            && sized.metrics().has_definite_inline_size()
+            && !self.facts(node).is_flex_or_grid_item()
     }
 
     /// Grows a block size that was transferred through the preferred aspect ratio to the automatic minimum size, once the
