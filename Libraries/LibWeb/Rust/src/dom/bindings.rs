@@ -218,6 +218,8 @@ use crate::html::radio_node_list;
 use crate::html::reflected_token_lists;
 use crate::html::script;
 use crate::html::select;
+use crate::html::select_rendering;
+pub use crate::html::select_rendering::ShowPickerException;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
@@ -2482,6 +2484,20 @@ pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), Optio
     // SAFETY: The node is live.
     let select = unsafe { NodeRef::from_cell(this, &main_thread) };
     options_collection::set_length(&mut main_thread, select, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_show_picker(this: &NodeCell) -> Result<(), ShowPickerException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select_rendering::show_picker(&mut main_thread, select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item

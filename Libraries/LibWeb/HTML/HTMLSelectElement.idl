@@ -33,7 +33,7 @@ interface HTMLSelectElement : HTMLElement {
     [ImplementedIn=Rust] boolean reportValidity();
     [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
 
-    undefined showPicker();
+    [ImplementedIn=Rust] undefined showPicker();
 
     [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
 };

@@ -2575,7 +2575,7 @@ impl ForwardedStep {
                 "    virtual void children_changed(ChildrenChangedMetadata const& metadata) override\n    \
                  {\n        \
                  Base::children_changed(metadata);\n        \
-                 DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);\n    \
+                 DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);\n    \
                  }\n"
             }
             Self::Adopting => {
@@ -3295,6 +3295,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/link.rs"),
             manifest_dir.join("src/html/radio_button_group.rs"),
             manifest_dir.join("src/html/select.rs"),
+            manifest_dir.join("src/html/select_rendering.rs"),
             manifest_dir.join("src/html/selected_content.rs"),
             manifest_dir.join("src/html/source_set.rs"),
             manifest_dir.join("src/html/summary.rs"),

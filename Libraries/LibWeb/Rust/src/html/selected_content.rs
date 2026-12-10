@@ -324,19 +324,3 @@ pub unsafe extern "C" fn rust_html_option_maybe_clone_into_selectedcontent(optio
     let option = unsafe { NodeRef::from_cell(option, &main_thread) };
     maybe_clone_an_option_into_selectedcontent(&mut main_thread, option);
 }
-
-/// Runs update a select's selectedcontent given `select`, for C++, which runs it as it sends select update
-/// notifications.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_update_selectedcontent(select: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    update_a_selects_selectedcontent(&mut main_thread, select);
-}

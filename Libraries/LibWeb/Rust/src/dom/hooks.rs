@@ -330,8 +330,6 @@ pub struct DomHooks {
     pub schedule_list_item_renumbering: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`schedule_list_item_renumbering_for_list_owner`].
     pub schedule_list_item_renumbering_for_list_owner: unsafe extern "C" fn(element: RawNodeRef),
-    /// See [`list_box_options_changed`].
-    pub list_box_options_changed: unsafe extern "C" fn(select: RawNodeRef),
     /// See [`begin_removing_all_children`].
     pub begin_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
     /// See [`end_removing_all_children`].
@@ -514,6 +512,9 @@ pub struct ElementStepHooks {
     pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_html_element`].
     pub create_html_element: unsafe extern "C" fn(document: RawNodeRef, name: CreatedElementName) -> RawNodeRef,
+    /// See [`create_user_agent_shadow_root`].
+    pub create_user_agent_shadow_root:
+        unsafe extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
     /// See [`svg_title_element_set_text`].
     pub svg_title_element_set_text: unsafe extern "C" fn(element: RawNodeRef, value: usize),
     /// See [`obtain_theme_color`].
@@ -694,7 +695,19 @@ pub struct ElementStepHooks {
     /// See [`option_step`].
     pub option_step: unsafe extern "C" fn(option: RawNodeRef, step: OptionStep),
     /// See [`select_step`].
-    pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep),
+    pub select_step:
+        unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef, flag: bool) -> bool,
+    /// See [`request_select_dropdown`].
+    pub request_select_dropdown: unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>),
+    /// See [`select_type_ahead`].
+    pub select_type_ahead: unsafe extern "C" fn(
+        select: RawNodeRef,
+        code_point: u32,
+        count: usize,
+        current: i64,
+        label_at: TypeAheadLabelAt,
+        context: *const c_void,
+    ) -> i64,
     /// See [`data_list_step`].
     pub data_list_step: unsafe extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
     /// See [`source_step`].
@@ -931,15 +944,6 @@ pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, n
 pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).schedule_list_item_renumbering_for_list_owner)(element) }
-}
-
-/// Tells `select`, a select element, that the rows of its list box may show its options differently.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn list_box_options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live select element.
-    unsafe { (hooks(main_thread).list_box_options_changed)(select) }
 }
 
 /// Makes `document` publish the areas of the image maps of its images again before its next layout.
@@ -2519,45 +2523,150 @@ pub enum OptionStep {
     /// Tells the style engine, the selectedOptions collections, and the accessibility tree that the selectedness of
     /// the option is now true.
     SelectednessChangedToTrue,
-    /// Has the rendering of the select elements of the option show its label, which may have changed.
-    LabelChanged,
-    /// Moves the rows of the option in the rendering of its old select element to that of its new cached nearest
-    /// ancestor select element.
-    SelectChanged,
 }
 
 /// Runs `step` for `option`, an option element.
 ///
-/// Allocates where the step updates a shadow tree. Runs no script.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn option_step(main_thread: &mut MainThread<'_>, option: NodeRef, step: OptionStep) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.option_step)(option, step) }
 }
 
-/// A step that C++ takes for a select element, whose rendering C++ updates, see
-/// [`select_step`].
+/// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectStep {
-    /// Clones the selected option of the element into its button, and restyles it, as whether it satisfies its
-    /// constraints may have changed.
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#clone-selected-option-into-select-button
-    SelectionChanged,
-    /// Has the shadow tree of the element show the list box or the drop-down box that it now renders as, or the
-    /// number of rows its list box now shows.
-    SizeAttributeChanged,
-    /// Has the shadow tree of the element show the list box or the drop-down box that it now renders as.
-    MultipleAttributeChanged,
+    /// Fires an event named input at the element, with the bubbles and composed attributes initialized to true, and
+    /// then an event named change at the element, with the bubbles attribute initialized to true.
+    FireInputAndChangeEvents,
+    /// Queues an element task on the DOM manipulation task source given the element, which builds the rows of its
+    /// list box again, see rust_html_select_update_list_box().
+    QueueListBoxUpdate,
+    /// Has the other node, the list box of the element, hand each mousedown event at it to
+    /// rust_html_select_list_box_mousedown().
+    ListenForListBoxMousedown,
+    /// Tells the style engine whether the drop-down box of the element is open now, which the flag says.
+    OpenStateChanged,
+    /// Scrolls the other node, an option of the element, into view, to the nearest edges, instantly.
+    ScrollOptionIntoView,
+    /// Forgets the keys typed into the type-ahead search of the element.
+    ForgetTypeAhead,
+    /// Removes the shadow root of the other node, an option, which may be the element itself where the option has no
+    /// select element.
+    RemoveShadowRootOfOption,
+    /// Answers whether the relevant global object of the element has transient activation.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
+    HasTransientActivation,
+    /// Consumes user activation given the relevant global object of the element.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+    ConsumeUserActivation,
+    /// Answers whether the origin of the relevant settings object of the element is same origin with its top-level
+    /// origin.
+    IsSameOriginWithTopLevelOrigin,
+    /// Answers whether the element meets the rendering requirements of a focusable area, which treats an element
+    /// outside a display: none subtree as being rendered, without forcing layout.
+    MeetsFocusableAreaRenderingRequirements,
 }
 
-/// Runs `step` for `select`, a select element.
+/// Runs `step` for `select`, a select element, with `other` and `flag` as `step` says.
+///
+/// Can run script, allocate and change the tree, where `step` fires events.
+#[inline]
+pub(crate) fn select_step(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    step: SelectStep,
+    other: Option<NodeRef>,
+    flag: bool,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.select_step)(select, step, other.into(), flag) }
+}
+
+/// What an item of the drop-down box of a select element is, see [`SelectPickerItem`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectPickerItemKind {
+    /// An option, whose id is one past its index in the picker options of its select element.
+    Option,
+    /// The start of a group of options, which the items up to the matching end belong to.
+    GroupStart,
+    /// The end of a group of options.
+    GroupEnd,
+    /// A separator.
+    Separator,
+}
+
+/// An item of the drop-down box of a select element, which C++ shows, see [`request_select_dropdown`].
+#[repr(C)]
+pub struct SelectPickerItem {
+    pub kind: SelectPickerItemKind,
+    pub selected: bool,
+    pub disabled: bool,
+    pub id: u32,
+    /// The label of an option or a group, stripped and with its whitespace collapsed for an option, as a raw
+    /// AK::Utf16String that C++ adopts.
+    pub label: usize,
+    /// The value of an option, as a raw AK::Utf16String that C++ adopts.
+    pub value: usize,
+}
+
+/// Has the page show the drop-down box of `select`, a select element, with `items`, below the element.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn request_select_dropdown(main_thread: &mut MainThread<'_>, select: NodeRef, items: &[SelectPickerItem]) {
+    // SAFETY: The callback is called on the main thread with a live element and items that live for the call.
+    unsafe { (hooks(main_thread).element_steps.request_select_dropdown)(select, ak::Span::new(items)) }
+}
+
+/// What the type-ahead search of a select element calls for the label of the option at an index, given the context
+/// that [`select_type_ahead`] passes along, as the raw word of a string that passes to the caller.
+pub type TypeAheadLabelAt = unsafe extern "C" fn(context: *const c_void, index: usize) -> usize;
+
+/// Runs the type-ahead search of `select`, a select element, for the typed `code_point`, over `count` options, from the
+/// option at `current`, if any, and answers the index of the option it finds, if any. The search calls `label_at` with
+/// `context` for the label of each option it looks at, an empty label for one that cannot be chosen. The search is
+/// shared with the drop-down box that the page shows.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+///
+/// # Safety
+///
+/// `label_at` must be sound to call with `context` and any index below `count` for the duration of the call.
+#[inline]
+pub(crate) unsafe fn select_type_ahead(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    code_point: u32,
+    count: usize,
+    current: Option<usize>,
+    label_at: TypeAheadLabelAt,
+    context: *const c_void,
+) -> Option<usize> {
+    let current = current.map_or(-1, |index| i64::try_from(index).unwrap_or(i64::MAX));
+    // SAFETY: The callback is called on the main thread with a live element, and `label_at` is sound to call with
+    //         `context`, as the caller guarantees.
+    let found = unsafe {
+        (hooks(main_thread).element_steps.select_type_ahead)(select, code_point, count, current, label_at, context)
+    };
+    usize::try_from(found).ok()
+}
+
+/// Makes a closed shadow root, which is user agent internal, the shadow root of `host`, an element without one, with
+/// manual slot assignment where `manual_slot_assignment` says so, and returns it.
 ///
 /// Allocates. Runs no script.
 #[inline]
-pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, step: SelectStep) {
+pub(crate) fn create_user_agent_shadow_root(
+    main_thread: &mut MainThread<'_>,
+    host: NodeRef,
+    manual_slot_assignment: bool,
+) -> NodeRef {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.select_step)(select, step) }
+    unsafe { (hooks(main_thread).element_steps.create_user_agent_shadow_root)(host, manual_slot_assignment) }
 }
 
 /// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
@@ -3299,6 +3408,12 @@ pub enum CreatedElementName {
     Title,
     /// A title element in the SVG namespace.
     SvgTitle,
+    Div,
+    Slot,
+    /// An svg element in the SVG namespace.
+    Svg,
+    /// A path element in the SVG namespace.
+    SvgPath,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,

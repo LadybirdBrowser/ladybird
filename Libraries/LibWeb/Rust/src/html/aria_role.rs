@@ -453,6 +453,47 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
     Role::none
 }
 
+/// The default role of `select`, a select element.
+fn select_default_role(main_thread: &MainThread<'_>, select: NodeRef) -> AriaRole {
+    let element = select
+        .read(main_thread)
+        .as_element()
+        .expect("a select element is an element");
+    // https://www.w3.org/TR/html-aria/#el-select-multiple-or-size-greater-1
+    if attribute(element, "multiple").is_some() {
+        return AriaRole::listbox;
+    }
+    if let Some(size) = attribute(element, "size")
+        && size_as_ak_number(size.units()).is_some_and(|size| size > 1)
+    {
+        return AriaRole::listbox;
+    }
+    // https://www.w3.org/TR/html-aria/#el-select
+    AriaRole::combobox
+}
+
+/// The integer that `units` spell between leading and trailing whitespace, with an optional sign before its digits, or
+/// None where it does not fit into an i32, as AK's to_number<int>() reads it.
+fn size_as_ak_number(units: Utf16StringUnits<'_>) -> Option<i32> {
+    let units = crate::html::microsyntaxes::code_units(units);
+    let is_whitespace = |unit: &u16| matches!(*unit, 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D);
+    let start = units.iter().position(|unit| !is_whitespace(unit))?;
+    let end = units.iter().rposition(|unit| !is_whitespace(unit))? + 1;
+    let number = &units[start..end];
+    let digits = match number.first() {
+        Some(&unit) if unit == u16::from(b'-') || unit == u16::from(b'+') => &number[1..],
+        _ => number,
+    };
+    if digits.is_empty()
+        || !digits
+            .iter()
+            .all(|&unit| (u16::from(b'0')..=u16::from(b'9')).contains(&unit))
+    {
+        return None;
+    }
+    i32::try_from(crate::html::microsyntaxes::integer_digits_value(number)?).ok()
+}
+
 fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
     use AriaRole as Role;
 
@@ -465,6 +506,10 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
 
     if class_id == NodeClassId::HTMLInputElement {
         return input_default_role(main_thread, element);
+    }
+
+    if class_id == NodeClassId::HTMLSelectElement {
+        return Some(select_default_role(main_thread, element));
     }
 
     if matches!(class_id, NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement) {

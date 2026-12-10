@@ -1006,7 +1006,7 @@ fn query_client_rects<R: Default>(
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
-fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<CssPixelRect> {
+pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<CssPixelRect> {
     query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
         let mut rects = Vec::new();
         client_rects::for_each_client_rect(rows, slot, viewport_mapping, |rect| {

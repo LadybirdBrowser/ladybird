@@ -65,6 +65,7 @@ pub(crate) mod reflected_token_lists;
 pub(crate) mod script;
 pub(crate) mod scroll_into_view;
 pub(crate) mod select;
+pub(crate) mod select_rendering;
 pub(crate) mod selected_content;
 pub(crate) mod source;
 pub(crate) mod source_set;
