@@ -45,3 +45,46 @@ channel.onmessage = async event => {
 };
 
 report.then(() => channel.postMessage({ type: "ready" }));
+
+// The background page answers runtime.sendMessage() of the extension's other pages in each way that a listener can.
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    switch (message.kind) {
+        case "ping":
+            sendResponse("pong");
+            return;
+        case "echo":
+            sendResponse({ message: message.value, sender });
+            return;
+        case "promise":
+            return Promise.resolve("answered with a promise");
+        case "later":
+            setTimeout(() => sendResponse("answered later"), 0);
+            return true;
+        case "reject":
+            return Promise.reject(new Error("the listener rejected"));
+        case "function":
+            sendResponse(() => {});
+            return;
+        case "too long":
+            sendResponse("x".repeat(64 * 1024 * 1024));
+            return;
+        case "throwing then":
+            return {
+                get then() {
+                    throw new Error("then");
+                },
+            };
+        case "throwing message":
+            return Promise.reject({
+                get message() {
+                    throw new Error("message");
+                },
+            });
+    }
+    if (message === "plain") sendResponse("a message without an extension ID");
+});
+
+// A second listener, which answers only what the first does not.
+browser.runtime.onMessage.addListener(message => {
+    if (message.kind === "second") return Promise.resolve("answered by the second listener");
+});

@@ -7,7 +7,7 @@
 // it uses from before they can change, so that an extension that changes them for its own reasons still works.
 // It gets the global object itself, as globalThis can be the WindowProxy of the document before this one while the
 // document is created.
-(function (send, setHandler, bootstrapJSON, globalObject) {
+(function (send, reply, setHandler, bootstrapJSON, globalObject) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -16,11 +16,15 @@
     const JSONStringify = JSON.stringify;
     const MapConstructor = Map;
     const MapPrototypeDelete = Map.prototype.delete;
+    const MapPrototypeForEach = Map.prototype.forEach;
     const MapPrototypeGet = Map.prototype.get;
+    const MapPrototypeGetSize = Object.getOwnPropertyDescriptor(Map.prototype, "size").get;
+    const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
     const ObjectFreeze = Object.freeze;
+    const ObjectKeys = Object.keys;
     const PromiseConstructor = Promise;
     const PromisePrototypeThen = Promise.prototype.then;
     const ReflectApply = Reflect.apply;
@@ -67,13 +71,123 @@
         });
     }
 
-    setHandler((kind, id, error, resultJSON) => {
-        if (kind !== "response") return;
-        const pendingRequest = call(MapPrototypeGet, pendingRequests, id);
+    function settleRequest(requestId, error, resultJSON) {
+        const pendingRequest = call(MapPrototypeGet, pendingRequests, requestId);
         if (pendingRequest === undefined) return;
-        call(MapPrototypeDelete, pendingRequests, id);
+        call(MapPrototypeDelete, pendingRequests, requestId);
         if (error !== null) pendingRequest.reject(new ErrorConstructor(error));
         else pendingRequest.resolve(resultJSON === null ? undefined : JSONParse(resultJSON));
+    }
+
+    // An event of the API, whose listeners run in the order they were added.
+    // NB: The listeners are the keys of a Map, as arrays use built-ins that the page can change, such as their iterator.
+    function makeEvent() {
+        const listeners = new MapConstructor();
+        return {
+            // The listeners as they are now, in their order, which listeners that are added or removed later keep.
+            snapshot() {
+                const snapshot = new MapConstructor();
+                call(MapPrototypeForEach, listeners, (value, listener) =>
+                    call(MapPrototypeSet, snapshot, listener, true)
+                );
+                return snapshot;
+            },
+            event: {
+                addListener(listener) {
+                    if (typeof listener !== "function")
+                        throw new TypeErrorConstructor("The listener must be a function");
+                    call(MapPrototypeSet, listeners, listener, true);
+                },
+                removeListener(listener) {
+                    call(MapPrototypeDelete, listeners, listener);
+                },
+                hasListener(listener) {
+                    return call(MapPrototypeHas, listeners, listener);
+                },
+                hasListeners() {
+                    return call(MapPrototypeGetSize, listeners) > 0;
+                },
+            },
+        };
+    }
+
+    const onMessage = makeEvent();
+
+    // NB: The error may come from the page, whose getters can throw.
+    function errorMessage(error) {
+        try {
+            if (error !== null && typeof error === "object") {
+                const message = error.message;
+                if (typeof message === "string") return message;
+            }
+        } catch {}
+        return "An unexpected error occurred";
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onMessage
+    // The first listener that answers decides the answer: with sendResponse(), with a promise that it returns, or with
+    // a later sendResponse() after it returned true.
+    function dispatchMessage(token, message, sender) {
+        const listeners = onMessage.snapshot();
+        let isAnswered = false;
+        const answer = (responseJSON, error) => {
+            if (isAnswered) return;
+            isAnswered = true;
+            try {
+                reply(token, true, true, responseJSON, error);
+            } catch (exception) {
+                // NB: The native function refuses a response that is too long, which the sender learns as an error.
+                reply(token, true, true, null, errorMessage(exception));
+            }
+        };
+        const sendResponse = response => {
+            let responseJSON;
+            try {
+                responseJSON = response === undefined ? null : serialize(response);
+            } catch (error) {
+                answer(null, errorMessage(error));
+                return;
+            }
+            answer(responseJSON, null);
+        };
+        let willAnswer = false;
+        call(MapPrototypeForEach, listeners, (value, listener) => {
+            let result;
+            let then;
+            try {
+                result = call(listener, undefined, message, sender, sendResponse);
+                if (result !== null && typeof result === "object") then = result.then;
+            } catch (exception) {
+                report(exception);
+                return;
+            }
+            if (result === true) {
+                willAnswer = true;
+            } else if (typeof then === "function") {
+                willAnswer = true;
+                // NB: Resolving with the result reads its "then" in a job, where a getter that throws rejects.
+                const promise = new PromiseConstructor(resolve => resolve(result));
+                call(PromisePrototypeThen, promise, sendResponse, error => answer(null, errorMessage(error)));
+            }
+        });
+        if (!willAnswer && !isAnswered) {
+            isAnswered = true;
+            reply(token, call(MapPrototypeGetSize, listeners) > 0, false, null, null);
+        }
+    }
+
+    setHandler((kind, id, text, json) => {
+        if (kind === "response") {
+            settleRequest(id, text, json);
+            return;
+        }
+        if (kind !== "event") return;
+        if (text !== "runtime.onMessage") {
+            reply(id, false, false, null, null);
+            return;
+        }
+        const messageAndSender = JSONParse(json);
+        dispatchMessage(id, messageAndSender[0], messageAndSender[1]);
     });
 
     // runtime.lastError is set while a callback of the chrome namespace runs for a call that failed.
@@ -96,11 +210,11 @@
 
     // A function that the Hub runs. Functions of the chrome namespace take a callback as their last argument, and
     // return a promise without one.
-    function asyncFunction(namespaceName, functionName, takesCallback) {
+    function asyncFunction(namespaceName, functionName, takesCallback, normalizeArguments = args => args) {
         return function (...args) {
             let callback = null;
             if (takesCallback && args.length > 0 && typeof args[args.length - 1] === "function") callback = args.pop();
-            const promise = request(namespaceName, functionName, args);
+            const promise = request(namespaceName, functionName, normalizeArguments(args));
             if (callback === null) return promise;
             call(
                 PromisePrototypeThen,
@@ -109,6 +223,32 @@
                 error => callWithLastError(callback, error, [])
             );
         };
+    }
+
+    // Whether the value can be the options of runtime.sendMessage(): null, undefined, or an object with no other
+    // properties than the options.
+    function isSendMessageOptions(value) {
+        if (value === undefined || value === null) return true;
+        if (typeof value !== "object" || ArrayIsArray(value)) return false;
+        const keys = ObjectKeys(value);
+        for (let i = 0; i < keys.length; ++i) {
+            if (keys[i] !== "includeTlsChannelId") return false;
+        }
+        return true;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage
+    // The arguments are ([extensionId,] message [, options]).
+    // INTEROP: Of two arguments, the second is the options if it can be, and the first is then the message, as sending
+    //          a message to the extension itself is more common than sending options to another one.
+    function normalizeSendMessageArguments(args) {
+        if (args.length === 1) return [null, args[0], null];
+        if (args.length === 2) {
+            if (isSendMessageOptions(args[1])) return [null, args[0], args[1]];
+            return [args[0], args[1], null];
+        }
+        if (args.length === 3) return args;
+        throw new TypeErrorConstructor("runtime.sendMessage() takes one to three arguments");
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getMessage
@@ -135,6 +275,8 @@
                 return JSONParse(manifestJSON);
             },
             getPlatformInfo: asyncFunction("runtime", "getPlatformInfo", takesCallbacks),
+            sendMessage: asyncFunction("runtime", "sendMessage", takesCallbacks, normalizeSendMessageArguments),
+            onMessage: onMessage.event,
         };
         ObjectDefineProperty(runtime, "lastError", {
             get() {

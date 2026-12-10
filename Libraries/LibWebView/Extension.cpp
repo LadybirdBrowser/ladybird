@@ -157,13 +157,35 @@ void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_p
     m_background_page = move(background_page);
 }
 
-ExtensionAPIResult Extension::handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json)
+ExtensionAPIAnswer Extension::handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const
 {
-    ExtensionAPIResult result;
-    auto on_result = [](void* context, FFI::FfiBytes json) { static_cast<ExtensionAPIResult*>(context)->result_json = string_of(json); };
-    auto on_error = [](void* context, FFI::FfiBytes error) { static_cast<ExtensionAPIResult*>(context)->error = string_of(error); };
-    FFI::web_extensions_handle_api_request(bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &result, on_result, on_error);
-    return result;
+    // NB: A page of the extension can still send requests after the extension is unloaded.
+    if (!m_extension)
+        return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
+    ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
+    FFI::web_extensions_extension_handle_api_request(m_extension, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
+        switch (kind) {
+        case FFI::FfiAnswerKind::Result:
+            answer.kind = ExtensionAPIAnswer::Kind::Result;
+            break;
+        case FFI::FfiAnswerKind::Error:
+            answer.kind = ExtensionAPIAnswer::Kind::Error;
+            break;
+        case FFI::FfiAnswerKind::SendMessage:
+            answer.kind = ExtensionAPIAnswer::Kind::SendMessage;
+            break;
+        }
+        answer.value = string_of(string);
+    });
+    return answer;
+}
+
+Optional<String> Extension::message_response_error(StringView json)
+{
+    Optional<String> error;
+    FFI::web_extensions_message_response_error(bytes_of(json), &error, [](void* context, FFI::FfiBytes message) { *static_cast<Optional<String>*>(context) = string_of(message); });
+    return error;
 }
 
 void Extension::did_unload(Badge<ExtensionRegistry>)

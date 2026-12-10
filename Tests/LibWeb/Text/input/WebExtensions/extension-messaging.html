@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension page sends messages to the extension's background page, which answers them in each way that a
+    // listener can.
+    promiseTest(async () => {
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/messaging-page.html";
+        document.body.appendChild(iframe);
+        for (const line of await report)
+            println(line);
+    });
+</script>

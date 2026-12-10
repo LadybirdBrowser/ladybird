@@ -319,19 +319,27 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     });
 }
 
-/// Runs a request of an extension page, see api::handle_request(), and calls `on_result` with the JSON of its result,
-/// or `on_error` with the message of its error.
+/// What C++ does for a request of an extension page, which it gets with the JSON or the message, see api::Answer.
+#[repr(u8)]
+pub enum FfiAnswerKind {
+    Result,
+    Error,
+    SendMessage,
+}
+
+/// Runs a request of a page of the extension, see api::handle_request(), and calls `on_answer` with what to do.
 ///
 /// # Safety
-/// The strings must lend their bytes for the call, and `on_result` and `on_error` must be safe to call with `ctx`.
+/// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
+/// `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_handle_api_request(
+pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
+    extension: &FfiExtension,
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
     ctx: *mut c_void,
-    on_result: OnString,
-    on_error: OnString,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, string: FfiBytes),
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
@@ -342,9 +350,32 @@ pub unsafe extern "C" fn web_extensions_handle_api_request(
                 arguments_json.to_string_lossy(),
             )
         };
-        match api::handle_request(&namespace, &function, &arguments_json) {
-            Ok(result) => report(ctx, on_result, &result),
-            Err(error) => report(ctx, on_error, &error),
+        let (kind, string) = match api::handle_request(&extension.extension.id, &namespace, &function, &arguments_json)
+        {
+            api::Answer::Result(json) => (FfiAnswerKind::Result, json),
+            api::Answer::Error(message) => (FfiAnswerKind::Error, message),
+            api::Answer::SendMessage(json) => (FfiAnswerKind::SendMessage, json),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, kind, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// Calls `on_error` with why the bytes are not JSON that a page may answer a message with, if they are not, see
+/// api::response_error().
+///
+/// # Safety
+/// `json` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_message_response_error(json: FfiBytes, ctx: *mut c_void, on_error: OnString) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let error = match std::str::from_utf8(unsafe { json.as_slice() }) {
+            Ok(json) => api::response_error(json),
+            Err(_) => Some("The response is not UTF-8".to_owned()),
+        };
+        if let Some(error) = error {
+            report(ctx, on_error, &error);
         }
     });
 }

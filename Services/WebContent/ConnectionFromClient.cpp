@@ -3676,6 +3676,12 @@ void ConnectionFromClient::deliver_extension_api_response(Web::PageId, Web::HTML
     Web::WebExtensions::deliver_response(document_id, request_id, move(error), move(result_json));
 }
 
+void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json)
+{
+    if (!Web::WebExtensions::deliver_event(document_id, token, move(event_name), move(arguments_json)))
+        async_did_reply_to_extension_event(page_id, document_id, token, false, false, {}, {});
+}
+
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)
 {
     i32 const id = last_id++;
