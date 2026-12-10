@@ -1,0 +1,88 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const server = httpTestServer();
+    for (const when of [
+        "before the body element exists",
+        "after the body element exists",
+        "after the body element exists and given an empty blocking attribute",
+    ]) {
+        const token = crypto.randomUUID();
+        const styleSheet = await server.createEcho("GET", `/script-created-stylesheet-${token}`, {
+            status: 200,
+            headers: { "Content-Type": "text/css" },
+            body: "body { color: green; }",
+            wait_for_unblock: token,
+        });
+        const frame = document.createElement("iframe");
+        const ready = new Promise(resolve => {
+            window.addEventListener("message", function receive(event) {
+                if (event.source !== frame.contentWindow || event.data !== token) return;
+                window.removeEventListener("message", receive);
+                resolve();
+            });
+        });
+        frame.src = await server.createEcho("GET", `/script-created-stylesheet-document-${token}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!doctype html><head><script>
+                ${when.startsWith("after") ? `document.documentElement.append(document.createElement("body"));` : ""}
+                const link = document.createElement("link");
+                link.id = "link";
+                link.rel = "stylesheet";
+                link.href = ${JSON.stringify(styleSheet)};
+                document.head.append(link);
+                ${when.endsWith("blocking attribute") ? `link.setAttribute("blocking", "");` : ""}
+            <\/script></head><body>Some text<script>
+                parent.postMessage(${JSON.stringify(token)}, "*");
+            <\/script>`,
+        });
+        document.body.append(frame);
+        await ready;
+        while (!(await fetch(server.recordedRequestHeadersURL(styleSheet))).ok) {}
+
+        let renderedBeforeStyleSheetLoaded = false;
+        frame.contentWindow.requestAnimationFrame(() => (renderedBeforeStyleSheetLoaded = true));
+        for (let i = 0; i < 3; ++i) await new Promise(resolve => requestAnimationFrame(resolve));
+        println(`Linked ${when}: rendered before the style sheet loaded: ${renderedBeforeStyleSheetLoaded}`);
+
+        const link = frame.contentDocument.getElementById("link");
+        const loaded = new Promise(resolve => link.addEventListener("load", resolve, { once: true }));
+        await fetch(new URL(`/unblock/${token}`, styleSheet));
+        await loaded;
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
+        println(`Linked ${when}: color once rendered: ${frame.contentWindow.getComputedStyle(frame.contentDocument.body).color}`);
+        frame.remove();
+    }
+
+    // A document that has been rendered goes on rendering, even while it has no body element.
+    const token = crypto.randomUUID();
+    const styleSheet = await server.createEcho("GET", `/script-created-stylesheet-${token}`, {
+        status: 200,
+        headers: { "Content-Type": "text/css" },
+        body: "",
+        wait_for_unblock: token,
+    });
+    const frame = document.createElement("iframe");
+    const frameLoaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+    frame.src = await server.createEcho("GET", `/script-created-stylesheet-document-${token}`, {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+        body: `<!doctype html><body>Some text`,
+    });
+    document.body.append(frame);
+    await frameLoaded;
+    await new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
+    frame.contentDocument.body.remove();
+    const link = frame.contentDocument.createElement("link");
+    link.rel = "stylesheet";
+    link.href = styleSheet;
+    frame.contentDocument.head.append(link);
+    while (!(await fetch(server.recordedRequestHeadersURL(styleSheet))).ok) {}
+    await new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
+    println("Linked after the document was rendered: rendering goes on while the style sheet loads");
+    await fetch(new URL(`/unblock/${token}`, styleSheet));
+    frame.remove();
+});
+</script>
