@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The current event of a Window is that of each world: script of a world sees an event as window.event only while a
+    // listener of its own world runs, not while one of another world does.
+    test(() => {
+        const lines = [];
+        const eventType = () => (window.event === undefined ? "undefined" : window.event.type);
+        customElements.define("event-probe", class extends HTMLElement {
+            constructor() {
+                super();
+                lines.push(`main world, while a listener of the extension runs: ${eventType()}`);
+            }
+        });
+        const target = document.createElement("div");
+        target.id = "target";
+        document.body.append(target);
+
+        internals.evaluateInWorld("extension", `
+            globalThis.lines = [];
+            const ownTarget = new EventTarget();
+            ownTarget.addEventListener("secret", event => {
+                lines.push("extension, in its own listener: " + (window.event === event));
+                document.createElement("event-probe");
+            });
+            ownTarget.dispatchEvent(new Event("secret"));
+            document.getElementById("target").addEventListener("click", event => {
+                lines.push("extension, in its listener of an event of the page: " + (window.event === event));
+            });
+        `);
+        target.addEventListener("click", event => {
+            lines.push(`main world, in its own listener: ${window.event === event}`);
+            const seen = internals.evaluateInWorld("extension", `window.event === undefined ? "undefined" : window.event.type`);
+            lines.push(`extension, while a listener of the main world runs: ${seen}`);
+        });
+        target.click();
+
+        for (const line of lines)
+            println(line);
+        println(internals.evaluateInWorld("extension", `lines.join("\\n")`));
+        println(`main world, after the dispatch: ${eventType()}`);
+    });
+</script>
