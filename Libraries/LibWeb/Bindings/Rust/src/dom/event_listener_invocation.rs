@@ -15,13 +15,14 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, Object, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
 
-use crate::bindings::CallContext;
 use crate::bindings::callback::{CallbackFunction, CallbackInterface};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_object};
 use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world;
+use crate::bindings::{CallContext, Exception};
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
 
@@ -106,14 +107,14 @@ pub extern "C" fn web_dom_invoke_event_listener(
 
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget
     //     attribute value.
-    let result = callback.call_handle_event_raw(
+    let result = callback.call_handle_event(
         vm,
-        this_value.map(Value::from_object),
-        &[Value::from_object(wrapped_event)],
+        this_value.map_or(Value::UNDEFINED, Value::from_object),
+        (Value::from_object(wrapped_event),),
     );
 
     // If this throws an exception, then:
-    let Err(error) = result else {
+    let Err(Exception::Thrown(error)) = result else {
         return false;
     };
 
@@ -130,21 +131,25 @@ pub(crate) fn invoke_event_handler(
     vm: &Vm,
     callback: &CallbackFunction,
     event: NonNull<c_void>,
-    error_arguments: Option<&[Value; 5]>,
+    error_arguments: Option<[Value; 5]>,
 ) -> ThrowCompletionOr<Value> {
     let callback_realm = callback.associated_realm();
-    let this_value = current_target_wrapper(&CallContext::new(vm, callback_realm), event);
+    let cx = CallContext::new(vm, callback_realm);
+    let this_value = current_target_wrapper(&cx, event);
+    let this_argument = this_value.map_or(Value::UNDEFINED, Value::from_object);
 
-    if let Some(error_arguments) = error_arguments {
-        return callback.invoke_raw(vm, this_value.map(Value::from_object), error_arguments);
-    }
-
-    let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
-    // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
-    let wrapped_event = unsafe { wrap_wrappable(&CallContext::new(vm, event_realm), event) };
-    callback.invoke_raw(
-        vm,
-        this_value.map(Value::from_object),
-        &[Value::from_object(wrapped_event)],
-    )
+    cx.with_brand(|cx| {
+        let result = match error_arguments {
+            Some([message, filename, lineno, colno, error]) => {
+                callback.invoke(cx, this_argument, (message, filename, lineno, colno, error))
+            }
+            None => {
+                let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
+                // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
+                let wrapped_event = unsafe { wrap_wrappable(&CallContext::new(vm, event_realm), event) };
+                callback.invoke(cx, this_argument, (Value::from_object(wrapped_event),))
+            }
+        };
+        result.map(world::Value::raw).map_err(|exception| exception.throw(cx))
+    })
 }

@@ -192,7 +192,7 @@ fn process_event_handler_for_event(
                 value_from_u32(colno),
                 error,
             ];
-            invoke_event_handler(vm, &callback, event, Some(&error_arguments))?
+            invoke_event_handler(vm, &callback, event, Some(error_arguments))?
         }
         None => invoke_event_handler(vm, &callback, event, None)?,
     };
