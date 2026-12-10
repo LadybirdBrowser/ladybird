@@ -18,7 +18,7 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Selection/Selection.h>
 
 namespace Web::DOM {
@@ -151,6 +151,8 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
     // NB: libweb_rust moved the spelling markers of the node, see Rust/src/editing/spelling.rs.
     if (steps & RustFFI::CHARACTER_DATA_SPELLING_MARKERS_CHANGED)
         character_data.document().note_spelling_markers_changed();
+    if (steps & RustFFI::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK)
+        Editing::queue_editing_tasks(character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
 
     if (steps & RustFFI::CHARACTER_DATA_DATA_CHANGED)
         character_data.did_replace_data(old_data);
@@ -168,9 +170,6 @@ static Utf16String text_for_word_segmentation(CharacterData const& character_dat
 // What replacing the data of the node does to its style and its layout, where the new data is not the old data.
 void CharacterData::did_replace_data(Utf16String const& old_data)
 {
-    if (auto* controller = document().writing_suggestion_controller_if_exists(); controller && is<Text>(*this))
-        controller->did_change_text(as<Text>(*this));
-
     // A text node holding nothing leaves its parent `:empty`, so data arriving in it or leaving it
     // moves the parent's emptiness without any node being created or destroyed.
     if (is<Text>(*this) && old_data.is_empty() != m_character_data_core.data.is_empty()) {

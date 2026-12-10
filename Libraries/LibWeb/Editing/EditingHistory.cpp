@@ -16,8 +16,8 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
+#include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -27,6 +27,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -218,12 +219,10 @@ void RustEditingHooks::edit_text_control(DOM::Node* element, DOM::RustFFI::Editi
     }
 }
 
-void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, bool is_user_edit, u8 tasks, size_t input_type, size_t data)
+void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, u8 tasks, size_t input_type, size_t data)
 {
     auto& document = as<DOM::Document>(*node);
     queue_editing_tasks(document, tasks);
-    if (is_user_edit)
-        document.writing_suggestion_controller().did_user_edit(*editing_host);
 
     if (input_type) {
         UIEvents::InputEventOptions event_init;
@@ -271,6 +270,53 @@ void RustEditingHooks::spelling_markers_changed(DOM::Node* document)
     as<DOM::Document>(*document).note_spelling_markers_changed();
 }
 
+void RustEditingHooks::request_writing_suggestion(DOM::Node* node, u64 request_id, size_t text, u32 caret_offset)
+{
+    auto& document = as<DOM::Document>(*node);
+    document.page().request_writing_suggestion(Utf16String::from_raw(text), caret_offset, GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, request_id), [](auto& document, auto& request_id, Optional<WritingSuggestion> suggestion) {
+        auto strong_document = document.ptr();
+        if (!strong_document)
+            return;
+        if (suggestion.has_value())
+            DOM::RustFFI::rust_editing_did_receive_writing_suggestion(strong_document.ptr(), request_id, true, suggestion->replacement_start, suggestion->replacement_length, suggestion->text.raw_identity());
+        else
+            DOM::RustFFI::rust_editing_did_receive_writing_suggestion(strong_document.ptr(), request_id, false, 0, 0, 0);
+        strong_document->page().notify_writing_suggestion_progress();
+    }));
+}
+
+void RustEditingHooks::writing_suggestion_changed(DOM::Node* node, DOM::Node* old_text, DOM::Node* new_text, size_t offset, size_t remainder)
+{
+    auto invalidate = [](DOM::Node* text) {
+        if (text && text->parent())
+            text->parent()->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::WritingSuggestionChange);
+    };
+    invalidate(old_text);
+    auto remainder_string = new_text ? Utf16String::from_raw(remainder) : Utf16String {};
+    Layout::publish_writing_suggestion(as<DOM::Document>(*node), as_if<DOM::Text>(new_text), offset, remainder_string.utf16_view());
+    invalidate(new_text);
+}
+
+// Whether layout draws a suggestion in the text. Text that a ::first-letter may split gets none, so a suggestion there
+// would be one the user can't see.
+bool RustEditingHooks::can_draw_writing_suggestion_at(DOM::Node* text)
+{
+    if (text->style_node_id().value() == 0)
+        return false;
+    for (auto const* ancestor = text->parent_or_shadow_host_node(); ancestor; ancestor = ancestor->parent_or_shadow_host_node()) {
+        if (auto const* element = as_if<DOM::Element>(*ancestor); element && element->has_style(CSS::PseudoElement::FirstLetter))
+            return false;
+    }
+    return true;
+}
+
+void dismiss_writing_suggestion(DOM::Document& document)
+{
+    // NB: Only a document whose writing suggestion follows the caret has one showing or on its way.
+    if (document.editing_follows_caret())
+        DOM::RustFFI::rust_editing_dismiss_writing_suggestion(&document);
+}
+
 u8 editing_services(DOM::Document& document)
 {
     u8 services = 0;
@@ -288,8 +334,8 @@ u8 editing_services(DOM::Document& document)
 void did_user_edit_text_control(DOM::Node& control)
 {
     auto& document = control.document();
-    // OPTIMIZATION: Neither does anything while the page can't check spelling.
-    if (!document.page().spell_checking_available())
+    // OPTIMIZATION: Neither does anything while the page can neither check spelling nor suggest text.
+    if (!document.page().spell_checking_available() && !document.page().writing_suggestions_available())
         return;
     queue_editing_tasks(document, DOM::RustFFI::rust_editing_did_user_edit(&control, editing_services(document)));
 }

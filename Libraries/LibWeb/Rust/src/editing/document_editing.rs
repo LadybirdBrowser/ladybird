@@ -28,6 +28,7 @@ use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::history::EditingHistory;
 use crate::editing::spelling::{self, Spelling};
+use crate::editing::writing_suggestions::{self, WritingSuggestions};
 use crate::html::focus::focused_area;
 use crate::html::text_control;
 use crate::selection::core as selection_core;
@@ -61,6 +62,7 @@ pub const EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 3;
 pub(crate) struct DocumentEditing {
     pub(crate) history: EditingHistory,
     pub(crate) spelling: Spelling,
+    pub(crate) suggestions: WritingSuggestions,
 }
 
 /// The field of a document's core that owns its editing state, allocated the first time it is needed.
@@ -91,6 +93,7 @@ impl DocumentEditingField {
             let editing = Box::new(DocumentEditing {
                 history: EditingHistory::new(),
                 spelling: Spelling::new(),
+                suggestions: WritingSuggestions::new(),
             });
             self.editing.set(Box::into_raw(editing).cast());
         }
@@ -122,6 +125,7 @@ unsafe impl Trace for DocumentEditingField {
         unsafe {
             editing.history.trace_owned_slots(visitor);
             editing.spelling.trace_owned_slots(visitor);
+            editing.suggestions.trace_owned_slots(visitor);
         }
     }
 }
@@ -138,7 +142,8 @@ pub(crate) fn ensure_editing(document: &NodeRef) -> &DocumentEditing {
 
 /// Notes whether the spellchecker or the writing suggestions of `document` follow the caret.
 pub(crate) fn update_follows_caret(document: NodeRef) {
-    let follows = editing_of(&document).is_some_and(|editing| editing.spelling.follows_caret());
+    let follows = editing_of(&document)
+        .is_some_and(|editing| editing.spelling.follows_caret() || editing.suggestions.follows_caret());
     document
         .document_core()
         .set_rust_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET, follows);
@@ -167,6 +172,7 @@ impl WeakNode {
 pub(crate) struct CaretTextPosition {
     pub(crate) text: NodeRef,
     pub(crate) offset: usize,
+    pub(crate) is_collapsed: bool,
 }
 
 /// Where the user's caret is in text: The focused text control's selection end, or else the selection's focus.
@@ -178,7 +184,11 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
         let text = text_control::text_node(&control)?;
         let core = text_control::text_control_core(&control);
         let offset = (core.selection_end() as usize).min(text.read(main_thread).length());
-        return Some(CaretTextPosition { text, offset });
+        return Some(CaretTextPosition {
+            text,
+            offset,
+            is_collapsed: core.selection_start() == core.selection_end(),
+        });
     }
     let selection = selection_core::get_selection(document)?;
     let (focus_node, focus_offset) = selection.focus_point(main_thread)?;
@@ -188,6 +198,7 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
     Some(CaretTextPosition {
         text: focus_node,
         offset: focus_offset as usize,
+        is_collapsed: selection.is_collapsed_steps(main_thread),
     })
 }
 
@@ -207,9 +218,16 @@ pub unsafe extern "C" fn rust_editing_run_task(document: &NodeCell, task: u8, se
     let tasks = match task {
         EDITING_TASK_SPELL_TYPING_CHECK => spelling::run_typing_check(main_thread, document),
         EDITING_TASK_SPELL_EXEMPT_WORD_CHECK => spelling::run_exempt_word_check(main_thread, document),
+        EDITING_TASK_WRITING_SUGGESTION_REQUEST => {
+            writing_suggestions::run_request(main_thread, document, services);
+            0
+        }
+        EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK => {
+            writing_suggestions::run_selection_check(main_thread, document);
+            0
+        }
         _ => 0,
     };
-    let _ = services;
     update_follows_caret(document);
     tasks
 }
@@ -217,7 +235,8 @@ pub unsafe extern "C" fn rust_editing_run_task(document: &NodeCell, task: u8, se
 /// Tells the editing state of `document` that a user edit changed the text of the editable that contains `node`, given
 /// what `services` says of the services it uses, and answers the tasks it wants queued.
 pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef, services: u8) -> u8 {
-    let tasks = spelling::did_user_edit(main_thread, document, node, services);
+    let mut tasks = spelling::did_user_edit(main_thread, document, node, services);
+    tasks |= writing_suggestions::did_user_edit(main_thread, document, services);
     update_follows_caret(document);
     tasks
 }
@@ -255,6 +274,7 @@ pub unsafe extern "C" fn rust_editing_did_focus(document: &NodeCell, node: Optio
     if services & EDITING_SERVICE_SPELL_CHECKING != 0 {
         spelling::did_focus(main_thread, document, node, services);
     }
+    writing_suggestions::did_focus(main_thread, document);
     update_follows_caret(document);
     0
 }
@@ -271,7 +291,7 @@ pub unsafe extern "C" fn rust_editing_did_change_selection(document: &NodeCell) 
     let main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    spelling::did_change_selection(document)
+    spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
 }
 
 /// Tells the editing state of `document` that an input method composition ended, given what `services` says of the
@@ -286,5 +306,8 @@ pub unsafe extern "C" fn rust_editing_did_end_input_method_composition(document:
     let main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    spelling::did_end_input_method_composition(document, services)
+    let tasks = spelling::did_end_input_method_composition(document, services)
+        | writing_suggestions::did_end_input_method_composition(document, services);
+    update_follows_caret(document);
+    tasks
 }

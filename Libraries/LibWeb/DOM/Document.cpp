@@ -121,7 +121,6 @@
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -1207,8 +1206,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         m_paint_state->visit_edges(visitor);
     if (m_document_translator)
         m_document_translator->visit_edges(visitor);
-    if (m_writing_suggestion_controller)
-        m_writing_suggestion_controller->visit_edges(visitor);
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
@@ -1352,8 +1349,6 @@ void Document::note_selection_changed()
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
         Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
-    if (m_writing_suggestion_controller)
-        m_writing_suggestion_controller->did_change_selection();
 }
 
 void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
@@ -1551,13 +1546,6 @@ void Document::forget_document_translator()
 {
     m_document_translator = nullptr;
     update_has_mutation_listener();
-}
-
-Editing::WritingSuggestionController& Document::writing_suggestion_controller()
-{
-    if (!m_writing_suggestion_controller)
-        m_writing_suggestion_controller = make<Editing::WritingSuggestionController>(*this);
-    return *m_writing_suggestion_controller;
 }
 
 void Document::note_spelling_markers_changed()
@@ -4511,10 +4499,14 @@ void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses
 
     update_active_element();
 
-    if (navigable() && page().spell_checking_available())
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, m_focused_area.ptr(), Editing::editing_services(*this)));
-    if (m_writing_suggestion_controller)
-        m_writing_suggestion_controller->did_focus(m_focused_area);
+    // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
+    //     what shows or is on its way.
+    if ((navigable() && page().spell_checking_available()) || editing_follows_caret()) {
+        auto services = Editing::editing_services(*this);
+        if (!navigable())
+            services = static_cast<u8>(services & ~RustFFI::EDITING_SERVICE_SPELL_CHECKING);
+        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, m_focused_area.ptr(), services));
+    }
 
     if (navigable())
         page().client().page_did_change_input_method_context();

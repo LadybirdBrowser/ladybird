@@ -5161,6 +5161,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .request_spell_check = Editing::RustEditingHooks::request_spell_check,
         .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,
         .spelling_markers_changed = Editing::RustEditingHooks::spelling_markers_changed,
+        .request_writing_suggestion = Editing::RustEditingHooks::request_writing_suggestion,
+        .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
+        .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },
 };
 

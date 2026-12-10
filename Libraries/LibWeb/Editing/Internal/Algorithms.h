@@ -20,13 +20,6 @@ using Selection::Selection;
 // Below algorithms are specified here:
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
-struct CaretTextPosition {
-    GC::Ref<DOM::Text> text;
-    size_t offset { 0 };
-    bool is_collapsed { false };
-};
-Optional<CaretTextPosition> caret_text_position(DOM::Document&);
-
 // Utility methods:
 
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);

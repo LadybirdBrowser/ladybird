@@ -33,7 +33,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -2253,7 +2252,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     // ahead of the page, as an input method does — so the page sees the keydown but can't cancel it.
     if (key == UIEvents::KeyCode::Key_Tab && !(modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Shift | UIEvents::KeyModifier::Mod_Super))) {
         GC::Ref<DOM::Document> document = *m_navigable->active_document();
-        if (auto* controller = document->writing_suggestion_controller_if_exists(); controller && controller->can_accept()) {
+        if (document->editing_follows_caret() && DOM::RustFFI::rust_editing_can_accept_writing_suggestion(document.ptr())) {
             auto* target = document->active_input_events_target();
             if (!target)
                 return EventResult::Handled;
@@ -2267,9 +2266,10 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
                 return EventResult::Handled;
 
             // A keydown listener that moved the caret or changed the text leaves nothing to accept.
-            auto suggestion = controller->accept();
-            if (!suggestion.has_value())
+            size_t raw_suggestion = 0;
+            if (!DOM::RustFFI::rust_editing_accept_writing_suggestion(document.ptr(), &raw_suggestion))
                 return EventResult::Handled;
+            Optional<Utf16String> suggestion = Utf16String::adopt_raw(raw_suggestion);
 
             FIRE(input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertText, m_navigable, *suggestion));
             FIRE(fire_text_input_event(m_navigable, *suggestion));
@@ -2284,8 +2284,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     // NB: Stopping autoscroll and dismissing a writing suggestion take Escape ahead of fullscreen, below.
     if (key == UIEvents::KeyCode::Key_Escape && !m_middle_button_scroll_handler) {
         GC::Ref<DOM::Document> document = *m_navigable->active_document();
-        auto* controller = document->writing_suggestion_controller_if_exists();
-        bool suggestion_is_showing = controller && controller->showing().has_value();
+        bool suggestion_is_showing = document->editing_follows_caret() && DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), nullptr);
 
         // AD-HOC: The spec checks only the document that the close request targets. But while an ancestor document's
         //         element is fullscreen (one containing this document's iframe, e.g.), this document has no fullscreen
@@ -2318,8 +2317,8 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     if (dispatch_result != EventResult::Accepted) {
         // A page that handles Tab or Escape itself gets the key, and the writing suggestion is dropped.
         if (first_is_one_of(key, UIEvents::KeyCode::Key_Tab, UIEvents::KeyCode::Key_Escape)) {
-            if (auto document = m_navigable->active_document(); document && document->writing_suggestion_controller_if_exists())
-                document->writing_suggestion_controller_if_exists()->dismiss();
+            if (auto document = m_navigable->active_document(); document && document->editing_follows_caret())
+                DOM::RustFFI::rust_editing_dismiss_writing_suggestion(document.ptr());
         }
         return dispatch_result;
     }
@@ -2446,8 +2445,8 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         // AD-HOC: The spec treats any Escape keydown that the page doesn't cancel as a close request. But while a
         //         writing suggestion shows, Escape only dismisses it, as it does in native text fields — so dismissing
         //         a suggestion in a modal dialog doesn't also close the dialog.
-        if (auto* controller = document->writing_suggestion_controller_if_exists(); controller && controller->showing().has_value()) {
-            controller->dismiss();
+        if (document->editing_follows_caret() && DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), nullptr)) {
+            DOM::RustFFI::rust_editing_dismiss_writing_suggestion(document.ptr());
             return EventResult::Handled;
         }
 

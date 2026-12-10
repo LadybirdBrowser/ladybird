@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
 
 namespace Web::Editing {
 
@@ -53,26 +52,6 @@ RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node> node, CSS::Prope
     if (!optional_style_property.has_value())
         return {};
     return optional_style_property.value().value;
-}
-
-// Where the user's caret is in text: The focused text control's selection end, or else the selection's focus.
-Optional<CaretTextPosition> caret_text_position(DOM::Document& document)
-{
-    auto focused = document.focused_area();
-    if (auto* text_control = as_if<HTML::FormAssociatedTextControlElement>(focused.ptr())) {
-        auto text = text_control->form_associated_element_to_text_node();
-        if (!text)
-            return {};
-        auto offset = min<size_t>(text_control->selection_end(), text->length_in_utf16_code_units());
-        return CaretTextPosition { *text, offset, text_control->selection_start() == text_control->selection_end() };
-    }
-    auto selection = document.get_selection();
-    if (!selection)
-        return {};
-    auto* text = as_if<DOM::Text>(selection->focus_node().ptr());
-    if (!text)
-        return {};
-    return CaretTextPosition { *text, selection->focus_offset(), selection->is_collapsed() };
 }
 
 }

@@ -927,21 +927,6 @@ pub unsafe extern "C" fn rust_html_spellcheck(element: &NodeCell) -> bool {
     spellcheck(&mut main_thread, element)
 }
 
-/// Whether the computed writing suggestions value of `element`, an HTML element, is "false".
-/// https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_writing_suggestions_are_false(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    writing_suggestions(&main_thread, element) == "false"
-}
-
 /// The used autocorrection state of `element`, an HTML element.
 /// https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
 ///

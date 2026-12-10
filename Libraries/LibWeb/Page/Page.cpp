@@ -27,7 +27,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -1749,7 +1748,7 @@ static bool writing_suggestions_are_settled(Page& page)
         return false;
     for (auto const& navigable : page.hosted_navigables()) {
         if (auto document = navigable->active_document()) {
-            if (auto* controller = document->writing_suggestion_controller_if_exists(); controller && !controller->is_settled())
+            if (!DOM::RustFFI::rust_editing_writing_suggestions_are_settled(document.ptr()))
                 return false;
         }
     }

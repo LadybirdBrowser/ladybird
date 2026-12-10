@@ -1113,11 +1113,6 @@ bool HTMLElement::spellcheck() const
     return DOM::RustFFI::rust_html_spellcheck(this);
 }
 
-bool HTMLElement::writing_suggestions_are_false() const
-{
-    return DOM::RustFFI::rust_html_writing_suggestions_are_false(this);
-}
-
 HTMLElement::AutocorrectionState HTMLElement::used_autocorrection_state() const
 {
     return DOM::RustFFI::rust_html_used_autocorrection_state(this);

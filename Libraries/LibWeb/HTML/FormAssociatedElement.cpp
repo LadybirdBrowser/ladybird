@@ -21,7 +21,6 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -421,7 +420,6 @@ void FormAssociatedTextControlElement::handle_insert(Utf16FlyString const& input
         html_element.document().did_make_user_edit();
     did_edit_text_node(input_type, data_for_input_event, old_value);
     Editing::did_user_edit_text_control(html_element);
-    html_element.document().writing_suggestion_controller().did_user_edit(html_element);
     reveal_cursor_after_edit();
 }
 
@@ -501,7 +499,6 @@ void FormAssociatedTextControlElement::handle_delete(Utf16FlyString const& input
         html_element.document().did_make_user_edit();
     did_edit_text_node(input_type, {}, old_value);
     Editing::did_user_edit_text_control(html_element);
-    html_element.document().writing_suggestion_controller().did_user_edit(html_element);
     reveal_cursor_after_edit();
 }
 
@@ -591,8 +588,6 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
 
     if (element.document().editing_follows_caret())
         Editing::queue_editing_tasks(element.document(), DOM::RustFFI::rust_editing_did_change_selection(&element.document()));
-    if (auto* controller = element.document().writing_suggestion_controller_if_exists())
-        controller->did_change_selection();
 
     // NB: Called during selection change handling, layout may be stale. The render state finds the text's box as it
     //     applies the repaint, so the change reads nothing of it.
