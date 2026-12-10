@@ -33,6 +33,16 @@ unsafe extern "C" {
         arguments_json: usize,
     ) -> f64;
 
+    /// Answers the event of the context with the token, given the strings, which the caller gives up, or 0 for null.
+    fn web_extensions_reply(
+        context: *mut c_void,
+        token: f64,
+        has_listeners: bool,
+        has_response: bool,
+        response_json: usize,
+        error: usize,
+    );
+
     /// Makes the callback the handler of the context.
     fn web_extensions_set_handler(context: *mut c_void, handler: *mut c_void);
 }
@@ -57,6 +67,40 @@ fn send(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
         )
     };
     Ok(Value::from_f64(request_id))
+}
+
+fn reply(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
+    let token = vm.argument(0).to_double(vm)?;
+    let has_listeners = vm.argument(1).to_boolean();
+    let has_response = vm.argument(2).to_boolean();
+    let string = |index: usize| -> ThrowCompletionOr<Option<Utf16String>> {
+        let value = vm.argument(index);
+        if value.is_nullish() {
+            return Ok(None);
+        }
+        let string = value.to_utf16_string(vm)?;
+        if string.length_in_code_units() > MAX_JSON_LENGTH {
+            return vm.throw_completion_with_utf16_message(
+                ErrorKind::RangeError,
+                Utf16String::from_utf8("The response is too long"),
+            );
+        }
+        Ok(Some(string))
+    };
+    let response_json = string(3)?.map_or(0, Utf16String::into_raw);
+    let error = string(4)?.map_or(0, Utf16String::into_raw);
+    // SAFETY: The function keeps the context alive, and the strings are given up.
+    unsafe {
+        web_extensions_reply(
+            context.as_ptr(),
+            token,
+            has_listeners,
+            has_response,
+            response_json,
+            error,
+        );
+    }
+    Ok(Value::UNDEFINED)
 }
 
 fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
@@ -109,6 +153,18 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
             None,
         );
+        arguments.push(Value::from_object(send.upcast::<Object>()));
+        let reply = NativeFunction::create(
+            vm,
+            context.clone(),
+            reply,
+            5,
+            &PropertyKey::from_utf8("reply"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(reply.upcast::<Object>()));
         let set_handler = NativeFunction::create(
             vm,
             context,
@@ -119,7 +175,6 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
             None,
         );
-        arguments.push(Value::from_object(send.upcast::<Object>()));
         arguments.push(Value::from_object(set_handler.upcast::<Object>()));
         arguments.push(Value::from_string(PrimitiveString::create(vm, bootstrap_json)));
         arguments.push(Value::from_object(realm.global_object()));

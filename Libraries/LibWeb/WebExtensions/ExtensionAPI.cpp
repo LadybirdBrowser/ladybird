@@ -5,6 +5,7 @@
  */
 
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
@@ -22,7 +23,8 @@ namespace Web::WebExtensions {
 
 extern String const& extension_api_surface_script_source;
 
-// The API of one document: the handler that the surface script gave, and the IDs of the requests that it sent.
+// The API of one document: the handler that the surface script gave, the IDs of the requests that it sent, and the
+// tokens of the events that it did not answer yet.
 class ExtensionContext final : public GC::Cell {
     GC_CELL(ExtensionContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(ExtensionContext);
@@ -44,6 +46,24 @@ public:
         return request_id;
     }
 
+    void did_receive_event(u64 token) { m_unanswered_events.set(token); }
+
+    void reply(u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
+    {
+        if (!m_unanswered_events.remove(token))
+            return;
+        m_document->page().client().page_did_reply_to_extension_event(m_document->id(), token, has_listeners, has_response, move(response_json), move(error));
+    }
+
+    // NB: The Hub waits for an answer to each event, which a context that goes away can no longer give.
+    void tear_down()
+    {
+        for (auto token : m_unanswered_events)
+            m_document->page().client().page_did_reply_to_extension_event(m_document->id(), token, false, false, {}, {});
+        m_unanswered_events.clear();
+        m_handler = nullptr;
+    }
+
 private:
     virtual void visit_edges(Visitor& visitor) override
     {
@@ -55,6 +75,7 @@ private:
     GC::Ref<DOM::Document> m_document;
     GC::Ptr<WebIDL::CallbackType> m_handler;
     u64 m_next_request_id { 1 };
+    HashTable<u64> m_unanswered_events;
 };
 
 GC_DEFINE_ALLOCATOR(ExtensionContext);
@@ -84,6 +105,7 @@ void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id,
 
 // Called by Bindings/Rust/src/web_extensions/extension_api.rs.
 double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json);
+void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 }
 
@@ -91,6 +113,20 @@ double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_
 {
     auto string = [](FlatPtr raw) { return Utf16String::adopt_raw(raw).to_utf8(); };
     return static_cast<double>(context.send_request(string(namespace_name), string(function_name), string(arguments_json)));
+}
+
+void web_extensions_reply(ExtensionContext& context, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error)
+{
+    auto string = [](FlatPtr raw) -> Optional<String> {
+        if (!raw)
+            return {};
+        return Utf16String::adopt_raw(raw).to_utf8();
+    };
+    auto response = string(response_json);
+    auto message = string(error);
+    if (!(token >= 0 && token <= static_cast<double>(1ull << 53)) || token != static_cast<double>(static_cast<u64>(token)))
+        return;
+    context.reply(static_cast<u64>(token), has_listeners, has_response, move(response), move(message));
 }
 
 void web_extensions_set_handler(ExtensionContext& context, WebIDL::CallbackType& handler)
@@ -118,7 +154,12 @@ void document_was_created(DOM::Document& document)
 
     // NB: A document that takes over the Window of the initial about:blank document replaces that document's context,
     //     as the surface script replaces its API objects.
-    contexts().remove_all_matching([&](auto const&, auto const& context) { return context->document().window() == window; });
+    contexts().remove_all_matching([&](auto const&, auto const& context) {
+        if (context->document().window() != window)
+            return false;
+        context->tear_down();
+        return true;
+    });
 
     auto context = document.heap().allocate<ExtensionContext>(document);
     contexts().set(document.id(), GC::make_root(context));
@@ -133,7 +174,12 @@ void document_is_going_away(DOM::Document& document)
 {
     if (contexts().is_empty())
         return;
-    contexts().remove_all_matching([&](auto const&, auto const& context) { return &context->document() == &document; });
+    contexts().remove_all_matching([&](auto const&, auto const& context) {
+        if (&context->document() != &document)
+            return false;
+        context->tear_down();
+        return true;
+    });
 }
 
 void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json)
@@ -146,6 +192,17 @@ void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional
         return;
     auto raw = [](Optional<String> const& string) -> FlatPtr { return string.has_value() ? Utf16String::from_utf8(*string).into_raw() : 0; };
     web_extensions_call_handler(*handler, "response"_utf16.into_raw(), static_cast<double>(request_id), raw(error), raw(result_json));
+}
+
+bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json)
+{
+    auto context = contexts().get(document_id);
+    if (!context.has_value() || !(*context)->handler())
+        return false;
+    (*context)->did_receive_event(token);
+    auto raw = [](String const& string) { return Utf16String::from_utf8(string).into_raw(); };
+    web_extensions_call_handler(*(*context)->handler(), "event"_utf16.into_raw(), static_cast<double>(token), raw(event_name), raw(arguments_json));
+    return true;
 }
 
 }

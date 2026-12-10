@@ -16,10 +16,11 @@
 //
 // A process that hosts the pages of an extension gives each document of the extension's origin the extension's API,
 // in its main world. Before any script of the document runs, the API surface script (ExtensionAPI.js) builds the
-// `browser` and `chrome` objects there. It gets two native functions, which it keeps to itself:
+// `browser` and `chrome` objects there. It gets three native functions, which it keeps to itself:
 // - send(namespace, function, argumentsJSON): sends a request to the Hub, and returns the ID that its response has.
+// - reply(token, hasListeners, hasResponse, responseJSON, error): answers the event with the token, once.
 // - setHandler(handler): the function that gets what the Hub sends, as handler("response", requestId, error,
-//   resultJSON).
+//   resultJSON) and handler("event", token, "namespace.event", argumentsJSON).
 // Values cross as JSON, which the surface script makes and reads. The Hub checks every request.
 namespace Web::WebExtensions {
 
@@ -34,5 +35,8 @@ WEB_API void document_is_going_away(DOM::Document&);
 
 // The Hub's response to a request of the document.
 WEB_API void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json);
+// An event of the API for the document, which it answers with the token. Returns false if the document has no API to
+// give it to, which leaves the answer to the caller.
+WEB_API bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json);
 
 }

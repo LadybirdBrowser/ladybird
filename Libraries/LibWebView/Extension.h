@@ -43,10 +43,18 @@ struct ExtensionResource {
     Vector<HTTP::Header> response_headers;
 };
 
-// The answer to a request of an extension page: the JSON of its result, or the message of the error it fails with.
-struct ExtensionAPIResult {
-    Optional<String> result_json;
-    Optional<String> error;
+// What the Hub does for a request of an extension page.
+struct ExtensionAPIAnswer {
+    enum class Kind : u8 {
+        // The call resolves with the JSON.
+        Result,
+        // The call rejects with the message.
+        Error,
+        // The message, as JSON, goes to the other pages of the extension, whose answer the call resolves with.
+        SendMessage,
+    };
+    Kind kind;
+    String value;
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
@@ -85,8 +93,12 @@ public:
 
     // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
-    // Runs the function of the namespace that an extension page called, with its arguments as a JSON array.
-    static ExtensionAPIResult handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json);
+    // Runs the function of the namespace that a page of the extension called, with its arguments as a JSON array.
+    ExtensionAPIAnswer handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const;
+    // Why the text is not JSON that a page may answer a message with, if it is not.
+    static Optional<String> message_response_error(StringView json);
+    // The error of a message that nothing receives. NB: api.rs has the same.
+    static constexpr StringView no_message_receiver_error = "Could not establish connection. Receiving end does not exist."sv;
 
     bool is_loaded() const { return m_extension; }
     void did_unload(Badge<ExtensionRegistry>);

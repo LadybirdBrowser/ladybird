@@ -765,6 +765,7 @@ void WebContentPage::release_presented_bitmap(i32 bitmap_id)
 }
 
 static void dismiss_passkey_prompt(WebContentPage&, AuthenticatorManager::CeremonyCancellation const&);
+static void forget_extension_message_receivers_of(WebContentPage&);
 
 void WebContentPage::close()
 {
@@ -777,6 +778,7 @@ void WebContentPage::close()
     }
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
+    forget_extension_message_receivers_of(*this);
     // NB: What the user is being asked for a request of this page goes away with the page.
     // NB: A prompt that goes away can end its request, which takes the request out of the map.
     Vector<NonnullRefPtr<AuthenticatorManager::CeremonyCancellation>> cancellations;
@@ -1850,19 +1852,156 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     auto extension = client().hosted_extension();
     if (!extension)
         return;
-    bool is_page_of_extension = false;
+    CanonicalNavigable const* sender = nullptr;
     for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-        auto const& document = navigable.active_document();
-        if (document.id() != document_id)
+        if (navigable.active_document().id() != document_id)
             return IterationDecision::Continue;
-        is_page_of_extension = document.extension_uuid() == extension->uuid();
+        if (navigable.active_document().extension_uuid() == extension->uuid())
+            sender = &navigable;
         return IterationDecision::Break;
     });
-    if (!is_page_of_extension)
+    if (!sender)
         return;
 
-    auto result = Extension::handle_api_request(namespace_name, function_name, arguments_json);
-    async_deliver_extension_api_response(document_id, request_id, move(result.error), move(result.result_json));
+    auto answer = extension->handle_api_request(namespace_name, function_name, arguments_json);
+    switch (answer.kind) {
+    case ExtensionAPIAnswer::Kind::Result:
+        async_deliver_extension_api_response(document_id, request_id, {}, move(answer.value));
+        break;
+    case ExtensionAPIAnswer::Kind::Error:
+        async_deliver_extension_api_response(document_id, request_id, move(answer.value), {});
+        break;
+    case ExtensionAPIAnswer::Kind::SendMessage:
+        send_extension_message(*extension, document_id, sender->active_document_url(), request_id, answer.value);
+        break;
+    }
+}
+
+// A message that an extension page sent with runtime.sendMessage(), which waits for the answer of the pages it went to.
+struct PendingExtensionMessage {
+    RefPtr<WebContentPage> sender_page;
+    Web::HTML::CrossProcessId sender_document_id;
+    u64 request_id { 0 };
+    // The documents that did not answer yet, with the page of each.
+    HashMap<Web::HTML::CrossProcessId, RefPtr<WebContentPage>> awaited_documents;
+    bool has_receiver { false };
+};
+
+static HashMap<u64, PendingExtensionMessage>& pending_extension_messages()
+{
+    static NeverDestroyed<HashMap<u64, PendingExtensionMessage>> messages;
+    return *messages;
+}
+
+static void answer_extension_message(PendingExtensionMessage const& message, Optional<String> error, Optional<String> response_json)
+{
+    if (message.sender_page->is_open())
+        message.sender_page->async_deliver_extension_api_response(message.sender_document_id, message.request_id, move(error), move(response_json));
+}
+
+// NB: The documents of a page that closes answer none of the messages they got, so they count as documents without
+//     listeners. The messages that the page sent have nobody to answer any more.
+static void forget_extension_message_receivers_of(WebContentPage& page)
+{
+    pending_extension_messages().remove_all_matching([&](auto const&, auto const& message) { return message.sender_page == &page; });
+    Vector<u64> answered_tokens;
+    for (auto& [token, message] : pending_extension_messages()) {
+        message.awaited_documents.remove_all_matching([&](auto const&, auto const& receiver) { return receiver == &page; });
+        if (message.awaited_documents.is_empty())
+            answered_tokens.append(token);
+    }
+    for (auto token : answered_tokens) {
+        auto message = pending_extension_messages().take(token).release_value();
+        Optional<String> no_receiver_error;
+        if (!message.has_receiver)
+            no_receiver_error = MUST(String::from_utf8(Extension::no_message_receiver_error));
+        answer_extension_message(message, move(no_receiver_error), {});
+    }
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage
+// NB: The message goes to the runtime.onMessage listeners of every other active document of the extension's origin.
+//     The first that answers decides the result.
+void WebContentPage::send_extension_message(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, u64 request_id, String const& message_json)
+{
+    // NB: A listener can keep a message waiting for as long as its page is open, so a page has only so many waiting.
+    static constexpr size_t max_pending_messages_per_page = 1024;
+    size_t pending_messages_of_page = 0;
+    for (auto const& [token, message] : pending_extension_messages()) {
+        if (message.sender_page == this)
+            ++pending_messages_of_page;
+    }
+    if (pending_messages_of_page >= max_pending_messages_per_page) {
+        async_deliver_extension_api_response(sender_document_id, request_id, "Too many messages are waiting for an answer"_string, {});
+        return;
+    }
+
+    static u64 s_next_token = 1;
+    auto token = s_next_token++;
+
+    JsonObject sender;
+    sender.set("id"sv, extension.id());
+    sender.set("url"sv, sender_url.serialize());
+    auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
+
+    PendingExtensionMessage message { this, sender_document_id, request_id, {}, false };
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.is_open() || client.is_private() != this->client().is_private() || client.hosted_extension_uuid() != extension.uuid())
+            return IterationDecision::Continue;
+        client.for_each_page([&](WebContentPage& page) {
+            // NB: A page that is not open never answers.
+            if (!page.is_open())
+                return IterationDecision::Continue;
+            page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
+                auto const& document = navigable.active_document();
+                if (document.id() != sender_document_id && document.extension_uuid() == extension.uuid()) {
+                    message.awaited_documents.set(document.id(), page);
+                    page.async_deliver_extension_event(document.id(), token, "runtime.onMessage"_string, arguments_json);
+                }
+                return IterationDecision::Continue;
+            });
+            return IterationDecision::Continue;
+        });
+        return IterationDecision::Continue;
+    });
+
+    if (message.awaited_documents.is_empty()) {
+        answer_extension_message(message, MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
+        return;
+    }
+    pending_extension_messages().set(token, move(message));
+}
+
+// NB: A document answers each event that it got once, from the page that the event went to.
+void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
+{
+    auto it = pending_extension_messages().find(token);
+    if (it == pending_extension_messages().end())
+        return;
+    auto& message = it->value;
+    auto receiver = message.awaited_documents.get(document_id);
+    if (!receiver.has_value() || *receiver != this)
+        return;
+    message.awaited_documents.remove(document_id);
+    message.has_receiver |= has_listeners;
+
+    if (has_response) {
+        if (response_json.has_value()) {
+            if (auto response_error = Extension::message_response_error(*response_json); response_error.has_value()) {
+                response_json = {};
+                error = move(response_error);
+            }
+        }
+        answer_extension_message(message, move(error), move(response_json));
+    } else if (message.awaited_documents.is_empty()) {
+        Optional<String> no_receiver_error;
+        if (!message.has_receiver)
+            no_receiver_error = MUST(String::from_utf8(Extension::no_message_receiver_error));
+        answer_extension_message(message, move(no_receiver_error), {});
+    } else {
+        return;
+    }
+    pending_extension_messages().remove(it);
 }
 
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
