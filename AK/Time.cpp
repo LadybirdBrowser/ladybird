@@ -411,25 +411,11 @@ namespace {
 #    define CLOCK_REALTIME 0
 #    define CLOCK_MONOTONIC 1
 
-// Ref https://stackoverflow.com/a/51974214
 Duration now_time_from_filetime()
 {
-    FILETIME ft {};
-    GetSystemTimePreciseAsFileTime(&ft);
-
-    // Units: 1 LSB == 100 ns
-    ULARGE_INTEGER hundreds_of_nanos {
-        .LowPart = ft.dwLowDateTime,
-        .HighPart = ft.dwHighDateTime
-    };
-
-    constexpr u64 num_hundred_nanos_per_sec = 1000ULL * 1000ULL * 10ULL;
-    constexpr u64 seconds_from_jan_1601_to_jan_1970 = 11644473600ULL;
-
-    // To convert to Unix Epoch, subtract the number of hundred nanosecond intervals from Jan 1, 1601 to Jan 1, 1970.
-    hundreds_of_nanos.QuadPart -= (seconds_from_jan_1601_to_jan_1970 * num_hundred_nanos_per_sec);
-
-    return Duration::from_nanoseconds(hundreds_of_nanos.QuadPart * 100);
+    FILETIME now {};
+    GetSystemTimePreciseAsFileTime(&now);
+    return UnixDateTime::from_windows_file_time(now).offset_to_epoch();
 }
 
 Duration now_time_from_query_performance_counter()
@@ -510,6 +496,40 @@ UnixDateTime UnixDateTime::now()
 {
     return UnixDateTime { now_time_from_clock(CLOCK_REALTIME) };
 }
+
+#ifdef AK_OS_WINDOWS
+// A FILETIME counts hundreds of nanoseconds since 1601-01-01.
+static constexpr i64 seconds_from_1601_to_unix_epoch = 11'644'473'600;
+static constexpr i64 hundreds_of_nanoseconds_per_second = 10'000'000;
+
+UnixDateTime UnixDateTime::from_windows_file_time(FILETIME const& time)
+{
+    auto hundreds_of_nanoseconds = (static_cast<u64>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    auto seconds = static_cast<i64>(hundreds_of_nanoseconds / hundreds_of_nanoseconds_per_second);
+    auto remaining_hundreds_of_nanoseconds = static_cast<i64>(hundreds_of_nanoseconds % hundreds_of_nanoseconds_per_second);
+    return from_seconds_since_epoch(seconds - seconds_from_1601_to_unix_epoch) + Duration::from_nanoseconds(remaining_hundreds_of_nanoseconds * 100);
+}
+
+FILETIME UnixDateTime::to_windows_file_time() const
+{
+    auto time = to_timespec();
+    Checked<i64> hundreds_of_nanoseconds = time.tv_sec;
+    hundreds_of_nanoseconds += seconds_from_1601_to_unix_epoch;
+    hundreds_of_nanoseconds *= hundreds_of_nanoseconds_per_second;
+    hundreds_of_nanoseconds += time.tv_nsec / 100;
+
+    i64 clamped_hundreds_of_nanoseconds = 0;
+    if (hundreds_of_nanoseconds.has_overflow())
+        clamped_hundreds_of_nanoseconds = time.tv_sec < 0 ? 0 : NumericLimits<i64>::max();
+    else
+        clamped_hundreds_of_nanoseconds = max<i64>(hundreds_of_nanoseconds.value(), 0);
+
+    return {
+        .dwLowDateTime = static_cast<DWORD>(clamped_hundreds_of_nanoseconds),
+        .dwHighDateTime = static_cast<DWORD>(clamped_hundreds_of_nanoseconds >> 32),
+    };
+}
+#endif
 
 ErrorOr<void> UnixDateTime::to_string_impl(StringBuilder& builder, StringView format, LocalTime local_time) const
 {
