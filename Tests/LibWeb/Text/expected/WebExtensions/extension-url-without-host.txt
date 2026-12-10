@@ -1,0 +1,4 @@
+fetch: TypeError
+fetch from a worker: TypeError
+navigation left the page: true
+a web-accessible file still loads: response of type opaque

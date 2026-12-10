@@ -32,11 +32,14 @@
 #include <LibHTTP/Header.h>
 #include <LibRequests/Request.h>
 #include <LibThreading/ThreadPool.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/FileResponseHeaders.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FetchController.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/Utilities.h>
@@ -151,6 +154,11 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load(Web::Fetc
         return nullptr;
     }
 
+    if (url.scheme() == URL::extension_scheme()) {
+        load_extension_resource(request, move(on_headers_received), move(on_data_received), move(on_complete));
+        return nullptr;
+    }
+
     if (url.scheme().is_one_of("http"sv, "https"sv))
         return load_over_the_network(request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
 
@@ -237,6 +245,48 @@ void NetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoadRequest& 
         }
         on_headers_received(nullptr, *resource.value().response_headers, {}, {}, Requests::CacheState::NotCached);
         on_data_received(nullptr, Requests::ResponseData::from_bytes(resource.value().data));
+        on_complete(true, {}, {}, {});
+    });
+}
+
+// A file of an extension, which the fetch receives once the Hub has read it. A file that the navigation may not load
+// fails just as a missing one does, so that a page cannot tell that it exists.
+void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+{
+    auto const& url = request.url().value();
+
+    auto extension = Application::extension_registry().extension_for_url(url);
+    Optional<ExtensionResourceAccess> access;
+    if (extension) {
+        switch (m_extension_access.scope) {
+        case ExtensionNavigationAccess::Scope::None:
+            break;
+        case ExtensionNavigationAccess::Scope::WebAccessibleResources:
+            access = ExtensionResourceAccess::WebAccessibleOnly;
+            break;
+        case ExtensionNavigationAccess::Scope::OneExtension:
+            access = m_extension_access.extension_uuid == extension->uuid() ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
+            break;
+        case ExtensionNavigationAccess::Scope::EveryExtension:
+            access = ExtensionResourceAccess::All;
+            break;
+        }
+    }
+    if (!access.has_value()) {
+        Core::deferred_invoke([on_complete = move(on_complete)] {
+            on_complete(false, {}, "The extension has no such file"sv, {});
+        });
+        return;
+    }
+
+    extension->read_resource_in_background(url.serialize_path(), *access, [on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](Optional<ExtensionResource> resource) {
+        if (!resource.has_value()) {
+            on_complete(false, {}, "The extension has no such file"sv, {});
+            return;
+        }
+        auto headers = HTTP::HeaderList::create(move(resource->response_headers));
+        on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
+        on_data_received(nullptr, Requests::ResponseData::from_bytes(resource->data));
         on_complete(true, {}, {}, {});
     });
 }

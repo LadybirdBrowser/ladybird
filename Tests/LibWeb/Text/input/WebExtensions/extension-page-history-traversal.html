@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A page cannot load a private page of an extension into a cross-site frame, nor get it by going back to the entry
+    // of that attempt once the process of the frame's next document crashed, which leaves the traversal without a
+    // source document. The private page has a frame of its own, which a page can count across origins.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const crossSiteUrl = async name => {
+            const url = new URL(
+                await server.createEcho("GET", `/extension-page-history-traversal-${name}-${crypto.randomUUID()}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: "<!DOCTYPE html>cross-site",
+                })
+            );
+            url.hostname = uniqueLocalhostHostname(`extension-page-history-traversal-${name}`);
+            return url.href;
+        };
+
+        const iframe = document.createElement("iframe");
+        const nextLoad = () => new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        let loaded = nextLoad();
+        iframe.src = await crossSiteUrl("first");
+        document.body.appendChild(iframe);
+        await loaded;
+
+        loaded = nextLoad();
+        iframe.src = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/private.html";
+        await loaded;
+        println(`private page: frame has ${iframe.contentWindow.length} frames`);
+
+        loaded = nextLoad();
+        iframe.src = await crossSiteUrl("second");
+        await loaded;
+        internals.crashRemoteFrameProcesses();
+        println(`cross-site process crashed: ${await waitForCondition(() => remoteFrameCount() === 0)}`);
+
+        loaded = nextLoad();
+        history.back();
+        await loaded;
+        println(`back to the private page: frame has ${iframe.contentWindow.length} frames`);
+    });
+</script>

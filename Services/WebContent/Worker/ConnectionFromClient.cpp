@@ -285,6 +285,20 @@ void ConnectionFromClient::request_file(Web::FileRequest request)
     async_did_request_file(path, request_id);
 }
 
+void ConnectionFromClient::request_extension_resource(URL::URL const& url, Web::PageClient::ExtensionResourceCallback on_complete)
+{
+    auto request_id = ++last_id;
+    m_requested_extension_resources.set(request_id, move(on_complete));
+    async_did_request_extension_resource(url, request_id);
+}
+
+void ConnectionFromClient::handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
+{
+    auto on_complete = m_requested_extension_resources.take(request_id);
+    VERIFY(on_complete.has_value());
+    (*on_complete)(move(data), move(response_headers));
+}
+
 void ConnectionFromClient::blob_url_entry_removed(Utf16String url)
 {
     if (auto url_record = Web::DOMURL::parse(url.utf16_view()); url_record.has_value())

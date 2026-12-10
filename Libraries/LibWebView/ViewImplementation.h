@@ -311,6 +311,8 @@ public:
     void set_has_system_focus(bool);
 
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
+    // Whether the navigation with the ID is the last one that load_from_browser_ui() started.
+    bool started_navigation_in_browser_ui(Utf16String const& navigation_id) const { return m_navigation_id_started_in_browser_ui == navigation_id; }
 
     // Shown by about:certificate so only the user, never a web page, can answer it.
     struct CertificateWarning {
@@ -1087,6 +1089,7 @@ protected:
         URL::URL url;
     };
     Optional<BrowserUILoad> m_browser_ui_load;
+    Optional<Utf16String> m_navigation_id_started_in_browser_ui;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
     bool m_disk_cache_enabled_for_navigations_for_testing { false };

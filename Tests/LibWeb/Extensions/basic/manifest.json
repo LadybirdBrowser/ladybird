@@ -1,0 +1,11 @@
+{
+    "manifest_version": 2,
+    "name": "Basic test extension",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "basic@extensions.tests.ladybird.org"
+        }
+    },
+    "web_accessible_resources": ["war/*"]
+}

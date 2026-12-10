@@ -1,0 +1,3 @@
+private page: frame has 0 frames
+cross-site process crashed: true
+back to the private page: frame has 0 frames

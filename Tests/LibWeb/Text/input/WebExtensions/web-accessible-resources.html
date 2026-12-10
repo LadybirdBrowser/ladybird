@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A page may load the files that an extension makes web-accessible. Loading any other file of the extension fails
+    // just as loading one that does not exist does.
+    const base = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001";
+
+    function loadScript(path) {
+        return new Promise(resolve => {
+            const script = document.createElement("script");
+            script.src = `${base}${path}`;
+            script.onload = () => resolve("loaded");
+            script.onerror = () => resolve("error");
+            document.head.appendChild(script);
+        });
+    }
+
+    function fetchInNoCorsMode(path) {
+        return fetch(`${base}${path}`, { mode: "no-cors" }).then(
+            response => `response of type ${response.type}`,
+            error => error.name
+        );
+    }
+
+    promiseTest(async () => {
+        for (const path of [
+            "/war/exposed.js",
+            "/private.js",
+            "/missing.js",
+            "/war/../private.js",
+            "/war/%2e%2e/private.js",
+            "/war/..%2fprivate.js",
+            "/war/%2E%2E%2Fprivate.js",
+            "/WAR/exposed.js",
+            "/war/exposed.js%00",
+            "//private.js",
+        ])
+            println(`script ${path}: ${await loadScript(path)}`);
+        println(`exposed script ran: ${window.exposedScriptRan === true}`);
+        println(`private script ran: ${window.privateScriptRan === true}`);
+
+        for (const path of ["/war/exposed.txt", "/private.txt", "/missing.txt"])
+            println(`no-cors fetch ${path}: ${await fetchInNoCorsMode(path)}`);
+        const corsResponse = await fetch(`${base}/war/exposed.txt`).then(
+            async response => `${response.status} ${response.type} ${(await response.text()).trim()}`,
+            error => error.name
+        );
+        println(`cors fetch /war/exposed.txt: ${corsResponse}`);
+        println(`cors fetch /private.txt: ${await fetch(`${base}/private.txt`).then(() => "response", error => error.name)}`);
+        const unknown = "ladybird-extension://c0ffee00-0000-4000-8000-0000000000ff/war/exposed.txt";
+        println(`unknown extension: ${await fetch(unknown, { mode: "no-cors" }).then(() => "response", error => error.name)}`);
+    });
+</script>

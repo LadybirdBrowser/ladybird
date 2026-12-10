@@ -10,6 +10,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HelperProcess.h>
@@ -259,6 +260,32 @@ Messages::WebWorkerClient::DidRequestBlobUrlEntryResponse WebWorkerClient::did_r
     if (!session)
         return Optional<Web::FileAPI::SerializedBlobURLEntry> {};
     return session->blob_url_store->resolve(url, token);
+}
+
+// A worker of a process that hosts an extension's pages may load each of the extension's files. Any other worker may
+// load only the web-accessible files of extensions. The response does not tell a file the worker may not load from
+// one that does not exist.
+void WebWorkerClient::did_request_extension_resource(URL::URL url, i32 request_id)
+{
+    if (!m_inside_settings)
+        return;
+
+    auto extension = Application::extension_registry().extension_for_url(url);
+    // FIXME: Let extensions run in private sessions once the user can allow them to.
+    if (!extension || is_private() == IsPrivate::Yes) {
+        async_handle_extension_resource_return(request_id, {}, {});
+        return;
+    }
+    auto access = m_host && m_host->hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
+    extension->read_resource_in_background(url.serialize_path(), access, [client = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
+        if (!client->is_open())
+            return;
+        if (!resource.has_value()) {
+            client->async_handle_extension_resource_return(request_id, {}, {});
+            return;
+        }
+        client->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+    });
 }
 
 void WebWorkerClient::did_request_file(ByteString path, i32 request_id)

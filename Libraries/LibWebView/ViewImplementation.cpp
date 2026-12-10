@@ -1048,7 +1048,9 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    load(traversable().prepare_navigation(url, {}, history_handling));
+    auto navigation = traversable().prepare_navigation(url, {}, history_handling);
+    m_navigation_id_started_in_browser_ui = navigation.navigation_id;
+    load(move(navigation));
 }
 
 static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const& environment_id)
