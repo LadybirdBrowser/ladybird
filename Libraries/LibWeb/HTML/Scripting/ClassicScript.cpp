@@ -30,8 +30,11 @@ GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String so
     if (muted_errors == MutedErrors::Yes)
         base_url = URL::about_blank();
 
-    // FIXME: 2. If scripting is disabled for settings and bypassDisabledScripting is false, then set source to the empty string.
-    if (is_scripting_disabled(settings))
+    // 2. If scripting is disabled for settings and bypassDisabledScripting is false, then set source to the empty string.
+    // NB: bypassDisabledScripting is true for a script of a wrapper world other than the main one, see
+    //     can_run_script().
+    auto bypass_disabled_scripting = world_realm ? BypassDisabledScripting::Yes : BypassDisabledScripting::No;
+    if (is_scripting_disabled(settings) && bypass_disabled_scripting == BypassDisabledScripting::No)
         source = {};
 
     // 3. Let script be a new classic script that this algorithm will subsequently initialize.
@@ -97,14 +100,15 @@ ClassicScript::ClassicScript(URL::URL base_url, ByteString filename, Utf16String
 ClassicScript::~ClassicScript() = default;
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
-extern "C" bool web_html_classic_script_for_running(ClassicScript&, EnvironmentSettingsObject** settings_object, bool* muted_errors);
+extern "C" bool web_html_classic_script_for_running(ClassicScript&, bool bypass_disabled_scripting, EnvironmentSettingsObject** settings_object, bool* muted_errors);
 
 // Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script, which checks if we can run
-// script with the script's settings object, and what running the script reads of it.
-bool web_html_classic_script_for_running(ClassicScript& script, EnvironmentSettingsObject** settings_object, bool* muted_errors)
+// script with the script's settings object, and what running the script reads of it. The script bypasses disabled
+// scripting if it is of a wrapper world other than the main one.
+bool web_html_classic_script_for_running(ClassicScript& script, bool bypass_disabled_scripting, EnvironmentSettingsObject** settings_object, bool* muted_errors)
 {
     auto& settings = script.settings_object();
-    if (can_run_script(settings) == RunScriptDecision::DoNotRun)
+    if (can_run_script(settings, bypass_disabled_scripting ? BypassDisabledScripting::Yes : BypassDisabledScripting::No) == RunScriptDecision::DoNotRun)
         return false;
     *settings_object = &settings;
     *muted_errors = script.muted_errors() == ClassicScript::MutedErrors::Yes;

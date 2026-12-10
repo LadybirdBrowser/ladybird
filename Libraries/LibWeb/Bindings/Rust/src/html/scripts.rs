@@ -138,6 +138,13 @@ impl ScriptJavaScriptState {
         self.world_realm.get()
     }
 
+    /// The realm of the script, given its settings object: the realm of the wrapper world other than the main one that
+    /// it is of, if it is of one, or else the realm of its settings object. Its record, the errors of its creation and
+    /// of loading what it imports, and the module map of what it imports are of this realm.
+    pub(crate) fn realm(&self, settings: &CppEnvironmentSettingsObject) -> Gc<Realm> {
+        self.world_realm().unwrap_or_else(|| settings.realm())
+    }
+
     fn set_parse_error(&self, error: Value, position: Option<(u32, u32)>) {
         self.parse_error.set(error);
         self.parse_error_position.set(position);
@@ -244,6 +251,12 @@ impl NewScript {
     fn filename(&self) -> String {
         Utf16View::of_string(&self.display_filename).to_utf8()
     }
+
+    /// The realm of the script, which its record and the errors of its creation are of, see
+    /// ScriptJavaScriptState::realm().
+    fn realm(&self) -> Gc<Realm> {
+        javascript_state_of(self.script).realm(&self.settings)
+    }
 }
 
 /// Steps 10 to 13 of creating a classic script, given the result of ParseScript or of turning a program into a
@@ -311,7 +324,7 @@ pub unsafe extern "C" fn web_html_create_classic_script_record(
 
     // 10. Let result be ParseScript(source, settings's realm, script).
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
-    let realm = world_realm.unwrap_or_else(|| new_script.settings.realm());
+    let realm = new_script.realm();
     let result = Script::parse_with_host_defined(
         vm,
         &source,
@@ -350,12 +363,12 @@ pub unsafe extern "C" fn web_html_create_classic_script_record_from_compilation(
     create_javascript_state(vm, script);
     let result = program.create_script(
         vm,
-        new_script.settings.realm(),
+        new_script.realm(),
         source_code,
         &new_script.filename(),
         host_defined_slot(script),
     );
-    set_classic_script_record(vm, &new_script, new_script.settings.realm(), result, false, 1);
+    set_classic_script_record(vm, &new_script, new_script.realm(), result, false, 1);
 }
 
 /// Steps 7 to 10 of creating a JavaScript module script, given the result of ParseModule or of turning a program into
@@ -374,7 +387,7 @@ fn set_javascript_module_script_record(
             ak::dbgln!("JavaScriptModuleScript: Failed to parse: {}", parser_errors[0]);
 
             // 1. Set script's parse error to result[0].
-            let (parse_error, position) = syntax_error_for(vm, new_script.settings.realm(), &parser_errors);
+            let (parse_error, position) = syntax_error_for(vm, new_script.realm(), &parser_errors);
             state().set_parse_error(parse_error, position);
 
             // 2. Return script.
@@ -398,8 +411,7 @@ fn set_javascript_module_script_record(
             let mut message: Vec<u16> = "Unsupported import attribute key '".encode_utf16().collect();
             message.extend_from_slice(&key.to_utf16());
             message.extend("'".encode_utf16());
-            let error =
-                ErrorKind::SyntaxError.create(vm, new_script.settings.realm(), Utf16String::from_utf16(&message));
+            let error = ErrorKind::SyntaxError.create(vm, new_script.realm(), Utf16String::from_utf16(&message));
             state().set_parse_error(Value::from_object(error.upcast::<Object>()), None);
         }
         // 9. Set script's record to result.
@@ -445,7 +457,7 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record(
     let result = SourceTextModule::parse_with_host_defined(
         vm,
         source_code,
-        new_script.settings.realm(),
+        new_script.realm(),
         &new_script.filename(),
         host_defined_slot(script),
         source_line_number,
@@ -454,20 +466,48 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record(
     set_javascript_module_script_record(vm, &new_script, result, is_inline_source, source_line_number);
 }
 
-/// Steps 7 to 10 of creating a JavaScript module script, for C++, as web_html_create_javascript_module_script_record()
-/// runs them, but with the program of a finished compilation of the source instead of ParseModule. Gives up the
-/// compilation.
+/// Notes `world_realm` as the realm of the script, a module script, and returns it, or the realm of its settings
+/// object if `world_realm` is null.
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live, and the compilation a live, finished compilation of a module that
-/// the caller gives up.
+/// `world_realm` must be null or a live realm of LibWeb.
+unsafe fn realm_of_new_module_script(new_script: &NewScript, world_realm: *mut c_void) -> Gc<Realm> {
+    // SAFETY: The caller passes null or a live realm.
+    let world_realm = NonNull::new(world_realm).map(|realm| unsafe { Gc::<Realm>::from_non_null(realm.cast()) });
+    javascript_state_of(new_script.script).world_realm.set(world_realm);
+    new_script.realm()
+}
+
+/// The realm of the wrapper world other than the main one that the HTML::Script is of, or null if it is of none.
+///
+/// # Safety
+///
+/// The script must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_world_realm_of_script(script: NonNull<c_void>) -> *mut c_void {
+    javascript_state_of(script)
+        .world_realm()
+        .map_or(core::ptr::null_mut(), |realm| realm.as_ptr().cast())
+}
+
+/// Steps 7 to 10 of creating a JavaScript module script, for C++, as web_html_create_javascript_module_script_record()
+/// runs them, but with the program of a finished compilation of the source instead of ParseModule. Gives up the
+/// compilation. A script of `world_realm`, a realm of a wrapper world other than the main one whose settings object is
+/// that of the script, if not null, is of that realm instead of the realm of its settings object, as the scripts of
+/// the other module script functions here are.
+///
+/// # Safety
+///
+/// The script and its settings object must be live, the compilation a live, finished compilation of a module that the
+/// caller gives up, and `world_realm` null or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_compilation(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
     compilation: *mut ScriptCompilation,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object, and gives up the compilation.
@@ -478,9 +518,11 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_co
         )
     };
     create_javascript_state(vm, script);
+    // SAFETY: The caller passes null or a live realm.
+    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
     let result = program.create_module(
         vm,
-        new_script.settings.realm(),
+        realm,
         source_code,
         &new_script.filename(),
         host_defined_slot(script),
@@ -493,19 +535,21 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_co
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live.
+/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_css_module_script_record(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
     source: LentUtf16String,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object.
     let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
     create_javascript_state(vm, script);
-    let realm = new_script.settings.realm();
+    // SAFETY: The caller passes null or a live realm.
+    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
 
     // 5. Let sheet be the result of running the steps to create a constructed CSSStyleSheet with an empty dictionary
     //    as the argument.
@@ -543,19 +587,21 @@ pub unsafe extern "C" fn web_html_create_css_module_script_record(
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live.
+/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_json_module_script_record(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
     source: LentUtf16String,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object.
     let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
     create_javascript_state(vm, script);
-    let realm = new_script.settings.realm();
+    // SAFETY: The caller passes null or a live realm.
+    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
     let source = source.to_utf16_string();
 
     // 5. Let result be ParseJSONModule(source).
@@ -579,27 +625,25 @@ pub unsafe extern "C" fn web_html_create_json_module_script_record(
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live.
+/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_text_module_script_record(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
     text: LentUtf16String,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object.
     let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
     create_javascript_state(vm, script);
+    // SAFETY: The caller passes null or a live realm.
+    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
     let text = text.to_utf16_string();
 
     // 5. Let result be CreateTextModule(text).
-    let result = create_text_module(
-        vm,
-        new_script.settings.realm(),
-        Utf16View::of_string(&text),
-        new_script.filename(),
-    );
+    let result = create_text_module(vm, realm, Utf16View::of_string(&text), new_script.filename());
 
     // 6. Set script's record to result.
     javascript_state_of(script)
@@ -614,7 +658,8 @@ pub unsafe extern "C" fn web_html_create_text_module_script_record(
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live, and `body_bytes` readable for `length` bytes.
+/// The script and its settings object must be live, `body_bytes` readable for `length` bytes, and `world_realm` null
+/// or a live realm of LibWeb.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_webassembly_module_script_record(
     script: NonNull<c_void>,
@@ -622,6 +667,7 @@ pub unsafe extern "C" fn web_html_create_webassembly_module_script_record(
     display_filename: LentUtf16String,
     body_bytes: *const u8,
     length: usize,
+    world_realm: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live script and its live settings object, and readable body bytes.
@@ -632,7 +678,8 @@ pub unsafe extern "C" fn web_html_create_webassembly_module_script_record(
         )
     };
     create_javascript_state(vm, script);
-    let realm = new_script.settings.realm();
+    // SAFETY: The caller passes null or a live realm.
+    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
 
     // 7. Let result be the result of parsing a web assembly module given bodyBytes, realm, and script.
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.

@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, ImportedModulePayload,
-    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, ScriptOrModule, Throw,
+    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, Realm, ScriptOrModule, Throw,
     ThrowCompletionOr, Trace, Value, Vm, finish_loading_imported_module,
 };
 
@@ -23,7 +23,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{ReactionSteps, react_to_promise};
-use crate::bindings::realm_data::wrapper_world_if_set_up;
+use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::environments::{
     clean_up_after_running_a_callback, prepare_to_run_a_callback, realm_execution_context,
@@ -39,27 +39,31 @@ unsafe extern "C" {
 
     /// Sets the [[ErrorToRethrow]] of the HTML::FetchContext to the error if it is null.
 
-    /// Steps 7.2 to 7.5 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, and the
-    /// [[Specifier]] of the module request, an AK::Utf16FlyString, and its module type, an AK::Utf16String, which the
-    /// caller lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not allowed, writing the message of the TypeError to throw as an
-    /// AK::Utf16String that the caller owns, and 0 otherwise.
+    /// Steps 7.2 to 7.5 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, the realm of
+    /// a wrapper world other than the main one that the load is for (or null), and the [[Specifier]] of the module
+    /// request, an AK::Utf16FlyString, and its module type, an AK::Utf16String, which the caller lends. Returns 1 if
+    /// resolving the module specifier throws and 2 if the module type is not allowed, writing the message of the
+    /// TypeError to throw as an AK::Utf16String that the caller owns, and 0 otherwise.
     fn web_html_validate_module_request(
         referencing_script: *mut c_void,
         settings_object: *mut c_void,
+        world_realm: *mut c_void,
         specifier: usize,
         module_type: usize,
         error_message: *mut usize,
     ) -> u8;
 
-    /// Steps 8 and 10 to 16 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, the
-    /// HTML::FetchContext (or null), the [[Specifier]] of the module request and its module type, as for
-    /// web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
-    /// the message of the TypeError to throw as an AK::Utf16String that the caller owns, if resolving the module
-    /// specifier throws. Otherwise, the fetch runs web_html_finish_loading_imported_module() once it completes.
+    /// Steps 8 and 10 to 16 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, the realm
+    /// of a wrapper world other than the main one that the module script is of (or null), the HTML::FetchContext (or
+    /// null), the [[Specifier]] of the module request and its module type, as for web_html_validate_module_request(),
+    /// and the cell that onSingleFetchComplete is given. Returns false, writing the message of the TypeError to throw
+    /// as an AK::Utf16String that the caller owns, if resolving the module specifier throws. Otherwise, the fetch runs
+    /// web_html_finish_loading_imported_module() once it completes.
     #[allow(clippy::too_many_arguments, reason = "the inputs of the fetch pass one by one")]
     fn web_html_fetch_imported_module(
         referencing_script: *mut c_void,
         settings_object: *mut c_void,
+        world_realm: *mut c_void,
         load_state: *mut c_void,
         specifier: usize,
         module_type: usize,
@@ -76,12 +80,50 @@ const MODULE_REQUEST_VALID: u8 = 0;
 const MODULE_REQUEST_RESOLUTION_THREW: u8 = 1;
 
 /// The TypeError that resolving a module specifier threw, with the message.
-fn resolution_error(vm: &Vm, message: Utf16String) -> Value {
+fn resolution_error(vm: &Vm, world_realm: Option<Gc<Realm>>, message: Utf16String) -> Value {
     // NB: LibWeb throws the exceptions of resolving a module specifier as simple exceptions, whose TypeError is created
-    //     where the VM throws one, rather than in the realm of the settings object.
+    //     where the VM throws one, rather than in the realm of the settings object. That of a load for a wrapper world
+    //     other than the main one is created in the realm of that world, see world_realm_of_module_load().
+    if let Some(realm) = world_realm {
+        return Value::from_object(ErrorKind::TypeError.create(vm, realm, message).upcast::<Object>());
+    }
     match vm.throw_completion_with_utf16_message::<()>(ErrorKind::TypeError, message) {
         Err(error) => error.value(),
         Ok(()) => unreachable!("a throw completion is thrown"),
+    }
+}
+
+/// The realm of the wrapper world other than the main one that a module load of HostLoadImportedModule is for, given
+/// its referencingScript and whether it has a loadState, or none if it is for the main world. The module scripts that
+/// the load fetches, the module map that it looks them up in, and the errors that it creates are of that realm, and
+/// the import map and the policies of the page do not govern it.
+///
+/// INTEROP: Script of a wrapper world other than the main one, such as the content script of an extension, has the
+///          settings object of the principal realm, but every world has a module map, module instances, namespace
+///          objects and errors of its own.
+///
+/// NB: A load without a loadState is that of import() or of the requested modules of a module that it imports, which
+///     LibJS loads while code of the realm that it imports for runs. Such a load is for the world of the current realm,
+///     whatever the referencing script is, so that code of a world never gets a module of another world. A function
+///     of one world that script of another world creates, such as with the Function constructor of that world, has the
+///     script of the other world as its ScriptOrModule. A load with a loadState is that of fetching the descendants of
+///     a module script, which may run while code of another world runs, as when that code inserts a script element into
+///     the page: it is for the world of the module script whose requested modules it loads.
+fn world_realm_of_module_load(
+    vm: &Vm,
+    referencing_script: Option<NonNull<c_void>>,
+    has_load_state: bool,
+) -> Option<Gc<Realm>> {
+    let world_realm_of_script = || referencing_script.and_then(|script| javascript_state_of(script).world_realm());
+    if has_load_state {
+        return world_realm_of_script();
+    }
+    let Some(realm) = vm.current_realm() else {
+        return world_realm_of_script();
+    };
+    match wrapper_world_if_set_up(vm, realm) {
+        Some(world) => (!world.is_main_world()).then_some(realm),
+        None => world_realm_of_script(),
     }
 }
 
@@ -114,6 +156,8 @@ unsafe fn load_state_from_host_defined(load_state: NonNull<c_void>) -> Gc<Embedd
 struct ImportedModuleLoad {
     referrer: ImportedModuleReferrer,
     settings_object: CppEnvironmentSettingsObject,
+    /// The realm of a wrapper world other than the main one that the module script is of, if the referrer is of one.
+    world_realm: Option<Gc<Realm>>,
     load_state: Option<Gc<EmbedderCell<LoadState>>>,
     module_request: ModuleRequest,
     payload: ImportedModulePayload,
@@ -195,42 +239,33 @@ pub(crate) fn host_load_imported_module(
         return;
     }
 
-    // AD-HOC: Script of a wrapper world other than the main one has the settings object of the principal realm, so the
-    //         module that it imports would be fetched for, and evaluated in, the realm of the main world, whose module
-    //         map is that of the settings object, and script of that world would get the namespace of a module of the
-    //         main world. Its import() is rejected with a TypeError of its own realm instead. Only import() loads a
-    //         module without a loadState, and only from the current realm.
-    if load_state.is_none()
-        && let Some(realm) = vm.current_realm()
-        && wrapper_world_if_set_up(vm, realm).is_some_and(|world| !world.is_main_world())
-    {
-        let error = ErrorKind::TypeError.create(
-            vm,
-            realm,
-            Utf16String::from_utf8("Dynamic import is not available to script of this wrapper world"),
-        );
-        finish_loading_imported_module(
-            vm,
-            referrer,
-            module_request,
-            payload,
-            Err(Throw::new(Value::from_object(error.upcast::<Object>()))),
-        );
-        return;
-    }
-
     // 3. Let referencingScript be null.
     // 4. Let originalFetchOptions be the default script fetch options.
     // 5. Let fetchReferrer be "client".
     // NB: LibWeb reads originalFetchOptions and fetchReferrer from referencingScript when it fetches, in steps 10 and 16.
     // 6. If referrer is a Script Record or a Cyclic Module Record, then:
     //    1. Set referencingScript to referrer.[[HostDefined]].
-    let referencing_script = match referrer {
-        ImportedModuleReferrer::Script(script) => Some(script.host_defined()),
-        ImportedModuleReferrer::CyclicModule(module) => Some(module.upcast::<Module>().host_defined()),
+    // NB: A record that LibWeb creates has its script as [[HostDefined]]. One that it does not, such as a script that
+    //     tests parse without an HTML::Script, has no referencing script, as a realm referrer has none.
+    let mut referrer = referrer;
+    let mut referencing_script = match referrer {
+        ImportedModuleReferrer::Script(script) => script.host_defined(),
+        ImportedModuleReferrer::CyclicModule(module) => module.upcast::<Module>().host_defined(),
         ImportedModuleReferrer::Realm(_) => None,
+    };
+    // NB: See world_realm_of_module_load().
+    let world_realm = world_realm_of_module_load(vm, referencing_script, load_state.is_some());
+    // AD-HOC: The [[LoadedModules]] of a Script Record or a Cyclic Module Record hold the modules of one world. A load
+    //         for a world other than that of the referencing script, such as that of a function of a world that script
+    //         of another world created, has the realm of its world as the referrer, and no referencing script. So the
+    //         base URL is the API base URL of the settings object, and the fetch options are the default ones.
+    if load_state.is_none()
+        && let Some(script) = referencing_script
+        && javascript_state_of(script).world_realm() != world_realm
+    {
+        referrer = ImportedModuleReferrer::Realm(world_realm.unwrap_or_else(|| settings_object.realm()));
+        referencing_script = None;
     }
-    .map(|host_defined| host_defined.expect("LibWeb creates every record with its script as [[HostDefined]]"));
     let referencing_script_pointer = referencing_script.map_or(core::ptr::null_mut(), NonNull::as_ptr);
     if let Some(referencing_script) = referencing_script {
         // 2. Set settingsObject to referencingScript's settings object.
@@ -240,7 +275,8 @@ pub(crate) fn host_load_imported_module(
             CppEnvironmentSettingsObject::from_raw(web_html_script_settings_object(referencing_script.as_ptr()))
         };
     }
-    let realm = settings_object.realm();
+    let world_realm_pointer = world_realm.map_or(core::ptr::null_mut(), |realm| realm.as_ptr().cast());
+    let realm = world_realm.unwrap_or_else(|| settings_object.realm());
 
     // 7. If referrer is a Cyclic Module Record and moduleRequest is equal to the first element of
     //    referrer.[[RequestedModules]], then:
@@ -293,6 +329,7 @@ pub(crate) fn host_load_imported_module(
             web_html_validate_module_request(
                 referencing_script_pointer,
                 settings_object.as_ptr(),
+                world_realm_pointer,
                 module_request.module_specifier.raw_identity(),
                 module_type.raw_identity(),
                 &raw mut error_message,
@@ -302,7 +339,7 @@ pub(crate) fn host_load_imported_module(
             // SAFETY: LibWeb writes a string that it gives up.
             let error_message = unsafe { Utf16String::from_raw_owned(error_message) };
             let error = if validity == MODULE_REQUEST_RESOLUTION_THREW {
-                resolution_error(vm, error_message)
+                resolution_error(vm, world_realm, error_message)
             } else {
                 Value::from_object(ErrorKind::TypeError.create(vm, realm, error_message).upcast::<Object>())
             };
@@ -331,6 +368,7 @@ pub(crate) fn host_load_imported_module(
     let load = IMPORTED_MODULE_LOAD_CLASS.allocate(vm, |_| ImportedModuleLoad {
         referrer,
         settings_object: settings_object.clone(),
+        world_realm,
         load_state,
         module_request: module_request.clone(),
         payload,
@@ -358,6 +396,7 @@ pub(crate) fn host_load_imported_module(
         web_html_fetch_imported_module(
             referencing_script_pointer,
             settings_object.as_ptr(),
+            world_realm_pointer,
             load_state.map_or(core::ptr::null_mut(), |load_state| load_state.fetch_context.as_ptr()),
             module_request.module_specifier.raw_identity(),
             module_type.raw_identity(),
@@ -370,7 +409,7 @@ pub(crate) fn host_load_imported_module(
     if !fetching {
         // SAFETY: LibWeb writes a string that it gives up.
         let error_message = unsafe { Utf16String::from_raw_owned(error_message) };
-        let resolution_error = resolution_error(vm, error_message);
+        let resolution_error = resolution_error(vm, world_realm, error_message);
 
         // 1. If loadState is not undefined and loadState.[[ErrorToRethrow]] is null, set loadState.[[ErrorToRethrow]]
         //    to resolutionError.
@@ -385,10 +424,47 @@ pub(crate) fn host_load_imported_module(
     }
 }
 
+/// The HTML::ModuleMap of the realm, a realm of a wrapper world other than the main one, or null if it has none yet.
+///
+/// # Safety
+///
+/// `world_realm` must be a live realm of LibWeb.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_module_map_of_world_realm(world_realm: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let realm = unsafe { Gc::<Realm>::from_non_null(world_realm.cast()) };
+    realm_data(Vm::of_this_thread(), realm)
+        .module_map
+        .borrow()
+        .as_ref()
+        .map_or(core::ptr::null_mut(), CppCell::as_ptr)
+}
+
+/// Sets the HTML::ModuleMap of the realm, a realm of a wrapper world other than the main one, which keeps it alive.
+///
+/// # Safety
+///
+/// `world_realm` must be a live realm of LibWeb, and `module_map` a live HTML::ModuleMap.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_set_module_map_of_world_realm(
+    world_realm: NonNull<c_void>,
+    module_map: NonNull<c_void>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live realm and a live module map.
+    let (realm, module_map) = unsafe {
+        (
+            Gc::<Realm>::from_non_null(world_realm.cast()),
+            CppCell::from_raw(module_map.as_ptr()),
+        )
+    };
+    *realm_data(vm, realm).module_map.borrow_mut(vm) = Some(module_map);
+}
+
 /// onSingleFetchComplete of HostLoadImportedModule given moduleScript.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule
 fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: Option<NonNull<c_void>>) {
-    let realm = load.settings_object.realm();
+    let realm = load.world_realm.unwrap_or_else(|| load.settings_object.realm());
     let mut module = None;
 
     // 1. Let completion be null.

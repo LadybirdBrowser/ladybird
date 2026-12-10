@@ -1,10 +1,20 @@
 main world: count 2, alias: true
-extension: import(): threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a module that throws: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a module that is missing: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a specifier of the page's import map: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a module with a syntax error: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a module with an unsupported import attribute: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a module with a bad static import: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
-extension: a JSON module that does not parse: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: import(): object
+extension: count of this world: 0
+extension: increment(): 1
+extension: functions and objects of this realm: true, true
+extension: the same namespace on a second import(): true
+extension: static import: from the static import
+extension: import.meta.url: true
+extension: top-level await: awaited
+extension: import() in eval(): true
+extension: import() in new Function(): true
+extension: import() in a listener that the main world calls: true
+extension: a module that throws: threw Error of this realm: true, the module threw
+extension: a module that is missing: threw TypeError of this realm: true, Loading imported module './missing-module.mjs' failed.
+extension: a specifier of the page's import map: threw TypeError of this realm: true, Failed to resolve non relative module specifier 'counter-alias' from an import map.
+extension: a module with a syntax error: threw SyntaxError of this realm: true, Unexpected token '=' (line: 1, column: 14)
+extension: a module with an unsupported import attribute: threw SyntaxError of this realm: true, Unsupported import attribute key 'unsupported'
+extension: a module with a bad static import: threw TypeError of this realm: true, Failed to resolve non relative module specifier 'a-bare-specifier-without-a-mapping' from an import map.
+extension: a JSON module that does not parse: threw SyntaxError of this realm: true, Malformed JSON string
 main world: count 2, expando of the extension: undefined

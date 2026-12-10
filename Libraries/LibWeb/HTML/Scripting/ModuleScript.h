@@ -21,12 +21,13 @@ class WEB_API ModuleScript : public Script {
 public:
     virtual ~ModuleScript() override;
 
-    static GC::Ref<ModuleScript> create_from_compilation(ByteString const& filename, ScriptCompilation, EnvironmentSettingsObject&, URL::URL base_url);
+    // NB: world_realm is the realm of a wrapper world other than the main one that the script is of, if not null.
+    static GC::Ref<ModuleScript> create_from_compilation(ByteString const& filename, ScriptCompilation, EnvironmentSettingsObject&, URL::URL base_url, GC::Ptr<GC::Cell> world_realm = {});
     static GC::Ref<ModuleScript> create_a_javascript_module_script(ByteString const& filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No);
-    static GC::Ref<ModuleScript> create_a_css_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&);
-    static GC::Ref<ModuleScript> create_a_json_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&);
-    static GC::Ref<ModuleScript> create_a_text_module_script(ByteString const& filename, Utf16String const& text, EnvironmentSettingsObject&);
-    static GC::Ref<ModuleScript> create_a_webassembly_module_script(ByteString const& filename, ByteBuffer body_bytes, EnvironmentSettingsObject&, URL::URL base_url);
+    static GC::Ref<ModuleScript> create_a_css_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&, GC::Ptr<GC::Cell> world_realm = {});
+    static GC::Ref<ModuleScript> create_a_json_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&, GC::Ptr<GC::Cell> world_realm = {});
+    static GC::Ref<ModuleScript> create_a_text_module_script(ByteString const& filename, Utf16String const& text, EnvironmentSettingsObject&, GC::Ptr<GC::Cell> world_realm = {});
+    static GC::Ref<ModuleScript> create_a_webassembly_module_script(ByteString const& filename, ByteBuffer body_bytes, EnvironmentSettingsObject&, URL::URL base_url, GC::Ptr<GC::Cell> world_realm = {});
 
     enum class PreventErrorReporting {
         Yes,

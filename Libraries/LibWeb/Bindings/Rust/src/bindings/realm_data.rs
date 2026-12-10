@@ -17,6 +17,7 @@ use libjs_rust::api::{
     Promise, Realm, Trace, Vm, WeakMap,
 };
 
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 use crate::bindings::intrinsics::Intrinsics;
@@ -141,6 +142,9 @@ pub(crate) struct RealmData {
     /// stored promise, if the realm is of a world that read such a promise of another world, see
     /// crate::bindings::world_value.
     pub(crate) world_promise_mirrors: Cell<Option<Gc<WeakMap>>>,
+    /// The HTML::ModuleMap of the module scripts of the realm, if the realm is of a wrapper world other than the main
+    /// one and script of it imported a module, see crate::html::module_loading.
+    pub(crate) module_map: GcRefCell<Option<CppCell>>,
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,

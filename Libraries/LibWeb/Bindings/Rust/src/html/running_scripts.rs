@@ -31,16 +31,22 @@ use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 unsafe extern "C" {
     /// Step 2 of running the HTML::ClassicScript, which answers whether it can run script with its settings object,
-    /// and what running the script reads of it: writes its settings object and whether its muted errors is true.
+    /// bypassing disabled scripting if asked to, and what running the script reads of it: writes its settings object
+    /// and whether its muted errors is true.
     fn web_html_classic_script_for_running(
         script: *mut c_void,
+        bypass_disabled_scripting: bool,
         settings_object: *mut *mut c_void,
         muted_errors: *mut bool,
     ) -> bool;
 
-    /// Step 2 of running the HTML::ModuleScript, which answers whether it can run script with its settings object, and
-    /// writes its settings object.
-    fn web_html_module_script_for_running(script: *mut c_void, settings_object: *mut *mut c_void) -> bool;
+    /// Step 2 of running the HTML::ModuleScript, which answers whether it can run script with its settings object,
+    /// bypassing disabled scripting if asked to, and writes its settings object.
+    fn web_html_module_script_for_running(
+        script: *mut c_void,
+        bypass_disabled_scripting: bool,
+        settings_object: *mut *mut c_void,
+    ) -> bool;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
@@ -52,11 +58,19 @@ pub(crate) fn run_a_classic_script(
 ) -> ThrowCompletionOr<Value> {
     // 1. Let settings be the settings object of script.
     // 2. Check if we can run script with settings. If this returns "do not run", then return NormalCompletion(empty).
+    // NB: Script of a wrapper world other than the main one bypasses disabled scripting, see can_run_script() in C++.
+    let bypass_disabled_scripting = javascript_state_of(script).world_realm().is_some();
     let mut settings = core::ptr::null_mut();
     let mut muted_errors = false;
     // SAFETY: The script is live, and the out parameters outlive the call.
-    let can_run =
-        unsafe { web_html_classic_script_for_running(script.as_ptr(), &raw mut settings, &raw mut muted_errors) };
+    let can_run = unsafe {
+        web_html_classic_script_for_running(
+            script.as_ptr(),
+            bypass_disabled_scripting,
+            &raw mut settings,
+            &raw mut muted_errors,
+        )
+    };
     if !can_run {
         return Ok(Value::UNDEFINED);
     }
@@ -177,16 +191,19 @@ fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting
     // 1. Let settings be the settings object of script.
     // 2. Check if we can run script with settings. If this returns "do not run", then return a promise resolved with
     //    undefined.
+    // NB: Script of a wrapper world other than the main one bypasses disabled scripting, see can_run_script() in C++.
+    let state = javascript_state_of(script);
+    let bypass_disabled_scripting = state.world_realm().is_some();
     let mut settings = core::ptr::null_mut();
     // SAFETY: The script is live, and the out parameter outlives the call.
-    let can_run = unsafe { web_html_module_script_for_running(script.as_ptr(), &raw mut settings) };
+    let can_run =
+        unsafe { web_html_module_script_for_running(script.as_ptr(), bypass_disabled_scripting, &raw mut settings) };
     // SAFETY: LibWeb writes the live settings object of the script, which the script keeps alive.
     let settings = unsafe { CppEnvironmentSettingsObject::from_raw(settings) };
-    let realm = settings.realm();
+    let realm = state.realm(&settings);
     if !can_run {
         return create_resolved_promise(vm, realm, Value::UNDEFINED);
     }
-    let state = javascript_state_of(script);
     let error_to_rethrow = state.error_to_rethrow();
 
     // FIXME: 3. Record module script execution start time given script.
