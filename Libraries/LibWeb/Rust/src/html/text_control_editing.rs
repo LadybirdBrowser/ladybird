@@ -9,6 +9,9 @@
 //! control. Each edit is recorded on the editing history of the document, see editing/history.rs, so the user can undo
 //! it. C++ runs what the edit does to the page beyond the element: the input event, the style, the spellchecker and the
 //! writing suggestions, and the cursor, see hooks::text_control_did_user_edit().
+//!
+//! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too,
+//! but for those that read the layout, which C++ makes.
 
 use crate::dom::character_data::units_of_view;
 use crate::dom::hooks;
@@ -29,9 +32,14 @@ use crate::editing::history::UndoStepCategory;
 use crate::html::input_state;
 use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
+use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
+use crate::html::text_control::SELECTION_DIRECTION_FORWARD;
+use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
+use crate::html::text_control::TEXT_AFFINITY_DOWNSTREAM;
 use crate::html::text_control::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
+use crate::html::text_control::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE;
 use crate::html::text_control::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS;
 use crate::html::text_control::relevant_value;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
@@ -469,4 +477,201 @@ pub unsafe extern "C" fn rust_html_text_control_deletion_target_range(
     };
     (*start, *end) = range;
     true
+}
+
+/// The affinity of a selection end that renders on the edge of the text that comes before it, as C++'s TextAffinity
+/// has it.
+const TEXT_AFFINITY_UPSTREAM: u8 = 1;
+
+/// Moves the selection end of `control` to `offset`, with the affinity `affinity`, a TEXT_AFFINITY_*, and its start
+/// along with it where `collapse` says so.
+fn move_selection_end_to(
+    main_thread: &mut MainThread<'_>,
+    control: NodeRef,
+    offset: u32,
+    affinity: u8,
+    collapse: bool,
+) {
+    let core = text_control_core(&control);
+    if core.selection_end.get() != offset
+        || core.selection_end_affinity.get() != affinity
+        || (collapse && core.selection_start.get() != offset)
+    {
+        core.set(TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE, false);
+        core.line_move_inline_coordinate.set(0);
+    }
+    if collapse {
+        core.selection_start.set(offset);
+    }
+    core.selection_end.set(offset);
+    core.selection_end_affinity.set(affinity);
+    let (start, end) = (core.selection_start.get(), core.selection_end.get());
+    core.selection_direction.set(if collapse || start == end {
+        SELECTION_DIRECTION_NONE
+    } else if end < start {
+        SELECTION_DIRECTION_BACKWARD
+    } else {
+        SELECTION_DIRECTION_FORWARD
+    });
+
+    // NB: Caret movement ends typing coalescence in the editing history.
+    history::selection_changed(main_thread, control.document());
+}
+
+/// A move of the selection end of a text control that reads no layout, see rust_html_text_control_move_cursor().
+#[expect(dead_code, reason = "C++ constructs the variants")]
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextControlCaretMovement {
+    Start,
+    End,
+    StartOfParagraph,
+    EndOfParagraph,
+    NextWord,
+    PreviousWord,
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the offsets are those of the data of the text node, whose length fits the 32-bit offsets of the selection"
+)]
+fn to_offset(offset: usize) -> u32 {
+    offset as u32
+}
+
+/// Moves the selection end of `control` as `movement` says, and its start along with it where `collapse` says so, and
+/// answers whether the control has a text node to move it in.
+fn move_cursor(
+    main_thread: &mut MainThread<'_>,
+    control: NodeRef,
+    movement: TextControlCaretMovement,
+    collapse: bool,
+) -> bool {
+    let Some(text) = text_node(&control) else {
+        return false;
+    };
+    let core = text_control_core(&control);
+    let length = text.read(main_thread).data().units().len();
+    match movement {
+        TextControlCaretMovement::Start => {
+            move_selection_end_to(main_thread, control, 0, TEXT_AFFINITY_DOWNSTREAM, collapse);
+        }
+        TextControlCaretMovement::End => {
+            move_selection_end_to(
+                main_thread,
+                control,
+                to_offset(length),
+                TEXT_AFFINITY_DOWNSTREAM,
+                collapse,
+            );
+        }
+        TextControlCaretMovement::StartOfParagraph => {
+            let value = text.read(main_thread).data().units();
+            let mut offset = (core.selection_end.get() as usize).min(length);
+            while offset > 0 && value.code_unit_at(offset - 1) != u16::from(b'\n') {
+                offset -= 1;
+            }
+            move_selection_end_to(
+                main_thread,
+                control,
+                to_offset(offset),
+                TEXT_AFFINITY_DOWNSTREAM,
+                collapse,
+            );
+        }
+        TextControlCaretMovement::EndOfParagraph => {
+            let value = text.read(main_thread).data().units();
+            let mut offset = (core.selection_end.get() as usize).min(length);
+            while offset < length && value.code_unit_at(offset) != u16::from(b'\n') {
+                offset += 1;
+            }
+            move_selection_end_to(
+                main_thread,
+                control,
+                to_offset(offset),
+                TEXT_AFFINITY_DOWNSTREAM,
+                collapse,
+            );
+        }
+        TextControlCaretMovement::NextWord | TextControlCaretMovement::PreviousWord => {
+            let forward = movement == TextControlCaretMovement::NextWord;
+            loop {
+                let end = core.selection_end.get() as usize;
+                let boundary = {
+                    let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
+                    // SAFETY: The segmenter is the one the text node keeps, which is live.
+                    let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
+                    if forward {
+                        segmenter.next_boundary(end, false)
+                    } else {
+                        segmenter.previous_boundary(end, false)
+                    }
+                };
+                let Some(boundary) = boundary else {
+                    break;
+                };
+                let data = text.read(main_thread).data();
+                let continues = should_continue_beyond_word(if forward {
+                    units_slice(data.units(), end, boundary)
+                } else {
+                    units_slice(data.units(), boundary, end)
+                });
+                move_selection_end_to(
+                    main_thread,
+                    control,
+                    to_offset(boundary),
+                    TEXT_AFFINITY_DOWNSTREAM,
+                    collapse,
+                );
+                if !continues {
+                    break;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Moves the selection end of `control` as `movement` says, and its start along with it where `collapse` says so, and
+/// answers whether the control has a text node to move it in, for C++, which then says that the selection changed.
+///
+/// # Safety
+///
+/// The element must be a live input or textarea element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_control_move_cursor(
+    control: &NodeCell,
+    movement: TextControlCaretMovement,
+    collapse: bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    move_cursor(&mut main_thread, control, movement, collapse)
+}
+
+/// Moves the selection end of `control` to `offset`, with the affinity downstream or upstream as `downstream` says, and
+/// its start along with it where `collapse` says so, for C++, which moves it where the layout says.
+///
+/// # Safety
+///
+/// The element must be a live input or textarea element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_control_move_selection_end_to(
+    control: &NodeCell,
+    offset: u32,
+    downstream: bool,
+    collapse: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let affinity = if downstream {
+        TEXT_AFFINITY_DOWNSTREAM
+    } else {
+        TEXT_AFFINITY_UPSTREAM
+    };
+    move_selection_end_to(&mut main_thread, control, offset, affinity, collapse);
 }

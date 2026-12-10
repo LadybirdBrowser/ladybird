@@ -270,6 +270,7 @@ private:
 
     void collapse_selection_to_offset(size_t, TextAffinity = TextAffinity::Downstream);
     void move_selection_end_to(size_t offset, TextAffinity, CollapseSelection);
+    void move_cursor(DOM::RustFFI::TextControlCaretMovement, CollapseSelection);
     void move_cursor_by_page(bool forward, CollapseSelection);
     void move_cursor_on_lines(Layout::RustFFI::FfiTextCaretMovement, CollapseSelection, CSSPixels page_distance = 0);
     void scroll_cursor_into_view();

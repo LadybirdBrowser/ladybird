@@ -8,8 +8,6 @@
 
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
-#include <LibUnicode/CharacterTypes.h>
-#include <LibUnicode/Segmenter.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
@@ -37,7 +35,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/UIEvents/InputEvent.h>
-#include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
@@ -449,23 +446,16 @@ void FormAssociatedTextControlElement::collapse_selection_to_offset(size_t posit
     move_selection_end_to(position, affinity, CollapseSelection::Yes);
 }
 
+// NB: libweb_rust moves the selection end, see Rust/src/html/text_control_editing.rs.
 void FormAssociatedTextControlElement::move_selection_end_to(size_t offset, TextAffinity affinity, CollapseSelection collapse)
 {
-    auto& core = m_text_control_core;
-    if (core.selection_end != offset || selection_end_affinity() != affinity || (collapse == CollapseSelection::Yes && core.selection_start != offset))
-        set_line_move_inline_coordinate({});
-    if (collapse == CollapseSelection::Yes)
-        core.selection_start = offset;
-    core.selection_end = offset;
-    core.selection_end_affinity = to_underlying(affinity);
-    if (collapse == CollapseSelection::Yes || core.selection_start == core.selection_end)
-        core.selection_direction = to_underlying(SelectionDirection::None);
-    else
-        core.selection_direction = to_underlying(core.selection_end < core.selection_start ? SelectionDirection::Backward : SelectionDirection::Forward);
+    DOM::RustFFI::rust_html_text_control_move_selection_end_to(&text_control_to_html_element(), offset, affinity == TextAffinity::Downstream, collapse == CollapseSelection::Yes);
+}
 
-    // NB: Caret movement ends typing coalescence in the editing history.
-    if (auto& document = text_control_to_html_element().document(); document.has_editing_history())
-        DOM::RustFFI::rust_editing_history_selection_changed(&document);
+void FormAssociatedTextControlElement::move_cursor(DOM::RustFFI::TextControlCaretMovement movement, CollapseSelection collapse)
+{
+    if (DOM::RustFFI::rust_html_text_control_move_cursor(&text_control_to_html_element(), movement, collapse == CollapseSelection::Yes))
+        selection_was_changed(SelectionSource::UI);
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_after_edit()
@@ -580,20 +570,12 @@ void FormAssociatedTextControlElement::set_selection_focus(GC::Ref<DOM::Node> fo
 
 void FormAssociatedTextControlElement::move_cursor_to_start(CollapseSelection collapse)
 {
-    auto text_node = form_associated_element_to_text_node();
-    if (!text_node)
-        return;
-    move_selection_end_to(0, TextAffinity::Downstream, collapse);
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::Start, collapse);
 }
 
 void FormAssociatedTextControlElement::move_cursor_to_end(CollapseSelection collapse)
 {
-    auto text_node = form_associated_element_to_text_node();
-    if (!text_node)
-        return;
-    move_selection_end_to(text_node->length(), TextAffinity::Downstream, collapse);
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::End, collapse);
 }
 
 void FormAssociatedTextControlElement::move_cursor_on_lines(Layout::RustFFI::FfiTextCaretMovement movement, CollapseSelection collapse, CSSPixels page_distance)
@@ -632,28 +614,12 @@ void FormAssociatedTextControlElement::move_cursor_to_end_of_current_line(Collap
 
 void FormAssociatedTextControlElement::move_cursor_to_start_of_paragraph(CollapseSelection collapse)
 {
-    auto text = form_associated_element_to_text_node();
-    if (!text)
-        return;
-    auto value = text->data().utf16_view();
-    auto offset = min(static_cast<size_t>(m_text_control_core.selection_end), value.length_in_code_units());
-    while (offset > 0 && value.code_unit_at(offset - 1) != '\n')
-        --offset;
-    move_selection_end_to(offset, TextAffinity::Downstream, collapse);
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::StartOfParagraph, collapse);
 }
 
 void FormAssociatedTextControlElement::move_cursor_to_end_of_paragraph(CollapseSelection collapse)
 {
-    auto text = form_associated_element_to_text_node();
-    if (!text)
-        return;
-    auto value = text->data().utf16_view();
-    auto offset = min(static_cast<size_t>(m_text_control_core.selection_end), value.length_in_code_units());
-    while (offset < value.length_in_code_units() && value.code_unit_at(offset) != '\n')
-        ++offset;
-    move_selection_end_to(offset, TextAffinity::Downstream, collapse);
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::EndOfParagraph, collapse);
 }
 
 void FormAssociatedTextControlElement::move_cursor_by_page(bool forward, CollapseSelection collapse)
@@ -734,40 +700,12 @@ void FormAssociatedTextControlElement::decrement_cursor_position_offset(Collapse
 
 void FormAssociatedTextControlElement::increment_cursor_position_to_next_word(CollapseSelection collapse)
 {
-    auto const text_node = form_associated_element_to_text_node();
-    if (!text_node)
-        return;
-
-    while (true) {
-        if (auto offset = text_node->word_segmenter().next_boundary(m_text_control_core.selection_end); offset.has_value()) {
-            auto word = text_node->data().substring_view(m_text_control_core.selection_end, *offset - m_text_control_core.selection_end);
-            move_selection_end_to(*offset, TextAffinity::Downstream, collapse);
-            if (Unicode::Segmenter::should_continue_beyond_word(word))
-                continue;
-        }
-        break;
-    }
-
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::NextWord, collapse);
 }
 
 void FormAssociatedTextControlElement::decrement_cursor_position_to_previous_word(CollapseSelection collapse)
 {
-    auto const text_node = form_associated_element_to_text_node();
-    if (!text_node)
-        return;
-
-    while (true) {
-        if (auto offset = text_node->word_segmenter().previous_boundary(m_text_control_core.selection_end); offset.has_value()) {
-            auto word = text_node->data().substring_view(*offset, m_text_control_core.selection_end - *offset);
-            move_selection_end_to(*offset, TextAffinity::Downstream, collapse);
-            if (Unicode::Segmenter::should_continue_beyond_word(word))
-                continue;
-        }
-        break;
-    }
-
-    selection_was_changed(SelectionSource::UI);
+    move_cursor(DOM::RustFFI::TextControlCaretMovement::PreviousWord, collapse);
 }
 
 void FormAssociatedTextControlElement::increment_cursor_position_to_next_line(CollapseSelection collapse)

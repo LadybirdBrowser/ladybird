@@ -1,0 +1,10 @@
+input forward: 5 5 none
+input forward past punctuation: 11 11 none
+input forward again: 16 16 none
+input forward at end: 16 16 none
+input backward: 13 13 none
+input backward past punctuation: 6 6 none
+input extend backward: 0 6 backward
+textarea forward across a line break: 7 7 none
+textarea forward: 8 8 none
+textarea extend backward: 7 8 backward
