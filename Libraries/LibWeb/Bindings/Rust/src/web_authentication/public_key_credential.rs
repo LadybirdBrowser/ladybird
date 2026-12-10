@@ -11,13 +11,16 @@ use libjs_rust::api::{ArrayBuffer, Gc, MarkedVec, Object, PropertyKey, ThrowComp
 
 use super::authenticator_assertion_response::AuthenticatorAssertionResponse;
 use super::authenticator_attestation_response::AuthenticatorAttestationResponse;
-use super::authenticator_response::{array_buffer_from_bytes, bytes_of_array_buffer};
+use super::authenticator_response::{
+    array_buffer_for_world_of_call, array_buffer_from_bytes, array_buffer_of, bytes_of_array_buffer,
+    stored_array_buffer,
+};
 use super::ceremony::is_user_verifying_platform_authenticator_available;
 use crate::bindings::conversions::{BufferSource, ToJs, record_to_js, sequence_to_js};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, create_dictionary_object, set_dictionary_member, wrap};
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::credential_management::credential::Credential;
 
@@ -176,7 +179,7 @@ pub(crate) enum AnyAuthenticatorResponse {
 pub(crate) struct PublicKeyCredential {
     credential: Credential,
     // https://w3c.github.io/webauthn/#dom-publickeycredential-identifier-slot
-    raw_id: Gc<ArrayBuffer>,
+    raw_id: StoredValue,
     // https://w3c.github.io/webauthn/#dom-publickeycredential-response
     response: AnyAuthenticatorResponse,
     // https://w3c.github.io/webauthn/#dom-publickeycredential-authenticatorattachment
@@ -304,7 +307,7 @@ impl PublicKeyCredential {
     ) -> Self {
         Self {
             credential: Credential::with_identifier(raw_id, "public-key"),
-            raw_id,
+            raw_id: stored_array_buffer(raw_id),
             response,
             authenticator_attachment,
             client_extension_results,
@@ -312,9 +315,9 @@ impl PublicKeyCredential {
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-rawid
-    pub(crate) fn raw_id(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn raw_id(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         // This attribute returns the ArrayBuffer contained in the [[identifier]] internal slot.
-        Ok(self.raw_id)
+        array_buffer_for_world_of_call(cx, self.raw_id)
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-response
@@ -422,7 +425,7 @@ impl PublicKeyCredential {
             "id",
             self.credential.id_string().into_utf16_string().to_js(cx)?,
         )?;
-        set_member(cx, json, "rawId", base64url_value(cx, &self.raw_id)?)?;
+        set_member(cx, json, "rawId", base64url_value(cx, &array_buffer_of(self.raw_id))?)?;
         set_member(cx, json, "response", Value::from_object(response))?;
         if let Some(authenticator_attachment) = &self.authenticator_attachment {
             set_member(

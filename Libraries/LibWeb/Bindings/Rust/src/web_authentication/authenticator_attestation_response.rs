@@ -9,15 +9,19 @@
 use ak::Utf16String;
 use libjs_rust::api::{ArrayBuffer, Gc, Trace};
 
-use super::authenticator_response::{AuthenticatorResponse, array_buffer_from_bytes};
+use super::authenticator_response::{
+    AuthenticatorResponse, array_buffer_for_world_of_call, array_buffer_from_bytes, array_buffer_of,
+    stored_array_buffer,
+};
 use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct AuthenticatorAttestationResponse {
     authenticator_response: AuthenticatorResponse,
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-attestationobject
-    attestation_object: Gc<ArrayBuffer>,
+    attestation_object: StoredValue,
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-transports-slot
     transports: Vec<Utf16String>,
     /// The authenticator data contained within attestationObject.
@@ -48,7 +52,7 @@ impl AuthenticatorAttestationResponse {
     ) -> Self {
         Self {
             authenticator_response: AuthenticatorResponse::new(client_data_json),
-            attestation_object,
+            attestation_object: stored_array_buffer(attestation_object),
             transports,
             authenticator_data,
             public_key,
@@ -57,7 +61,7 @@ impl AuthenticatorAttestationResponse {
     }
 
     pub(crate) fn attestation_object_buffer(&self) -> Gc<ArrayBuffer> {
-        self.attestation_object
+        array_buffer_of(self.attestation_object)
     }
 
     pub(crate) fn transports(&self) -> &[Utf16String] {
@@ -77,8 +81,8 @@ impl AuthenticatorAttestationResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-attestationobject
-    pub(crate) fn attestation_object(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
-        Ok(self.attestation_object)
+    pub(crate) fn attestation_object(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+        array_buffer_for_world_of_call(cx, self.attestation_object)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorattestationresponse-gettransports

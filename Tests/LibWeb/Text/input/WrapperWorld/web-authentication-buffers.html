@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one reads the buffers of a PublicKeyCredential of the main world as copies
+    // in its own realm.
+    asyncTest(async done => {
+        JSON.parse(internals.virtualAuthenticatorCommandForTesting("addVirtualAuthenticator", JSON.stringify({
+            protocol: "ctap2",
+            transport: "internal",
+            hasResidentKey: true,
+            hasUserVerification: true,
+            isUserVerified: true,
+        })));
+        const credential = await navigator.credentials.create({
+            publicKey: {
+                rp: { name: "Test" },
+                user: { id: new Uint8Array([1, 2, 3, 4]), name: "user", displayName: "User" },
+                challenge: new Uint8Array(16),
+                pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+                authenticatorSelection: { residentKey: "required" },
+            },
+        });
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            const describe = buffer => (buffer instanceof ArrayBuffer) + ", " + (buffer.byteLength > 0);
+            document.addEventListener("credential", event => {
+                const credential = event.detail;
+                lines.push("PublicKeyCredential.rawId: " + describe(credential.rawId) + ", same value: " + (credential.rawId === credential.rawId));
+                lines.push("AuthenticatorResponse.clientDataJSON: " + describe(credential.response.clientDataJSON));
+                lines.push("AuthenticatorAttestationResponse.attestationObject: " + describe(credential.response.attestationObject));
+            });
+            document.addEventListener("assertion", event => {
+                const response = event.detail.response;
+                lines.push("AuthenticatorAssertionResponse.authenticatorData: " + describe(response.authenticatorData));
+                lines.push("AuthenticatorAssertionResponse.signature: " + describe(response.signature));
+                lines.push("AuthenticatorAssertionResponse.userHandle: " + describe(response.userHandle));
+                const rawId = event.detail.rawId;
+                lines.push("rawId detached by the main world: " + describe(rawId) + ", same value: " + (rawId === event.detail.rawId));
+                const clientDataJSON = response.clientDataJSON;
+                lines.push("clientDataJSON detached by the main world: " + describe(clientDataJSON) + ", same value: " + (clientDataJSON === response.clientDataJSON));
+            });
+        `);
+        document.dispatchEvent(new CustomEvent("credential", { detail: credential }));
+        const assertion = await navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16) } });
+        const detachedRawId = assertion.rawId;
+        detachedRawId.transfer();
+        assertion.response.clientDataJSON.transfer();
+        document.dispatchEvent(new CustomEvent("assertion", { detail: assertion }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println(`rawId of the main world: ${credential.rawId instanceof ArrayBuffer}, same value: ${credential.rawId === credential.rawId}`);
+        println(`detached rawId of the main world: ${assertion.rawId === detachedRawId}, detached: ${assertion.rawId.detached}`);
+        done();
+    });
+</script>
