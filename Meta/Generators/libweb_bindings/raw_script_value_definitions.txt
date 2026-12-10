@@ -5,10 +5,6 @@
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 Blob
 CookieStore
-FileSystemDirectoryHandle
-FileSystemFileHandle
-FileSystemHandle
-FileSystemWritableFileStream
 IDBGetAllOptions
 IDBIndex
 IDBObjectStore
