@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<input id="input" value="hello world, foo">
+<textarea id="textarea">one two
+three</textarea>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const report = (label, target) => {
+        println(`${label}: ${target.selectionStart} ${target.selectionEnd} ${target.selectionDirection}`);
+    };
+    const run = (label, target, command, extend = false) => {
+        internals.sendTextEditingCommand(target, command, extend);
+        report(label, target);
+    };
+
+    const input = document.getElementById("input");
+    input.focus();
+    input.setSelectionRange(0, 0);
+    run("input forward", input, "MoveWordForward");
+    run("input forward past punctuation", input, "MoveWordForward");
+    run("input forward again", input, "MoveWordForward");
+    run("input forward at end", input, "MoveWordForward");
+    run("input backward", input, "MoveWordBackward");
+    run("input backward past punctuation", input, "MoveWordBackward");
+    run("input extend backward", input, "MoveWordBackward", true);
+
+    const textarea = document.getElementById("textarea");
+    textarea.focus();
+    textarea.setSelectionRange(4, 4);
+    run("textarea forward across a line break", textarea, "MoveWordForward");
+    run("textarea forward", textarea, "MoveWordForward");
+    run("textarea extend backward", textarea, "MoveWordBackward", true);
+});
+</script>
