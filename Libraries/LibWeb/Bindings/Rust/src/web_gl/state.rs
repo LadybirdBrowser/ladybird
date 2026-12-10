@@ -845,6 +845,9 @@ impl ContextState {
     pub(crate) fn restore(&self, transport: RemoteContext, supported_opengl_extensions: Vec<Vec<u8>>) {
         self.proxy.restore(transport);
         self.supported_opengl_extensions.replace(supported_opengl_extensions);
+        self.enabled_extensions.replace(Vec::new());
+        self.enabled_empty_extensions.replace(Vec::new());
+        self.enabled_compressed_texture_formats.replace(Vec::new());
 
         self.context_generation.set(self.context_generation.get() + 1);
         self.unpack_state.set(PixelUnpackState::default());
