@@ -67,7 +67,8 @@ test(() => {
     reset(input, "secret words", 12);
     input.type = "password";
     command(input, "DeleteWordBackward");
-    check("password word deletion", input.value, "secret ");
+    check("password word deletion", input.value, "");
+    reset(input, "secret ", 7);
     input.readOnly = true;
     command(input, "DeleteBackward");
     check("read-only deletion", input.value, "secret ");
