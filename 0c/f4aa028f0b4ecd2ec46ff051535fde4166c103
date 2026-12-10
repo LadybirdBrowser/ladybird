@@ -1,0 +1,11 @@
+For serif and sans-serif, Ladybird now takes fontconfig’s match without
+an alias only if its FC_SPACING is below FC_MONO; a monospaced match
+needs a rule that lists it as an alias. That deliberately differs from
+Gecko and Blink, which take fontconfig’s match as it is. Gecko’s
+gfxFcPlatformFontList::FindGenericFamilies() takes the families of the
+fonts FcFontSort() returns for the generic, with no spacing check. And
+in SkFontConfigInterface_direct.cpp, Skia’s IsFallbackFontAllowed() lets
+“sans”, “serif”, and “monospace” take FcFontMatch()’s font. So on a
+system with no rules for the generic families, both engines would set
+serif and sans-serif text in the monospaced font fontconfig ranks first.
+That’s from reading their source, without running either of them there.
