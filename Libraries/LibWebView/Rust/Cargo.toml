@@ -15,7 +15,9 @@ allocator = ["dep:ladybird_allocator"]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libcrypto_rust = { path = "../../LibCrypto/Rust" }
+libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 rustc-demangle = "0.1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
 libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }

@@ -2345,7 +2345,9 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "libcrypto_rust",
+ "libwebcommon_rust",
  "rustc-demangle",
+ "serde_json",
 ]
 
 [[package]]

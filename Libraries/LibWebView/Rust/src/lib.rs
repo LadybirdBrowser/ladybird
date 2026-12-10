@@ -24,3 +24,4 @@ pub mod hybrid;
 pub mod passkey_vault;
 pub mod qr_code;
 pub mod security_key;
+pub mod web_extensions;
