@@ -206,6 +206,10 @@ public:
     // A view that shows a page on behalf of another view, such as a Picture-in-Picture window, is part of that view's
     // tab rather than a tab or window of its own.
     Optional<u64> owner_view_id() const { return m_owner_view_id; }
+    // Whether the view is the hidden page that a WebExtension's background scripts run in, which is no window.
+    bool is_extension_background_page() const { return m_is_extension_background_page; }
+    // Whether WebDriver sees the view as a window: a view that another view owns, or a background page, it does not.
+    bool is_exposed_to_webdriver() const { return !m_owner_view_id.has_value() && !m_is_extension_background_page; }
     // The view whose tab this view is part of, which is none for a view whose owner is gone or that has left its tab.
     Optional<ViewImplementation&> tab_view();
     // The owner's document that this view acts for, which limits what the view is allowed, until it leaves the tab.
@@ -1474,6 +1478,7 @@ protected:
     //        is required to be globally unique for Firefox DevTools.
     u64 m_view_id { 0 };
     Optional<u64> m_owner_view_id;
+    bool m_is_extension_background_page { false };
     // NB: Counted so that whether this view owns another is known without looking at every view.
     size_t m_owned_view_count { 0 };
     bool m_counts_as_owned_view { false };

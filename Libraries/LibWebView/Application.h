@@ -124,6 +124,8 @@ public:
     static FontService& font_service() { return *the().m_font_service; }
     static FontServiceHost& font_service_host() { return *the().m_font_service_host; }
     static ExtensionRegistry& extension_registry() { return *the().m_extension_registry; }
+    // Loads the extension in the directory, which must be an absolute path, and starts its background page.
+    ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
     JsonValue const& site_compatibility_data() const { return m_site_compatibility_data; }
     bool blocks_pop_ups() const { return m_blocks_pop_ups; }
     ErrorOr<void> reload_site_compatibility_data();

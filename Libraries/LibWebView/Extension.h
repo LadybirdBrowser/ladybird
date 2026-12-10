@@ -12,10 +12,12 @@
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibHTTP/Header.h>
+#include <LibURL/URL.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -62,6 +64,11 @@ public:
     // The path of the extension URL of the background page, if the extension has one.
     Optional<String> const& background_page_url_path() const { return m_background_page_url_path; }
     bool background_is_persistent() const { return m_background_is_persistent; }
+    // The URL of the background page, if the extension has one.
+    Optional<URL::URL> const& background_page_url() const { return m_background_page_url; }
+    // The page that runs the background scripts, while the extension is loaded.
+    ExtensionBackgroundPage* background_page() { return m_background_page.ptr(); }
+    void set_background_page(OwnPtr<ExtensionBackgroundPage>);
 
     // The longest file of an extension that the browser reads.
     static constexpr size_t maximum_resource_size = 64 * MiB;
@@ -85,6 +92,8 @@ private:
     String m_content_security_policy;
     Optional<String> m_background_page_url_path;
     bool m_background_is_persistent { false };
+    Optional<URL::URL> m_background_page_url;
+    OwnPtr<ExtensionBackgroundPage> m_background_page;
 };
 
 }

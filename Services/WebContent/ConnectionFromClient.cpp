@@ -3583,6 +3583,12 @@ void ConnectionFromClient::set_is_scripting_enabled(Web::PageId page_id, bool is
         page->set_is_scripting_enabled(is_scripting_enabled);
 }
 
+void ConnectionFromClient::set_top_level_traversable_is_closable_by_script(Web::PageId page_id, bool closable)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_top_level_traversable_is_closable_by_script(closable);
+}
+
 void ConnectionFromClient::set_zoom_level(Web::PageId page_id, double zoom_level)
 {
     if (auto page = this->page(page_id); page.has_value())

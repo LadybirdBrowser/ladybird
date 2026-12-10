@@ -2522,6 +2522,12 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             update_for_navigable_creation_or_destruction(operation);
         },
         [&](Web::CloseTopLevelTraversableHistoryOperationParameters const&) {
+            // AD-HOC: Script cannot close the background page of a WebExtension, which the process hosting it already
+            //         knows. The browser closes the page as it unloads the extension, without this operation.
+            if (auto view = this->view(); view.has_value() && view->is_extension_background_page() && operation.requesting_page) {
+                finish_history_operation(operation.operation_id);
+                return;
+            }
             // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable
             // Step 3's session history traversal steps run at their queue position:
             // 1. Let afterAllUnloads be an algorithm step which destroys traversable.

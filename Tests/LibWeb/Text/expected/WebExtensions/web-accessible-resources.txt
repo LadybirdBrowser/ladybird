@@ -8,6 +8,7 @@ script /war/%2E%2E%2Fprivate.js: error
 script /WAR/exposed.js: error
 script /war/exposed.js%00: error
 script //private.js: error
+script /_generated_background_page.html: error
 exposed script ran: true
 private script ran: false
 no-cors fetch /war/exposed.txt: response of type opaque

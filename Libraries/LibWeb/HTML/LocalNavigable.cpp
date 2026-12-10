@@ -339,6 +339,10 @@ bool LocalNavigable::is_script_closable()
     if (!is_top_level_traversable())
         return false;
 
+    // AD-HOC: The browser can keep script from closing a top-level traversable that it opened for itself.
+    if (!page().top_level_traversable_is_closable_by_script())
+        return false;
+
     return as<LocalTraversableNavigable>(this)->is_created_by_web_content()
         || as<LocalTraversableNavigable>(this)->session_history_entry_count() == 1;
 }

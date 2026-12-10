@@ -41,6 +41,7 @@ class CookieJar;
 class DefaultBrowser;
 class DownloadStore;
 class Extension;
+class ExtensionBackgroundPage;
 class ExtensionRegistry;
 class ExternalURLHandler;
 class FaviconStore;

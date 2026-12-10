@@ -1,0 +1,6 @@
+url: ladybird-extension://c0ffee00-0000-4000-8000-000000000001/_generated_background_page.html
+closed: false
+timer: fired
+fetch: not web-accessible
+indexedDB: stored
+visibilityState: hidden
