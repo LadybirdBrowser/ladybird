@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const version of ["webgl", "webgl2"]) {
+            for (const resize of [false, true]) {
+                const canvas = document.createElement("canvas");
+                canvas.width = 4;
+                canvas.height = 4;
+                const gl = canvas.getContext(version);
+
+                const texture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, texture);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                const framebuffer = gl.createFramebuffer();
+                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+                gl.deleteFramebuffer(framebuffer);
+                if (resize)
+                    canvas.width = 8;
+
+                gl.clearColor(0, 1, 0, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                const pixel = new Uint8Array(4);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                println(`${version}, resized ${resize}: binding ${gl.getParameter(gl.FRAMEBUFFER_BINDING)}, drawing buffer ${pixel}, error ${gl.getError()}`);
+            }
+        }
+    });
+</script>

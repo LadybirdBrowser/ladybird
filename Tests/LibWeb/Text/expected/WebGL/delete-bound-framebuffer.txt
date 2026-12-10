@@ -1,0 +1,4 @@
+webgl, resized false: binding null, drawing buffer 0,255,0,255, error 0
+webgl, resized true: binding null, drawing buffer 0,255,0,255, error 0
+webgl2, resized false: binding null, drawing buffer 0,255,0,255, error 0
+webgl2, resized true: binding null, drawing buffer 0,255,0,255, error 0
