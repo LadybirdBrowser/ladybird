@@ -1,4 +1,5 @@
 main world: count 2, alias: true
+main world: integrity of the page's import map: TypeError
 extension: import(): object
 extension: count of this world: 0
 extension: increment(): 1
@@ -12,6 +13,7 @@ extension: import() in new Function(): true
 extension: import() in a listener that the main world calls: true
 extension: a module that throws: threw Error of this realm: true, the module threw
 extension: a module that is missing: threw TypeError of this realm: true, Loading imported module './missing-module.mjs' failed.
+extension: integrity of the page's import map: loaded
 extension: a specifier of the page's import map: threw TypeError of this realm: true, Failed to resolve non relative module specifier 'counter-alias' from an import map.
 extension: a module with a syntax error: threw SyntaxError of this realm: true, Unexpected token '=' (line: 1, column: 14)
 extension: a module with an unsupported import attribute: threw SyntaxError of this realm: true, Unsupported import attribute key 'unsupported'
