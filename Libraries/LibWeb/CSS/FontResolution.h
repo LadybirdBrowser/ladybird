@@ -76,18 +76,13 @@ public:
 
     // NB: A memo of a pure function, so filling it does not change what it answers.
     [[nodiscard]] NonnullRefPtr<Gfx::FontCascadeList const> resolve(FontFaceSnapshot const&, ComputedFontCacheKey const&, FontFeatureValuesProvider const&) const;
-    // Resolves as resolve() does for a fork of a document's render state, which holds a reference to every cascade it
-    // names: an answer against an older table than the memo's that the memo does not keep is the fork's alone, which
-    // neither the retired cascades nor the bookkeeping of answers against older tables take in.
+    // Resolves as resolve() does for a fork of a document's render state: an answer against an older table than the
+    // memo's that the memo does not keep is the fork's alone, which the bookkeeping of answers against older tables
+    // does not take in.
     [[nodiscard]] NonnullRefPtr<Gfx::FontCascadeList const> resolve_for_fork(FontFaceSnapshot const&, ComputedFontCacheKey const&, FontFeatureValuesProvider const&) const;
-    // NB: Only under a font environment generation newer than any resolved against: the style engine names the memo's
-    //     cascades without holding a reference to them for as long as a generation stands, so the forgotten ones are
-    //     retired, not released, as a style update that flew may still name them.
+    // NB: Only under a font environment generation newer than any resolved against. Whoever names a forgotten cascade
+    //     holds a reference to it.
     void forget_matching(u64 environment_generation, Function<bool(ComputedFontCacheKey const&, NonnullRefPtr<Gfx::FontCascadeList const> const&)> const&);
-    // Releases the retired cascades, on the document thread, where the engine is about to resolve against the newest
-    // table: what it named from older ones is never read again. An element holding one keeps it alive, and the answers
-    // against older tables stay to be taken in.
-    void release_retired() const;
 
     struct ResolutionAgainstOlderTable {
         ComputedFontCacheKey key;
@@ -115,15 +110,13 @@ private:
         u64 resolved_at_generation { 0 };
     };
 
-    // Guards the four members below. A resolution runs under it, so a cascade is resolved once however many threads
+    // Guards the three members below. A resolution runs under it, so a cascade is resolved once however many threads
     // want it.
     mutable Mutex m_mutex;
     mutable HashMap<ComputedFontCacheKey, MemoizedCascade> m_cascades;
     // The newest snapshot generation resolved against or forgotten under. An older one would write a stale cascade
     // where every later request reads it.
     mutable u64 m_generation { 0 };
-    // The cascades forgotten, or resolved against an older table, that the engine may still name.
-    mutable Vector<NonnullRefPtr<Gfx::FontCascadeList const>> m_retired;
     mutable Vector<ResolutionAgainstOlderTable> m_resolutions_against_older_tables;
 };
 

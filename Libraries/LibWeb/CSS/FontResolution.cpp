@@ -697,13 +697,11 @@ NonnullRefPtr<Gfx::FontCascadeList const> FontCascadeMemo::resolve(FontFaceSnaps
     MutexLocker locker(m_mutex);
     // A style update that flew resolves against the snapshot it was sealed with, which a change to the
     // @font-face table beside it leaves older than the memo. Where the memo keeps a cascade that answers for that
-    // table as well, it is the answer; any other answer is the transaction's own, and stays out of the memo, retired
-    // with the cascades the change forgot.
+    // table as well, it is the answer; any other answer is the transaction's own, and stays out of the memo.
     if (snapshot.generation() < m_generation) {
         if (auto font_list = cascade_resolved_by(snapshot.generation(), key))
             return font_list.release_nonnull();
         auto font_list = resolve_font_cascade(snapshot, key, font_feature_values_for_family);
-        m_retired.append(font_list);
         m_resolutions_against_older_tables.append({ key, font_list });
         return font_list;
     }
@@ -744,25 +742,17 @@ RefPtr<Gfx::FontCascadeList const> FontCascadeMemo::cascade_resolved_by(u64 gene
 
 void FontCascadeMemo::forget_matching(u64 environment_generation, Function<bool(ComputedFontCacheKey const&, NonnullRefPtr<Gfx::FontCascadeList const> const&)> const& predicate)
 {
+    // NB: The memo may hold the last reference to a cascade it forgets, whose destructor runs outside the lock.
+    Vector<NonnullRefPtr<Gfx::FontCascadeList const>> forgotten;
     MutexLocker locker(m_mutex);
     VERIFY(environment_generation > m_generation);
     m_generation = environment_generation;
     m_cascades.remove_all_matching([&](auto const& key, auto const& cascade) {
         if (!predicate(key, cascade.font_list))
             return false;
-        m_retired.append(cascade.font_list);
+        forgotten.append(cascade.font_list);
         return true;
     });
-}
-
-void FontCascadeMemo::release_retired() const
-{
-    // NB: A cascade's destructor releases fonts into the document thread's caches, so it runs outside the lock.
-    Vector<NonnullRefPtr<Gfx::FontCascadeList const>> retired;
-    {
-        MutexLocker locker(m_mutex);
-        retired = move(m_retired);
-    }
 }
 
 Vector<FontCascadeMemo::ResolutionAgainstOlderTable> FontCascadeMemo::take_resolutions_against_older_tables() const
@@ -847,11 +837,9 @@ static StyleEngineFFI::FfiResolvedFont resolve_font_for_style_engine(void const*
     // The metric probe must not load a face: the first available font answers without one.
     auto const& first_available_font = font_list->first_available_font();
     auto const metrics = first_available_font.pixel_metrics();
-    // NB: The engine takes no reference. The memo keeps the cascade alive until the font environment generation
-    //     changes, and the engine's resolver cache answers only for the generation it was filled at. A fork of the
-    //     render state, which sees no generation change, takes the reference it is handed instead.
-    if (resolved_for == ResolvedFor::Fork)
-        font_list->ref();
+    // NB: The engine takes over a reference to the cascade, which its resolver cache holds for as long as it answers
+    //     with the cascade.
+    font_list->ref();
     return {
         // Handles, not pointers: the engine names these host objects and hands them back here.
         .first_available_font = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(&first_available_font),
@@ -869,7 +857,8 @@ static StyleEngineFFI::FfiResolvedFont resolve_font_for_style_engine(void const*
 }
 
 // The style engine resolves a font through this, with nothing but the table and memo it was given and the request: the
-// request's family is an opaque handle the engine holds, which becomes a value again here.
+// request's family is an opaque handle the engine holds, which becomes a value again here. It takes over a reference
+// to the cascade.
 extern "C" Web::CSS::StyleEngineFFI::FfiResolvedFont web_css_resolve_font(void const* memo, void const* snapshot, Web::CSS::StyleEngineFFI::FfiFontResolutionRequest request)
 {
     return Web::CSS::resolve_font_for_style_engine(memo, snapshot, request, Web::CSS::ResolvedFor::Engine);

@@ -147,7 +147,7 @@ impl RetainedState {
         self.random_base_values.element_rows_exist = Arc::new(AtomicBool::new(exist));
         self.detach_container_effects_held_for_fork();
         if let Some(font_resolution) = self.font_resolution.as_mut() {
-            font_resolution.hold_cascades_for_fork();
+            font_resolution.resolve_for_fork();
         }
     }
 
