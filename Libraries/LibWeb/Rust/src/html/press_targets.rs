@@ -1,0 +1,188 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the default actions of a press of a pointer button, and of the click it makes, ask of the node it lands on.
+
+use crate::dom::editability::is_editable_or_editing_host;
+use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
+use crate::html::drag_and_drop::first_draggable_inclusive_ancestor;
+use crate::html::form_controls::is_actually_disabled;
+use crate::html::hyperlink::creates_a_hyperlink;
+use crate::html::input_state;
+use crate::html::input_state::{INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_USES_BUTTON_LAYOUT};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The parent of `node`, or the host of `node` where it is a shadow root.
+fn parent_or_shadow_host(node: NodeRef) -> Option<NodeRef> {
+    node.parent()
+        .or_else(|| node.is_shadow_root().then(|| node.host()).flatten())
+}
+
+/// `node` and its shadow-including ancestors.
+fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
+    core::iter::successors(Some(node), |node| parent_or_shadow_host(*node))
+}
+
+/// Whether `node` is an input element whose type attribute state has `fact`, one of the INPUT_FACT_* bits.
+fn is_input_with(node: NodeRef, fact: u32) -> bool {
+    node.class_id() == NodeClassId::HTMLInputElement && input_state::facts(input_state::type_state(node)) & fact != 0
+}
+
+/// Whether `node` is an input or a textarea element, a text control whose text the user can edit and select.
+fn is_text_control_element(node: NodeRef) -> bool {
+    matches!(
+        node.class_id(),
+        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement
+    )
+}
+
+/// Whether `node` is a form control that is disabled, as Element::is_disabled_form_control() tells it.
+fn is_disabled_form_control(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    node.is_element()
+        && !matches!(
+            node.class_id(),
+            NodeClassId::HTMLOptGroupElement | NodeClassId::HTMLOptionElement | NodeClassId::HTMLFieldSetElement
+        )
+        && is_actually_disabled(main_thread, node)
+}
+
+/// Whether `node` is inside an element that is laid out as a button, which a press activates rather than selects.
+fn is_inside_button(node: NodeRef) -> bool {
+    shadow_including_inclusive_ancestors(node).any(|node| {
+        node.class_id() == NodeClassId::HTMLButtonElement || is_input_with(node, INPUT_FACT_USES_BUTTON_LAYOUT)
+    })
+}
+
+/// Whether `node` is inside a draggable element that is not editable, where a press starts a drag rather than a
+/// selection.
+fn is_inside_non_editable_draggable_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    if is_editable_or_editing_host(main_thread, node)
+        || node.class_id() == NodeClassId::HTMLTextAreaElement
+        || is_input_with(node, INPUT_FACT_HAS_SELECTABLE_TEXT)
+    {
+        return false;
+    }
+    first_draggable_inclusive_ancestor(main_thread, node)
+        .is_some_and(|draggable_element| !is_editable_or_editing_host(main_thread, draggable_element))
+}
+
+/// Whether the text at `node` has words that a dictionary lookup can select: whether `node` is outside buttons and file
+/// upload controls, which have only labels.
+fn has_words_to_look_up(node: NodeRef) -> bool {
+    !shadow_including_inclusive_ancestors(node).any(|node| {
+        node.class_id() == NodeClassId::HTMLInputElement
+            && input_state::type_state(node) == INPUT_TYPE_STATE_FILE_UPLOAD
+    }) && !is_inside_button(node)
+}
+
+/// Whether a press of the middle button on `node` may start a middle button scroll: whether `node` is outside editable
+/// content, text controls and links, which the middle button pastes into or opens.
+fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    !shadow_including_inclusive_ancestors(node).any(|node| {
+        is_editable_or_editing_host(main_thread, node)
+            || is_text_control_element(node)
+            || (node.is_element() && creates_a_hyperlink(main_thread, node))
+    })
+}
+
+/// Whether a click of the middle button on `node` pastes the primary selection into it.
+fn is_middle_click_paste_target(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    // NB: A disabled input or textarea takes no paste, not even into the editable text inside it.
+    if shadow_including_inclusive_ancestors(node)
+        .find(|node| is_text_control_element(*node))
+        .is_some_and(|text_control| is_disabled_form_control(main_thread, text_control))
+    {
+        return false;
+    }
+
+    if is_editable_or_editing_host(main_thread, node) {
+        return true;
+    }
+
+    shadow_including_inclusive_ancestors(node).any(|node| {
+        node.class_id() == NodeClassId::HTMLTextAreaElement || is_input_with(node, INPUT_FACT_HAS_SELECTABLE_TEXT)
+    })
+}
+
+/// The link that a click on `click_target` activates, if any.
+fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: NodeRef) -> Option<NodeRef> {
+    // A click goes no further than the first disabled form control on its path, so it activates a link inside that
+    // control, but not a link the control is in. The walk follows the flat tree, as the click's path and the link lookup
+    // do.
+    // NB: The enclosing link follows the flat tree too, so a link covers the content of a shadow tree inside it, and a
+    //     slot's enclosing link covers the content assigned to that slot.
+    for ancestor in core::iter::successors(Some(click_target), |node| flat_tree_parent(*node)) {
+        if !ancestor.is_element() {
+            continue;
+        }
+        if creates_a_hyperlink(main_thread, ancestor) {
+            return Some(ancestor);
+        }
+        if is_disabled_form_control(main_thread, ancestor) {
+            return None;
+        }
+    }
+    None
+}
+
+/// A question that the default actions of a press or a click ask of the node they land on, see press_target_query().
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum PressTargetQuery {
+    /// Whether the node is inside an element that is laid out as a button.
+    IsInsideButton,
+    /// Whether the node is inside a draggable element that is not editable.
+    IsInsideNonEditableDraggableElement,
+    /// Whether the text at the node has words that a dictionary lookup can select.
+    HasWordsToLookUp,
+    /// Whether a press of the middle button on the node may start a middle button scroll.
+    MiddlePressMayScroll,
+    /// Whether a click of the middle button on the node pastes the primary selection into it.
+    IsMiddleClickPasteTarget,
+}
+
+/// The answer to `query` for `node`.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_press_target_query(node: &NodeCell, query: PressTargetQuery) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    match query {
+        PressTargetQuery::IsInsideButton => is_inside_button(node),
+        PressTargetQuery::IsInsideNonEditableDraggableElement => {
+            is_inside_non_editable_draggable_element(&main_thread, node)
+        }
+        PressTargetQuery::HasWordsToLookUp => has_words_to_look_up(node),
+        PressTargetQuery::MiddlePressMayScroll => middle_press_may_scroll(&main_thread, node),
+        PressTargetQuery::IsMiddleClickPasteTarget => is_middle_click_paste_target(&main_thread, node),
+    }
+}
+
+/// The link that a click on `click_target` activates, or null.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let click_target = unsafe { NodeRef::from_cell(click_target, &main_thread) };
+    link_reached_by_click(&main_thread, click_target).map_or(core::ptr::null(), |link| core::ptr::from_ref(link.cell()))
+}

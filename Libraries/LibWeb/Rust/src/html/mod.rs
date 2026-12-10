@@ -60,6 +60,7 @@ pub(crate) mod output;
 pub(crate) mod parser;
 pub(crate) mod popover;
 pub(crate) mod presentational_hints;
+pub(crate) mod press_targets;
 pub(crate) mod radio_button_group;
 pub(crate) mod radio_node_list;
 pub(crate) mod reflected_token_lists;
