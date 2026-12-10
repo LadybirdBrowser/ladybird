@@ -7,7 +7,8 @@
 //! The internal methods of the WindowProxy exotic object,
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-windowproxy-exotic-object, as the hooks of its host
 //! class. LibWeb's C++ code keeps the WindowProxy and its [[Window]], in the host data of the object. The object is
-//! created here, in the realm that first hands the WindowProxy to script, and follows its [[Window]] here.
+//! created here, in the realm that first hands the WindowProxy to script, and follows its [[Window]] here: into the
+//! realm that the [[Window]] has in the wrapper world of the WindowProxy.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -24,10 +25,13 @@ use libjs_rust::api::{
     property_key_lent_to_hook,
 };
 
-use crate::bindings::conversions::{window_proxy_object, window_proxy_of_realm};
+use crate::bindings::conversions::{
+    window_proxy_cell, window_proxy_from_object, window_proxy_object, window_proxy_of_realm,
+};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
+use crate::bindings::world_realms::realm_of_world_for_window;
 use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
@@ -136,7 +140,7 @@ pub(crate) unsafe fn ensure_window_proxy_object(
 }
 
 /// Whether the WindowProxy object in the realm is of the main world. Only a proxy of the main world that stands for a
-/// Window of another process is in the empty realm: that of another world is in the realm of its world.
+/// Window of another process is in the empty realm: that of another world is in a realm of its world.
 fn is_of_main_world(vm: &Vm, realm: Gc<Realm>) -> bool {
     realm == vm.empty_realm() || wrapper_world_if_set_up(vm, realm).is_some_and(|world| world.is_main_world())
 }
@@ -147,8 +151,23 @@ fn is_of_main_world(vm: &Vm, realm: Gc<Realm>) -> bool {
 ///
 /// `window` must be absent or the start of the cell of a live Window.
 unsafe fn follow_window(vm: &Vm, object: Gc<Object>, window: Option<NonNull<c_void>>) {
-    if !is_of_main_world(vm, object.shape().realm()) {
+    let realm = object.shape().realm();
+    if !is_of_main_world(vm, realm) {
         object.set_prototype(vm, None);
+        // NB: The proxy of a world other than the main one goes to the realm that its [[Window]], a Window of this
+        //     process, has in the world, which this creates if there is none, so that it does not pin the realm of a
+        //     Window it followed before, and so that the realm of a call on it is that of its [[Window]], as for the
+        //     main world. One that a realm that is being set up creates stays there, as the realm is that of the Window
+        //     it is created for, see follow_window_of_global_this_value(). One whose [[Window]] is of another process
+        //     stays where it is.
+        let (Some(world), Some(window)) = (wrapper_world_if_set_up(vm, realm), window) else {
+            return;
+        };
+        // SAFETY: Guaranteed by the caller.
+        let window_realm = unsafe { realm_of_world_for_window(vm, world, window) };
+        if object.shape().realm() != window_realm {
+            object.set_realm_and_prototype(vm, window_realm, None);
+        }
         return;
     }
 
@@ -168,6 +187,21 @@ unsafe fn follow_window(vm: &Vm, object: Gc<Object>, window: Option<NonNull<c_vo
     // SAFETY: Guaranteed by the caller.
     let window_wrapper = unsafe { main_world_wrapper(window) }.expect("a Window has a wrapper in its principal realm");
     object.set_realm_and_prototype(vm, window_wrapper.shape().realm(), Some(window_wrapper));
+}
+
+/// Retargets the WindowProxy object that is the global this value of a new realm of a world other than the main one, if
+/// it is one, at its [[Window]], once the realm is set up. A proxy that the realm created while it was being set up is
+/// in the realm, whose Window may not be the [[Window]] of the proxy when the realm is for a Window that is no longer the
+/// active one of its browsing context.
+pub(crate) fn follow_window_of_global_this_value(vm: &Vm, realm: Gc<Realm>) {
+    let global_this_value = realm.global_environment().global_this_value();
+    let Some(window_proxy) = window_proxy_from_object(global_this_value) else {
+        return;
+    };
+    // SAFETY: The object keeps its WindowProxy alive.
+    let window = NonNull::new(unsafe { web_html_window_proxy_window(window_proxy_cell(window_proxy)) });
+    // SAFETY: C++ returns null or a live Window.
+    unsafe { follow_window(vm, global_this_value, window) };
 }
 
 /// Creates the exotic object of a WindowProxy, an HTML::WindowProxy, whose [[Window]] is of another process, in no

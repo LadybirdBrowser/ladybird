@@ -1,0 +1,10 @@
+main world sees the expando of the extension: false
+main world sees its own expando: set by the main world
+extension sees the expando of the main world: false
+extension sees its own expando: set by the extension
+the child has an Object of its own: true
+the prototype of the child is of the child: true
+the document of the child is of the child: true
+the body of the child: child body
+main world and extension see different Objects of the child: true
+main world and extension see different wrappers of the child document: true

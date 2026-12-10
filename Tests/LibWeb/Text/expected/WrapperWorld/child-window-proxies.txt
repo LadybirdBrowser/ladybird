@@ -3,7 +3,7 @@ MessageEvent.source: true
 frames[0]: true
 window[0]: true
 window.localChild: true
-local frame is a Window of this world: true
+local frame is a Window of its own realm: true
 frames[1]: true
 window.remoteChild: true
 remote frame is stable: true

@@ -17,10 +17,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::html::environments::{RealmExecutionContext, realm_execution_context_of_cell};
+use crate::html::window_proxy::follow_window_of_global_this_value;
 
 unsafe extern "C" {
     /// Creates a new realm of the Web::Bindings::WrapperWorld, a world other than the main one, for the Window, given as
@@ -40,6 +42,25 @@ pub(crate) struct WorldRealm {
     #[gc(untraced)]
     world: WrapperWorld,
     execution_context: Gc<EmbedderCell<RealmExecutionContext>>,
+}
+
+/// Whether the Bindings::Wrappable is a Window.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+pub(crate) unsafe fn is_window(wrappable: NonNull<c_void>) -> bool {
+    // SAFETY: Guaranteed by the caller, and an event target starts with its EventTargetCell.
+    unsafe {
+        dom_bindings::wrappable_is_event_target(wrappable)
+            && dom_bindings::event_target_is_window(wrappable.cast::<EventTargetCell>().as_ref())
+    }
+}
+
+/// The Window that the global object of the realm wraps, given as its Bindings::Wrappable, if it is a Window.
+pub(crate) fn window_of_realm(realm: Gc<Realm>) -> Option<NonNull<c_void>> {
+    // SAFETY: The global object keeps the global that it wraps alive.
+    wrappable_of(&realm.global_object()).filter(|global| unsafe { is_window(*global) })
 }
 
 /// The principal realm of the Window, given as its Bindings::Wrappable: the realm of its wrapper in the main world.
@@ -117,7 +138,12 @@ pub(crate) unsafe fn realm_execution_context_of_world_for_window(
         return execution_context;
     }
     // SAFETY: Guaranteed by the caller, and the world is live.
-    unsafe { web_bindings_create_a_realm_of_wrapper_world_for_window(window, world.as_ptr()) };
+    let execution_context = unsafe { web_bindings_create_a_realm_of_wrapper_world_for_window(window, world.as_ptr()) };
+    // SAFETY: LibWeb returns the live RealmExecutionContext cell of the new realm.
+    let realm = unsafe { realm_execution_context_of_cell(execution_context).as_ref() }
+        .realm()
+        .expect("a realm execution context has a realm");
+    follow_window_of_global_this_value(vm, realm);
     find_world_realm(vm, principal_realm, world).expect("creating a realm of a world for a Window registers it")
 }
 

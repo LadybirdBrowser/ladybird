@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A same-origin child window has a global object of its own in each world: the expandos, the globals and the
+    // prototypes that script of a world other than the main one sees on it are not those that the main world sees, and
+    // the reverse.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = "<body>child body</body>";
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(iframe);
+        await loaded;
+        const child = iframe.contentWindow;
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        child.mainExpando = "set by the main world";
+        inWorld(`frames[0].worldExpando = "set by the extension";`);
+        println(`main world sees the expando of the extension: ${"worldExpando" in child}`);
+        println(`main world sees its own expando: ${child.mainExpando}`);
+        println(inWorld(`
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                check("extension sees the expando of the main world", () => "mainExpando" in frames[0]);
+                check("extension sees its own expando", () => frames[0].worldExpando);
+                check("the child has an Object of its own", () => typeof frames[0].Object === "function" && frames[0].Object !== Object);
+                check("the prototype of the child is of the child", () => Object.getPrototypeOf(frames[0]) === frames[0].Window.prototype);
+                check("the document of the child is of the child", () => frames[0].document instanceof frames[0].Document && !(frames[0].document instanceof Document));
+                check("the body of the child", () => frames[0].document.body.textContent);
+                return lines.join("\\n");
+            })()
+        `));
+        println(`main world and extension see different Objects of the child: ${inWorld(`frames[0].Object`) !== child.Object}`);
+        println(`main world and extension see different wrappers of the child document: ${inWorld(`frames[0].document`) !== child.document}`);
+    });
+</script>

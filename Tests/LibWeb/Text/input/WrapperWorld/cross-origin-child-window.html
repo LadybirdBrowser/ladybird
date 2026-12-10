@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one sees only the cross-origin properties of the window of a cross-origin
+    // child navigable, as the main world does. With site isolation, another process hosts the document of the child.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.sandbox = "allow-scripts";
+        iframe.srcdoc = "<title>opaque child</title>";
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(iframe);
+        await loaded;
+
+        const checks = `
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                const child = frames[0];
+                check("frames[0] === iframe.contentWindow", () => child === document.querySelector("iframe").contentWindow);
+                check("the document", () => child.document);
+                check("the href of the location", () => child.location.href);
+                check("setting an expando", () => { child.expando = 1; return "no exception"; });
+                check("the prototype", () => Object.getPrototypeOf(child));
+                check("the parent", () => child.parent === window);
+                check("the top", () => child.top === window);
+                check("closed", () => child.closed);
+                check("postMessage is a function of this realm", () => child.postMessage instanceof Function);
+                check("the same postMessage each time", () => child.postMessage === child.postMessage);
+                return lines.join("\\n");
+            })()
+        `;
+        println("Main world:");
+        println(eval(checks));
+        println("Extension world:");
+        println(internals.evaluateInWorld("extension", checks));
+    });
+</script>

@@ -21,6 +21,10 @@
 
 namespace Web::Bindings {
 
+// The identity of one observable world of wrappers. Each Window has one realm per world: its principal realm in the main
+// world, and in a world other than the main one a realm that the Rust bindings create the first time script of that
+// world needs it, see Bindings/Rust/src/bindings/world_realms.rs. An object has one wrapper per world, in the realm that
+// its relevant global object has in the world. See Documentation/WrapperArchitecture.md.
 class WEB_API WrapperWorld final : public GC::Cell {
     GC_CELL(WrapperWorld, GC::Cell);
     GC_DECLARE_ALLOCATOR(WrapperWorld);

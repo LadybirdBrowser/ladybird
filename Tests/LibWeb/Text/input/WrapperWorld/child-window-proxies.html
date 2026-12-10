@@ -40,7 +40,7 @@
                 "frames[0]: " + (frames[0] === local),
                 "window[0]: " + (window[0] === local),
                 "window.localChild: " + (window.localChild === local),
-                "local frame is a Window of this world: " + (local instanceof Window),
+                "local frame is a Window of its own realm: " + (local instanceof local.Window && !(local instanceof Window)),
                 "frames[1]: " + (frames[1] === remote),
                 "window.remoteChild: " + (window.remoteChild === remote),
                 "remote frame is stable: " + (document.getElementById("remote").contentWindow === remote),

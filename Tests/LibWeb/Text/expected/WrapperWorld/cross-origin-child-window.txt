@@ -1,0 +1,22 @@
+Main world:
+frames[0] === iframe.contentWindow: true
+the document: threw SecurityError
+the href of the location: threw SecurityError
+setting an expando: threw SecurityError
+the prototype: null
+the parent: true
+the top: true
+closed: false
+postMessage is a function of this realm: true
+the same postMessage each time: true
+Extension world:
+frames[0] === iframe.contentWindow: true
+the document: threw SecurityError
+the href of the location: threw SecurityError
+setting an expando: threw SecurityError
+the prototype: null
+the parent: true
+the top: true
+closed: false
+postMessage is a function of this realm: true
+the same postMessage each time: true
