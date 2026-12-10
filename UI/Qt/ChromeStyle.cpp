@@ -1345,22 +1345,28 @@ QFrame#LadybirdPopoverSeparator {{
     border: 0;
 }}
 
-QPushButton#LadybirdPopoverLink {{
+QPushButton#LadybirdPopoverHeaderButton {{
     color: {0};
     background: transparent;
     border: 0;
-    border-radius: 5px;
-    padding: 4px 6px;
+    border-radius: 6px;
+    padding: 4px 8px;
     font-size: 12px;
     font-weight: 500;
 }}
 
-QPushButton#LadybirdPopoverLink:hover {{
-    text-decoration: underline;
-}}
-
+QPushButton#LadybirdPopoverHeaderButton:hover,
 QPushButton#LadybirdPopoverRow:hover {{
     background: {6};
+}}
+
+QPushButton#LadybirdPopoverHeaderButton:pressed,
+QPushButton#LadybirdPopoverRow:pressed {{
+    background: {8};
+}}
+
+QPushButton#LadybirdPopoverHeaderButton:disabled {{
+    color: {3};
 }}
 
 QPushButton#LadybirdPopoverRow {{
