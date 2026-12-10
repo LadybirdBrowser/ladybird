@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, in_parallel, promise_realm, queue_a_task, react_to_promise,
     reject_promise, resolve_promise,
 };
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::fetch::body::ConsumeBodyType;
 use crate::fetch::response::{Response, is_ok_status};
@@ -528,48 +529,45 @@ impl WebAssembly {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-compile
-    pub(crate) fn compile(
-        cx: &mut CallContext,
+    pub(crate) fn compile<'w>(
+        cx: &mut BrandedCallContext<'w>,
         bytes: BufferSource,
         options: WebAssemblyCompileOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         // 1. Let stableBytes be a copy of the bytes held by the buffer bytes.
         let stable_bytes = stable_bytes_of(bytes);
 
         // 2. Asynchronously compile a WebAssembly module from stableBytes using options and return the result.
-        Ok(asynchronously_compile_a_webassembly_module(
+        let promise = asynchronously_compile_a_webassembly_module(
             cx.vm(),
             cx.realm(),
             stable_bytes,
             options,
             TaskSource::Unspecified,
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://webassembly.github.io/spec/web-api/index.html#dom-webassembly-compilestreaming
-    pub(crate) fn compile_streaming(
-        cx: &mut CallContext,
-        source: WebIdlPromise,
+    pub(crate) fn compile_streaming<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        source: StoredPromise,
         options: WebAssemblyCompileOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         // The compileStreaming(source, options) method, when invoked, returns the result of compiling a potential
         // WebAssembly response with source using options.
-        Ok(compile_a_potential_webassembly_response(
-            cx.vm(),
-            cx.realm(),
-            source,
-            options,
-        ))
+        let promise = compile_a_potential_webassembly_response(cx.vm(), cx.realm(), source.raw(), options);
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-instantiate
     // https://webassembly.github.io/content-security-policy/js-api/#dom-webassembly-instantiate
-    pub(crate) fn instantiate_bytes(
-        cx: &mut CallContext,
+    pub(crate) fn instantiate_bytes<'w>(
+        cx: &mut BrandedCallContext<'w>,
         bytes: BufferSource,
-        import_object: Option<Gc<Object>>,
+        import_object: Option<world::Object<'w>>,
         options: WebAssemblyCompileOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -585,48 +583,47 @@ impl WebAssembly {
             asynchronously_compile_a_webassembly_module(vm, realm, stable_bytes, options, TaskSource::Unspecified);
 
         // 4. Instantiate promiseOfModule with imports importObject and return the result.
-        Ok(instantiate_a_promise_of_a_module(
-            vm,
-            realm,
-            promise_of_module,
-            import_object,
-        ))
+        let promise =
+            instantiate_a_promise_of_a_module(vm, realm, promise_of_module, import_object.map(world::Object::raw));
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-instantiate-moduleobject-importobject
-    pub(crate) fn instantiate_module(
-        cx: &mut CallContext,
+    pub(crate) fn instantiate_module<'w>(
+        cx: &mut BrandedCallContext<'w>,
         module_object: Ref<Module>,
-        import_object: Option<Gc<Object>>,
-        _: Option<Value>,
-    ) -> WebIdlResult<WebIdlPromise> {
+        import_object: Option<world::Object<'w>>,
+        _: Option<world::Value<'w>>,
+    ) -> WebIdlResult<world::Promise<'w>> {
         // 1. Asynchronously instantiate the WebAssembly module moduleObject importing importObject, and return the result.
-        Ok(asynchronously_instantiate_a_webassembly_module(
+        let promise = asynchronously_instantiate_a_webassembly_module(
             cx.vm(),
             cx.realm(),
             module_object,
-            import_object,
-        ))
+            import_object.map(world::Object::raw),
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://webassembly.github.io/spec/web-api/index.html#dom-webassembly-instantiatestreaming
-    pub(crate) fn instantiate_streaming(
-        cx: &mut CallContext,
-        source: WebIdlPromise,
-        import_object: Option<Gc<Object>>,
+    pub(crate) fn instantiate_streaming<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        source: StoredPromise,
+        import_object: Option<world::Object<'w>>,
         options: WebAssemblyCompileOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         // The instantiateStreaming(source, importObject, options) method, when invoked, performs the following steps:
 
         // 1. Let promiseOfModule be the result of compiling a potential WebAssembly response with source using options.
-        let promise_of_module = compile_a_potential_webassembly_response(cx.vm(), cx.realm(), source, options);
+        let promise_of_module = compile_a_potential_webassembly_response(cx.vm(), cx.realm(), source.raw(), options);
 
         // 2. Return the result of instantiating the promise of a module promiseOfModule with imports importObject.
-        Ok(instantiate_a_promise_of_a_module(
+        let promise = instantiate_a_promise_of_a_module(
             cx.vm(),
             cx.realm(),
             promise_of_module,
-            import_object,
-        ))
+            import_object.map(world::Object::raw),
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 }
