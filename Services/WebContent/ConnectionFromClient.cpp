@@ -103,6 +103,7 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
+#include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/UserAgent.h>
@@ -3663,6 +3664,16 @@ void ConnectionFromClient::handle_extension_resource_return(Web::PageId, i32 req
     if (!request.has_value())
         return;
     request->on_complete(move(data), move(response_headers));
+}
+
+void ConnectionFromClient::set_hosted_extension(String uuid, String bootstrap_json)
+{
+    Web::WebExtensions::set_hosted_extension(move(uuid), move(bootstrap_json));
+}
+
+void ConnectionFromClient::deliver_extension_api_response(Web::PageId, Web::HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json)
+{
+    Web::WebExtensions::deliver_response(document_id, request_id, move(error), move(result_json));
 }
 
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)

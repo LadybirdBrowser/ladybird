@@ -336,6 +336,9 @@ void WebContentClient::set_hosted_extension_uuid(String uuid)
         return;
     }
     m_hosted_extension_uuid = move(uuid);
+    // NB: The process builds the API of the extension's pages from this, which it gets before any of them is created.
+    if (auto extension = hosted_extension())
+        async_set_hosted_extension(*m_hosted_extension_uuid, extension->api_bootstrap_json());
 }
 
 RefPtr<Extension> WebContentClient::hosted_extension() const

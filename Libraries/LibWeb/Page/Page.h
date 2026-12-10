@@ -1121,6 +1121,9 @@ public:
     // or if this process may not load it.
     using ExtensionResourceCallback = Function<void(Optional<ByteBuffer>, Vector<HTTP::Header>)>;
     virtual void request_extension_resource(URL::URL const&, ExtensionResourceCallback on_complete) { on_complete({}, {}); }
+    // Sends a request that a page of the WebExtension whose pages this process hosts made through its API to the Hub,
+    // which answers it with WebExtensions::deliver_response().
+    virtual void page_did_send_extension_api_request([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] u64 request_id, [[maybe_unused]] String namespace_name, [[maybe_unused]] String function_name, [[maybe_unused]] String arguments_json) { }
 
     // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     virtual void page_did_request_color_picker([[maybe_unused]] Color current_color) { }

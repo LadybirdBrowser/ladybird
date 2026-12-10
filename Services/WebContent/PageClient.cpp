@@ -2371,6 +2371,11 @@ void PageClient::request_extension_resource(URL::URL const& url, ExtensionResour
     client().request_extension_resource(m_id, url, move(on_complete));
 }
 
+void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
+{
+    client().async_did_send_extension_api_request(m_id, document_id, request_id, move(namespace_name), move(function_name), move(arguments_json));
+}
+
 void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest file_request)
 {
     client().request_file_for_webdriver(m_id, command_id, move(file_request));

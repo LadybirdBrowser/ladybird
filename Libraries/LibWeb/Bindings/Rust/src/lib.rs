@@ -550,6 +550,8 @@ pub(crate) mod web_assembly;
     reason = "the bindings call every attribute and operation as one that can throw"
 )]
 pub(crate) mod web_authentication;
+#[cfg(not(test))]
+pub(crate) mod web_extensions;
 #[cfg_attr(
     not(web_idl_bindings),
     allow(dead_code, reason = "only the generated bindings use the interfaces")

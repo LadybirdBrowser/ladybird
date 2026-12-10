@@ -13,6 +13,7 @@ use std::path::Path;
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
+use super::api;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::resource_path;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
@@ -296,6 +297,56 @@ pub unsafe extern "C" fn web_extensions_read_extension_file(
             Err(_) => false,
         }
     })
+}
+
+/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap(), given the
+/// base of the extension's URLs.
+///
+/// # Safety
+/// `extension` must be live, `base_url` must lend its bytes for the call, and `on_bootstrap` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
+    extension: &FfiExtension,
+    base_url: FfiBytes,
+    ctx: *mut c_void,
+    on_bootstrap: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let base_url = unsafe { base_url.to_string_lossy() };
+        report(ctx, on_bootstrap, &api::bootstrap(&extension.extension, &base_url));
+    });
+}
+
+/// Runs a request of an extension page, see api::handle_request(), and calls `on_result` with the JSON of its result,
+/// or `on_error` with the message of its error.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and `on_result` and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_handle_api_request(
+    namespace: FfiBytes,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    ctx: *mut c_void,
+    on_result: OnString,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (namespace, function, arguments_json) = unsafe {
+            (
+                namespace.to_string_lossy(),
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+            )
+        };
+        match api::handle_request(&namespace, &function, &arguments_json) {
+            Ok(result) => report(ctx, on_result, &result),
+            Err(error) => report(ctx, on_error, &error),
+        }
+    });
 }
 
 fn report_bytes(ctx: *mut c_void, on_bytes: OnString, bytes: &[u8]) {

@@ -54,6 +54,11 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", URL::extension_scheme(), m_uuid, *m_background_page_url_path));
 
+    auto base_url = ByteString::formatted("{}://{}/", URL::extension_scheme(), m_uuid);
+    FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(base_url), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
+        *static_cast<String*>(context) = string_of(json);
+    });
+
     FFI::web_extensions_extension_for_each_warning(m_extension, &m_id, [](void* context, FFI::FfiBytes warning) {
         warnln("Extension {}: {}", *static_cast<String const*>(context), string_view_of(warning));
     });
@@ -150,6 +155,15 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
 void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_page)
 {
     m_background_page = move(background_page);
+}
+
+ExtensionAPIResult Extension::handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json)
+{
+    ExtensionAPIResult result;
+    auto on_result = [](void* context, FFI::FfiBytes json) { static_cast<ExtensionAPIResult*>(context)->result_json = string_of(json); };
+    auto on_error = [](void* context, FFI::FfiBytes error) { static_cast<ExtensionAPIResult*>(context)->error = string_of(error); };
+    FFI::web_extensions_handle_api_request(bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &result, on_result, on_error);
+    return result;
 }
 
 void Extension::did_unload(Badge<ExtensionRegistry>)

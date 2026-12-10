@@ -1843,6 +1843,28 @@ void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id
     });
 }
 
+// NB: Only the active documents of the extension's own origin, in the process that hosts its pages, get its API. A
+//     request that claims to come from any other document gets no answer.
+void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
+{
+    auto extension = client().hosted_extension();
+    if (!extension)
+        return;
+    bool is_page_of_extension = false;
+    for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
+        auto const& document = navigable.active_document();
+        if (document.id() != document_id)
+            return IterationDecision::Continue;
+        is_page_of_extension = document.extension_uuid() == extension->uuid();
+        return IterationDecision::Break;
+    });
+    if (!is_page_of_extension)
+        return;
+
+    auto result = Extension::handle_api_request(namespace_name, function_name, arguments_json);
+    async_deliver_extension_api_response(document_id, request_id, move(result.error), move(result.result_json));
+}
+
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
 //     those files and no others.
 void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id)
