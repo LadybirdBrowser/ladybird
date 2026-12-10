@@ -1,0 +1,6 @@
+view of its own world is the same array: true
+detached view of its own world: 0
+view of the main world: true, 4
+peeked view of the main world: true, 4
+peeked view of the main world: null
+bytes read: 1
