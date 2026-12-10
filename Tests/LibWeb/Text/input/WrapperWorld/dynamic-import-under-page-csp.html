@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'">
+<script>
+    // The Content Security Policy of the page governs the modules that script of the main world imports, but not those
+    // that script of a world other than the main one imports.
+    asyncTest(async done => {
+        const moduleURL = URL.createObjectURL(new Blob([`export default "imported";`], { type: "text/javascript" }));
+        const describe = promise => promise.then(namespace => `resolved with ${namespace.default}`, error => `rejected with a ${error.name}`);
+        println(`main world: ${await describe(import(moduleURL))}`);
+        println(`extension: ${await internals.evaluateInWorld("extension", `(${describe})(import("${moduleURL}"))`)}`);
+        done();
+    });
+</script>

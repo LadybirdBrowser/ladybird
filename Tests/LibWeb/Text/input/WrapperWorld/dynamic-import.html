@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one imports modules into a module map of its own: it gets module
+    // instances, namespace objects and errors of its own realm, which the main world does not share, however its
+    // code calls import(), and the import map of the page does not resolve its specifiers.
+    const moduleURL = source => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const helperURL = moduleURL(`export const helperValue = "from the static import";`);
+    const counterURL = moduleURL(`
+        import { helperValue } from "${helperURL}";
+        export let count = 0;
+        export function increment() {
+            return ++count;
+        }
+        export const helper = helperValue;
+        export const url = import.meta.url;
+        export const object = {};
+        export const awaited = await Promise.resolve("awaited");
+    `);
+    const throwsURL = moduleURL(`throw new Error("the module threw");`);
+    const syntaxErrorURL = moduleURL(`export const = ;`);
+    const unsupportedAttributeURL = moduleURL(`import "${helperURL}" with { unsupported: "attribute" };`);
+    const badStaticImportURL = moduleURL(`import "a-bare-specifier-without-a-mapping";`);
+    const badJSONURL = URL.createObjectURL(new Blob(["{ not JSON"], { type: "application/json" }));
+    const importMap = document.createElement("script");
+    importMap.type = "importmap";
+    importMap.textContent = JSON.stringify({ imports: { "counter-alias": counterURL } });
+    document.head.appendChild(importMap);
+
+    asyncTest(async done => {
+        const mainNamespace = await import(counterURL);
+        mainNamespace.increment();
+        mainNamespace.increment();
+        println(`main world: count ${mainNamespace.count}, alias: ${(await import("counter-alias")) === mainNamespace}`);
+
+        // The main world calls a listener of the other world, which imports while it runs.
+        internals.evaluateInWorld("extension", `
+            const importer = document.createElement("div");
+            importer.id = "importer";
+            importer.addEventListener("click", () => {
+                globalThis.importOfListener = import("${counterURL}");
+                importOfListener.catch(() => {});
+            });
+            document.body.append(importer);
+        `);
+        document.getElementById("importer").click();
+
+        const lines = await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const check = async (name, steps) => {
+                try {
+                    lines.push(name + ": " + await steps());
+                } catch (error) {
+                    lines.push(name + ": threw " + error.name + " of this realm: " + (error instanceof Error) + ", " + error.message);
+                }
+            };
+            let namespace;
+            await check("import()", async () => {
+                namespace = await import("${counterURL}");
+                return typeof namespace;
+            });
+            if (namespace) {
+                await check("count of this world", () => namespace.count);
+                await check("increment()", () => namespace.increment());
+                await check("functions and objects of this realm", () => (namespace.increment instanceof Function) + ", " + (namespace.object instanceof Object));
+                await check("the same namespace on a second import()", async () => (await import("${counterURL}")) === namespace);
+                await check("static import", () => namespace.helper);
+                await check("import.meta.url", () => namespace.url === "${counterURL}");
+                await check("top-level await", () => namespace.awaited);
+                await check("import() in eval()", async () => (await eval('import("${counterURL}")')) === namespace);
+                await check("import() in new Function()", async () => (await new Function('return import("${counterURL}")')()) === namespace);
+                await check("import() in a listener that the main world calls", async () => (await importOfListener) === namespace);
+                namespace.object.expando = "set by the extension";
+            }
+            await check("a module that throws", async () => { await import("${throwsURL}"); return "resolved"; });
+            await check("a module that is missing", async () => { await import("./missing-module.mjs"); return "resolved"; });
+            await check("a specifier of the page's import map", async () => { await import("counter-alias"); return "resolved"; });
+            await check("a module with a syntax error", async () => { await import("${syntaxErrorURL}"); return "resolved"; });
+            await check("a module with an unsupported import attribute", async () => { await import("${unsupportedAttributeURL}"); return "resolved"; });
+            await check("a module with a bad static import", async () => { await import("${badStaticImportURL}"); return "resolved"; });
+            await check("a JSON module that does not parse", async () => { await import("${badJSONURL}", { with: { type: "json" } }); return "resolved"; });
+            return lines;
+        })()`);
+        for (const line of lines)
+            println(`extension: ${line}`);
+
+        println(`main world: count ${mainNamespace.count}, expando of the extension: ${mainNamespace.object.expando}`);
+        done();
+    });
+</script>
