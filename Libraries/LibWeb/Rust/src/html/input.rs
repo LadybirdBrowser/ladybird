@@ -57,6 +57,10 @@ use crate::html::text_control;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::float_format::format_f64;
+use ak::time::civil_from_days;
+use ak::time::days_since_epoch;
+use ak::time::is_leap_year;
+use ak::time::iso8061_weeks_in_year;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -150,7 +154,7 @@ pub(crate) fn convert_string_to_number(type_state: u8, input: &[u16]) -> Option<
             // elapsed from midnight UTC on the morning of 1970-01-01 (the time represented by the value
             // "1970-01-01T00:00:00.0Z") to midnight UTC on the morning of the parsed date, ignoring leap seconds.
             let date = dates::parse_a_date_string(input)?;
-            Some(dates::days_from_civil(i64::from(date.year), date.month, date.day) as f64 * MS_PER_DAY)
+            Some(days_since_epoch(i64::from(date.year), date.month, i64::from(date.day)) as f64 * MS_PER_DAY)
         }
         // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-value-string-number
         INPUT_TYPE_STATE_TIME => {
@@ -175,7 +179,8 @@ pub(crate) fn convert_string_to_number(type_state: u8, input: &[u16]) -> Option<
 /// The year, month from 1 and day from 1 of the time value `time`, as YearFromTime(), MonthFromTime() and
 /// DateFromTime() of ECMAScript give them.
 fn date_of_time_value(time: f64) -> (i64, u32, u32) {
-    dates::civil_from_days((time / MS_PER_DAY).floor() as i64)
+    let (year, month, day) = civil_from_days((time / MS_PER_DAY).floor() as i64);
+    (year, u32::from(month), u32::from(day))
 }
 
 /// The date of the time `input`, a number of milliseconds since the epoch, as a valid date string or a valid month
@@ -183,7 +188,7 @@ fn date_of_time_value(time: f64) -> (i64, u32, u32) {
 fn format_date(input: f64, include_day: bool) -> String {
     // NB: The milliseconds are truncated to an integer before the date is worked out.
     let milliseconds = input as i64;
-    let (year, month, day) = dates::civil_from_days(milliseconds.div_euclid(86_400_000));
+    let (year, month, day) = civil_from_days(milliseconds.div_euclid(86_400_000));
     let mut output = String::new();
     let _ = write!(output, "{year}-{month:02}");
     if include_day {
@@ -222,7 +227,7 @@ fn convert_number_to_week_string(input: f64) -> String {
     const LEAP_YEAR_DAYS: [u32; 12] = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
 
     let month_index = month as usize - 1;
-    let ordinal_day = if dates::is_leap_year(year) {
+    let ordinal_day = if is_leap_year(year) {
         LEAP_YEAR_DAYS[month_index]
     } else {
         NORMAL_YEAR_DAYS[month_index]
@@ -230,7 +235,7 @@ fn convert_number_to_week_string(input: f64) -> String {
 
     // NB: This takes the day of the week to always be Monday.
     let mut week = (10 + ordinal_day - 1) / 7;
-    if week > dates::iso8601_weeks_in_year(year) {
+    if week > iso8061_weeks_in_year(year) {
         year += 1;
         week = 1;
     }
@@ -328,7 +333,7 @@ fn make_date_of_day(year: u32, month: u32, day: u32) -> f64 {
     if i32::try_from(year).is_err() {
         return f64::NAN;
     }
-    dates::days_from_civil(i64::from(year), month + 1, day) as f64 * MS_PER_DAY
+    days_since_epoch(i64::from(year), month + 1, i64::from(day)) as f64 * MS_PER_DAY
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-date
