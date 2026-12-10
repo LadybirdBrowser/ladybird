@@ -224,6 +224,7 @@ impl ParsedRule {
             ParsedRuleKind::Keyframes => NativeRuleType::Keyframes,
             ParsedRuleKind::Namespace => NativeRuleType::Namespace,
             ParsedRuleKind::CounterStyle => NativeRuleType::CounterStyle,
+            ParsedRuleKind::FontPaletteValues => NativeRuleType::FontPaletteValues,
             ParsedRuleKind::Property => NativeRuleType::Property,
         })
     }
@@ -362,6 +363,7 @@ impl<'a> SharedRule<'a> {
             NativeRuleType::Keyframes => rule.keyframes_name().cloned(),
             NativeRuleType::PositionTry => rule.position_try_name().cloned(),
             NativeRuleType::CounterStyle => Some(rule.counter_style().unwrap().name.clone()),
+            NativeRuleType::FontPaletteValues => Some(rule.font_palette_values().unwrap().name.clone()),
             _ => None,
         }
     }

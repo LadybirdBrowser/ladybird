@@ -2,32 +2,31 @@ Harness status: OK
 
 Found 27 tests
 
-1 Pass
-26 Fail
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 1
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 2
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 3
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 4
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 5
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 6
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 7
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 8
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 9
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 10
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 11
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 12
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 13
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 14
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 15
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 16
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 17
+27 Pass
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 1
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 2
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 3
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 4
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 5
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 6
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 7
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 8
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 9
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 10
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 11
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 12
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 13
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 14
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 15
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 16
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 17
 Pass	CSS Fonts Module Level 4: parsing @font-palette-values 18
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 19
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 20
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 21
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 22
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 23
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 24
-Fail	CSS Fonts Module Level 4: parsing @font-palette-values 25
-Fail	sibling-index() is invalid in base-palette descriptor
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 19
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 20
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 21
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 22
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 23
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 24
+Pass	CSS Fonts Module Level 4: parsing @font-palette-values 25
+Pass	sibling-index() is invalid in base-palette descriptor

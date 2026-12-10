@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 97 tests
 
-77 Pass
-20 Fail
+87 Pass
+10 Fail
 Pass	idl_test setup
 Pass	idl_test validation
 Pass	Partial interface CSSRule: original interface defined
@@ -88,16 +88,16 @@ Pass	CSSFontFeatureValuesMap interface: existence and properties of interface pr
 Pass	CSSFontFeatureValuesMap interface: existence and properties of interface prototype object's @@unscopables property
 Pass	CSSFontFeatureValuesMap interface: maplike<CSSOMString, [object Object]>
 Pass	CSSFontFeatureValuesMap interface: operation set(CSSOMString, (unsigned long or sequence<unsigned long>))
-Fail	CSSFontPaletteValuesRule interface: existence and properties of interface object
-Fail	CSSFontPaletteValuesRule interface object length
-Fail	CSSFontPaletteValuesRule interface object name
-Fail	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object
-Fail	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object's "constructor" property
-Fail	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object's @@unscopables property
-Fail	CSSFontPaletteValuesRule interface: attribute name
-Fail	CSSFontPaletteValuesRule interface: attribute fontFamily
-Fail	CSSFontPaletteValuesRule interface: attribute basePalette
-Fail	CSSFontPaletteValuesRule interface: attribute overrideColors
+Pass	CSSFontPaletteValuesRule interface: existence and properties of interface object
+Pass	CSSFontPaletteValuesRule interface object length
+Pass	CSSFontPaletteValuesRule interface object name
+Pass	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object
+Pass	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object's "constructor" property
+Pass	CSSFontPaletteValuesRule interface: existence and properties of interface prototype object's @@unscopables property
+Pass	CSSFontPaletteValuesRule interface: attribute name
+Pass	CSSFontPaletteValuesRule interface: attribute fontFamily
+Pass	CSSFontPaletteValuesRule interface: attribute basePalette
+Pass	CSSFontPaletteValuesRule interface: attribute overrideColors
 Pass	CSSRule interface: constant FONT_FEATURE_VALUES_RULE on interface object
 Pass	CSSRule interface: constant FONT_FEATURE_VALUES_RULE on interface prototype object
 Pass	CSSRule interface: cssRule must inherit property "FONT_FEATURE_VALUES_RULE" with the proper type

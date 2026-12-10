@@ -173,6 +173,7 @@ impl NativeRule {
             | RulePayload::FunctionDeclarations(block)
             | RulePayload::Page { descriptors: block, .. } => block,
             RulePayload::CounterStyle(rule) => rule.descriptor_block(),
+            RulePayload::FontPaletteValues(rule) => rule.descriptor_block(),
             _ => unreachable!("expected a rule with descriptors"),
         }
     }
@@ -485,6 +486,23 @@ impl NativeRule {
             unreachable!("expected a @counter-style rule")
         };
         rule
+    }
+
+    fn font_palette_values(&self) -> &crate::css::font_palette_values::FfiFontPaletteValues {
+        let RulePayload::FontPaletteValues(rule) = &self.payload else {
+            unreachable!("expected a @font-palette-values rule")
+        };
+        rule
+    }
+
+    pub fn font_palette_values_name(&self) -> Utf16String {
+        Utf16String::from_utf16(self.font_palette_values().name().units())
+    }
+
+    /// The descriptor of a @font-palette-values rule, serialized, or the empty string if the rule does not have it.
+    pub fn font_palette_values_descriptor(&self, name: &str) -> Utf16String {
+        self.descriptor_text(crate::css::font_palette_values::FONT_PALETTE_VALUES_AT_RULE, name)
+            .unwrap_or_else(|| utf16(&[]))
     }
 
     pub fn counter_style_name(&self) -> Utf16String {

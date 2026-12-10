@@ -19,6 +19,7 @@ use super::css_container_rule::CSSContainerRule;
 use super::css_counter_style_rule::CSSCounterStyleRule;
 use super::css_font_face_rule::CSSFontFaceRule;
 use super::css_font_feature_values_rule::CSSFontFeatureValuesRule;
+use super::css_font_palette_values_rule::CSSFontPaletteValuesRule;
 use super::css_function_declarations::CSSFunctionDeclarations;
 use super::css_function_rule::CSSFunctionRule;
 use super::css_import_rule::CSSImportRule;
@@ -314,6 +315,7 @@ pub(crate) fn rule_from_abi(cell: &InterfaceCell) -> AnyCSSRule {
         CSSPropertyRule,
         CSSCounterStyleRule,
         CSSFontFeatureValuesRule,
+        CSSFontPaletteValuesRule,
         CSSFunctionRule,
         CSSFunctionDeclarations,
         CSSPositionTryRule,

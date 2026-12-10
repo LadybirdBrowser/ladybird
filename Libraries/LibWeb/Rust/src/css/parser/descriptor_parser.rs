@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::color_resolution::EMPTY_INPUT;
 use crate::css::css_enums::{
     keyword, keyword_from_ascii_case_insensitive, keyword_to_counter_style_name_keyword,
     keyword_to_counter_style_system, keyword_to_page_size,
@@ -14,6 +15,7 @@ use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
 };
+use crate::css::parser::color_parser::parse_color_value;
 use crate::css::parser::component_value::{ComponentValue, consume_a_list_of_component_values};
 use crate::css::parser::fonts_parser::parse_font_descriptor;
 use crate::css::parser::token_stream::TokenStream;
@@ -315,6 +317,51 @@ fn parse_value_type(
                 ParseOutcome::Parsed(value) => Some(StyleValueArc::unwrap_or_clone(value)),
                 _ => None,
             }
+        }
+        DescriptorValueType::FamilyNames => {
+            let names = values
+                .split(ComponentValue::is_comma)
+                .map(
+                    |name| match parse_font_descriptor(context, FontDescriptorKind::FamilyName, name) {
+                        ParseOutcome::Parsed(value) => Some(StyleValueArc::unwrap_or_clone(value)),
+                        _ => None,
+                    },
+                )
+                .collect::<Option<Vec<_>>>()?;
+            (!names.is_empty()).then(|| value_list(names, 1, true))
+        }
+        DescriptorValueType::NonNegativeInteger => parse_integer_component(
+            context,
+            single_non_whitespace(values)?,
+            NumericRange::new(0.0, f64::INFINITY),
+        )
+        .map(|(_, value)| value),
+        // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-override-colors
+        DescriptorValueType::OverrideColors => {
+            let mut overrides = Vec::new();
+            for entry in values.split(ComponentValue::is_comma) {
+                let mut stream = TokenStream::new(entry);
+                stream.discard_whitespace();
+                let index = parse_integer_from_stream(
+                    context,
+                    property_id::CUSTOM,
+                    &mut stream,
+                    NumericRange::new(0.0, f64::INFINITY),
+                )?;
+                let color = parse_color_value(context, property_id::CUSTOM, &mut stream, false)?;
+                stream.discard_whitespace();
+                // NB: The grammar takes an <absolute-color-base>, which resolves without an element: no currentcolor, and
+                //     nothing that depends on the color scheme, such as a system color or light-dark().
+                if !stream.is_empty()
+                    || crate::css::style_value::value_depends_on_current_color(&color)
+                    || crate::css::style_value::value_depends_on_color_scheme(&color)
+                    || crate::css::color_resolution::to_color(&color, &EMPTY_INPUT).is_none()
+                {
+                    return None;
+                }
+                overrides.push(value_list(vec![index, color], 0, false));
+            }
+            (!overrides.is_empty()).then(|| value_list(overrides, 1, true))
         }
         DescriptorValueType::FontSrcList => {
             match parse_font_descriptor(context, FontDescriptorKind::SourceList, values) {
