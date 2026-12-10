@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+<script>
+    // The page's requirement of Trusted Types for scripts governs the strings that script of the main world compiles,
+    // but not those of a world other than the main one. The script sinks of the page stay under the requirement.
+    asyncTest(async done => {
+        const attempt = steps => {
+            try {
+                return `returned ${steps()}`;
+            } catch (error) {
+                return `${error.name}`;
+            }
+        };
+        println(`main eval(): ${attempt(() => eval("1 + 1"))}`);
+        println(`main new Function(): ${attempt(() => new Function("return 2")())}`);
+        println(`main setTimeout() of a string: ${attempt(() => setTimeout("window.ranInMain = true"))}`);
+
+        const lines = await internals.evaluateInWorld("extension", `(async () => {
+            const attempt = ${attempt};
+            const lines = [];
+            lines.push("extension eval(): " + attempt(() => eval("1 + 1")));
+            lines.push("extension new Function(): " + attempt(() => new Function("return 2")()));
+            globalThis.ran = [];
+            lines.push("extension setTimeout() of a string: " + attempt(() => typeof setTimeout("ran.push('setTimeout')")));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            lines.push("extension string timer ran: " + (ran.length === 1));
+            const script = document.createElement("script");
+            lines.push("extension sets the text of a script: " + attempt(() => typeof (script.text = "1")));
+            return lines.join("\\n");
+        })()`);
+        println(lines);
+        println(`main string timer ran: ${window.ranInMain === true}`);
+        done();
+    });
+</script>
