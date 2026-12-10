@@ -12,3 +12,4 @@ mod ffi_test_stubs;
 pub mod manifest;
 pub mod messages;
 pub mod resource_path;
+pub mod web_accessible_resources;
