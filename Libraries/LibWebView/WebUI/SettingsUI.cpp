@@ -233,6 +233,9 @@ void SettingsUI::register_interfaces()
     register_interface("setDNSSettings"sv, [this](auto const& data) {
         set_dns_settings(data);
     });
+    register_interface("setDNSExceptions"sv, [](auto const& data) {
+        Application::settings().set_dns_exceptions(Settings::parse_dns_exceptions(data));
+    });
     register_interface("detectDNSServer"sv, [this](auto const& data) {
         detect_dns_server(data);
     });

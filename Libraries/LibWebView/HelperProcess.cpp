@@ -611,6 +611,11 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
 
 void apply_dns_settings(Requests::RequestControlClient& client)
 {
+    Vector<ByteString> exceptions;
+    for (auto const& domain : Application::settings().dns_exceptions())
+        exceptions.append(domain.to_byte_string());
+    client.async_set_dns_exceptions(move(exceptions));
+
     Application::settings().dns_settings().visit(
         [&](SystemDNS) {
             client.async_set_use_system_dns();

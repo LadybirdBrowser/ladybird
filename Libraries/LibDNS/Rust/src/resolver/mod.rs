@@ -296,6 +296,7 @@ pub struct Resolver {
     connection_generation: u64,
 
     loopback_domains: Vec<String>,
+    system_resolver_domains: Vec<String>,
     is_ipv6_globally_reachable: Box<dyn FnMut() -> bool>,
     ipv6_reachability_checked_at: Option<Instant>,
     ipv6_is_globally_reachable: bool,
@@ -331,6 +332,7 @@ impl Resolver {
             system_resolver_timeout: SYSTEM_RESOLVER_TIMEOUT,
             connection_generation: 0,
             loopback_domains: Vec::new(),
+            system_resolver_domains: Vec::new(),
             is_ipv6_globally_reachable,
             ipv6_reachability_checked_at: None,
             ipv6_is_globally_reachable: false,
@@ -418,6 +420,23 @@ impl Resolver {
     /// Names within these domains resolve to loopback, as names within "localhost" do.
     pub fn set_loopback_domains(&mut self, domains: Vec<String>) {
         self.loopback_domains = domains;
+    }
+
+    /// Names within these domains go to the system resolver even with a server configured.
+    pub fn set_system_resolver_domains(&mut self, domains: Vec<String>, now: Instant) {
+        // RFC 1034, 3.1. Name space specifications and terminology.
+        // Since a complete domain name ends with the root label, this leads to a printed form which ends in a dot.
+        let domains: Vec<String> = domains
+            .into_iter()
+            .map(|domain| domain.strip_suffix('.').map(str::to_owned).unwrap_or(domain))
+            .collect();
+        if self.system_resolver_domains == domains {
+            return;
+        }
+        self.system_resolver_domains = domains;
+        // A cached answer came from whoever the name went to before, and so will the answer to a lookup that is
+        // still going.
+        self.reset_connection(now);
     }
 
     /// Drops the connection, everything in flight on it, and everything cached.
@@ -548,7 +567,13 @@ impl Resolver {
         // The system resolver looks up the configured server itself. What it finds is not an answer from that server,
         // so it stays out of the cache, which only holds those.
         let is_server_address = matches!(waiter, LookupWaiter::ServerAddress(_));
-        let uses_system_resolver = is_link_local_name || self.server.is_none() || is_server_address;
+        // The system resolver validates nothing, so neither kind of name is held to DNSSEC.
+        let is_system_resolver_name = is_link_local_name
+            || self
+                .system_resolver_domains
+                .iter()
+                .any(|domain| is_within_domain(name, domain));
+        let uses_system_resolver = is_system_resolver_name || self.server.is_none() || is_server_address;
 
         // NB: IPv6 addresses are no use to a host that cannot reach the IPv6 internet, so the system resolver skips
         //     the AAAA side there. Link-local IPv6 addresses work without that, so ".local" names keep the AAAA side.
@@ -567,14 +592,14 @@ impl Resolver {
 
         if !is_server_address
             && let Some(entry) = self.cache.lookup(name, &queried_types, now)
-            && (!options.validate_dnssec_locally || Cache::was_validated(entry))
+            && (!options.validate_dnssec_locally || is_system_resolver_name || Cache::was_validated(entry))
         {
             let result = entry.snapshot_for(&queried_types);
             return self.settle_lookup_waiter(waiter, Ok(result), now);
         }
 
         if uses_system_resolver {
-            if !is_link_local_name && options.validate_dnssec_locally {
+            if !is_system_resolver_name && options.validate_dnssec_locally {
                 return self.settle_lookup_waiter(
                     waiter,
                     Err(Error::new("No connection available to validate DNSSEC")),
@@ -874,10 +899,11 @@ impl Resolver {
             key.push_str(&format!("|{}", rtype.0));
         }
         // A resolution that stays out of the cache never serves one that goes in it, nor the other way around. Nor does
-        // one of the server's name from before a reset, such as for another port, serve one after it.
+        // one from before a reset, such as of the server's name for another port, serve one after it.
         if purpose == SystemResolutionPurpose::ServerAddress {
-            key.push_str(&format!("|uncached|{}", self.connection_generation));
+            key.push_str("|uncached");
         }
+        key.push_str(&format!("|{}", self.connection_generation));
 
         if let Some(state) = self.system_resolutions.get_mut(&key) {
             if !state.settled {

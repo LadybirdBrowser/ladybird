@@ -34,6 +34,8 @@ endpoint RequestServerControl
     // path: where the server takes queries over HTTPS (RFC 8484), such as "/dns-query".
     set_dns_over_https_server(ByteString host_or_address, u16 port, ByteString path, bool validate_dnssec_locally) =|
     set_use_system_dns() =|
+    // Names within these domains are looked up with the system resolver instead of the configured DNS server.
+    set_dns_exceptions(Vector<ByteString> domains) =|
     // Finds the preferred way to ask the DNS server at the host that works from here: TLS, then HTTPS, then UDP.
     // port: 0 for each transport's default port.
     detect_dns_server(u64 detection_id, ByteString host, u16 port) =|
