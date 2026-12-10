@@ -210,13 +210,13 @@ impl TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ts-readable
-    pub(crate) fn readable(&self, _: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn readable(&self, _: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
         // 1. Return this.[[readable]].
         Ok(self.readable_stream())
     }
 
     // https://streams.spec.whatwg.org/#ts-writable
-    pub(crate) fn writable(&self, _: &mut CallContext) -> WebIdlResult<Ref<WritableStream>> {
+    pub(crate) fn writable(&self, _: &CallContext) -> WebIdlResult<Ref<WritableStream>> {
         // 1. Return this.[[writable]].
         Ok(self.writable_stream())
     }
@@ -323,11 +323,7 @@ impl Transferable for TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-steps②
-    fn transfer_steps(
-        this: &Ref<Self>,
-        cx: &mut CallContext,
-        data_holder: &mut TransferDataWriter,
-    ) -> WebIdlResult<()> {
+    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         // 1. Let readable be value.[[readable]].
         let readable = this.readable_stream();
 
@@ -364,7 +360,7 @@ impl Transferable for TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-receiving-steps②
-    fn transfer_receiving_steps(cx: &mut CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
         let value = allocate(cx.vm(), |_| Self::new(cx.realm()));
 
         // 1. Let readableRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[readable]], the current Realm).

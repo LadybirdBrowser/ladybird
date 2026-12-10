@@ -489,7 +489,7 @@ impl FileSystemWritableFileStream {
     }
 
     // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
-    pub(crate) fn mode(&self, _: &mut CallContext) -> WebIdlResult<FileSystemWritableFileStreamMode> {
+    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<FileSystemWritableFileStreamMode> {
         Ok(self.mode)
     }
 

@@ -20,17 +20,17 @@ pub(crate) use crate::svg::filter_primitive_standard_attributes::{height, result
 static OPERATOR_KEYWORDS: [Keyword; 2] = [Keyword::new("erode", 1), Keyword::new("dilate", 2)];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfemorphologyelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfemorphologyelement-operator
-pub(crate) fn operator(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn operator(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "operator", &OPERATOR_KEYWORDS, 1))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfemorphologyelement-radiusx
-pub(crate) fn radius_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn radius_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "radius",
@@ -40,7 +40,7 @@ pub(crate) fn radius_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfemorphologyelement-radiusy
-pub(crate) fn radius_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn radius_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "radius",

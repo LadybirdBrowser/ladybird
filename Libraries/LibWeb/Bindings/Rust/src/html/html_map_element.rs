@@ -14,7 +14,7 @@ use crate::bindings::dom_node::{DomNode, kept_collection};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/image-maps.html#dom-map-areas
-pub(crate) fn areas(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn areas(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
     // The areas attribute must return an HTMLCollection rooted at the map element, whose filter matches only area
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::AreaElements))

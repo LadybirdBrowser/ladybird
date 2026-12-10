@@ -528,37 +528,37 @@ impl Gamepad {
         *self.latest_state.borrow_mut() = state;
     }
 
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.id.clone())
     }
 
-    pub(crate) fn index(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn index(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(i32::try_from(self.index).expect("a gamepad index fits in a long"))
     }
 
-    pub(crate) fn connected(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn connected(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.connected.get())
     }
 
-    pub(crate) fn timestamp(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn timestamp(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.timestamp.get())
     }
 
-    pub(crate) fn mapping(&self, _: &mut CallContext) -> WebIdlResult<GamepadMappingType> {
+    pub(crate) fn mapping(&self, _: &CallContext) -> WebIdlResult<GamepadMappingType> {
         Ok(self.mapping)
     }
 
-    pub(crate) fn axes(&self, _: &mut CallContext) -> WebIdlResult<Vec<f64>> {
+    pub(crate) fn axes(&self, _: &CallContext) -> WebIdlResult<Vec<f64>> {
         Ok(self.axes.borrow().clone())
     }
 
-    pub(crate) fn buttons<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<GamepadButton>>> {
+    pub(crate) fn buttons<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<GamepadButton>>> {
         let buttons = MarkedVec::with_capacity(cx.vm(), self.buttons.len());
         buttons.extend_from_slice(&self.buttons);
         Ok(buttons)
     }
 
-    pub(crate) fn vibration_actuator(&self, _: &mut CallContext) -> WebIdlResult<Ref<GamepadHapticActuator>> {
+    pub(crate) fn vibration_actuator(&self, _: &CallContext) -> WebIdlResult<Ref<GamepadHapticActuator>> {
         Ok(self
             .vibration_actuator
             .get()

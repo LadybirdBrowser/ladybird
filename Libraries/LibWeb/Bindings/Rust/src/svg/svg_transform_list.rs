@@ -114,14 +114,14 @@ impl SVGTransformList {
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransformList__createSVGTransformFromMatrix
     pub(crate) fn create_svg_transform_from_matrix(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         matrix: DOMMatrix2DInit,
     ) -> WebIdlResult<Ref<SVGTransform>> {
         create_svg_transform_from_matrix(cx.vm(), &matrix)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransformList__consolidate
-    pub(crate) fn consolidate(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<Option<Ref<SVGTransform>>> {
+    pub(crate) fn consolidate(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Option<Ref<SVGTransform>>> {
         let vm = cx.vm();
 
         // 1. If the SVGTransformList object is read only, then throw a NoModificationAllowedError.

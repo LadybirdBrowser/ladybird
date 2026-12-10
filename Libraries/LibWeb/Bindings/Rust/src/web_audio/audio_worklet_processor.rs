@@ -51,7 +51,7 @@ impl Wrappable for AudioWorkletProcessor {
 
 impl AudioWorkletProcessor {
     // https://webaudio.github.io/web-audio-api/#dom-audioworkletprocessor-audioworkletprocessor
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
         let settings_object = settings_object_of_realm(cx.vm(), cx.realm());
         let global_scope = unsafe { web_audio_processor_global_scope(settings_object.as_ptr()) };
         if global_scope.is_null() {
@@ -92,7 +92,7 @@ impl AudioWorkletProcessor {
         Ok(processor)
     }
 
-    pub(crate) fn port(&self, _: &mut CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
         Ok(self.port)
     }
 }

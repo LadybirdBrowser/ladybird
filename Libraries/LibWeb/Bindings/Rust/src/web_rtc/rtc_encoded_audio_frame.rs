@@ -51,7 +51,7 @@ fn data_clone_error(message: &[u8]) -> Exception {
 impl RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedaudioframe-rtcencodedaudioframe
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         original_frame: Ref<RTCEncodedAudioFrame>,
         options: RTCEncodedAudioFrameOptions,
     ) -> WebIdlResult<Self> {
@@ -75,16 +75,16 @@ impl RTCEncodedAudioFrame {
         })
     }
 
-    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
-    pub(crate) fn set_data(&self, _: &mut CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
+    pub(crate) fn set_data(&self, _: &CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
         self.data.set(value);
         Ok(())
     }
 
-    pub(crate) fn get_metadata(&self, _: &mut CallContext) -> WebIdlResult<RTCEncodedAudioFrameMetadata> {
+    pub(crate) fn get_metadata(&self, _: &CallContext) -> WebIdlResult<RTCEncodedAudioFrameMetadata> {
         Ok(self.metadata.clone())
     }
 }
@@ -115,7 +115,7 @@ impl Serializable for RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -162,7 +162,7 @@ impl Serializable for RTCEncodedAudioFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
-    fn deserialization_steps(_: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value's metadata to the platform object representation of serialized.[[metadata]].
         let synchronization_source = read_optional(serialized, SerializationReader::read_u32)?;
         let payload_type = read_optional(serialized, SerializationReader::read_u8)?;

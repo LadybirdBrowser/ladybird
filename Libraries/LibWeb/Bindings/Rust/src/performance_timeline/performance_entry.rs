@@ -73,19 +73,19 @@ impl PerformanceEntry {
             .expect("every entry is part of an object of an interface that inherits from PerformanceEntry")
     }
 
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.object().name())
     }
 
-    pub(crate) fn entry_type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn entry_type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.object().entry_type())
     }
 
-    pub(crate) fn start_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn start_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.object().start_time())
     }
 
-    pub(crate) fn duration(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn duration(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.object().duration())
     }
 

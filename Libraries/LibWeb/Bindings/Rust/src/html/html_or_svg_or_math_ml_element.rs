@@ -66,38 +66,38 @@ pub(crate) fn html_or_svg_element_interface<T: Interface>(this: &DomNode, which:
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-dataset
-pub(crate) fn dataset(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMStringMap>> {
+pub(crate) fn dataset(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMStringMap>> {
     Ok(html_or_svg_element_interface(this, HTMLOrSVGObject::Dataset))
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-pub(crate) fn nonce(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn nonce(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live HTML, SVG or MathML element, and LibWeb returns an owned string.
     Ok(unsafe { Utf16String::from_raw_owned(web_html_or_svg_element_nonce(this.as_ptr())) })
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
-pub(crate) fn set_nonce(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_nonce(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live HTML, SVG or MathML element, and the string is lent for the call.
     unsafe { web_html_or_svg_element_set_nonce(this.as_ptr(), value.raw_identity()) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-pub(crate) fn tab_index(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+pub(crate) fn tab_index(this: &DomNode, _: &CallContext) -> WebIdlResult<i32> {
     // SAFETY: The node is a live element.
     Ok(unsafe { web_dom_element_tab_index(this.as_ptr()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
-pub(crate) fn set_tab_index(this: &DomNode, _: &mut CallContext, value: i32) -> WebIdlResult<()> {
+pub(crate) fn set_tab_index(this: &DomNode, _: &CallContext, value: i32) -> WebIdlResult<()> {
     // SAFETY: The node is a live element.
     unsafe { web_dom_element_set_tab_index(this.as_ptr(), value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
-pub(crate) fn focus(this: &DomNode, _: &mut CallContext, options: FocusOptions) -> WebIdlResult<()> {
+pub(crate) fn focus(this: &DomNode, _: &CallContext, options: FocusOptions) -> WebIdlResult<()> {
     // SAFETY: The node is a live HTML, SVG or MathML element.
     unsafe {
         web_html_or_svg_element_focus(
@@ -112,18 +112,18 @@ pub(crate) fn focus(this: &DomNode, _: &mut CallContext, options: FocusOptions) 
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-blur
-pub(crate) fn blur(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn blur(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is a live HTML, SVG or MathML element.
     unsafe { web_html_or_svg_element_focus(this.as_ptr(), FocusSteps::Blur, false, false, false) };
     Ok(())
 }
 
 /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-pub(crate) fn style(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
+pub(crate) fn style(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
     Ok(html_or_svg_element_interface(this, HTMLOrSVGObject::Style))
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
-pub(crate) fn attribute_style_map(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<StylePropertyMap>> {
+pub(crate) fn attribute_style_map(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<StylePropertyMap>> {
     Ok(html_or_svg_element_interface(this, HTMLOrSVGObject::AttributeStyleMap))
 }

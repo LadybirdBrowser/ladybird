@@ -58,7 +58,7 @@ impl AudioProcessingEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: AudioProcessingEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -82,15 +82,15 @@ impl AudioProcessingEvent {
         &self.event
     }
 
-    pub(crate) fn playback_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn playback_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.playback_time)
     }
 
-    pub(crate) fn input_buffer(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn input_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self.input_buffer)
     }
 
-    pub(crate) fn output_buffer(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn output_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self.output_buffer)
     }
 }

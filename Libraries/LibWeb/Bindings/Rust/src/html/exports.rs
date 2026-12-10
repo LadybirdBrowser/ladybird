@@ -164,9 +164,9 @@ pub extern "C" fn web_rust_message_port_transfer_steps(
     let vm = settings.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let port = port.object::<MessagePort>();
-    let mut cx = CallContext::new(vm, realm);
+    let cx = CallContext::new(vm, realm);
     let data_holder = TransferDataHolder::new();
-    let result = MessagePort::transfer_steps(&port, &mut cx, &mut TransferDataWriter::new(&data_holder, realm, None));
+    let result = MessagePort::transfer_steps(&port, &cx, &mut TransferDataWriter::new(&data_holder, realm, None));
     if result.is_ok() {
         let mut payload = data_holder.finish();
         *out_parked_end_token = payload.park_channel_end(may_leave_process);
@@ -217,9 +217,9 @@ pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller hands over the data holder.
     let mut payload = unsafe { TransferPayload::from_cpp(data_holder) };
-    let mut cx = CallContext::new(vm, realm);
+    let cx = CallContext::new(vm, realm);
     let mut data_holder = TransferDataReader::new(&mut payload, realm);
-    let Ok(port) = MessagePort::transfer_receiving_steps(&mut cx, &mut data_holder) else {
+    let Ok(port) = MessagePort::transfer_receiving_steps(&cx, &mut data_holder) else {
         panic!("the transfer-receiving steps of a MessagePort do not throw");
     };
     wrap(&cx, port);

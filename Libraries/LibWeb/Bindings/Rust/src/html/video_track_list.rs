@@ -110,11 +110,11 @@ impl VideoTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.video_tracks.borrow().len()).expect("a list has fewer tracks than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Ref<VideoTrack>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Ref<VideoTrack>> {
         // To determine the value of an indexed property for a given index index in an AudioTrackList or VideoTrackList
         // object list, the user agent must return the AudioTrack or VideoTrack object that represents the indexth
         // track in list.
@@ -122,11 +122,7 @@ impl VideoTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-gettrackbyid
-    pub(crate) fn get_track_by_id(
-        &self,
-        _: &mut CallContext,
-        id: Utf16String,
-    ) -> WebIdlResult<Option<Ref<VideoTrack>>> {
+    pub(crate) fn get_track_by_id(&self, _: &CallContext, id: Utf16String) -> WebIdlResult<Option<Ref<VideoTrack>>> {
         // The AudioTrackList getTrackById(id) and VideoTrackList getTrackById(id) methods must return the first
         // AudioTrack or VideoTrack object (respectively) in the AudioTrackList or VideoTrackList object (respectively)
         // whose identifier is equal to the value of the id argument (in the natural order of the list, as defined
@@ -148,7 +144,7 @@ impl VideoTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-selectedindex
-    pub(crate) fn selected_index(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn selected_index(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.selected_index_value())
     }
 

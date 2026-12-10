@@ -72,7 +72,7 @@ impl DocumentTimeline {
     }
 
     // https://drafts.csswg.org/web-animations-1/#dom-documenttimeline-documenttimeline
-    pub(crate) fn construct(cx: &mut CallContext, options: DocumentTimelineOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, options: DocumentTimelineOptions) -> WebIdlResult<Ref<Self>> {
         // Creates a new DocumentTimeline. The Document with which the timeline is associated is the Document associated
         // with the Window that is the current global object.
         let document = document_of_realm(cx.realm());

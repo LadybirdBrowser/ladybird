@@ -158,7 +158,7 @@ impl TrustedTypePolicy {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 

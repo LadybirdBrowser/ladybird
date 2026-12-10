@@ -184,7 +184,7 @@ impl Exception {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-exception-is
-    pub(crate) fn is(&self, _: &mut CallContext, exception_tag: Ref<Tag>) -> WebIdlResult<bool> {
+    pub(crate) fn is(&self, _: &CallContext, exception_tag: Ref<Tag>) -> WebIdlResult<bool> {
         // 1. If this.[[Type]] is not equal to exceptionTag.[[Address]],
         //     1. Return false.
         // 2. Return true.
@@ -192,7 +192,7 @@ impl Exception {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-exception-stack
-    pub(crate) fn stack(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn stack(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         // 1. Return this.[[Stack]].
         Ok(self.stack.clone())
     }

@@ -27,11 +27,11 @@ pub(crate) struct SVGAnimatedTransformList {
 impl Wrappable for SVGAnimatedTransformList {}
 
 impl SVGAnimatedTransformList {
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
         Ok(self.anim_val)
     }
 }

@@ -116,12 +116,12 @@ impl SourceBufferList {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebufferlist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.buffers.borrow().len()).expect("a list has fewer buffers than an index can name"))
     }
 
     // https://w3c.github.io/media-source/#dfn-sourcebufferlist-getter
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Ref<SourceBuffer>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Ref<SourceBuffer>> {
         // 1. If index is greater than or equal to the length attribute then return undefined and abort these steps.
         // NB: The bindings only ask for the buffers at the indices that the list supports.
 

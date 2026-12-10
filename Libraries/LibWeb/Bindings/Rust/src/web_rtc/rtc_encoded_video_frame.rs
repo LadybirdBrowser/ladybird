@@ -152,7 +152,7 @@ impl Wrappable for RTCEncodedVideoFrame {}
 impl RTCEncodedVideoFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-constructor
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         original_frame: Ref<RTCEncodedVideoFrame>,
         options: RTCEncodedVideoFrameOptions,
     ) -> WebIdlResult<Self> {
@@ -186,7 +186,7 @@ impl RTCEncodedVideoFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<EncodedVideoChunkType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<EncodedVideoChunkType> {
         Ok(if self.video.is_key_frame {
             EncodedVideoChunkType::Key
         } else {
@@ -195,16 +195,16 @@ impl RTCEncodedVideoFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-data
-    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
-    pub(crate) fn set_data(&self, _: &mut CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
+    pub(crate) fn set_data(&self, _: &CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
         self.data.set(value);
         Ok(())
     }
 
-    pub(crate) fn get_metadata(&self, _: &mut CallContext) -> WebIdlResult<RTCEncodedVideoFrameMetadata> {
+    pub(crate) fn get_metadata(&self, _: &CallContext) -> WebIdlResult<RTCEncodedVideoFrameMetadata> {
         Ok(self.metadata.clone())
     }
 }

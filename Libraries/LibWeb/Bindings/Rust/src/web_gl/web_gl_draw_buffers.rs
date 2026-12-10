@@ -32,7 +32,7 @@ impl WebGLDrawBuffers {
         })
     }
 
-    pub(crate) fn draw_buffers_webgl(&self, _: &mut CallContext, buffers: Vec<u32>) -> WebIdlResult<()> {
+    pub(crate) fn draw_buffers_webgl(&self, _: &CallContext, buffers: Vec<u32>) -> WebIdlResult<()> {
         let context = self.context.state();
         let Ok(buffer_count) = i32::try_from(buffers.len()) else {
             context.set_error(GL_INVALID_VALUE);

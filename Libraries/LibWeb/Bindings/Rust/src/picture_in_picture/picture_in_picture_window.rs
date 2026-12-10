@@ -92,14 +92,14 @@ impl PictureInPictureWindow {
     }
 
     /// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-width
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The width attribute MUST return the width in CSS pixels of the Picture-in-Picture window associated with
         // pictureInPictureElement if the state is opened. Otherwise, it MUST return 0.
         Ok(if self.is_open() { self.size.get().width } else { 0 })
     }
 
     /// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-height
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The height attribute MUST return the height in CSS pixels of the Picture-in-Picture window associated with
         // pictureInPictureElement if the state is opened. Otherwise, it MUST return 0.
         Ok(if self.is_open() { self.size.get().height } else { 0 })

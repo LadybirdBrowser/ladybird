@@ -38,10 +38,7 @@ pub(crate) fn array_buffer_of(buffer: StoredValue) -> Gc<ArrayBuffer> {
 }
 
 /// The buffer that a getter returns to script of the realm of the call.
-pub(crate) fn array_buffer_for_world_of_call(
-    cx: &mut CallContext,
-    buffer: StoredValue,
-) -> WebIdlResult<Gc<ArrayBuffer>> {
+pub(crate) fn array_buffer_for_world_of_call(cx: &CallContext, buffer: StoredValue) -> WebIdlResult<Gc<ArrayBuffer>> {
     // NB: Script of the world that created the buffer gets the buffer itself, and script of another world a copy of it
     //     in the realm of the call, as StoredValue::load() makes it, or an empty buffer if script detached it, which
     //     the realm then keeps as the copy, since the attributes are [SameObject].
@@ -78,7 +75,7 @@ impl AuthenticatorResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorresponse-clientdatajson
-    pub(crate) fn client_data_json(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn client_data_json(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         array_buffer_for_world_of_call(cx, self.client_data_json)
     }
 }

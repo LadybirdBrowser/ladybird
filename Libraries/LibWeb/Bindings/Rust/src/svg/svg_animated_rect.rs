@@ -63,11 +63,11 @@ impl SVGAnimatedRect {
         self.anim_val.set(x, y, width, height);
     }
 
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
         Ok(self.anim_val)
     }
 }

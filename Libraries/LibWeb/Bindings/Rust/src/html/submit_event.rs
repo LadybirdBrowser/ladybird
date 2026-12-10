@@ -63,7 +63,7 @@ impl SubmitEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: SubmitEventInit,
     ) -> WebIdlResult<Ref<SubmitEvent>> {
@@ -82,7 +82,7 @@ impl SubmitEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-submitevent-submitter
-    pub(crate) fn submitter(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn submitter(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.submitter.as_ref().map(|submitter| wrap_cpp_cell(cx, submitter)))
     }
 }

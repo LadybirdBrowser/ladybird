@@ -327,7 +327,7 @@ impl MediaCapabilities {
     // https://w3c.github.io/media-capabilities/#dom-mediacapabilities-decodinginfo
     pub(crate) fn decoding_info(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         configuration: MediaDecodingConfiguration,
     ) -> WebIdlResult<()> {

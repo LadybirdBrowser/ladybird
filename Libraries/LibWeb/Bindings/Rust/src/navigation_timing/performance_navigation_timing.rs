@@ -103,70 +103,70 @@ impl PerformanceNavigationTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-unloadeventstart
-    pub(crate) fn unload_event_start(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn unload_event_start(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The unloadEventStart getter steps are to return this's previous document unload timing's unload event start
         // time.
         Ok(self.document.previous_document_unload_timing().unload_event_start_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-unloadeventend
-    pub(crate) fn unload_event_end(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn unload_event_end(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The unloadEventEnd getter steps are to return this's previous document unload timing's unload event end time.
         Ok(self.document.previous_document_unload_timing().unload_event_end_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-dominteractive
-    pub(crate) fn dom_interactive(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn dom_interactive(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The domInteractive getter steps are to return this's document load timing's DOM interactive time.
         Ok(self.document.load_timing_info().dom_interactive_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-domcontentloadedeventstart
-    pub(crate) fn dom_content_loaded_event_start(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn dom_content_loaded_event_start(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The domContentLoadedEventStart getter steps are to return this's document load timing's DOM content loaded
         // event start time.
         Ok(self.document.load_timing_info().dom_content_loaded_event_start_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-domcontentloadedeventend
-    pub(crate) fn dom_content_loaded_event_end(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn dom_content_loaded_event_end(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The domContentLoadedEventEnd getter steps are to return this's document load timing's DOM content loaded event
         // end time.
         Ok(self.document.load_timing_info().dom_content_loaded_event_end_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-domcomplete
-    pub(crate) fn dom_complete(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn dom_complete(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The domComplete getter steps are to return this's document load timing's DOM complete time.
         Ok(self.document.load_timing_info().dom_complete_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-loadeventstart
-    pub(crate) fn load_event_start(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn load_event_start(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The loadEventStart getter steps are to return this's document load timing's load event start time.
         Ok(self.document.load_timing_info().load_event_start_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-loadeventend
-    pub(crate) fn load_event_end(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn load_event_end(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The loadEventEnd getter steps are to return this's document load timing's load event end time.
         Ok(self.document.load_timing_info().load_event_end_time)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<NavigationTimingType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<NavigationTimingType> {
         // The type getter steps are to run the this's navigation type.
         Ok(self.navigation_type)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-redirectcount
-    pub(crate) fn redirect_count(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn redirect_count(&self, _: &CallContext) -> WebIdlResult<u16> {
         // The redirectCount getter steps are to return this's redirect count.
         Ok(self.redirect_count)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-criticalchrestart
-    pub(crate) fn critical_ch_restart(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn critical_ch_restart(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The criticalCHRestart getter steps are to return this's `Critical-CH` restart time.
         // FIXME: Implement the `Critical-CH` restart time.
         Ok(0.0)

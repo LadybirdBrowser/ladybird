@@ -257,7 +257,7 @@ impl SVGTransform {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<u16> {
         // 1. If the SVGTransform's value is a matrix(…), translate(…), scale(…), rotate(…), skewX(…) or skewY(…)
         //    function, then return the corresponding constant value from the transform type table above.
         // 2. Otherwise, return SVG_TRANSFORM_UNKNOWN.
@@ -265,7 +265,7 @@ impl SVGTransform {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__matrix
-    pub(crate) fn matrix(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn matrix(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // The matrix IDL attribute represents the transform as a 4x4 homogeneous matrix, and on getting returns the
         // SVGTransform's matrix object. When the matrix object is first created, its values are set to match the
         // SVGTransform's transform function value, and is set to reflects the SVGTransform.
@@ -273,7 +273,7 @@ impl SVGTransform {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__angle
-    pub(crate) fn angle(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn angle(&self, _: &CallContext) -> WebIdlResult<f32> {
         // 1. If the SVGTransform object's value is a rotate(…), skewX(…) or skewY(…) function, return its angle
         //    argument in degrees.
         let value = self.transform_value();
@@ -319,40 +319,40 @@ impl SVGTransform {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setMatrix
-    pub(crate) fn set_matrix(&self, cx: &mut CallContext, matrix: DOMMatrix2DInit) -> WebIdlResult<()> {
+    pub(crate) fn set_matrix(&self, cx: &CallContext, matrix: DOMMatrix2DInit) -> WebIdlResult<()> {
         self.set_matrix_steps(cx.vm(), &matrix)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setTranslate
-    pub(crate) fn set_translate(&self, cx: &mut CallContext, tx: f32, ty: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_translate(&self, cx: &CallContext, tx: f32, ty: f32) -> WebIdlResult<()> {
         // setTranslate(tx, ty): the new transform function value is translate(tx, ty)
         let value = TransformValue::from_transform((TRANSFORM_TRANSLATE, [tx, ty, 0.0, 0.0, 0.0, 0.0]));
         self.set_value_and_reserialize(cx.vm(), value)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setScale
-    pub(crate) fn set_scale(&self, cx: &mut CallContext, sx: f32, sy: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_scale(&self, cx: &CallContext, sx: f32, sy: f32) -> WebIdlResult<()> {
         // setScale(sx, sy): the new transform function value is scale(sx, sy)
         let value = TransformValue::from_transform((TRANSFORM_SCALE, [sx, sy, 0.0, 0.0, 0.0, 0.0]));
         self.set_value_and_reserialize(cx.vm(), value)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setRotate
-    pub(crate) fn set_rotate(&self, cx: &mut CallContext, angle: f32, cx_: f32, cy: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_rotate(&self, cx: &CallContext, angle: f32, cx_: f32, cy: f32) -> WebIdlResult<()> {
         // setRotate(angle, cx, cy): the new transform function value is rotate(angle, cx, cy)
         let value = TransformValue::from_transform((TRANSFORM_ROTATE, [angle, cx_, cy, 0.0, 0.0, 0.0]));
         self.set_value_and_reserialize(cx.vm(), value)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setSkewX
-    pub(crate) fn set_skew_x(&self, cx: &mut CallContext, angle: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_skew_x(&self, cx: &CallContext, angle: f32) -> WebIdlResult<()> {
         // setSkewX(angle): the new transform function value is skewX(angle)
         let value = TransformValue::from_transform((TRANSFORM_SKEW_X, [angle, 0.0, 0.0, 0.0, 0.0, 0.0]));
         self.set_value_and_reserialize(cx.vm(), value)
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__setSkewY
-    pub(crate) fn set_skew_y(&self, cx: &mut CallContext, angle: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_skew_y(&self, cx: &CallContext, angle: f32) -> WebIdlResult<()> {
         // setSkewY(angle): the new transform function value is skewY(angle)
         let value = TransformValue::from_transform((TRANSFORM_SKEW_Y, [angle, 0.0, 0.0, 0.0, 0.0, 0.0]));
         self.set_value_and_reserialize(cx.vm(), value)

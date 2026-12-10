@@ -108,7 +108,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-image
-pub(crate) fn image(cx: &mut CallContext, width: Option<u32>, height: Option<u32>) -> WebIdlResult<DomNode> {
+pub(crate) fn image(cx: &CallContext, width: Option<u32>, height: Option<u32>) -> WebIdlResult<DomNode> {
     // 1. Let document be the current global object's associated Document.
     let document = current_global_object_associated_document(cx);
 
@@ -242,7 +242,7 @@ fn reject_now(vm: &Vm, promise: StoredPromise, error: DecodeError) {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-pub(crate) fn decode(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+pub(crate) fn decode(this: &DomNode, _: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
     // 1. Let promise be a new promise.
 
     // 2. Queue a microtask to perform the following steps:

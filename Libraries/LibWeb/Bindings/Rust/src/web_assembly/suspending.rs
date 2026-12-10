@@ -23,7 +23,7 @@ impl Wrappable for Suspending {}
 
 impl Suspending {
     // https://webassembly.github.io/js-promise-integration/js-api/#dom-suspending-suspending
-    pub(crate) fn construct(cx: &mut CallContext, js_fun: CallbackFunction) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, js_fun: CallbackFunction) -> WebIdlResult<Ref<Self>> {
         // 1. If IsCallable(jsFun) is false, throw a TypeError.
         // NB: Converting the argument to a Function has thrown it.
         let wrapped_function = Value::from_object(js_fun.callback_object()).as_function();

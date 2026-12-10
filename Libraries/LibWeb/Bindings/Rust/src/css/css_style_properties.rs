@@ -165,29 +165,25 @@ fn css_property_to_idl_attribute(property: &str, lowercase_first: bool) -> Strin
 
 impl CSSStyleProperties {
     // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-cssfloat
-    pub(crate) fn css_float(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn css_float(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The cssFloat attribute, on getting, must return the result of invoking getPropertyValue() with float as
         // argument.
         Ok(self.declaration.get("float"))
     }
 
-    pub(crate) fn set_css_float(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_css_float(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting, the attribute must invoke setProperty() with float as first argument, as second argument the
         // given value, and no third argument. Any exceptions thrown must be re-thrown.
         self.declaration.set("float", value)
     }
 
-    pub(crate) fn property_value(
-        &self,
-        _: &mut CallContext,
-        property: &CSSPropertyAccessor,
-    ) -> WebIdlResult<Utf16String> {
+    pub(crate) fn property_value(&self, _: &CallContext, property: &CSSPropertyAccessor) -> WebIdlResult<Utf16String> {
         Ok(self.declaration.get_by_id(property.property))
     }
 
     pub(crate) fn set_property_value(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         property: &CSSPropertyAccessor,
         value: Utf16String,
     ) -> WebIdlResult<()> {

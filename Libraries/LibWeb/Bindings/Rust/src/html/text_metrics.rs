@@ -93,51 +93,51 @@ impl TextMetrics {
         measured
     }
 
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.width)
     }
 
-    pub(crate) fn actual_bounding_box_left(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_left(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_left)
     }
 
-    pub(crate) fn actual_bounding_box_right(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_right(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_right)
     }
 
-    pub(crate) fn font_bounding_box_ascent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn font_bounding_box_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.font_bounding_box_ascent)
     }
 
-    pub(crate) fn font_bounding_box_descent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn font_bounding_box_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.font_bounding_box_descent)
     }
 
-    pub(crate) fn actual_bounding_box_ascent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_ascent)
     }
 
-    pub(crate) fn actual_bounding_box_descent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn actual_bounding_box_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.ink().actual_bounding_box_descent)
     }
 
-    pub(crate) fn em_height_ascent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn em_height_ascent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.em_height_ascent)
     }
 
-    pub(crate) fn em_height_descent(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn em_height_descent(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.em_height_descent)
     }
 
-    pub(crate) fn hanging_baseline(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn hanging_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.hanging_baseline)
     }
 
-    pub(crate) fn alphabetic_baseline(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn alphabetic_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.alphabetic_baseline)
     }
 
-    pub(crate) fn ideographic_baseline(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn ideographic_baseline(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.measurements.ideographic_baseline)
     }
 }

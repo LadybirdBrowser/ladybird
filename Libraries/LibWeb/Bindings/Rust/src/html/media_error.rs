@@ -26,12 +26,12 @@ impl Wrappable for MediaError {}
 
 impl MediaError {
     // https://html.spec.whatwg.org/multipage/media.html#dom-mediaerror-code
-    pub(crate) fn code(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn code(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.code)
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-mediaerror-message
-    pub(crate) fn message(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.message.clone())
     }
 }

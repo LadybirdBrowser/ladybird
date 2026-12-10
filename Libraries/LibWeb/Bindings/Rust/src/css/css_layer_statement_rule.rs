@@ -41,7 +41,7 @@ impl CSSLayerStatementRule {
     }
 
     // https://drafts.csswg.org/css-cascade-5/#dom-csslayerstatementrule-namelist
-    pub(crate) fn name_list(&self, _: &mut CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    pub(crate) fn name_list(&self, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
         Ok(self.rule.native_rule().layer_names())
     }
 

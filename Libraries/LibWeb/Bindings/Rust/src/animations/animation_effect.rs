@@ -137,7 +137,7 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-gettiming
-    pub(crate) fn get_timing(&self, _cx: &mut CallContext) -> WebIdlResult<EffectTiming> {
+    pub(crate) fn get_timing(&self, _cx: &CallContext) -> WebIdlResult<EffectTiming> {
         self.update_style_if_needed();
 
         // Returns the specified timing properties for this animation effect.
@@ -163,7 +163,7 @@ impl AnimationEffect {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-getcomputedtiming
     // https://drafts.csswg.org/web-animations-2/#dom-animationeffect-getcomputedtiming
-    pub(crate) fn get_computed_timing(&self, cx: &mut CallContext) -> WebIdlResult<ComputedEffectTiming> {
+    pub(crate) fn get_computed_timing(&self, cx: &CallContext) -> WebIdlResult<ComputedEffectTiming> {
         let vm = cx.vm();
         self.update_style_if_needed();
 
@@ -230,7 +230,7 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-updatetiming
-    pub(crate) fn update_timing(&self, _cx: &mut CallContext, timing: OptionalEffectTiming) -> WebIdlResult<()> {
+    pub(crate) fn update_timing(&self, _cx: &CallContext, timing: OptionalEffectTiming) -> WebIdlResult<()> {
         self.update_the_timing_properties(timing)
     }
 

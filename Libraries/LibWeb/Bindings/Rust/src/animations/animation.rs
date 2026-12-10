@@ -417,7 +417,7 @@ impl Animation {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-animation
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         effect: Option<AnyAnimationEffect>,
         timeline: Option<Option<AnyAnimationTimeline>>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -470,21 +470,21 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.record.dom_id())
     }
 
-    pub(crate) fn set_id(&self, _: &mut CallContext, id: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_id(&self, _: &CallContext, id: Utf16String) -> WebIdlResult<()> {
         self.record.set_dom_id(&id);
         Ok(())
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-effect
-    pub(crate) fn effect(&self, cx: &mut CallContext) -> WebIdlResult<Option<AnyAnimationEffect>> {
+    pub(crate) fn effect(&self, cx: &CallContext) -> WebIdlResult<Option<AnyAnimationEffect>> {
         Ok(self.record.effect().map(|effect| effect_object(cx.vm(), &effect)))
     }
 
-    pub(crate) fn set_effect(&self, _: &mut CallContext, effect: Option<AnyAnimationEffect>) -> WebIdlResult<()> {
+    pub(crate) fn set_effect(&self, _: &CallContext, effect: Option<AnyAnimationEffect>) -> WebIdlResult<()> {
         // Setting this attribute updates the object’s associated effect using the procedure to set the associated
         // effect of an animation.
         // NB: The procedure runs in the record. Where new effect is the associated effect of another animation, it
@@ -497,7 +497,7 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-timeline
-    pub(crate) fn timeline(&self, cx: &mut CallContext) -> WebIdlResult<Option<AnyAnimationTimeline>> {
+    pub(crate) fn timeline(&self, cx: &CallContext) -> WebIdlResult<Option<AnyAnimationTimeline>> {
         update_style_if_needed(&self.record);
         Ok(self
             .record
@@ -507,7 +507,7 @@ impl Animation {
 
     // https://www.w3.org/TR/web-animations-1/#animation-set-the-timeline-of-an-animation
     // https://drafts.csswg.org/web-animations-2/#setting-the-timeline
-    pub(crate) fn set_timeline(&self, _: &mut CallContext, timeline: Option<AnyAnimationTimeline>) -> WebIdlResult<()> {
+    pub(crate) fn set_timeline(&self, _: &CallContext, timeline: Option<AnyAnimationTimeline>) -> WebIdlResult<()> {
         // AD-HOC: When the timeline of a CSS animation is modified by the author from JS we should no longer apply
         //         changes to the `animation-timeline` property. See https://github.com/w3c/csswg-drafts/issues/13472
         if self.record.kind() == AnimationInterfaceKind::CssAnimation {
@@ -584,7 +584,7 @@ impl Animation {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-starttime
-    pub(crate) fn start_time(&self, cx: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn start_time(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         update_style_if_needed(&self.record);
         Ok(self
             .record
@@ -597,7 +597,7 @@ impl Animation {
     // https://www.w3.org/TR/web-animations-1/#dom-animation-starttime
     // https://drafts.csswg.org/web-animations-1/#set-the-start-time
     // https://drafts.csswg.org/web-animations-2/#set-the-start-time
-    pub(crate) fn set_start_time(&self, _: &mut CallContext, new_start_time: Option<CSSNumberish>) -> WebIdlResult<()> {
+    pub(crate) fn set_start_time(&self, _: &CallContext, new_start_time: Option<CSSNumberish>) -> WebIdlResult<()> {
         // Setting this attribute updates the start time using the procedure to set the start time of this object to
         // the new value.
 
@@ -614,14 +614,14 @@ impl Animation {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-currenttime
-    pub(crate) fn current_time(&self, cx: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn current_time(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         update_style_if_needed(&self.record);
         Ok(current_time_for_observation(&self.record).map(|time| time_value_as_css_numberish(cx.vm(), time)))
     }
 
     // https://drafts.csswg.org/web-animations-1/#animation-set-the-current-time
     // https://drafts.csswg.org/web-animations-2/#set-the-current-time
-    pub(crate) fn set_current_time(&self, _: &mut CallContext, seek_time: Option<CSSNumberish>) -> WebIdlResult<()> {
+    pub(crate) fn set_current_time(&self, _: &CallContext, seek_time: Option<CSSNumberish>) -> WebIdlResult<()> {
         // AD-HOC: We validate here instead of within silently_set_current_time so we have access to the `TimeValue`
         //         value within this function.
         let seek_time = self.validate_a_css_numberish_time(seek_time)?;
@@ -633,38 +633,38 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-playbackrate
-    pub(crate) fn playback_rate(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn playback_rate(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.record.playback_rate())
     }
 
-    pub(crate) fn set_playback_rate(&self, _: &mut CallContext, playback_rate: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_playback_rate(&self, _: &CallContext, playback_rate: f64) -> WebIdlResult<()> {
         // Setting this attribute follows the procedure to set the playback rate of this object to the new value.
         run(&self.record, AnimationProcedure::SetPlaybackRate(playback_rate))
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-rangestart
-    pub(crate) fn range_start(&self, cx: &mut CallContext) -> WebIdlResult<TimelineRangeValue> {
+    pub(crate) fn range_start(&self, cx: &CallContext) -> WebIdlResult<TimelineRangeValue> {
         update_style_if_needed(&self.record);
         let [start, _] = self.record.range();
         Ok(range_edge_to_bindings(cx.vm(), start, false))
     }
 
-    pub(crate) fn set_range_start(&self, cx: &mut CallContext, value: TimelineRangeValue) -> WebIdlResult<()> {
+    pub(crate) fn set_range_start(&self, cx: &CallContext, value: TimelineRangeValue) -> WebIdlResult<()> {
         self.set_range_edge(cx, value, false)
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-rangeend
-    pub(crate) fn range_end(&self, cx: &mut CallContext) -> WebIdlResult<TimelineRangeValue> {
+    pub(crate) fn range_end(&self, cx: &CallContext) -> WebIdlResult<TimelineRangeValue> {
         update_style_if_needed(&self.record);
         let [_, end] = self.record.range();
         Ok(range_edge_to_bindings(cx.vm(), end, true))
     }
 
-    pub(crate) fn set_range_end(&self, cx: &mut CallContext, value: TimelineRangeValue) -> WebIdlResult<()> {
+    pub(crate) fn set_range_end(&self, cx: &CallContext, value: TimelineRangeValue) -> WebIdlResult<()> {
         self.set_range_edge(cx, value, true)
     }
 
-    fn set_range_edge(&self, _: &mut CallContext, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
+    fn set_range_edge(&self, _: &CallContext, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
         let edge = parse_timeline_range_edge(document_of_realm(self.realm), value, is_end)?;
         self.record.set_range_edge(is_end, edge, perform_host_effect);
         // AD-HOC: Like the timeline, a range edge script sets takes precedence over the animation-range-start or
@@ -681,7 +681,7 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-playstate
-    pub(crate) fn play_state(&self, _: &mut CallContext) -> WebIdlResult<AnimationPlayState> {
+    pub(crate) fn play_state(&self, _: &CallContext) -> WebIdlResult<AnimationPlayState> {
         // NB: Script observes the play state of an animation with the style of the document of its owning element
         //     computed, at the current time it observes.
         update_style_of_owning_element(&self.record, StyleUpdateScope::Document);
@@ -690,12 +690,12 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-replacestate
-    pub(crate) fn replace_state(&self, _: &mut CallContext) -> WebIdlResult<AnimationReplaceState> {
+    pub(crate) fn replace_state(&self, _: &CallContext) -> WebIdlResult<AnimationReplaceState> {
         Ok(self.record.replace_state())
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-pending
-    pub(crate) fn pending(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pending(&self, _: &CallContext) -> WebIdlResult<bool> {
         update_style_if_needed(&self.record);
         Ok(self.record.pending())
     }
@@ -864,7 +864,7 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-cancel
-    pub(crate) fn cancel(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn cancel(&self, _: &CallContext) -> WebIdlResult<()> {
         // NB: Canceling an animation that is not idle settles its promises and creates its cancel event.
         if self.record.is_idle() {
             return run(&self.record, AnimationProcedure::Cancel);
@@ -873,33 +873,33 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-finish
-    pub(crate) fn finish(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn finish(&self, _: &CallContext) -> WebIdlResult<()> {
         // NB: Finishing an animation can resolve its current ready promise.
         with_temporary_execution_context(self.realm, || run(&self.record, AnimationProcedure::Finish))
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-play
-    pub(crate) fn play(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn play(&self, _: &CallContext) -> WebIdlResult<()> {
         run(&self.record, AnimationProcedure::Play)
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-pause
-    pub(crate) fn pause(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn pause(&self, _: &CallContext) -> WebIdlResult<()> {
         run(&self.record, AnimationProcedure::Pause)
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-updateplaybackrate
-    pub(crate) fn update_playback_rate(&self, _: &mut CallContext, playback_rate: f64) -> WebIdlResult<()> {
+    pub(crate) fn update_playback_rate(&self, _: &CallContext, playback_rate: f64) -> WebIdlResult<()> {
         run(&self.record, AnimationProcedure::UpdatePlaybackRate(playback_rate))
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-reverse
-    pub(crate) fn reverse(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn reverse(&self, _: &CallContext) -> WebIdlResult<()> {
         run(&self.record, AnimationProcedure::Reverse)
     }
 
     // https://drafts.csswg.org/web-animations-1/#dom-animation-commitstyles
-    pub(crate) fn commit_styles(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn commit_styles(&self, _: &CallContext) -> WebIdlResult<()> {
         // SAFETY: The animation is live for the call, and the host commits its styles without retaining it.
         match unsafe { web_animation_commit_styles(self.record.as_host_ptr()) } {
             CommitStylesResult::Committed => Ok(()),
@@ -915,7 +915,7 @@ impl Animation {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-persist
-    pub(crate) fn persist(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn persist(&self, _: &CallContext) -> WebIdlResult<()> {
         run(&self.record, AnimationProcedure::Persist)
     }
 

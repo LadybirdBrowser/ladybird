@@ -32,7 +32,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-href
-    pub(crate) fn href(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn href(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The href getter steps are to return this's WorkerGlobalScope object's url, serialized.
         Ok(UsvString::from_utf8(
             self.global_scope.url().serialize(ExcludeFragment::No),
@@ -40,19 +40,19 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-origin
-    pub(crate) fn origin(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The origin getter steps are to return the serialization of this's WorkerGlobalScope object's url's origin.
         Ok(UsvString::from_utf8(&self.global_scope.url().origin().serialize()))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-protocol
-    pub(crate) fn protocol(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The protocol getter steps are to return this's WorkerGlobalScope object's url's scheme, followed by ":".
         Ok(UsvString::from_utf8(&format!("{}:", self.global_scope.url().scheme())))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-host
-    pub(crate) fn host(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn host(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The host getter steps are:
         // 1. Let url be this's WorkerGlobalScope object's url.
         let url = self.global_scope.url();
@@ -72,7 +72,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-hostname
-    pub(crate) fn hostname(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hostname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The hostname getter steps are:
         // 1. Let host be this's WorkerGlobalScope object's url's host.
         let url = self.global_scope.url();
@@ -83,7 +83,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-port
-    pub(crate) fn port(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The port getter steps are:
         // 1. Let port be this's WorkerGlobalScope object's url's port.
         // 2. If port is null, return the empty string.
@@ -96,13 +96,13 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-pathname
-    pub(crate) fn pathname(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn pathname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The pathname getter steps are to return the result of URL path serializing this's WorkerGlobalScope object's url.
         Ok(UsvString::from_utf8(self.global_scope.url().serialize_path()))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-search
-    pub(crate) fn search(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn search(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The search getter steps are:
         // 1. Let query be this's WorkerGlobalScope object's url's query.
         let url = self.global_scope.url();
@@ -117,7 +117,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-hash
-    pub(crate) fn hash(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hash(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The hash getter steps are:
         // 1. Let fragment be this's WorkerGlobalScope object's url's fragment.
         let url = self.global_scope.url();

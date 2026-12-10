@@ -47,7 +47,7 @@ fn tests_list(this: &DomNode, attribute: &'static str, separator: Separator) -> 
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__transform
-pub(crate) fn transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+pub(crate) fn transform(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
     // The transform IDL attribute reflects the computed value of the transform property and its corresponding
     // ‘transform’ presentation attribute.
     // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.
@@ -55,14 +55,14 @@ pub(crate) fn transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGTests__requiredExtensions
-pub(crate) fn required_extensions(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGStringList>> {
+pub(crate) fn required_extensions(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGStringList>> {
     // The requiredExtensions IDL attribute reflects the ‘requiredExtensions’ content attribute.
     // NB: The attribute's value is a set of space-separated tokens.
     Ok(tests_list(this, "requiredExtensions", Separator::Whitespace))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGTests__systemLanguage
-pub(crate) fn system_language(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGStringList>> {
+pub(crate) fn system_language(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGStringList>> {
     // The systemLanguage IDL attribute reflects the ‘systemLanguage’ content attribute.
     // NB: The attribute's value is a set of comma-separated tokens.
     Ok(tests_list(this, "systemLanguage", Separator::Comma))
@@ -80,7 +80,7 @@ pub(crate) struct SVGBoundingBoxOptions {
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getBBox
 pub(crate) fn get_b_box(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     _options: SVGBoundingBoxOptions,
 ) -> WebIdlResult<Ref<DOMRect>> {
     // The getBBox method is used to compute the bounding box of the current element.  When the getBBox(options) method
@@ -117,14 +117,14 @@ fn dom_matrix(cx: &CallContext, transform: libgfx_rust::AffineTransform) -> Ref<
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getCTM
-pub(crate) fn get_ctm(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
+pub(crate) fn get_ctm(this: &DomNode, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
     // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
     let ctm = unsafe { svg_graphics_element_get_ctm(this.cell()) };
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getScreenCTM
-pub(crate) fn get_screen_ctm(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
+pub(crate) fn get_screen_ctm(this: &DomNode, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
     // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
     let ctm = unsafe { svg_graphics_element_get_screen_ctm(this.cell()) };
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))

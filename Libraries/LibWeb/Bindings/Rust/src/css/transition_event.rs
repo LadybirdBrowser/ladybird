@@ -98,7 +98,7 @@ impl TransitionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         transition_event_init_dict: TransitionEventInit,
     ) -> WebIdlResult<Ref<TransitionEvent>> {
@@ -109,19 +109,19 @@ impl TransitionEvent {
         &self.event
     }
 
-    pub(crate) fn property_name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn property_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.property_name.clone())
     }
 
-    pub(crate) fn elapsed_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn elapsed_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.elapsed_time)
     }
 
-    pub(crate) fn pseudo_element(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn pseudo_element(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.pseudo_element.clone())
     }
 
-    pub(crate) fn animation(&self, cx: &mut CallContext) -> WebIdlResult<Option<AnyAnimation>> {
+    pub(crate) fn animation(&self, cx: &CallContext) -> WebIdlResult<Option<AnyAnimation>> {
         Ok(self.animation.as_ref().map(|animation| animation.wrap(cx)))
     }
 }

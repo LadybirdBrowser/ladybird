@@ -90,7 +90,7 @@ fn observer_cell(observer: Ref<MutationObserver>) -> &'static MutationObserverCe
 
 impl MutationObserver {
     // https://dom.spec.whatwg.org/#dom-mutationobserver-mutationobserver
-    pub(crate) fn construct(cx: &mut CallContext, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
         // 1. Set this’s callback to callback.
         // 2. Set this’s creation index to this’s relevant agent’s mutation observer counter.
         // 3. Increase this’s relevant agent’s mutation observer counter by 1.
@@ -108,7 +108,7 @@ impl MutationObserver {
     // https://dom.spec.whatwg.org/#dom-mutationobserver-observe
     pub(crate) fn observe(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         target: CppInterface,
         mut options: MutationObserverInit,
     ) -> WebIdlResult<()> {
@@ -237,7 +237,7 @@ impl MutationObserver {
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // 1. For each node of this’s node list, remove any registered observer from node’s registered observer list for which this is the observer.
         let observer = observer_cell(*this);
         for node in this.node_list.borrow().iter() {
@@ -263,10 +263,7 @@ impl MutationObserver {
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationobserver-takerecords
-    pub(crate) fn take_records<'vm>(
-        &self,
-        cx: &mut CallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, Ref<MutationRecord>>> {
+    pub(crate) fn take_records<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MutationRecord>>> {
         Ok(self.take_record_queue(cx.vm()))
     }
 

@@ -18,7 +18,7 @@ use crate::svg::svg_length::{Directionality, LengthValue};
 //         https://github.com/w3c/svgwg/issues/1153
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cx
-pub(crate) fn cx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cx",
@@ -28,7 +28,7 @@ pub(crate) fn cx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cy
-pub(crate) fn cy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cy",
@@ -38,7 +38,7 @@ pub(crate) fn cy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__rx
-pub(crate) fn rx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn rx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "rx",
@@ -48,7 +48,7 @@ pub(crate) fn rx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__ry
-pub(crate) fn ry(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn ry(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "ry",

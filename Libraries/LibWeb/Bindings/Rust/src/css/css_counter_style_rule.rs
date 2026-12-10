@@ -58,12 +58,12 @@ impl CSSCounterStyleRule {
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_name())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-name
-    pub(crate) fn set_name(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_name(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         if self.rule.native_rule().set_counter_style_name(&value) {
             self.changed();
         }
@@ -71,111 +71,111 @@ impl CSSCounterStyleRule {
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-system
-    pub(crate) fn system(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn system(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("system"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-system
-    pub(crate) fn set_system(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_system(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("system", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-symbols
-    pub(crate) fn symbols(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn symbols(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("symbols"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-symbols
-    pub(crate) fn set_symbols(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_symbols(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("symbols", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-additivesymbols
-    pub(crate) fn additive_symbols(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn additive_symbols(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("additive-symbols"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-additivesymbols
-    pub(crate) fn set_additive_symbols(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_additive_symbols(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("additive-symbols", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-negative
-    pub(crate) fn negative(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn negative(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("negative"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-negative
-    pub(crate) fn set_negative(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_negative(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("negative", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-prefix
-    pub(crate) fn prefix(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn prefix(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("prefix"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-prefix
-    pub(crate) fn set_prefix(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_prefix(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("prefix", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-suffix
-    pub(crate) fn suffix(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn suffix(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("suffix"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-suffix
-    pub(crate) fn set_suffix(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_suffix(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("suffix", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-range
-    pub(crate) fn range(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn range(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("range"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-range
-    pub(crate) fn set_range(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_range(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("range", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-pad
-    pub(crate) fn pad(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn pad(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("pad"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-pad
-    pub(crate) fn set_pad(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_pad(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("pad", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-speakas
-    pub(crate) fn speak_as(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn speak_as(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("speak-as"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-speakas
-    pub(crate) fn set_speak_as(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_speak_as(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("speak-as", &value);
         Ok(())
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-fallback
-    pub(crate) fn fallback(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn fallback(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().counter_style_descriptor("fallback"))
     }
 
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-fallback
-    pub(crate) fn set_fallback(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_fallback(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.set_descriptor("fallback", &value);
         Ok(())
     }

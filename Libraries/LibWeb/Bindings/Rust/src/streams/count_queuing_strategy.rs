@@ -27,7 +27,7 @@ impl Wrappable for CountQueuingStrategy {}
 )]
 impl CountQueuingStrategy {
     // https://streams.spec.whatwg.org/#cqs-constructor
-    pub(crate) fn construct(_: &mut CallContext, init: QueuingStrategyInit) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, init: QueuingStrategyInit) -> WebIdlResult<Self> {
         // 1. Set this.[[highWaterMark]] to init["highWaterMark"].
         Ok(Self {
             high_water_mark: init.high_water_mark,
@@ -35,14 +35,14 @@ impl CountQueuingStrategy {
     }
 
     // https://streams.spec.whatwg.org/#cqs-high-water-mark
-    pub(crate) fn high_water_mark(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn high_water_mark(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The highWaterMark getter steps are:
         // 1. Return this.[[highWaterMark]].
         Ok(self.high_water_mark)
     }
 
     // https://streams.spec.whatwg.org/#cqs-size
-    pub(crate) fn size(&self, cx: &mut CallContext) -> WebIdlResult<Gc<FunctionObject>> {
+    pub(crate) fn size(&self, cx: &CallContext) -> WebIdlResult<Gc<FunctionObject>> {
         // 1. Return this's relevant global object's count queuing strategy size function.
         Ok(count_queuing_strategy_size_function(cx))
     }

@@ -49,20 +49,20 @@ impl TimeRanges {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // NB: C++ counted the ranges with a size_t, which the bindings converted to an unsigned long.
         Ok(self.ranges.len() as u32)
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-start
-    pub(crate) fn start(&self, _: &mut CallContext, index: u32) -> WebIdlResult<f64> {
+    pub(crate) fn start(&self, _: &CallContext, index: u32) -> WebIdlResult<f64> {
         // The start(index) method must return the position of the start of the indexth range represented by the
         // object, in seconds measured from the start of the timeline that the object covers.
         Ok(self.range(index)?.start)
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-end
-    pub(crate) fn end(&self, _: &mut CallContext, index: u32) -> WebIdlResult<f64> {
+    pub(crate) fn end(&self, _: &CallContext, index: u32) -> WebIdlResult<f64> {
         // The end(index) method must return the position of the end of the indexth range represented by the object,
         // in seconds measured from the start of the timeline that the object covers.
         Ok(self.range(index)?.end)

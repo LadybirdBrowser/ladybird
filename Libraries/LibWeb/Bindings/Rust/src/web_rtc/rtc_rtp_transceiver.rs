@@ -77,24 +77,24 @@ fn wrapped(cx: &CallContext, cell: usize) -> CppInterface {
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-mid
-pub(crate) fn mid(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+pub(crate) fn mid(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
     let mid = steps(this, TransceiverSteps::Mid, 0);
     // SAFETY: LibWeb hands over the string of the mid, or 0 if it is null.
     Ok((mid != 0).then(|| unsafe { Utf16String::from_raw_owned(mid) }))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-sender
-pub(crate) fn sender(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn sender(this: &CppInterface, cx: &CallContext) -> WebIdlResult<CppInterface> {
     Ok(wrapped(cx, steps(this, TransceiverSteps::Sender, 0)))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-receiver
-pub(crate) fn receiver(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn receiver(this: &CppInterface, cx: &CallContext) -> WebIdlResult<CppInterface> {
     Ok(wrapped(cx, steps(this, TransceiverSteps::Receiver, 0)))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-direction
-pub(crate) fn direction(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<RTCRtpTransceiverDirection> {
+pub(crate) fn direction(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCRtpTransceiverDirection> {
     Ok(RTCRtpTransceiverDirection::from_index(steps(
         this,
         TransceiverSteps::Direction,
@@ -105,7 +105,7 @@ pub(crate) fn direction(this: &CppInterface, _: &mut CallContext) -> WebIdlResul
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-direction
 pub(crate) fn set_direction(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
     value: RTCRtpTransceiverDirection,
 ) -> WebIdlResult<()> {
     // FIXME: Throw an InvalidStateError if the connection is closed or the transceiver is stopping, and a TypeError
@@ -117,14 +117,14 @@ pub(crate) fn set_direction(
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-currentdirection
 pub(crate) fn current_direction(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<RTCRtpTransceiverDirection>> {
     let direction = steps(this, TransceiverSteps::CurrentDirection, 0);
     Ok(direction.checked_sub(1).map(RTCRtpTransceiverDirection::from_index))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-stop
-pub(crate) fn stop(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn stop(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
     // NB: C++ runs the steps, and throws only an InvalidStateError when the connection is closed.
     if steps(this, TransceiverSteps::Stop, 0) != 0 {
         return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));

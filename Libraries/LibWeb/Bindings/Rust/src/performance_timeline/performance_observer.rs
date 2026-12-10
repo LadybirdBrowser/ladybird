@@ -83,7 +83,7 @@ fn is_supported_entry_type(global_is_window: bool, r#type: &Utf16String) -> bool
 
 impl PerformanceObserver {
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-constructor
-    pub(crate) fn construct(cx: &mut CallContext, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
         Ok(allocate(cx.vm(), |_| Self {
             realm: cx.realm(),
             callback,
@@ -95,11 +95,7 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-observe
-    pub(crate) fn observe(
-        this: &Ref<Self>,
-        cx: &mut CallContext,
-        options: PerformanceObserverInit,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn observe(this: &Ref<Self>, cx: &CallContext, options: PerformanceObserverInit) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let relevantGlobal be this's relevant global object.
@@ -256,7 +252,7 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Remove this from the list of registered performance observer objects of relevant global object.
@@ -271,10 +267,7 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-takerecords
-    pub(crate) fn take_records<'vm>(
-        &self,
-        cx: &mut CallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
+    pub(crate) fn take_records<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // The takeRecords() method must return a copy of this's observer buffer, and also empty this's observer buffer.
         let records = self.take_observer_buffer(cx.vm());
         Ok(records)

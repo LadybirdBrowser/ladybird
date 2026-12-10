@@ -79,7 +79,7 @@ impl DelayNode {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: DelayOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -88,7 +88,7 @@ impl DelayNode {
     }
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &DelayOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -129,7 +129,7 @@ impl DelayNode {
         Ok(node)
     }
 
-    pub(crate) fn delay_time(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn delay_time(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.delay_time)
     }
 }

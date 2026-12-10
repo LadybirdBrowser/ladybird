@@ -60,7 +60,7 @@ impl MediaStreamTrackEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: MediaStreamTrackEventInit,
     ) -> WebIdlResult<Ref<MediaStreamTrackEvent>> {
@@ -78,7 +78,7 @@ impl MediaStreamTrackEvent {
         &self.event
     }
 
-    pub(crate) fn track(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn track(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.track))
     }
 }

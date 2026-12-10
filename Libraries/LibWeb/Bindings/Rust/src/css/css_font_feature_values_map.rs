@@ -77,7 +77,7 @@ impl CSSFontFeatureValuesMap {
     // https://drafts.csswg.org/css-fonts-4/#cssfontfeaturevaluesmap
     pub(crate) fn set(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         feature_value_name: Utf16String,
         values: VibratePattern,
     ) -> WebIdlResult<()> {

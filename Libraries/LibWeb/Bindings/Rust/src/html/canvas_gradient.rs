@@ -172,7 +172,7 @@ impl CanvasGradient {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvasgradient-addcolorstop
-    pub(crate) fn add_color_stop(&self, _: &mut CallContext, offset: f64, color: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn add_color_stop(&self, _: &CallContext, offset: f64, color: Utf16String) -> WebIdlResult<()> {
         // 1. If the offset is less than 0 or greater than 1, then throw an "IndexSizeError" DOMException.
         if !(0.0..=1.0).contains(&offset) {
             return Err(Exception::index_size_error(Utf16String::from_ascii(

@@ -58,7 +58,7 @@ impl CompositionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: CompositionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -81,14 +81,14 @@ impl CompositionEvent {
     }
 
     // https://w3c.github.io/uievents/#dom-compositionevent-data
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn data(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.data.borrow().clone())
     }
 
     // https://w3c.github.io/uievents/#dom-compositionevent-initcompositionevent
     pub(crate) fn init_composition_event(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         type_arg: Utf16String,
         bubbles_arg: bool,
         cancelable_arg: bool,

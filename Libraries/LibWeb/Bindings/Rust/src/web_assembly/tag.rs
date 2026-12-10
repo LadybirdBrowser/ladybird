@@ -31,7 +31,7 @@ impl Wrappable for Tag {}
 
 impl Tag {
     // https://webassembly.github.io/spec/js-api/#dom-tag-tag
-    pub(crate) fn construct(cx: &mut CallContext, r#type: TagType) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, r#type: TagType) -> WebIdlResult<Ref<Self>> {
         // 1. Let parameters be type["parameters"].
         // 2. Let wasmParameters be «».
         // 3. For each type of parameters,

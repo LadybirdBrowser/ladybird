@@ -186,7 +186,7 @@ impl CSSRuleList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrulelist-item
-    pub(crate) fn item(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn item(&self, cx: &CallContext, index: u32) -> WebIdlResult<Option<AnyCSSRule>> {
         let vm = cx.vm();
         let index = index as usize;
         if index >= self.native_length() {
@@ -196,7 +196,7 @@ impl CSSRuleList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrulelist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.native_length()).expect("a list has fewer than 2^32 rules"))
     }
 }

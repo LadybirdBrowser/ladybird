@@ -72,7 +72,7 @@ impl GetTheParent for SharedWorker {
 impl SharedWorker {
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         script_url: TrustedScriptURLOrUSVString,
         options: DOMStringOrSharedWorkerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -154,7 +154,7 @@ impl SharedWorker {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker-port
-    pub(crate) fn port(&self, _: &mut CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
         // The port getter steps are to return this's port.
         Ok(self.port)
     }

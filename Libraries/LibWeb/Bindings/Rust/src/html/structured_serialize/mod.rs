@@ -231,7 +231,7 @@ impl TransferablePlatformObject {
     }
 
     // https://html.spec.whatwg.org/multipage/structured-data.html#transfer-steps
-    fn transfer_steps(self, cx: &mut CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(self, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         match self {
             Self::MessagePort(port) => MessagePort::transfer_steps(&port, cx, data_holder),
             Self::ReadableStream(stream) => ReadableStream::transfer_steps(&stream, cx, data_holder),
@@ -260,8 +260,8 @@ fn transferable_interface_name(transfer_type: TransferType) -> Option<u16> {
 
 /// The wrapper of a new object of `T` in the realm of the data holder, after the transfer-receiving steps of `T`.
 fn receive_transferred<T: Transferable>(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Value> {
-    let mut cx = CallContext::new(cx.vm(), data_holder.realm());
-    let object = T::transfer_receiving_steps(&mut cx, data_holder)?;
+    let cx = CallContext::new(cx.vm(), data_holder.realm());
+    let object = T::transfer_receiving_steps(&cx, data_holder)?;
     Ok(Value::from_object(wrap(&cx, object)))
 }
 
@@ -1900,9 +1900,9 @@ pub(crate) fn structured_serialize_with_transfer(
             // FIXME: 4. If transferable's primary interface is decorated with [SameAgentCluster], then restrict dataHolder to the same agent cluster.
 
             // 5. Perform the appropriate transfer steps for the interface identified by interfaceName, given transferable and dataHolder.
-            let mut steps_cx = CallContext::new(vm, cx.realm());
+            let steps_cx = CallContext::new(vm, cx.realm());
             let mut writer = TransferDataWriter::new(&data_holder, cx.realm(), Some(&image_bitmap_pixels));
-            platform_object.transfer_steps(&mut steps_cx, &mut writer)?;
+            platform_object.transfer_steps(&steps_cx, &mut writer)?;
 
             // 6. Set transferable.[[Detached]] to true.
             platform_object.set_detached();

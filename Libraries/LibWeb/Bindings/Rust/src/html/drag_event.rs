@@ -64,7 +64,7 @@ impl DragEvent {
         owner
     }
 
-    pub(crate) fn construct(cx: &mut CallContext, name: Utf16String, init: DragEventInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, name: Utf16String, init: DragEventInit) -> WebIdlResult<Ref<Self>> {
         let mouse = &init.parent;
         let event = mouse.create_event(cx.realm(), &name, UIEventKind::MouseEvent);
         Ok(Self::create(
@@ -80,7 +80,7 @@ impl DragEvent {
         self.mouse_event.event()
     }
 
-    pub(crate) fn data_transfer(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
+    pub(crate) fn data_transfer(&self, _: &CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
         Ok(self.data_transfer)
     }
 

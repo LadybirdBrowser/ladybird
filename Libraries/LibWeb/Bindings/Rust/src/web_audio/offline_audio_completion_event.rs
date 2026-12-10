@@ -45,7 +45,7 @@ impl OfflineAudioCompletionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: OfflineAudioCompletionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -63,7 +63,7 @@ impl OfflineAudioCompletionEvent {
         &self.event
     }
 
-    pub(crate) fn rendered_buffer(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn rendered_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self
             .rendered_buffer
             .expect("the event initializer supplies its required buffer"))

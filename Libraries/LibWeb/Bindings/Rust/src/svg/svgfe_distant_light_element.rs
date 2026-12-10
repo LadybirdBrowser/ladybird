@@ -13,11 +13,11 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_number::SVGAnimatedNumber;
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedistantlightelement-azimuth
-pub(crate) fn azimuth(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn azimuth(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "azimuth", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedistantlightelement-elevation
-pub(crate) fn elevation(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn elevation(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "elevation", 0.0, None))
 }

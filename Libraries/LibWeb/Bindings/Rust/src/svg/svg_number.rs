@@ -71,12 +71,12 @@ impl SVGNumber {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGNumber__value
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.value.get())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGNumber__value
-    pub(crate) fn set_value(&self, cx: &mut CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, cx: &CallContext, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGNumber is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
             return Err(Exception::Dom(

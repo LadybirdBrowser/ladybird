@@ -47,7 +47,7 @@ impl CSSSkew {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssskew-cssskew
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         ax: AnyCSSNumericValue,
         ay: AnyCSSNumericValue,
     ) -> WebIdlResult<Ref<Self>> {
@@ -66,15 +66,15 @@ impl CSSSkew {
         Ok(Self::create(cx.vm(), ax, ay))
     }
 
-    pub(crate) fn ax(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn ax(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.ax.borrow())
     }
 
-    pub(crate) fn ay(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn ay(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.ay.borrow())
     }
 
-    pub(crate) fn set_ax(&self, cx: &mut CallContext, ax: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_ax(&self, cx: &CallContext, ax: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_angle(&ax) {
@@ -84,7 +84,7 @@ impl CSSSkew {
         Ok(())
     }
 
-    pub(crate) fn set_ay(&self, cx: &mut CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_ay(&self, cx: &CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_angle(&ay) {

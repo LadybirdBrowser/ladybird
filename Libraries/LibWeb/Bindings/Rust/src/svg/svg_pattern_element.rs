@@ -22,7 +22,7 @@ pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box
 pub(crate) use crate::svg::svg_uri_reference::href;
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternUnits
-pub(crate) fn pattern_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn pattern_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "patternUnits",
@@ -32,7 +32,7 @@ pub(crate) fn pattern_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternContentUnits
-pub(crate) fn pattern_content_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn pattern_content_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "patternContentUnits",
@@ -42,7 +42,7 @@ pub(crate) fn pattern_content_units(this: &DomNode, _: &mut CallContext) -> WebI
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__x
-pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -52,7 +52,7 @@ pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__y
-pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -62,7 +62,7 @@ pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__width
-pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -72,7 +72,7 @@ pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVG
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__height
-pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",
@@ -82,7 +82,7 @@ pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SV
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternTransform
-pub(crate) fn pattern_transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+pub(crate) fn pattern_transform(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
     // The patternTransform IDL attribute reflects the computed value of the transform property and the
     // ‘patternTransform’ presentation attribute.
     // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.

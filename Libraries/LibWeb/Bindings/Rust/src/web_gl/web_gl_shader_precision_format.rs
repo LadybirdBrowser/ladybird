@@ -32,15 +32,15 @@ impl WebGLShaderPrecisionFormat {
         })
     }
 
-    pub(crate) fn range_min(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn range_min(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.range_min)
     }
 
-    pub(crate) fn range_max(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn range_max(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.range_max)
     }
 
-    pub(crate) fn precision(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn precision(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.precision)
     }
 }

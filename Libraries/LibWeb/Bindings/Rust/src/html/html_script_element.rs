@@ -58,7 +58,7 @@ fn set_script_text(this: &DomNode, setter: ScriptTextSetter, value: &Utf16String
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-pub(crate) fn r#async(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+pub(crate) fn r#async(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
     // 1. If this's force async is true, then return true.
     // SAFETY: The node is a live HTML script element.
     if unsafe { dom_bindings::script_element_force_async(this.cell()) } {
@@ -72,7 +72,7 @@ pub(crate) fn r#async(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool>
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-pub(crate) fn set_async(this: &DomNode, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
+pub(crate) fn set_async(this: &DomNode, _: &CallContext, value: bool) -> WebIdlResult<()> {
     // 1. Set this's force async to false.
     // SAFETY: The node is a live HTML script element.
     unsafe { dom_bindings::set_script_element_force_async(this.cell(), false) };
@@ -91,7 +91,7 @@ pub(crate) fn set_async(this: &DomNode, _: &mut CallContext, value: bool) -> Web
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-text
-pub(crate) fn text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedScriptOrDOMString> {
+pub(crate) fn text(this: &DomNode, _: &CallContext) -> WebIdlResult<TrustedScriptOrDOMString> {
     // The text attribute's getter must return this script element's child text content.
     // SAFETY: The node is live, and the bindings run on the main thread.
     Ok(TrustedScriptOrDOMString::DOMString(unsafe {
@@ -100,7 +100,7 @@ pub(crate) fn text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedS
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-text-idl-attribute
-pub(crate) fn set_text(this: &DomNode, cx: &mut CallContext, value: TrustedScriptOrDOMString) -> WebIdlResult<()> {
+pub(crate) fn set_text(this: &DomNode, cx: &CallContext, value: TrustedScriptOrDOMString) -> WebIdlResult<()> {
     // 1. Let value be the result of calling Get Trusted Type compliant string with TrustedScript, this’s relevant
     //    global object, the given value, HTMLScriptElement text, and script.
     let value = get_trusted_type_compliant_string_for_script(
@@ -118,7 +118,7 @@ pub(crate) fn set_text(this: &DomNode, cx: &mut CallContext, value: TrustedScrip
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-src-idl-attribute
-pub(crate) fn src(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedScriptURLOrUSVString> {
+pub(crate) fn src(this: &DomNode, _: &CallContext) -> WebIdlResult<TrustedScriptURLOrUSVString> {
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
     // SAFETY: The node is a live element, and the bindings run on the main thread.
@@ -148,7 +148,7 @@ pub(crate) fn src(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedSc
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-src-idl-attribute
-pub(crate) fn set_src(this: &DomNode, cx: &mut CallContext, value: TrustedScriptURLOrUSVString) -> WebIdlResult<()> {
+pub(crate) fn set_src(this: &DomNode, cx: &CallContext, value: TrustedScriptURLOrUSVString) -> WebIdlResult<()> {
     // 1. Let value be the result of calling Get Trusted Type compliant string with TrustedScriptURL, this’s relevant
     //    global object, the given value, HTMLScriptElement src, and script.
     let value = get_trusted_type_compliant_string_for_script(
@@ -166,7 +166,7 @@ pub(crate) fn set_src(this: &DomNode, cx: &mut CallContext, value: TrustedScript
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
-pub(crate) fn text_content(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<TrustedScriptOrDOMString>> {
+pub(crate) fn text_content(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<TrustedScriptOrDOMString>> {
     // 1. Return the result of running get text content with this.
     // SAFETY: The node is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::text_content(this.cell()) }.map(TrustedScriptOrDOMString::DOMString))
@@ -175,7 +175,7 @@ pub(crate) fn text_content(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
 /// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
 pub(crate) fn set_text_content(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     value: Option<TrustedScriptOrDOMString>,
 ) -> WebIdlResult<()> {
     // NB: The textContent setter of Node acts as if a null value were the empty string,
@@ -199,18 +199,14 @@ pub(crate) fn set_text_content(
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-innerText-idl-attribute
-pub(crate) fn inner_text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedScriptOrDOMString> {
+pub(crate) fn inner_text(this: &DomNode, _: &CallContext) -> WebIdlResult<TrustedScriptOrDOMString> {
     // 1. Return the result of running get text content with this.
     // NB: As for HTMLElement, these are the get the text steps.
     Ok(TrustedScriptOrDOMString::DOMString(get_the_text(this)?))
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-innerText-idl-attribute
-pub(crate) fn set_inner_text(
-    this: &DomNode,
-    cx: &mut CallContext,
-    value: TrustedScriptOrDOMString,
-) -> WebIdlResult<()> {
+pub(crate) fn set_inner_text(this: &DomNode, cx: &CallContext, value: TrustedScriptOrDOMString) -> WebIdlResult<()> {
     // 1. Let value be the result of calling Get Trusted Type compliant string with TrustedScript, this’s relevant
     //    global object, the given value, HTMLScriptElement innerText, and script.
     let value = get_trusted_type_compliant_string_for_script(
@@ -228,12 +224,12 @@ pub(crate) fn set_inner_text(
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-blocking
-pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn blocking(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Blocking)
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports
-pub(crate) fn supports(_: &mut CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn supports(_: &CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
     let r#type = r#type.as_units();
     // 1. If type is "classic", then return true.
     // 2. If type is "module", then return true.

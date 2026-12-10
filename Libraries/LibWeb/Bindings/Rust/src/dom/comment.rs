@@ -13,7 +13,7 @@ use crate::bindings::dom_node::{DomNode, current_global_object_associated_docume
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-comment-comment
-pub(crate) fn construct(cx: &mut CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn construct(cx: &CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
     // The new Comment(data) constructor steps are to set this's data to data and this's node document to current
     // global object's associated Document.
     let document = current_global_object_associated_document(cx);

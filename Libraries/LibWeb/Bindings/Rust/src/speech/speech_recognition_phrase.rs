@@ -26,7 +26,7 @@ impl Wrappable for SpeechRecognitionPhrase {}
 )]
 impl SpeechRecognitionPhrase {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-speechrecognitionphrase
-    pub(crate) fn construct(_: &mut CallContext, phrase: Utf16String, boost: f32) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, phrase: Utf16String, boost: f32) -> WebIdlResult<Self> {
         // 1. If boost is smaller than 0.0 or greater than 10.0, throw a SyntaxError and abort these steps.
         if !(0.0..=10.0).contains(&boost) {
             return Err(Exception::Dom(
@@ -43,12 +43,12 @@ impl SpeechRecognitionPhrase {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-phrase
-    pub(crate) fn phrase(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn phrase(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.phrase.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionphrase-boost
-    pub(crate) fn boost(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn boost(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.boost)
     }
 }

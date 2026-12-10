@@ -61,7 +61,7 @@ impl GamepadEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: GamepadEventInit,
     ) -> WebIdlResult<Ref<GamepadEvent>> {
@@ -72,7 +72,7 @@ impl GamepadEvent {
         &self.event
     }
 
-    pub(crate) fn gamepad(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<Gamepad>>> {
+    pub(crate) fn gamepad(&self, _: &CallContext) -> WebIdlResult<Option<Ref<Gamepad>>> {
         Ok(self.gamepad)
     }
 }

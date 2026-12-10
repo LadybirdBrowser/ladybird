@@ -46,7 +46,7 @@ impl CSSConditionRule {
     }
 
     // https://drafts.csswg.org/css-conditional-3/#dom-cssconditionrule-conditiontext
-    pub(crate) fn condition_text(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn condition_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(match self.rule().object() {
             AnyCSSRule::CSSContainerRule(object) => object.serialized_condition_text(),
             AnyCSSRule::CSSMediaRule(object) => object.serialized_condition_text(),

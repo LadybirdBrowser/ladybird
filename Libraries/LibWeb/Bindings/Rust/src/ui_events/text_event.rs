@@ -39,14 +39,14 @@ impl Wrappable for TextEvent {
 
 impl TextEvent {
     // https://w3c.github.io/uievents/#dom-textevent-data
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn data(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.data.borrow().clone())
     }
 
     // https://w3c.github.io/uievents/#dom-textevent-inittextevent
     pub(crate) fn init_text_event(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,

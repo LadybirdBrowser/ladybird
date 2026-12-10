@@ -47,7 +47,7 @@ impl CSSTransformValue {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-csstransformvalue-csstransformvalue
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         transforms: MarkedVec<'_, AnyCSSTransformComponent>,
     ) -> WebIdlResult<Ref<Self>> {
         // The CSSTransformValue(transforms) constructor must, when called, perform the following steps:
@@ -68,19 +68,19 @@ impl CSSTransformValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-csstransformvalue-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The length attribute indicates how many transform components are contained within the CSSTransformValue.
         Ok(u32::try_from(self.transforms.borrow().len()).expect("the list has fewer items than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<AnyCSSTransformComponent> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<AnyCSSTransformComponent> {
         Ok(self.transforms.borrow()[index as usize])
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#ref-for-dfn-set-the-value-of-an-existing-indexed-property%E2%91%A0
     pub(crate) fn set_value_of_existing_indexed_property(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         index: u32,
         value: AnyCSSTransformComponent,
     ) -> WebIdlResult<()> {
@@ -93,7 +93,7 @@ impl CSSTransformValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#ref-for-dfn-set-the-value-of-a-new-indexed-property①
     pub(crate) fn set_value_of_new_indexed_property(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         index: u32,
         value: AnyCSSTransformComponent,
     ) -> WebIdlResult<()> {
@@ -109,14 +109,14 @@ impl CSSTransformValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-csstransformvalue-is2d
-    pub(crate) fn is_2d(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_2d(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The is2D attribute of a CSSTransformValue this must, on getting, return true if, for each func in this’s
         // values to iterate over, the func’s is2D attribute would return true; otherwise, the attribute returns false.
         Ok(self.transforms.borrow().iter().all(|transform| transform.raw_is_2d()))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-csstransformvalue-tomatrix
-    pub(crate) fn to_matrix(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn to_matrix(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // The toMatrix() method of a CSSTransformValue this must, when called, perform the following steps:
         let vm = cx.vm();
 

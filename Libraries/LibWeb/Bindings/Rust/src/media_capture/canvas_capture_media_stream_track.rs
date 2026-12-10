@@ -42,14 +42,14 @@ fn steps(this: &CppInterface, steps: CanvasCaptureMediaStreamTrackSteps) -> *mut
 }
 
 /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-canvas
-pub(crate) fn canvas(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn canvas(this: &CppInterface, _: &CallContext) -> WebIdlResult<DomNode> {
     let canvas = steps(this, CanvasCaptureMediaStreamTrackSteps::Canvas);
     // SAFETY: C++ returns the canvas of the track, which the track keeps alive.
     Ok(unsafe { DomNode::from_ptr(canvas) }.expect("a canvas capture track has a canvas"))
 }
 
 /// https://w3c.github.io/mediacapture-fromelement/#dom-canvascapturemediastreamtrack-requestframe
-pub(crate) fn request_frame(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn request_frame(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
     steps(this, CanvasCaptureMediaStreamTrackSteps::RequestFrame);
     Ok(())
 }

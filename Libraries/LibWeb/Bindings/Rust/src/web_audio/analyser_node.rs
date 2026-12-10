@@ -104,7 +104,7 @@ unsafe extern "C" {
 
 impl AnalyserNode {
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &AnalyserOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -311,7 +311,7 @@ impl AnalyserNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-analysernode-getfloatfrequencydata
-    pub(crate) fn get_float_frequency_data(&self, _: &mut CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
+    pub(crate) fn get_float_frequency_data(&self, _: &CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
         // Write the current frequency data into array. If array has fewer elements than the frequencyBinCount,
         // the excess elements will be dropped. If array has more elements than the frequencyBinCount, the
         // excess elements will be ignored. The most recent fftSize frames are used in computing the frequency data.
@@ -326,7 +326,7 @@ impl AnalyserNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-analysernode-getbytefrequencydata
-    pub(crate) fn get_byte_frequency_data(&self, _: &mut CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
+    pub(crate) fn get_byte_frequency_data(&self, _: &CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
         let data = self.current_frequency_data();
         let mut byte_data = Vec::with_capacity(data.len());
 
@@ -363,11 +363,7 @@ impl AnalyserNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-analysernode-getfloattimedomaindata
-    pub(crate) fn get_float_time_domain_data(
-        &self,
-        _: &mut CallContext,
-        array: Gc<TypedArrayBase>,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn get_float_time_domain_data(&self, _: &CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
         // Write the current time-domain data (waveform data) into array. If array has fewer elements than the
         // value of fftSize, the excess elements will be dropped. If array has more elements than the value of
         // fftSize, the excess elements will be ignored. The most recent fftSize frames are written (after downmixing).
@@ -382,7 +378,7 @@ impl AnalyserNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-analysernode-getbytetimedomaindata
-    pub(crate) fn get_byte_time_domain_data(&self, _: &mut CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
+    pub(crate) fn get_byte_time_domain_data(&self, _: &CallContext, array: Gc<TypedArrayBase>) -> WebIdlResult<()> {
         // Write the current time-domain data (waveform data) into array. If array’s byte length is less than
         // fftSize, the excess elements will be dropped. If array’s byte length is greater than the fftSize,
         // the excess elements will be ignored. The most recent fftSize frames are used in computing the byte data.
@@ -422,7 +418,7 @@ impl AnalyserNode {
     }
 
     #[allow(clippy::manual_range_contains, reason = "preserve the C++ validation")]
-    pub(crate) fn set_fft_size(&self, _: &mut CallContext, fft_size: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_fft_size(&self, _: &CallContext, fft_size: u32) -> WebIdlResult<()> {
         if fft_size < 32 || fft_size > MAX_FFT_SIZE || !fft_size.is_power_of_two() {
             return Err(Exception::Dom(
                 "IndexSizeError",
@@ -433,7 +429,7 @@ impl AnalyserNode {
         Ok(())
     }
 
-    pub(crate) fn set_max_decibels(&self, _: &mut CallContext, max_decibels: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_max_decibels(&self, _: &CallContext, max_decibels: f64) -> WebIdlResult<()> {
         if self.min_decibels.get() >= max_decibels {
             return Err(Exception::Dom(
                 "IndexSizeError",
@@ -444,7 +440,7 @@ impl AnalyserNode {
         Ok(())
     }
 
-    pub(crate) fn set_min_decibels(&self, _: &mut CallContext, min_decibels: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_min_decibels(&self, _: &CallContext, min_decibels: f64) -> WebIdlResult<()> {
         if min_decibels >= self.max_decibels.get() {
             return Err(Exception::Dom(
                 "IndexSizeError",
@@ -457,7 +453,7 @@ impl AnalyserNode {
 
     pub(crate) fn set_smoothing_time_constant(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         smoothing_time_constant: f64,
     ) -> WebIdlResult<()> {
         if smoothing_time_constant > 1. || smoothing_time_constant < 0. {
@@ -493,7 +489,7 @@ impl AnalyserNode {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: AnalyserOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -501,23 +497,23 @@ impl AnalyserNode {
         Self::create(cx, context, &options)
     }
 
-    pub(crate) fn fft_size(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn fft_size(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.fft_size.get())
     }
 
-    pub(crate) fn max_decibels(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn max_decibels(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.max_decibels.get())
     }
 
-    pub(crate) fn min_decibels(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn min_decibels(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.min_decibels.get())
     }
 
-    pub(crate) fn smoothing_time_constant(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn smoothing_time_constant(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.smoothing_time_constant.get())
     }
 
-    pub(crate) fn frequency_bin_count(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn frequency_bin_count(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.fft_size.get() / 2)
     }
 }

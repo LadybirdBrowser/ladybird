@@ -66,7 +66,7 @@ impl CSSTranslate {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-csstranslate-csstranslate
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         x: AnyCSSNumericValue,
         y: AnyCSSNumericValue,
         z: Option<AnyCSSNumericValue>,
@@ -109,19 +109,19 @@ impl CSSTranslate {
         Ok(this)
     }
 
-    pub(crate) fn x(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.x.borrow())
     }
 
-    pub(crate) fn y(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.y.borrow())
     }
 
-    pub(crate) fn z(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn z(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.z.borrow())
     }
 
-    pub(crate) fn set_x(&self, cx: &mut CallContext, x: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_x(&self, cx: &CallContext, x: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_length_percentage(&x) {
@@ -133,7 +133,7 @@ impl CSSTranslate {
         Ok(())
     }
 
-    pub(crate) fn set_y(&self, cx: &mut CallContext, y: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_y(&self, cx: &CallContext, y: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_length_percentage(&y) {
@@ -145,7 +145,7 @@ impl CSSTranslate {
         Ok(())
     }
 
-    pub(crate) fn set_z(&self, cx: &mut CallContext, z: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_z(&self, cx: &CallContext, z: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_length(&z) {

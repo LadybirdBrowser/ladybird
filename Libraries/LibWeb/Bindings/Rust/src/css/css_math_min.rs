@@ -56,7 +56,7 @@ impl CSSMathMin {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathmin-cssmathmin
-    pub(crate) fn construct(cx: &mut CallContext, args: MarkedVec<'_, CSSNumberish>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, args: MarkedVec<'_, CSSNumberish>) -> WebIdlResult<Ref<Self>> {
         // The CSSMathMin(...args) and CSSMathMax(...args) constructors are defined identically to the above, except
         // that in the last step they return a new CSSMathMin or CSSMathMax object, respectively.
 
@@ -85,7 +85,7 @@ impl CSSMathMin {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathmin-values
-    pub(crate) fn values(&self, _: &mut CallContext) -> WebIdlResult<Ref<CSSNumericArray>> {
+    pub(crate) fn values(&self, _: &CallContext) -> WebIdlResult<Ref<CSSNumericArray>> {
         Ok(self.values)
     }
 

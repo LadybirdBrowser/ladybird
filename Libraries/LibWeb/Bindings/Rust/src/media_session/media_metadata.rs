@@ -192,7 +192,7 @@ impl Wrappable for MediaMetadata {}
 
 impl MediaMetadata {
     // https://w3c.github.io/mediasession/#dom-mediametadata-mediametadata
-    pub(crate) fn construct(cx: &mut CallContext, init: MediaMetadataInit) -> WebIdlResult<Ref<MediaMetadata>> {
+    pub(crate) fn construct(cx: &CallContext, init: MediaMetadataInit) -> WebIdlResult<Ref<MediaMetadata>> {
         let vm = cx.vm();
 
         // 1. Let metadata be a new MediaMetadata object.
@@ -232,11 +232,11 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-title
-    pub(crate) fn title(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn title(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.title.borrow().clone())
     }
 
-    pub(crate) fn set_title(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_title(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting, it MUST set the MediaMetadata's title to the given value.
         *self.title.borrow_mut() = value;
         self.metadata_updated();
@@ -244,11 +244,11 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-artist
-    pub(crate) fn artist(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn artist(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.artist.borrow().clone())
     }
 
-    pub(crate) fn set_artist(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_artist(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting, it MUST set the MediaMetadata's artist to the given value.
         *self.artist.borrow_mut() = value;
         self.metadata_updated();
@@ -256,11 +256,11 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-album
-    pub(crate) fn album(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn album(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.album.borrow().clone())
     }
 
-    pub(crate) fn set_album(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_album(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting, it MUST set the MediaMetadata's album to the given value.
         *self.album.borrow_mut() = value;
         self.metadata_updated();
@@ -309,7 +309,7 @@ impl MediaMetadata {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediametadata-chapterinfo
-    pub(crate) fn chapter_info(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn chapter_info(&self, cx: &CallContext) -> WebIdlResult<Value> {
         // On getting, it MUST return the MediaMetadata's chapter information.
         let array = self.chapter_information_arrays.get_or_create(cx, |cx| {
             let vm = cx.vm();

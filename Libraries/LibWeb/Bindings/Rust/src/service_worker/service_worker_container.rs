@@ -346,7 +346,7 @@ impl ServiceWorkerContainer {
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-controller
-    pub(crate) fn controller(&self, cx: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+    pub(crate) fn controller(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
         unsafe extern "C" fn on_service_worker(ctx: *mut c_void, id: u64, script_url: ak::Span<'_, u8>, state: u8) {
             // SAFETY: ctx is the service worker below, and LibWeb lends the script URL for the call.
             unsafe {
@@ -420,7 +420,7 @@ impl ServiceWorkerContainer {
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-register
     pub(crate) fn register(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         script_url: TrustedScriptURLOrUSVString,
         options: RegistrationOptions,
@@ -482,7 +482,7 @@ impl ServiceWorkerContainer {
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-getRegistration
     pub(crate) fn get_registration(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         client_url: UsvString,
     ) -> WebIdlResult<()> {
@@ -543,7 +543,7 @@ impl ServiceWorkerContainer {
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-getRegistrations
-    pub(crate) fn get_registrations(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn get_registrations(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let client be this's service worker client.
@@ -571,7 +571,7 @@ impl ServiceWorkerContainer {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-startmessages
-    pub(crate) fn start_messages(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn start_messages(&self, cx: &CallContext) -> WebIdlResult<()> {
         // The startMessages() method steps are to enable this's client message queue if it is not enabled.
         enable_client_message_queue(cx.vm(), self.realm);
         Ok(())

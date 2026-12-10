@@ -244,7 +244,7 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas
-    pub(crate) fn construct(cx: &mut CallContext, width: u64, height: u64) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, width: u64, height: u64) -> WebIdlResult<Ref<Self>> {
         // The new OffscreenCanvas(width, height) constructor steps are:
 
         // 1. Initialize the bitmap of this to a rectangular array of transparent black pixels of the dimensions
@@ -301,12 +301,12 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-width
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(self.width.get())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-width
-    pub(crate) fn set_width(this: &Ref<Self>, _: &mut CallContext, value: u64) -> WebIdlResult<()> {
+    pub(crate) fn set_width(this: &Ref<Self>, _: &CallContext, value: u64) -> WebIdlResult<()> {
         this.throw_if_detached()?;
         this.width.set(value);
         Self::replace_bitmap(*this);
@@ -314,12 +314,12 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-height
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(self.height.get())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-height
-    pub(crate) fn set_height(this: &Ref<Self>, _: &mut CallContext, value: u64) -> WebIdlResult<()> {
+    pub(crate) fn set_height(this: &Ref<Self>, _: &CallContext, value: u64) -> WebIdlResult<()> {
         this.throw_if_detached()?;
         this.height.set(value);
         Self::replace_bitmap(*this);
@@ -599,7 +599,7 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-transfertoimagebitmap
-    pub(crate) fn transfer_to_image_bitmap(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ImageBitmap>> {
+    pub(crate) fn transfer_to_image_bitmap(&self, cx: &CallContext) -> WebIdlResult<Ref<ImageBitmap>> {
         // The transferToImageBitmap() method, when invoked, must run the following steps:
 
         // 1. If the value of this OffscreenCanvas object's [[Detached]] internal slot is set to true, then throw an
@@ -751,7 +751,7 @@ impl Transferable for OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-steps
-    fn transfer_steps(this: &Ref<Self>, _: &mut CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(this: &Ref<Self>, _: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         // 1. If value's context mode is not equal to none, then throw an "InvalidStateError" DOMException.
         if this.context.get().is_some() {
             return Err(invalid_state_error(
@@ -790,7 +790,7 @@ impl Transferable for OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &mut CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
         // 1. Initialize value's bitmap to a rectangular array of transparent black pixels with width given by
         //    dataHolder.[[Width]] and height given by dataHolder.[[Height]].
         let width = data_holder.read()?;

@@ -16,12 +16,12 @@ use crate::svg::svg_animated_string::SVGAnimatedString;
 pub(crate) use crate::svg::filter_primitive_standard_attributes::{height, result, width, x, y};
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeoffsetelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeoffsetelement-dx
-pub(crate) fn dx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn dx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "dx",
@@ -31,7 +31,7 @@ pub(crate) fn dx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeoffsetelement-dy
-pub(crate) fn dy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn dy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "dy",

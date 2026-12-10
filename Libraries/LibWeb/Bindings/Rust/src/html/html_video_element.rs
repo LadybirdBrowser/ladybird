@@ -51,10 +51,7 @@ unsafe extern "C" {
 }
 
 /// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality
-pub(crate) fn get_video_playback_quality(
-    this: &DomNode,
-    cx: &mut CallContext,
-) -> WebIdlResult<Ref<VideoPlaybackQuality>> {
+pub(crate) fn get_video_playback_quality(this: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<VideoPlaybackQuality>> {
     // SAFETY: The node is a live video element.
     let values = unsafe { web_html_video_element_playback_quality_values(this.as_ptr()) };
     let clamp_count = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);

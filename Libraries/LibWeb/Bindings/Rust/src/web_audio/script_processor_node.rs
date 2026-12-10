@@ -104,7 +104,7 @@ impl ScriptProcessorNode {
     pub(crate) const DEFAULT_BUFFER_SIZE: i32 = 1024;
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         buffer_size: i32,
         number_of_input_channels: u32,
@@ -269,7 +269,7 @@ impl ScriptProcessorNode {
         Ok(())
     }
 
-    pub(crate) fn buffer_size(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn buffer_size(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.buffer_size.get())
     }
 
@@ -282,7 +282,7 @@ impl ScriptProcessorNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &mut CallContext, _: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(&self, _: &CallContext, _: u32) -> WebIdlResult<()> {
         // ScriptProcessorNode: The channel count cannot be changed, and an NotSupportedError exception MUST be thrown for
         // any attempt to change the value.
         Err(Exception::Dom(
@@ -293,7 +293,7 @@ impl ScriptProcessorNode {
 
     pub(crate) fn set_channel_count_mode_override(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         channel_count_mode: ChannelCountMode,
     ) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints

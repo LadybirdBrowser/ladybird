@@ -32,12 +32,12 @@ impl ResizeObserverSize {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserversize-inlinesize
-    pub(crate) fn inline_size(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn inline_size(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.size.inline_size)
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserversize-blocksize
-    pub(crate) fn block_size(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn block_size(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.size.block_size)
     }
 }

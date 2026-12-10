@@ -117,7 +117,7 @@ impl WritableStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ws-default-controller-signal
-    pub(crate) fn signal(&self, _: &mut CallContext) -> WebIdlResult<Ref<AbortSignal>> {
+    pub(crate) fn signal(&self, _: &CallContext) -> WebIdlResult<Ref<AbortSignal>> {
         Ok(self.abort_signal())
     }
 

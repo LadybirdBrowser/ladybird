@@ -189,12 +189,12 @@ impl XPathResult {
         unsafe { CppInterface::from_wrapper(wrap_node(cx, node)) }
     }
 
-    pub(crate) fn result_type(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn result_type(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.state.borrow().result_type)
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-numberValue
-    pub(crate) fn number_value(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn number_value(&self, _: &CallContext) -> WebIdlResult<f64> {
         let state = self.state.borrow();
         if state.result_type != NUMBER_TYPE {
             return Err(wrong_type());
@@ -203,7 +203,7 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-stringValue
-    pub(crate) fn string_value(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn string_value(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         let state = self.state.borrow();
         if state.result_type != STRING_TYPE {
             return Err(wrong_type());
@@ -212,7 +212,7 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-booleanValue
-    pub(crate) fn boolean_value(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn boolean_value(&self, _: &CallContext) -> WebIdlResult<bool> {
         let state = self.state.borrow();
         if state.result_type != BOOLEAN_TYPE {
             return Err(wrong_type());
@@ -221,7 +221,7 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-singleNodeValue
-    pub(crate) fn single_node_value(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn single_node_value(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         let state = self.state.borrow();
         if state.result_type != ANY_UNORDERED_NODE_TYPE && state.result_type != FIRST_ORDERED_NODE_TYPE {
             return Err(wrong_type());
@@ -230,12 +230,12 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-invalid-iterator-state
-    pub(crate) fn invalid_iterator_state(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn invalid_iterator_state(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.state.borrow().invalid_iterator_state())
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-snapshot-length
-    pub(crate) fn snapshot_length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn snapshot_length(&self, _: &CallContext) -> WebIdlResult<u32> {
         let state = self.state.borrow();
         if !state.is_snapshot() {
             return Err(wrong_type());
@@ -244,7 +244,7 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-iterateNext
-    pub(crate) fn iterate_next(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn iterate_next(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         let mut state = self.state.borrow_mut(cx.vm());
         if !state.is_iterator() {
             return Err(wrong_type());
@@ -265,7 +265,7 @@ impl XPathResult {
     }
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-snapshotItem
-    pub(crate) fn snapshot_item(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn snapshot_item(&self, cx: &CallContext, index: u32) -> WebIdlResult<Option<CppInterface>> {
         let state = self.state.borrow();
         if !state.is_snapshot() {
             return Err(wrong_type());

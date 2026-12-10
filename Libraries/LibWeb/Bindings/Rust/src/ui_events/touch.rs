@@ -69,7 +69,7 @@ impl Touch {
         allocate(vm, |_| Self { target, data })
     }
 
-    pub(crate) fn construct(cx: &mut CallContext, touch_init_dict: TouchInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, touch_init_dict: TouchInit) -> WebIdlResult<Ref<Self>> {
         let data = TouchData {
             identifier: touch_init_dict.identifier,
             screen_x: touch_init_dict.screen_x,
@@ -97,53 +97,53 @@ impl Touch {
         &self.target
     }
 
-    pub(crate) fn identifier(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn identifier(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.identifier)
     }
 
-    pub(crate) fn target(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an EventTarget is a cell");
         // SAFETY: The Touch keeps its target alive, an EventTarget, which is a Bindings::GCAllocatedWrappable.
         Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })
     }
 
-    pub(crate) fn screen_x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn screen_x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.screen_x)
     }
 
-    pub(crate) fn screen_y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn screen_y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.screen_y)
     }
 
-    pub(crate) fn client_x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn client_x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.client_x)
     }
 
-    pub(crate) fn client_y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn client_y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.client_y)
     }
 
-    pub(crate) fn page_x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn page_x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.page_x)
     }
 
-    pub(crate) fn page_y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn page_y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.page_y)
     }
 
-    pub(crate) fn radius_x(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn radius_x(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.radius_x)
     }
 
-    pub(crate) fn radius_y(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn radius_y(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.radius_y)
     }
 
-    pub(crate) fn rotation_angle(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn rotation_angle(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.rotation_angle)
     }
 
-    pub(crate) fn force(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn force(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.force)
     }
 }

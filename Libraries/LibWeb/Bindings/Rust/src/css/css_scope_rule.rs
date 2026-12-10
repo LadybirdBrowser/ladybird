@@ -67,12 +67,12 @@ impl CSSScopeRule {
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-start
-    pub(crate) fn start(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn start(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.start_text())
     }
 
     // https://drafts.csswg.org/css-cascade-6/#dom-cssscoperule-end
-    pub(crate) fn end(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn end(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.end_text())
     }
 

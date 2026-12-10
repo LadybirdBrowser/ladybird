@@ -36,14 +36,14 @@ impl From<FillOrStrokeStyle> for DOMStringOrCanvasGradientOrCanvasPattern {
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-strokestyle
-    pub(crate) fn stroke_style(&self, _: &mut CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
+    pub(crate) fn stroke_style(&self, _: &CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
         Ok(self.drawing_state().stroke_style.into())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-strokestyle
     pub(crate) fn set_stroke_style(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         style: DOMStringOrCanvasGradientOrCanvasPattern,
     ) -> WebIdlResult<()> {
         let style = match style {
@@ -80,14 +80,14 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fillstyle
-    pub(crate) fn fill_style(&self, _: &mut CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
+    pub(crate) fn fill_style(&self, _: &CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
         Ok(self.drawing_state().fill_style.into())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fillstyle
     pub(crate) fn set_fill_style(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         style: DOMStringOrCanvasGradientOrCanvasPattern,
     ) -> WebIdlResult<()> {
         let style = match style {
@@ -126,7 +126,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createlineargradient
     pub(crate) fn create_linear_gradient(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         x0: f64,
         y0: f64,
         x1: f64,
@@ -139,7 +139,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of createRadialGradient()")]
     pub(crate) fn create_radial_gradient(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         x0: f64,
         y0: f64,
         r0: f64,
@@ -164,7 +164,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createconicgradient
     pub(crate) fn create_conic_gradient(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         start_angle: f64,
         x: f64,
         y: f64,
@@ -175,7 +175,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createpattern
     pub(crate) fn create_pattern(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         image: CanvasImageSource,
         repetition: Utf16String,
     ) -> WebIdlResult<Option<Ref<CanvasPattern>>> {

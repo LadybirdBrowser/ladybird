@@ -68,7 +68,7 @@ impl ProgressEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ProgressEventInit,
     ) -> WebIdlResult<Ref<ProgressEvent>> {
@@ -79,15 +79,15 @@ impl ProgressEvent {
         &self.event
     }
 
-    pub(crate) fn length_computable(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn length_computable(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.length_computable)
     }
 
-    pub(crate) fn loaded(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn loaded(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.loaded)
     }
 
-    pub(crate) fn total(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn total(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.total)
     }
 }

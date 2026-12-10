@@ -130,72 +130,72 @@ impl GetTheParent for RTCDataChannel {
 
 impl RTCDataChannel {
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(UsvString::from_utf16_string(&self.label))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-ordered
-    pub(crate) fn ordered(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ordered(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.ordered)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-maxpacketlifetime
-    pub(crate) fn max_packet_life_time(&self, _: &mut CallContext) -> WebIdlResult<Option<u16>> {
+    pub(crate) fn max_packet_life_time(&self, _: &CallContext) -> WebIdlResult<Option<u16>> {
         Ok(self.max_packet_life_time)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-maxretransmits
-    pub(crate) fn max_retransmits(&self, _: &mut CallContext) -> WebIdlResult<Option<u16>> {
+    pub(crate) fn max_retransmits(&self, _: &CallContext) -> WebIdlResult<Option<u16>> {
         Ok(self.max_retransmits)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-protocol
-    pub(crate) fn protocol(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(UsvString::from_utf16_string(&self.protocol))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-negotiated
-    pub(crate) fn negotiated(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn negotiated(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.negotiated)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Option<u16>> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Option<u16>> {
         Ok(self.id)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-readystate
-    pub(crate) fn ready_state(&self, _: &mut CallContext) -> WebIdlResult<RTCDataChannelState> {
+    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<RTCDataChannelState> {
         Ok(self.ready_state.get())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-bufferedamount
-    pub(crate) fn buffered_amount(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn buffered_amount(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.buffered_amount.get())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-bufferedamountlowthreshold
-    pub(crate) fn buffered_amount_low_threshold(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn buffered_amount_low_threshold(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.buffered_amount_low_threshold.get())
     }
 
-    pub(crate) fn set_buffered_amount_low_threshold(&self, _: &mut CallContext, value: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_buffered_amount_low_threshold(&self, _: &CallContext, value: u32) -> WebIdlResult<()> {
         self.buffered_amount_low_threshold.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-binarytype
-    pub(crate) fn binary_type(&self, _: &mut CallContext) -> WebIdlResult<BinaryType> {
+    pub(crate) fn binary_type(&self, _: &CallContext) -> WebIdlResult<BinaryType> {
         Ok(self.binary_type.get())
     }
 
-    pub(crate) fn set_binary_type(&self, _: &mut CallContext, binary_type: BinaryType) -> WebIdlResult<()> {
+    pub(crate) fn set_binary_type(&self, _: &CallContext, binary_type: BinaryType) -> WebIdlResult<()> {
         self.binary_type.set(binary_type);
         Ok(())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannel-close
-    pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
         if matches!(
             self.ready_state.get(),
             RTCDataChannelState::Closing | RTCDataChannelState::Closed
@@ -211,7 +211,7 @@ impl RTCDataChannel {
     }
 
     // https://www.w3.org/TR/webrtc/#dom-rtcdatachannel-send
-    pub(crate) fn send(&self, _: &mut CallContext, data: USVStringOrBlobOrBufferSource) -> WebIdlResult<()> {
+    pub(crate) fn send(&self, _: &CallContext, data: USVStringOrBlobOrBufferSource) -> WebIdlResult<()> {
         // 1. Let channel be the RTCDataChannel object on which data is to be sent.
         // 2. Set channel.[[IsTransferable]] to false.
         self.is_transferable.set(false);

@@ -294,7 +294,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-add
-    pub(crate) fn add(&self, cx: &mut CallContext, font: CppInterface) -> WebIdlResult<Ref<FontFaceSet>> {
+    pub(crate) fn add(&self, cx: &CallContext, font: CppInterface) -> WebIdlResult<Ref<FontFaceSet>> {
         let font = CppFontFaceState::of_wrapper(font.wrapper());
 
         // 1. If font is already in the FontFaceSet’s set entries, skip to the last step of this algorithm immediately.
@@ -481,7 +481,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-delete
-    pub(crate) fn delete(&self, cx: &mut CallContext, font: CppInterface) -> WebIdlResult<bool> {
+    pub(crate) fn delete(&self, cx: &CallContext, font: CppInterface) -> WebIdlResult<bool> {
         let font = CppFontFaceState::of_wrapper(font.wrapper());
         Ok(self.remove_font_face(cx.vm(), &font, AllowCSSConnected::No))
     }
@@ -527,7 +527,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-clear
-    pub(crate) fn clear(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(&self, cx: &CallContext) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Remove all non-CSS-connected items from the FontFaceSet's set entries,
@@ -693,7 +693,7 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-check
-    pub(crate) fn check(&self, cx: &mut CallContext, font: Utf16String, text: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn check(&self, cx: &CallContext, font: Utf16String, text: Utf16String) -> WebIdlResult<bool> {
         // 1. Let font face set be the FontFaceSet object this method was called on.
         // 2. Find the matching font faces from font face set using the font and text arguments passed to the function,
         //    and including system fonts, and let font face list be the returned list of font faces, and found faces be
@@ -719,7 +719,7 @@ impl FontFaceSet {
         Ok(self.ready_promise().load(cx))
     }
 
-    pub(crate) fn status(&self, _: &mut CallContext) -> WebIdlResult<FontFaceSetLoadStatus> {
+    pub(crate) fn status(&self, _: &CallContext) -> WebIdlResult<FontFaceSetLoadStatus> {
         Ok(self.status.get())
     }
 

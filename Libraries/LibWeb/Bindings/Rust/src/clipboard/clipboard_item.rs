@@ -248,11 +248,11 @@ impl ClipboardItem {
         Ok(clipboard_item)
     }
 
-    pub(crate) fn presentation_style(&self, _: &mut CallContext) -> WebIdlResult<PresentationStyle> {
+    pub(crate) fn presentation_style(&self, _: &CallContext) -> WebIdlResult<PresentationStyle> {
         Ok(self.presentation_style.get())
     }
 
-    pub(crate) fn types(&self, _: &mut CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    pub(crate) fn types(&self, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
         Ok(self.types.borrow().clone())
     }
 
@@ -420,7 +420,7 @@ impl ClipboardItem {
         Ok(promise)
     }
 
-    pub(crate) fn supports(_: &mut CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn supports(_: &CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
         Ok(Self::supports_type(&r#type))
     }
 

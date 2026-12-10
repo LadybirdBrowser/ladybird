@@ -64,7 +64,7 @@ impl FontFaceSetLoadEvent {
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfacesetloadevent
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: FontFaceSetLoadEventInit<'_>,
     ) -> WebIdlResult<Ref<FontFaceSetLoadEvent>> {
@@ -86,7 +86,7 @@ impl FontFaceSetLoadEvent {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfaces
-    pub(crate) fn fontfaces<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn fontfaces<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         let fontfaces = MarkedVec::with_capacity(cx.vm(), self.fontfaces.len());
         for font_face in &self.fontfaces {
             fontfaces.push(font_face.interface(cx));

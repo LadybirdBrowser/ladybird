@@ -15,7 +15,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
 pub(crate) fn get_animations<'vm>(
     this: &DomNode,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, super::animation::AnyAnimation>> {
     // Returns the set of relevant animations for a subtree for the document or shadow root on which this method is
     // called.

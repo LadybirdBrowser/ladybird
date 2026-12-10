@@ -55,19 +55,19 @@ impl NavigationActivation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-from
-    pub(crate) fn from(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
+    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
         // The from getter steps are to return this's old entry.
         Ok(self.from.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-entry
-    pub(crate) fn entry(&self, _: &mut CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn entry(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         // The entry getter steps are to return this's new entry.
         Ok(self.entry.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-navigationtype
-    pub(crate) fn navigation_type(&self, _: &mut CallContext) -> WebIdlResult<NavigationType> {
+    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<NavigationType> {
         // The navigationType getter steps are to return this's navigation type.
         Ok(self.navigation_type.get())
     }

@@ -30,7 +30,7 @@ impl Wrappable for IdleDeadline {}
 
 impl IdleDeadline {
     // https://w3c.github.io/requestidlecallback/#dom-idledeadline-timeremaining
-    pub(crate) fn time_remaining(&self, cx: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn time_remaining(&self, cx: &CallContext) -> WebIdlResult<f64> {
         if self.did_timeout {
             return Ok(0.0);
         }
@@ -60,7 +60,7 @@ impl IdleDeadline {
     }
 
     // https://w3c.github.io/requestidlecallback/#dom-idledeadline-didtimeout
-    pub(crate) fn did_timeout(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn did_timeout(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.did_timeout)
     }
 }

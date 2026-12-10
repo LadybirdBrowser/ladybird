@@ -57,7 +57,7 @@ impl Path2D {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-path2d
-    pub(crate) fn construct(_: &mut CallContext, path: Option<Path2DOrDOMString>) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, path: Option<Path2DOrDOMString>) -> WebIdlResult<Self> {
         // 1. Let output be a new Path2D object.
         let output = Self {
             path: RefCell::new(Path::new()),
@@ -98,12 +98,7 @@ impl Path2D {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-path2d-addpath
-    pub(crate) fn add_path(
-        &self,
-        _: &mut CallContext,
-        path: Ref<Path2D>,
-        transform: DOMMatrix2DInit,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn add_path(&self, _: &CallContext, path: Ref<Path2D>, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
         // The addPath(path, transform) method, when invoked on a Path2D object a, must run these steps:
 
         // 1. If the Path2D object path has no subpaths, then return.
@@ -139,29 +134,22 @@ impl Path2D {
 
     // The operations of the CanvasPath mixin, whose steps are in canvas_path.rs.
 
-    pub(crate) fn close_path(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close_path(&self, _: &CallContext) -> WebIdlResult<()> {
         self.build(canvas_path::close_path);
         Ok(())
     }
 
-    pub(crate) fn move_to(&self, _: &mut CallContext, x: f64, y: f64) -> WebIdlResult<()> {
+    pub(crate) fn move_to(&self, _: &CallContext, x: f64, y: f64) -> WebIdlResult<()> {
         self.build(|path| canvas_path::move_to(path, float(x), float(y)));
         Ok(())
     }
 
-    pub(crate) fn line_to(&self, _: &mut CallContext, x: f64, y: f64) -> WebIdlResult<()> {
+    pub(crate) fn line_to(&self, _: &CallContext, x: f64, y: f64) -> WebIdlResult<()> {
         self.build(|path| canvas_path::line_to(path, float(x), float(y)));
         Ok(())
     }
 
-    pub(crate) fn quadratic_curve_to(
-        &self,
-        _: &mut CallContext,
-        cpx: f64,
-        cpy: f64,
-        x: f64,
-        y: f64,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn quadratic_curve_to(&self, _: &CallContext, cpx: f64, cpy: f64, x: f64, y: f64) -> WebIdlResult<()> {
         self.build(|path| canvas_path::quadratic_curve_to(path, float(cpx), float(cpy), float(x), float(y)));
         Ok(())
     }
@@ -169,7 +157,7 @@ impl Path2D {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn bezier_curve_to(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         cp1x: f64,
         cp1y: f64,
         cp2x: f64,
@@ -182,21 +170,13 @@ impl Path2D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn arc_to(
-        &self,
-        _: &mut CallContext,
-        x1: f64,
-        y1: f64,
-        x2: f64,
-        y2: f64,
-        radius: f64,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn arc_to(&self, _: &CallContext, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) -> WebIdlResult<()> {
         // NB: A Path2D has no transformation matrix, so its points are in the coordinates that it was given.
         self.build(|path| canvas_path::arc_to(path, x1, y1, x2, y2, radius))?;
         Ok(())
     }
 
-    pub(crate) fn rect(&self, _: &mut CallContext, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
+    pub(crate) fn rect(&self, _: &CallContext, x: f64, y: f64, w: f64, h: f64) -> WebIdlResult<()> {
         self.build(|path| canvas_path::rect(path, x, y, w, h));
         Ok(())
     }
@@ -204,7 +184,7 @@ impl Path2D {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn round_rect(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         x: f64,
         y: f64,
         w: f64,
@@ -219,7 +199,7 @@ impl Path2D {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn arc(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         x: f64,
         y: f64,
         radius: f64,
@@ -244,7 +224,7 @@ impl Path2D {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn ellipse(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         x: f64,
         y: f64,
         radius_x: f64,

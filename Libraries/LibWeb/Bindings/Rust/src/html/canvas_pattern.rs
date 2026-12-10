@@ -177,7 +177,7 @@ impl CanvasPattern {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvaspattern-settransform
-    pub(crate) fn set_transform(&self, _: &mut CallContext, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
+    pub(crate) fn set_transform(&self, _: &CallContext, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
         // 1. Let matrix be the result of creating a DOMMatrix from the 2D dictionary transform.
         let matrix = validate_and_fixup_2d(&transform)?;
 

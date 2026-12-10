@@ -33,7 +33,7 @@ impl Wrappable for BarProp {
 
 impl BarProp {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-barprop-visible
-    pub(crate) fn visible(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn visible(&self, _: &CallContext) -> WebIdlResult<bool> {
         // 1. Let browsingContext be this's relevant global object's browsing context.
         // SAFETY: The Window is live.
         let browsing_context = unsafe { web_html_bar_prop_window_browsing_context(self.window.as_ptr()) };

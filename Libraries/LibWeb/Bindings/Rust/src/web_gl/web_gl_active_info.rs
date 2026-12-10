@@ -29,15 +29,15 @@ impl WebGLActiveInfo {
         allocate(vm, |_| Self { name, r#type, size })
     }
 
-    pub(crate) fn size(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.size)
     }
 
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.r#type)
     }
 
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 }

@@ -41,11 +41,11 @@ impl GeolocationPosition {
         })
     }
 
-    pub(crate) fn coords(&self, _: &mut CallContext) -> WebIdlResult<Ref<GeolocationCoordinates>> {
+    pub(crate) fn coords(&self, _: &CallContext) -> WebIdlResult<Ref<GeolocationCoordinates>> {
         Ok(self.coords)
     }
 
-    pub(crate) fn timestamp(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn timestamp(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(self.timestamp)
     }
 

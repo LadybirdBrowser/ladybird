@@ -28,31 +28,31 @@ use crate::svg::svg_transform::{self, SVGTransform};
 use crate::svg::svg_transform_list;
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGNumber
-pub(crate) fn create_svg_number(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGNumber>> {
+pub(crate) fn create_svg_number(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<SVGNumber>> {
     // A new, detached SVGNumber object whose value is 0.
     Ok(SVGNumber::create(cx.vm(), 0.0))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGLength
-pub(crate) fn create_svg_length(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGLength>> {
+pub(crate) fn create_svg_length(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<SVGLength>> {
     // A new, detached SVGLength object whose value is the unitless <number> 0.
     Ok(SVGLength::create_detached_number(cx.vm()))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGAngle
-pub(crate) fn create_svg_angle(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGAngle>> {
+pub(crate) fn create_svg_angle(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<SVGAngle>> {
     // A new, detached SVGAngle object whose value is the unitless <number> 0.
     Ok(svg_angle::create_detached(cx.vm()))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGPoint
-pub(crate) fn create_svg_point(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<DOMPoint>> {
+pub(crate) fn create_svg_point(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<DOMPoint>> {
     // A new, detached DOMPoint object whose coordinates are all 0.
     Ok(allocate(cx.vm(), |_| DOMPoint::new(0.0, 0.0, 0.0, 1.0)))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGMatrix
-pub(crate) fn create_svg_matrix(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+pub(crate) fn create_svg_matrix(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
     // A new, detached DOMMatrix object representing the identity matrix.
     Ok(allocate(cx.vm(), |_| {
         DOMMatrix::from_read_only(DOMMatrixReadOnly::new(Matrix4::identity(), true))
@@ -60,13 +60,13 @@ pub(crate) fn create_svg_matrix(_: &DomNode, cx: &mut CallContext) -> WebIdlResu
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGRect
-pub(crate) fn create_svg_rect(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+pub(crate) fn create_svg_rect(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
     // A new, DOMRect object whose x, y, width and height are all 0.
     Ok(allocate(cx.vm(), |_| DOMRect::new(0.0, 0.0, 0.0, 0.0)))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGTransform
-pub(crate) fn create_svg_transform(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGTransform>> {
+pub(crate) fn create_svg_transform(_: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<SVGTransform>> {
     // A new, detached SVGTransform object whose value is matrix(1, 0, 0, 1, 0, 0).
     Ok(svg_transform::create_detached(cx.vm()))
 }
@@ -74,7 +74,7 @@ pub(crate) fn create_svg_transform(_: &DomNode, cx: &mut CallContext) -> WebIdlR
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGTransformFromMatrix
 pub(crate) fn create_svg_transform_from_matrix(
     _: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     matrix: DOMMatrix2DInit,
 ) -> WebIdlResult<Ref<SVGTransform>> {
     // Its behavior is the same as the createSVGTransformFromMatrix method on SVGTransformList.
@@ -145,12 +145,12 @@ fn steps(this: &DomNode, which: SVGSVGElementSteps, value: f32) {
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn current_scale(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f32> {
+pub(crate) fn current_scale(this: &DomNode, _: &CallContext) -> WebIdlResult<f32> {
     Ok(number(this, SVGSVGElementNumber::CurrentScale))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn set_current_scale(this: &DomNode, _: &mut CallContext, value: f32) -> WebIdlResult<()> {
+pub(crate) fn set_current_scale(this: &DomNode, _: &CallContext, value: f32) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::SetCurrentScale, value);
     Ok(())
 }
@@ -158,7 +158,7 @@ pub(crate) fn set_current_scale(this: &DomNode, _: &mut CallContext, value: f32)
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__getIntersectionList
 pub(crate) fn get_intersection_list(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
 ) -> WebIdlResult<CppInterface> {
@@ -168,7 +168,7 @@ pub(crate) fn get_intersection_list(
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__getEnclosureList
 pub(crate) fn get_enclosure_list(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
 ) -> WebIdlResult<CppInterface> {
@@ -178,7 +178,7 @@ pub(crate) fn get_enclosure_list(
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__checkIntersection
 pub(crate) fn check_intersection(
     this: &DomNode,
-    _: &mut CallContext,
+    _: &CallContext,
     _: DomNode,
     _: AnyDOMRectReadOnly,
 ) -> WebIdlResult<bool> {
@@ -188,7 +188,7 @@ pub(crate) fn check_intersection(
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__checkEnclosure
 pub(crate) fn check_enclosure(
     this: &DomNode,
-    _: &mut CallContext,
+    _: &CallContext,
     _: DomNode,
     _: AnyDOMRectReadOnly,
 ) -> WebIdlResult<bool> {
@@ -196,62 +196,62 @@ pub(crate) fn check_enclosure(
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__deselectAll
-pub(crate) fn deselect_all(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn deselect_all(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::DeselectAll, 0.0);
     Ok(())
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__suspendRedraw
-pub(crate) fn suspend_redraw(_: &DomNode, _: &mut CallContext, _: u32) -> WebIdlResult<u32> {
+pub(crate) fn suspend_redraw(_: &DomNode, _: &CallContext, _: u32) -> WebIdlResult<u32> {
     // When the suspendRedraw method is called, it must return 1.
     Ok(1)
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__unsuspendRedraw
-pub(crate) fn unsuspend_redraw(_: &DomNode, _: &mut CallContext, _: u32) -> WebIdlResult<()> {
+pub(crate) fn unsuspend_redraw(_: &DomNode, _: &CallContext, _: u32) -> WebIdlResult<()> {
     Ok(())
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__unsuspendRedrawAll
-pub(crate) fn unsuspend_redraw_all(_: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn unsuspend_redraw_all(_: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     Ok(())
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__forceRedraw
-pub(crate) fn force_redraw(_: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn force_redraw(_: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     Ok(())
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
-pub(crate) fn pause_animations(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn pause_animations(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::PauseAnimations, 0.0);
     Ok(())
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
-pub(crate) fn unpause_animations(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn unpause_animations(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::UnpauseAnimations, 0.0);
     Ok(())
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__animationsPaused
-pub(crate) fn animations_paused(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+pub(crate) fn animations_paused(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
     Ok(boolean(this, SVGSVGElementBoolean::AnimationsPaused))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
-pub(crate) fn get_current_time(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f32> {
+pub(crate) fn get_current_time(this: &DomNode, _: &CallContext) -> WebIdlResult<f32> {
     Ok(number(this, SVGSVGElementNumber::CurrentTime))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
-pub(crate) fn set_current_time(this: &DomNode, _: &mut CallContext, seconds: f32) -> WebIdlResult<()> {
+pub(crate) fn set_current_time(this: &DomNode, _: &CallContext, seconds: f32) -> WebIdlResult<()> {
     steps(this, SVGSVGElementSteps::SetCurrentTime, seconds);
     Ok(())
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__x
-pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -261,7 +261,7 @@ pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__y
-pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -271,7 +271,7 @@ pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__width
-pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -281,7 +281,7 @@ pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVG
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__height
-pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",

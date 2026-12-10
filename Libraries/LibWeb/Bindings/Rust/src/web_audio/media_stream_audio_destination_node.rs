@@ -80,7 +80,7 @@ unsafe extern "C" {
 impl MediaStreamAudioDestinationNode {
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-mediastreamaudiodestinationnode
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: Ref<AudioContext>,
         options: &AudioNodeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -133,7 +133,7 @@ impl MediaStreamAudioDestinationNode {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: Ref<AudioContext>,
         options: AudioNodeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -141,7 +141,7 @@ impl MediaStreamAudioDestinationNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-stream
-    pub(crate) fn stream(&self, _: &mut CallContext) -> WebIdlResult<Ref<MediaStream>> {
+    pub(crate) fn stream(&self, _: &CallContext) -> WebIdlResult<Ref<MediaStream>> {
         Ok(self.stream)
     }
 }

@@ -106,11 +106,11 @@ impl MediaKeySystemAccess {
         })
     }
 
-    pub(crate) fn key_system(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn key_system(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.key_system.clone())
     }
 
-    pub(crate) fn get_configuration(&self, _: &mut CallContext) -> WebIdlResult<MediaKeySystemConfiguration> {
+    pub(crate) fn get_configuration(&self, _: &CallContext) -> WebIdlResult<MediaKeySystemConfiguration> {
         Ok(self.configuration.clone())
     }
 }

@@ -169,7 +169,7 @@ pub(crate) fn parse_values(
 }
 
 pub(crate) fn parse_a_css_style_value<'vm>(
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
     property: UsvString,
     css_text: UsvString,
 ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {

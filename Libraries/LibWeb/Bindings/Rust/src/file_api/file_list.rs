@@ -42,12 +42,12 @@ impl FileList {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.file_count())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-item
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Ref<File>>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<File>>> {
         Ok(self.file(index))
     }
 }
@@ -55,7 +55,7 @@ impl FileList {
 impl Serializable for FileList {
     fn serialization_steps(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -73,7 +73,7 @@ impl Serializable for FileList {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
+    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
         // 1. For each file of serialized.[[Files]], add the sub-deserialization of file to value.
         let count = serialized.read_u64()?;
         let files = MarkedVec::new(cx.vm());

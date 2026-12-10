@@ -129,7 +129,7 @@ impl AudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-audiocontext
-    pub(crate) fn construct(cx: &mut CallContext, context_options: AudioContextOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, context_options: AudioContextOptions) -> WebIdlResult<Ref<Self>> {
         let window =
             window_from_global_object(cx.realm().global_object()).expect("an AudioContext is constructed on a Window");
         let global = unsafe { CppCell::from_raw(window.as_event_target().as_ptr()) };
@@ -257,16 +257,16 @@ impl AudioContext {
         0.
     }
 
-    pub(crate) fn base_latency(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn base_latency(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.base_latency)
     }
 
-    pub(crate) fn output_latency(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn output_latency(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.output_latency)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-getoutputtimestamp
-    pub(crate) fn get_output_timestamp(&self, _: &mut CallContext) -> WebIdlResult<AudioTimestamp> {
+    pub(crate) fn get_output_timestamp(&self, _: &CallContext) -> WebIdlResult<AudioTimestamp> {
         let renderer = self.renderer.borrow();
 
         // If the context's rendering graph has not yet processed a block of audio, then
@@ -298,7 +298,7 @@ impl AudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-resume
-    pub(crate) fn resume(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn resume(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -429,7 +429,7 @@ impl AudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-suspend
-    pub(crate) fn suspend(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn suspend(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -512,7 +512,7 @@ impl AudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-close
-    pub(crate) fn close(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -632,7 +632,7 @@ impl AudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-createmediaelementsource
     pub(crate) fn create_media_element_source(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         media_element: CppInterface,
     ) -> WebIdlResult<Ref<MediaElementAudioSourceNode>> {
         MediaElementAudioSourceNode::create(cx, self.this(), media_element)
@@ -641,7 +641,7 @@ impl AudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-createmediastreamsource
     pub(crate) fn create_media_stream_source(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         media_stream: Ref<MediaStream>,
     ) -> WebIdlResult<Ref<MediaStreamAudioSourceNode>> {
         MediaStreamAudioSourceNode::create(cx, self.this(), &MediaStreamAudioSourceOptions { media_stream })
@@ -650,7 +650,7 @@ impl AudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-createmediastreamdestination
     pub(crate) fn create_media_stream_destination(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
     ) -> WebIdlResult<Ref<MediaStreamAudioDestinationNode>> {
         MediaStreamAudioDestinationNode::create(cx, self.this(), &AudioNodeOptions::default())
     }

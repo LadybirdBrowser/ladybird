@@ -147,7 +147,7 @@ impl ExtendableEvent {
 
     // https://w3c.github.io/ServiceWorker/#dom-extendableevent-extendableevent
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ExtendableEventInit,
     ) -> WebIdlResult<Ref<Self>> {

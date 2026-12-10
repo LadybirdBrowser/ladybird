@@ -22,7 +22,7 @@ unsafe extern "C" {
     fn web_high_resolution_time_coarsen_time(timestamp: f64) -> f64;
 }
 
-type Attribute = fn(&PerformanceTiming, &mut CallContext<'_>) -> WebIdlResult<u64>;
+type Attribute = fn(&PerformanceTiming, &CallContext<'_>) -> WebIdlResult<u64>;
 
 const ATTRIBUTES: [(&str, Attribute); 21] = [
     ("connectEnd", PerformanceTiming::connect_end),
@@ -96,7 +96,7 @@ impl PerformanceTiming {
         Self { window }
     }
 
-    pub(crate) fn attribute(&self, cx: &mut CallContext, name: &Utf16String) -> WebIdlResult<u64> {
+    pub(crate) fn attribute(&self, cx: &CallContext, name: &Utf16String) -> WebIdlResult<u64> {
         attribute_named(name).expect("the name is that of a PerformanceTiming attribute")(self, cx)
     }
 
@@ -125,7 +125,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-navigationstart
-    pub(crate) fn navigation_start(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn navigation_start(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the user agent finishes prompting to unload the previous
         // document. If there is no previous document, this attribute must return the time the current document is created.
         Ok(monotonic_timestamp_to_wall_time_milliseconds(
@@ -134,7 +134,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventstart
-    pub(crate) fn unload_event_start(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn unload_event_start(&self, _: &CallContext) -> WebIdlResult<u64> {
         // If the previous document and the current document have the same origin, this attribute must return the time
         // immediately before the user agent starts the unload event of the previous document. If there is no previous
         // document or the previous document has a different origin than the current document, this attribute must return
@@ -147,7 +147,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventend
-    pub(crate) fn unload_event_end(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn unload_event_end(&self, _: &CallContext) -> WebIdlResult<u64> {
         // If the previous document and the current document have the same origin, this attribute must return the time
         // immediately after the user agent finishes the unload event of the previous document. If there is no previous
         // document or the previous document has a different origin than the current document or the unload is not yet
@@ -158,7 +158,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-redirectstart
-    pub(crate) fn redirect_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn redirect_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // If there are HTTP redirects when navigating and if all the redirects are from the same origin, this attribute
         // must return the starting time of the fetch that initiates the redirect. Otherwise, this attribute must return
         // zero.
@@ -173,7 +173,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-redirectend
-    pub(crate) fn redirect_end(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn redirect_end(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // If there are HTTP redirects when navigating and all redirects are from the same origin, this attribute must
         // return the time immediately after receiving the last byte of the response of the last redirect. Otherwise, this
         // attribute must return zero.
@@ -188,7 +188,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-fetchstart
-    pub(crate) fn fetch_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn fetch_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // If the new resource is to be fetched using a "GET" request method, fetchStart must return the time immediately
         // before the user agent starts checking the HTTP cache. Otherwise, it must return the time when the user agent
         // starts fetching the resource.
@@ -200,7 +200,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupstart
-    pub(crate) fn domain_lookup_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn domain_lookup_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent starts the domain name lookup for the
         // current document.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -210,7 +210,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupend
-    pub(crate) fn domain_lookup_end(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn domain_lookup_end(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the user agent finishes the domain name lookup for the
         // current document.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -220,7 +220,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-connectstart
-    pub(crate) fn connect_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn connect_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent start establishing the connection to the
         // server to retrieve the document.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -230,7 +230,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-connectend
-    pub(crate) fn connect_end(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn connect_end(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the user agent finishes establishing the connection to
         // the server to retrieve the current document.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -240,7 +240,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-secureconnectionstart
-    pub(crate) fn secure_connection_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn secure_connection_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // When this attribute is available, if the scheme of the current page is "https", this attribute must return the
         // time immediately before the user agent starts the handshake process to secure the current connection. If this
         // attribute is available but HTTPS is not used, this attribute must return zero.
@@ -251,7 +251,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-requeststart
-    pub(crate) fn request_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn request_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent starts requesting the current document
         // from the server, or HTTP cache or from local resources.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -261,7 +261,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-responsestart
-    pub(crate) fn response_start(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn response_start(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the user agent receives the first byte of the response
         // from the server, or HTTP cache or from local resources.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -271,7 +271,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-responseend
-    pub(crate) fn response_end(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn response_end(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the user agent receives the last byte of the current
         // document or immediately before the transport connection is closed, whichever comes first.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -281,21 +281,21 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domloading
-    pub(crate) fn dom_loading(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn dom_loading(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent sets the current document readiness to
         // "loading".
         Ok(self.relative_timestamp_to_wall_time_milliseconds(self.document().load_timing_info().dom_loading_time))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-dominteractive
-    pub(crate) fn dom_interactive(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn dom_interactive(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent sets the current document readiness to
         // "interactive".
         Ok(self.relative_timestamp_to_wall_time_milliseconds(self.document().load_timing_info().dom_interactive_time))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventstart
-    pub(crate) fn dom_content_loaded_event_start(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn dom_content_loaded_event_start(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent fires the DOMContentLoaded event at the
         // Document.
         Ok(self.relative_timestamp_to_wall_time_milliseconds(
@@ -304,7 +304,7 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventend
-    pub(crate) fn dom_content_loaded_event_end(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn dom_content_loaded_event_end(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately after the document's DOMContentLoaded event completes.
         Ok(self.relative_timestamp_to_wall_time_milliseconds(
             self.document().load_timing_info().dom_content_loaded_event_end_time,
@@ -312,21 +312,21 @@ impl PerformanceTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domcomplete
-    pub(crate) fn dom_complete(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn dom_complete(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the user agent sets the current document readiness to
         // "complete".
         Ok(self.relative_timestamp_to_wall_time_milliseconds(self.document().load_timing_info().dom_complete_time))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventstart
-    pub(crate) fn load_event_start(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn load_event_start(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time immediately before the load event of the current document is fired. It must
         // return zero when the load event is not fired yet.
         Ok(self.relative_timestamp_to_wall_time_milliseconds(self.document().load_timing_info().load_event_start_time))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventend
-    pub(crate) fn load_event_end(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn load_event_end(&self, _: &CallContext) -> WebIdlResult<u64> {
         // This attribute must return the time when the load event of the current document is completed. It must return
         // zero when the load event is not fired or is not completed.
         Ok(self.relative_timestamp_to_wall_time_milliseconds(self.document().load_timing_info().load_event_end_time))

@@ -338,12 +338,12 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-mode
-    pub(crate) fn mode(&self, _: &mut CallContext) -> WebIdlResult<AppendMode> {
+    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<AppendMode> {
         Ok(self.published_state().mode)
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-mode
-    pub(crate) fn set_mode(&self, cx: &mut CallContext, mode: AppendMode) -> WebIdlResult<()> {
+    pub(crate) fn set_mode(&self, cx: &CallContext, mode: AppendMode) -> WebIdlResult<()> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source
         //    then throw an InvalidStateError exception and abort these steps.
         if self.is_removed() {
@@ -389,12 +389,12 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-updating
-    pub(crate) fn updating(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn updating(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.updating.get())
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-buffered
-    pub(crate) fn buffered(&self, _: &mut CallContext) -> WebIdlResult<Ref<TimeRanges>> {
+    pub(crate) fn buffered(&self, _: &CallContext) -> WebIdlResult<Ref<TimeRanges>> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source then throw an
         //    InvalidStateError exception and abort these steps.
         if self.is_removed() {
@@ -407,7 +407,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-timestampoffset
-    pub(crate) fn timestamp_offset(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn timestamp_offset(&self, _: &CallContext) -> WebIdlResult<f64> {
         // SAFETY: The engine is live.
         Ok(unsafe {
             web_source_buffer_engine_timestamp_offset(self.engine(), self.timestamp_offset_assigned_by_script.get())
@@ -415,7 +415,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-timestampoffset
-    pub(crate) fn set_timestamp_offset(&self, cx: &mut CallContext, timestamp_offset: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_timestamp_offset(&self, cx: &CallContext, timestamp_offset: f64) -> WebIdlResult<()> {
         // 1. Let new timestamp offset equal the new value being assigned to this attribute.
 
         // 2. If this object has been removed from the sourceBuffers attribute of the parent media source, then throw
@@ -456,27 +456,27 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-audiotracks
-    pub(crate) fn audio_tracks(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioTrackList>> {
+    pub(crate) fn audio_tracks(&self, _: &CallContext) -> WebIdlResult<Ref<AudioTrackList>> {
         Ok(self.audio_tracks)
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-videotracks
-    pub(crate) fn video_tracks(&self, _: &mut CallContext) -> WebIdlResult<Ref<VideoTrackList>> {
+    pub(crate) fn video_tracks(&self, _: &CallContext) -> WebIdlResult<Ref<VideoTrackList>> {
         Ok(self.video_tracks)
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-texttracks
-    pub(crate) fn text_tracks(&self, _: &mut CallContext) -> WebIdlResult<Ref<TextTrackList>> {
+    pub(crate) fn text_tracks(&self, _: &CallContext) -> WebIdlResult<Ref<TextTrackList>> {
         Ok(self.text_tracks)
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-appendwindowstart
-    pub(crate) fn append_window_start(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn append_window_start(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.append_window_start.get())
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-appendwindowstart
-    pub(crate) fn set_append_window_start(&self, _: &mut CallContext, append_window_start: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_append_window_start(&self, _: &CallContext, append_window_start: f64) -> WebIdlResult<()> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source, then throw an
         //    InvalidStateError exception and abort these steps.
         if self.is_removed() {
@@ -503,12 +503,12 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-appendwindowend
-    pub(crate) fn append_window_end(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn append_window_end(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.append_window_end.get())
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-appendwindowend
-    pub(crate) fn set_append_window_end(&self, _: &mut CallContext, append_window_end: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_append_window_end(&self, _: &CallContext, append_window_end: f64) -> WebIdlResult<()> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source, then throw an
         //    InvalidStateError exception and abort these steps.
         if self.is_removed() {
@@ -553,7 +553,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#sourcebuffer-prepare-append
-    fn prepare_append(&self, cx: &mut CallContext, new_data_size: usize) -> WebIdlResult<()> {
+    fn prepare_append(&self, cx: &CallContext, new_data_size: usize) -> WebIdlResult<()> {
         // 1. If the SourceBuffer has been removed from the sourceBuffers attribute of the parent media source then throw an
         //    InvalidStateError exception and abort these steps.
         // NB: This covers appending to a SourceBuffer whose parent media source has been detached from its media element —
@@ -619,7 +619,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-appendbuffer
-    pub(crate) fn append_buffer(&self, cx: &mut CallContext, data: BufferSource) -> WebIdlResult<()> {
+    pub(crate) fn append_buffer(&self, cx: &CallContext, data: BufferSource) -> WebIdlResult<()> {
         // 1. Run the prepare append algorithm.
         self.prepare_append(cx, data.extent().byte_length)?;
         let vm = cx.vm();
@@ -689,7 +689,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-abort
-    pub(crate) fn abort(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn abort(&self, cx: &CallContext) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source
@@ -739,7 +739,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-changetype
-    pub(crate) fn change_type(&self, cx: &mut CallContext, r#type: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn change_type(&self, cx: &CallContext, r#type: Utf16String) -> WebIdlResult<()> {
         // 1. If type is an empty string then throw a TypeError exception and abort these steps.
         if r#type.is_empty() {
             return Err(Exception::TypeError(Utf16String::from_ascii(b"Type cannot be empty")));
@@ -805,7 +805,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-remove
-    pub(crate) fn remove(&self, cx: &mut CallContext, start: f64, end: f64) -> WebIdlResult<()> {
+    pub(crate) fn remove(&self, cx: &CallContext, start: f64, end: f64) -> WebIdlResult<()> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source then throw an
         //    InvalidStateError exception and abort these steps.
         if self.is_removed() {

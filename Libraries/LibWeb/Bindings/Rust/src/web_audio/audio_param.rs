@@ -125,14 +125,14 @@ impl AudioParam {
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-value
     // https://webaudio.github.io/web-audio-api/#simple-nominal-range
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f32> {
         // Each AudioParam includes minValue and maxValue attributes that together form the simple nominal range
         // for the parameter. In effect, value of the parameter is clamped to the range [minValue, maxValue].
         Ok(clamp(self.timeline.current_value(), self.min_value, self.max_value))
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-value
-    pub(crate) fn set_value(this: &Ref<Self>, cx: &mut CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value(this: &Ref<Self>, cx: &CallContext, value: f32) -> WebIdlResult<()> {
         // Setting this attribute has the effect of assigning the requested value to the [[current value]] slot, and calling
         // the setValueAtTime() method with the current AudioContext's currentTime and [[current value]].
         this.map_insert_result(cx.vm(), this.timeline.set_value(value, this.current_time()))
@@ -144,12 +144,12 @@ impl AudioParam {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-automationrate
-    pub(crate) fn automation_rate(&self, _: &mut CallContext) -> WebIdlResult<AutomationRate> {
+    pub(crate) fn automation_rate(&self, _: &CallContext) -> WebIdlResult<AutomationRate> {
         Ok(self.automation_rate.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-automationrate
-    pub(crate) fn set_automation_rate(&self, _: &mut CallContext, automation_rate: AutomationRate) -> WebIdlResult<()> {
+    pub(crate) fn set_automation_rate(&self, _: &CallContext, automation_rate: AutomationRate) -> WebIdlResult<()> {
         if automation_rate != self.automation_rate.get() && self.fixed_automation_rate == FixedAutomationRate::Yes {
             return Err(Exception::Dom(
                 "InvalidStateError",
@@ -162,17 +162,17 @@ impl AudioParam {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-defaultvalue
-    pub(crate) fn default_value(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn default_value(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.default_value)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-minvalue
-    pub(crate) fn min_value(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn min_value(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.min_value)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-maxvalue
-    pub(crate) fn max_value(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn max_value(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.max_value)
     }
 
@@ -195,7 +195,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-setvalueattime
     pub(crate) fn set_value_at_time(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         value: f32,
         mut start_time: f64,
     ) -> WebIdlResult<Ref<Self>> {
@@ -213,7 +213,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-linearramptovalueattime
     pub(crate) fn linear_ramp_to_value_at_time(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         value: f32,
         mut end_time: f64,
     ) -> WebIdlResult<Ref<Self>> {
@@ -236,7 +236,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-exponentialramptovalueattime
     pub(crate) fn exponential_ramp_to_value_at_time(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         value: f32,
         mut end_time: f64,
     ) -> WebIdlResult<Ref<Self>> {
@@ -268,7 +268,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-settargetattime
     pub(crate) fn set_target_at_time(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         target: f32,
         mut start_time: f64,
         time_constant: f32,
@@ -299,7 +299,7 @@ impl AudioParam {
     )]
     pub(crate) fn set_value_curve_at_time(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         values: Vec<f32>,
         mut start_time: f64,
         duration: f64,
@@ -336,7 +336,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-cancelscheduledvalues
     pub(crate) fn cancel_scheduled_values(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         mut cancel_time: f64,
     ) -> WebIdlResult<Ref<Self>> {
         // A RangeError exception MUST be thrown if cancelTime is negative.
@@ -353,7 +353,7 @@ impl AudioParam {
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-cancelandholdattime
     pub(crate) fn cancel_and_hold_at_time(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         mut cancel_time: f64,
     ) -> WebIdlResult<Ref<Self>> {
         // A RangeError exception MUST be thrown if cancelTime is negative.

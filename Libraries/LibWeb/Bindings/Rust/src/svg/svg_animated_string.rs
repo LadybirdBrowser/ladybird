@@ -96,12 +96,12 @@ impl SVGAnimatedString {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-    pub(crate) fn set_base_val(&self, _: &mut CallContext, base_val: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &CallContext, base_val: Utf16String) -> WebIdlResult<()> {
         // 1. If the reflected attribute is not present, the SVGAnimatedString object is defined to additionally
         //    reflect a second, deprecated attribute, and that deprecated attribute is present, then set that
         //    deprecated attribute to the specified value.
@@ -124,7 +124,7 @@ impl SVGAnimatedString {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__animVal
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.value())
     }
 }

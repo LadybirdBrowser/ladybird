@@ -72,7 +72,7 @@ impl TrackEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: TrackEventInit,
     ) -> WebIdlResult<Ref<TrackEvent>> {
@@ -90,7 +90,7 @@ impl TrackEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-trackevent-track
-    pub(crate) fn track(&self, _: &mut CallContext) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
+    pub(crate) fn track(&self, _: &CallContext) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
         Ok(self.track)
     }
 }

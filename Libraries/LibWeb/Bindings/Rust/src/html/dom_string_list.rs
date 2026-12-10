@@ -28,20 +28,20 @@ impl DOMStringList {
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-domstringlist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The length getter steps are to return this's associated list's size.
         Ok(u32::try_from(self.strings.len()).expect("a DOMStringList has fewer than 2^32 strings"))
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-domstringlist-item
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
         // The item(index) method steps are to return the indexth item in this's associated list, or null if index
         // plus one is greater than this's associated list's size.
         Ok(self.strings.get(index as usize).cloned())
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-domstringlist-contains
-    pub(crate) fn contains(&self, _: &mut CallContext, string: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn contains(&self, _: &CallContext, string: Utf16String) -> WebIdlResult<bool> {
         // The contains(string) method steps are to return true if this's associated list contains string, and
         // false otherwise.
         Ok(self.strings.contains(&string))

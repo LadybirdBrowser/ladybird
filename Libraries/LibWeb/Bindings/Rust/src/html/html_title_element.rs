@@ -14,13 +14,13 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
-pub(crate) fn text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn text(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live title element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::title_element_text(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
-pub(crate) fn set_text(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_text(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live title element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_title_element_text(this.cell(), &value) };
     Ok(())

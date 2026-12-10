@@ -32,7 +32,7 @@ impl Wrappable for MimeTypeArray {
 
 impl MimeTypeArray {
     // https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewing-support:support-named-properties-2
-    pub(crate) fn supported_property_names(&self, _: &mut CallContext) -> Vec<Utf16String> {
+    pub(crate) fn supported_property_names(&self, _: &CallContext) -> Vec<Utf16String> {
         // The MimeTypeArray interface supports named properties. If the user agent's PDF viewer supported is true,
         // then they are the PDF viewer mime types. Otherwise, they are the empty list.
         if !self.window.pdf_viewer_supported() {
@@ -42,7 +42,7 @@ impl MimeTypeArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-mimetypearray-length
-    pub(crate) fn length(&self, cx: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, cx: &CallContext) -> WebIdlResult<u32> {
         // The MimeTypeArray interface's length getter steps are to return this's relevant global object's PDF viewer
         // mime type objects's size.
         Ok(with_pdf_viewer_mime_type_objects(cx.vm(), &self.window, |mime_types| {
@@ -51,7 +51,7 @@ impl MimeTypeArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-mimetypearray-item
-    pub(crate) fn item(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<Option<Ref<MimeType>>> {
+    pub(crate) fn item(&self, cx: &CallContext, index: u32) -> WebIdlResult<Option<Ref<MimeType>>> {
         // 1. Let mimeTypes be this's relevant global object's PDF viewer mime type objects.
         // 2. If index < mimeTypes's size, then return mimeTypes[index].
         // 3. Return null.
@@ -61,7 +61,7 @@ impl MimeTypeArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-mimetypearray-nameditem
-    pub(crate) fn named_item(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<Ref<MimeType>>> {
+    pub(crate) fn named_item(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<Option<Ref<MimeType>>> {
         // 1. For each MimeType mimeType of this's relevant global object's PDF viewer mime type objects: if mimeType's
         //    type is name, then return mimeType.
         // 2. Return null.

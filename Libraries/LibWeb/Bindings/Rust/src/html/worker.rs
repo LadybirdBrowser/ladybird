@@ -94,7 +94,7 @@ impl GetTheParent for Worker {
 impl Worker {
     // https://html.spec.whatwg.org/multipage/workers.html#dom-worker
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         script_url: TrustedScriptURLOrUSVString,
         options: WorkerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -162,7 +162,7 @@ impl Worker {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-worker-terminate
-    pub(crate) fn terminate(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn terminate(&self, cx: &CallContext) -> WebIdlResult<()> {
         // The terminate() method steps are to terminate a worker given this's worker.
 
         // 1. Set the worker's WorkerGlobalScope object's closing flag to true.

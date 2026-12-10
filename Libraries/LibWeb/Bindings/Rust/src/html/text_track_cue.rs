@@ -130,35 +130,35 @@ impl TextTrackCue {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-track
-    pub(crate) fn track(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<TextTrack>>> {
+    pub(crate) fn track(&self, _: &CallContext) -> WebIdlResult<Option<Ref<TextTrack>>> {
         // The track attribute, on getting, must return the TextTrack object of the text track in whose list of cues the
         // text track cue that the TextTrackCue object represents finds itself, if any; or null otherwise.
         Ok(self.track_object())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The id attribute, on getting, must return the text track cue identifier of the text track cue that the
         // TextTrackCue object represents.
         Ok(self.identifier.borrow().clone())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-id
-    pub(crate) fn set_id(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_id(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting, the text track cue identifier must be set to the new value.
         self.set_identifier(value);
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-starttime
-    pub(crate) fn start_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn start_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The startTime attribute, on getting, must return the text track cue start time of the text track cue that the
         // TextTrackCue object represents, in seconds.
         Ok(self.start_time.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-starttime
-    pub(crate) fn set_start_time(&self, cx: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_start_time(&self, cx: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, the text track cue start time must be set to the new value, interpreted in seconds; then, if the
         // TextTrackCue object's text track cue is in a text track's list of cues, and that text track is in a media
         // element's list of text tracks, and the media element's show poster flag is not set, then run the time marches
@@ -169,14 +169,14 @@ impl TextTrackCue {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-endtime
-    pub(crate) fn end_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn end_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The endTime attribute, on getting, must return the text track cue end time of the text track cue that the
         // TextTrackCue object represents, in seconds.
         Ok(self.end_time.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-endtime
-    pub(crate) fn set_end_time(&self, cx: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_end_time(&self, cx: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative Infinity or a Not-a-Number (NaN) value, then throw a TypeError
         // exception.
         if value == f64::NEG_INFINITY || value.is_nan() {
@@ -194,14 +194,14 @@ impl TextTrackCue {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-pauseonexit
-    pub(crate) fn pause_on_exit(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pause_on_exit(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The pauseOnExit attribute, on getting, must return true if the text track cue pause-on-exit flag of the text
         // track cue that the TextTrackCue object represents is set; or false otherwise.
         Ok(self.pause_on_exit.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrackcue-pauseonexit
-    pub(crate) fn set_pause_on_exit(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_pause_on_exit(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
         // On setting, the text track cue pause-on-exit flag must be set if the new value is true, and must be unset
         // otherwise.
         self.pause_on_exit.set(value);

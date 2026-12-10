@@ -25,7 +25,7 @@ pub(crate) struct AssignedNodesOptions {
 /// The nodes that assignedNodes() or assignedElements() returns, where `elements_only` says which.
 fn assigned_nodes_of<'vm>(
     this: &DomNode,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
     options: AssignedNodesOptions,
     elements_only: bool,
 ) -> MarkedVec<'vm, DomNode> {
@@ -43,7 +43,7 @@ fn assigned_nodes_of<'vm>(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignednodes
 pub(crate) fn assigned_nodes<'vm>(
     this: &DomNode,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
     options: AssignedNodesOptions,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     Ok(assigned_nodes_of(this, cx, options, false))
@@ -52,14 +52,14 @@ pub(crate) fn assigned_nodes<'vm>(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignedelements
 pub(crate) fn assigned_elements<'vm>(
     this: &DomNode,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
     options: AssignedNodesOptions,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     Ok(assigned_nodes_of(this, cx, options, true))
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
-pub(crate) fn assign(this: &DomNode, _: &mut CallContext, nodes: MarkedVec<'_, CppInterface>) -> WebIdlResult<()> {
+pub(crate) fn assign(this: &DomNode, _: &CallContext, nodes: MarkedVec<'_, CppInterface>) -> WebIdlResult<()> {
     #[cfg_attr(
         ladybird_gc_lints,
         expect(gc_container_on_stack, reason = "the wrappers in the arguments keep the nodes alive")

@@ -190,31 +190,31 @@ impl VisualViewport {
         self.scale.get()
     }
 
-    pub(crate) fn offset_left(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn offset_left(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.offset_left_value())
     }
 
-    pub(crate) fn offset_top(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn offset_top(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.offset_top_value())
     }
 
-    pub(crate) fn page_left(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn page_left(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.page_left_value())
     }
 
-    pub(crate) fn page_top(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn page_top(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.page_top_value())
     }
 
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.width_value())
     }
 
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.height_value())
     }
 
-    pub(crate) fn scale(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn scale(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.scale_value())
     }
 

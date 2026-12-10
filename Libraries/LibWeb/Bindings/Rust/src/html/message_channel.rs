@@ -30,7 +30,7 @@ impl Wrappable for MessageChannel {
 
 impl MessageChannel {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Self> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -47,13 +47,13 @@ impl MessageChannel {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel-port1
-    pub(crate) fn port1(&self, _: &mut CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port1(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
         // The port1 getter steps are to return this's port 1.
         Ok(self.port1)
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel-port2
-    pub(crate) fn port2(&self, _: &mut CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port2(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
         // The port2 getter steps are to return this's port 2.
         Ok(self.port2)
     }

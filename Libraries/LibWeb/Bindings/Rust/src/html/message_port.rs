@@ -576,14 +576,14 @@ impl MessagePort {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-start
-    pub(crate) fn start(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn start(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // The start() method steps are to enable this's port message queue, if it is not already enabled.
         Self::enable(*this, cx.vm());
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-close
-    pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
         self.close_steps();
         Ok(())
     }
@@ -679,11 +679,7 @@ impl Transferable for MessagePort {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:transfer-steps
-    fn transfer_steps(
-        this: &Ref<Self>,
-        cx: &mut CallContext,
-        data_holder: &mut TransferDataWriter,
-    ) -> WebIdlResult<()> {
+    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         let this = *this;
         let vm = cx.vm();
 
@@ -756,7 +752,7 @@ impl Transferable for MessagePort {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &mut CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
         let value = Self::create(vm, cx.realm());
 

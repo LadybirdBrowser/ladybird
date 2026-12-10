@@ -27,12 +27,12 @@ static EDGE_MODE_KEYWORDS: [Keyword; 3] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-orderx
-pub(crate) fn order_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
+pub(crate) fn order_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
     Ok(SVGAnimatedInteger::reflect(
         this,
         "order",
@@ -42,7 +42,7 @@ pub(crate) fn order_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<S
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-ordery
-pub(crate) fn order_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
+pub(crate) fn order_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
     Ok(SVGAnimatedInteger::reflect(
         this,
         "order",
@@ -52,32 +52,32 @@ pub(crate) fn order_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<S
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-kernelmatrix
-pub(crate) fn kernel_matrix(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
+pub(crate) fn kernel_matrix(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
     Ok(SVGAnimatedNumberList::reflect(this, "kernelMatrix"))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-divisor
-pub(crate) fn divisor(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn divisor(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "divisor", 1.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-bias
-pub(crate) fn bias(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn bias(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "bias", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-targetx
-pub(crate) fn target_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
+pub(crate) fn target_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
     Ok(SVGAnimatedInteger::reflect(this, "targetX", 0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-targety
-pub(crate) fn target_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
+pub(crate) fn target_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedInteger>> {
     Ok(SVGAnimatedInteger::reflect(this, "targetY", 0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-edgemode
-pub(crate) fn edge_mode(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn edge_mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "edgeMode",
@@ -87,7 +87,7 @@ pub(crate) fn edge_mode(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-kernelunitlengthx
-pub(crate) fn kernel_unit_length_x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn kernel_unit_length_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "kernelUnitLength",
@@ -97,7 +97,7 @@ pub(crate) fn kernel_unit_length_x(this: &DomNode, _: &mut CallContext) -> WebId
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-kernelunitlengthy
-pub(crate) fn kernel_unit_length_y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn kernel_unit_length_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "kernelUnitLength",
@@ -107,6 +107,6 @@ pub(crate) fn kernel_unit_length_y(this: &DomNode, _: &mut CallContext) -> WebId
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeconvolvematrixelement-preservealpha
-pub(crate) fn preserve_alpha(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedBoolean>> {
+pub(crate) fn preserve_alpha(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedBoolean>> {
     Ok(SVGAnimatedBoolean::reflect(this, "preserveAlpha", false))
 }

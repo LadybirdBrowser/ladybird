@@ -14,7 +14,7 @@ use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__cx
-pub(crate) fn cx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cx",
@@ -24,7 +24,7 @@ pub(crate) fn cx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__cy
-pub(crate) fn cy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn cy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "cy",
@@ -34,7 +34,7 @@ pub(crate) fn cy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__r
-pub(crate) fn r(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn r(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "r",
@@ -44,7 +44,7 @@ pub(crate) fn r(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__fx
-pub(crate) fn fx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn fx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "fx",
@@ -54,7 +54,7 @@ pub(crate) fn fx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__fy
-pub(crate) fn fy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn fy(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "fy",
@@ -64,7 +64,7 @@ pub(crate) fn fy(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGRadialGradientElement__fr
-pub(crate) fn fr(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn fr(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "fr",

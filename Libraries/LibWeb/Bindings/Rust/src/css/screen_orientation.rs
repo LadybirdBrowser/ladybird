@@ -87,19 +87,19 @@ impl ScreenOrientation {
     }
 
     // https://w3c.github.io/screen-orientation/#unlock-method
-    pub(crate) fn unlock(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn unlock(&self, _: &CallContext) -> WebIdlResult<()> {
         // FIXME: Implement this.
         Ok(())
     }
 
     // https://w3c.github.io/screen-orientation/#type-attribute
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<OrientationType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<OrientationType> {
         // FIXME: Implement this.
         Ok(OrientationType::LandscapePrimary)
     }
 
     // https://w3c.github.io/screen-orientation/#angle-attribute
-    pub(crate) fn angle(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn angle(&self, _: &CallContext) -> WebIdlResult<u16> {
         // FIXME: Implement this.
         Ok(0)
     }

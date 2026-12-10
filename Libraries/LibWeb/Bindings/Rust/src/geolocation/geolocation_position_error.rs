@@ -28,12 +28,12 @@ impl GeolocationPositionError {
         allocate(vm, |_| Self { code })
     }
 
-    pub(crate) fn code(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn code(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.code as u16)
     }
 
     // https://w3c.github.io/geolocation/#message-attribute
-    pub(crate) fn message(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The message attribute is a developer-friendly textual description of the code attribute.
         let message: &[u8] = match self.code {
             GeolocationPositionErrorCode::PositionUnavailable => b"Position unavailable",

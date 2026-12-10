@@ -55,7 +55,7 @@ impl IDBFactory {
     // https://w3c.github.io/IndexedDB/#dom-idbfactory-open
     pub(crate) fn open(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         name: Utf16String,
         version: Option<u64>,
     ) -> WebIdlResult<Ref<IDBOpenDBRequest>> {
@@ -187,11 +187,7 @@ impl IDBFactory {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbfactory-deletedatabase
-    pub(crate) fn delete_database(
-        &self,
-        cx: &mut CallContext,
-        name: Utf16String,
-    ) -> WebIdlResult<Ref<IDBOpenDBRequest>> {
+    pub(crate) fn delete_database(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<Ref<IDBOpenDBRequest>> {
         let vm = cx.vm();
         let realm = self.realm;
 

@@ -17,7 +17,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-constructor
-pub(crate) fn construct(_: &mut CallContext) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(_: &CallContext) -> WebIdlResult<ConstructedCppCell> {
     // The new DOMParser() constructor steps are to do nothing.
     // SAFETY: LibWeb creates a new DOMParser.
     let parser = unsafe { web_html_dom_parser_create_for_constructor() };

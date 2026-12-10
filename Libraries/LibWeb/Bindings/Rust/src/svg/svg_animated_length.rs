@@ -68,11 +68,11 @@ impl SVGAnimatedLength {
 }
 
 impl SVGAnimatedLength {
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGLength>> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGLength>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGLength>> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGLength>> {
         Ok(self.anim_val)
     }
 }

@@ -72,31 +72,31 @@ impl IntersectionObserverEntry {
         }
     }
 
-    pub(crate) fn time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.time)
     }
 
-    pub(crate) fn root_bounds(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<DOMRectReadOnly>>> {
+    pub(crate) fn root_bounds(&self, _: &CallContext) -> WebIdlResult<Option<Ref<DOMRectReadOnly>>> {
         Ok(self.root_bounds)
     }
 
-    pub(crate) fn bounding_client_rect(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMRectReadOnly>> {
+    pub(crate) fn bounding_client_rect(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRectReadOnly>> {
         Ok(self.bounding_client_rect)
     }
 
-    pub(crate) fn intersection_rect(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMRectReadOnly>> {
+    pub(crate) fn intersection_rect(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRectReadOnly>> {
         Ok(self.intersection_rect)
     }
 
-    pub(crate) fn is_intersecting(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_intersecting(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.is_intersecting)
     }
 
-    pub(crate) fn intersection_ratio(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn intersection_ratio(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.intersection_ratio)
     }
 
-    pub(crate) fn target(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an entry has a target");
         // SAFETY: The entry keeps its target alive, an Element, which is a Bindings::GCAllocatedWrappable.
         Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })

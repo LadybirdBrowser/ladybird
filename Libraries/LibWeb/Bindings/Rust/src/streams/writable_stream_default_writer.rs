@@ -88,7 +88,7 @@ impl WritableStreamDefaultWriter {
     }
 
     // https://streams.spec.whatwg.org/#default-writer-constructor
-    pub(crate) fn construct(cx: &mut CallContext, stream: AnyWritableStream) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, stream: AnyWritableStream) -> WebIdlResult<Ref<Self>> {
         let this = allocate(cx.vm(), |_| Self::new());
 
         // 1. Perform ? SetUpWritableStreamDefaultWriter(this, stream).
@@ -106,7 +106,7 @@ impl WritableStreamDefaultWriter {
     }
 
     // https://streams.spec.whatwg.org/#default-writer-desired-size
-    pub(crate) fn desired_size(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn desired_size(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<Option<f64>> {
         // 1. If this.[[stream]] is undefined, throw a TypeError exception.
         if this.stream().is_none() {
             return Err(Exception::type_error(
@@ -171,7 +171,7 @@ impl WritableStreamDefaultWriter {
     }
 
     // https://streams.spec.whatwg.org/#default-writer-release-lock
-    pub(crate) fn release_lock(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn release_lock(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // 1. Let stream be this.[[stream]].
         // 2. If stream is undefined, return.
         let Some(stream) = this.stream() else {

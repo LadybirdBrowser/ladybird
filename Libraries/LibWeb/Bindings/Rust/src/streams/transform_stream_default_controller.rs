@@ -97,7 +97,7 @@ impl TransformStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-desired-size
-    pub(crate) fn desired_size(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn desired_size(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<Option<f64>> {
         // 1. Let readableController be this.[[stream]].[[readable]].[[controller]].
         let readable_controller = readable_default_controller(this.stream().readable_stream());
 
@@ -133,7 +133,7 @@ impl TransformStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-terminate
-    pub(crate) fn terminate(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn terminate(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         let cx = &this.stream().context(cx.vm());
 
         // 1. Perform ? TransformStreamDefaultControllerTerminate(this).

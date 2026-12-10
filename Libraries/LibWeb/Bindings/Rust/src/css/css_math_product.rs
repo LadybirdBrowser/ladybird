@@ -56,7 +56,7 @@ impl CSSMathProduct {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathproduct-cssmathproduct
-    pub(crate) fn construct(cx: &mut CallContext, args: MarkedVec<'_, CSSNumberish>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, args: MarkedVec<'_, CSSNumberish>) -> WebIdlResult<Ref<Self>> {
         // The CSSMathProduct(...args) constructor is defined identically to the above, except that in step 3 it
         // multiplies the types instead of adding, and in the last step it returns a CSSMathProduct.
 
@@ -85,7 +85,7 @@ impl CSSMathProduct {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathproduct-values
-    pub(crate) fn values(&self, _: &mut CallContext) -> WebIdlResult<Ref<CSSNumericArray>> {
+    pub(crate) fn values(&self, _: &CallContext) -> WebIdlResult<Ref<CSSNumericArray>> {
         Ok(self.values)
     }
 

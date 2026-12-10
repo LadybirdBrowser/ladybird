@@ -68,7 +68,7 @@ fn get_the_all_indexed_or_named_elements(
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
-pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
     // The length getter steps are to return the number of nodes represented by the collection.
     // SAFETY: The root is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::html_all_collection_length(root(collection(this))) })
@@ -77,7 +77,7 @@ pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-nameditem
 pub(crate) fn named_item(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &CallContext,
     name: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
     // The namedItem(name) method steps are to return the result of getting the "all"-named element(s) from this given
@@ -88,7 +88,7 @@ pub(crate) fn named_item(
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-item
 pub(crate) fn item(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &CallContext,
     name_or_index: Option<Utf16String>,
 ) -> WebIdlResult<Option<CppInterface>> {
     // 1. If nameOrIndex was not provided, return null.

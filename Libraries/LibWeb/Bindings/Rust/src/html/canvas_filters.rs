@@ -18,7 +18,7 @@ use libweb_rust::canvas_values::CanvasFilterEntry;
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filter
-    pub(crate) fn filter(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn filter(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self
             .drawing_state()
             .filter_string
@@ -27,7 +27,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filter
-    pub(crate) fn set_filter(&self, cx: &mut CallContext, filter: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_filter(&self, cx: &CallContext, filter: Utf16String) -> WebIdlResult<()> {
         // 1. If the given value is "none", then set this's current filter to "none" and return.
         if filter == Utf16String::from_ascii(b"none") {
             let mut state = self.drawing_state_mut(cx.vm());

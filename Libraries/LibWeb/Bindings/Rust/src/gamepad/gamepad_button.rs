@@ -41,15 +41,15 @@ impl GamepadButton {
         })
     }
 
-    pub(crate) fn pressed(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pressed(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.pressed.get())
     }
 
-    pub(crate) fn touched(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn touched(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.touched.get())
     }
 
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.value.get())
     }
 

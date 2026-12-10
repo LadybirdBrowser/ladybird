@@ -32,7 +32,7 @@ impl ANGLEInstancedArrays {
 
     pub(crate) fn draw_arrays_instanced_angle(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         mode: u32,
         first: i32,
         count: i32,
@@ -47,7 +47,7 @@ impl ANGLEInstancedArrays {
 
     pub(crate) fn draw_elements_instanced_angle(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         mode: u32,
         count: i32,
         r#type: u32,
@@ -61,12 +61,7 @@ impl ANGLEInstancedArrays {
         Ok(())
     }
 
-    pub(crate) fn vertex_attrib_divisor_angle(
-        &self,
-        _: &mut CallContext,
-        index: u32,
-        divisor: u32,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn vertex_attrib_divisor_angle(&self, _: &CallContext, index: u32, divisor: u32) -> WebIdlResult<()> {
         self.context.state().proxy.vertex_attrib_divisor_angle(index, divisor);
         Ok(())
     }

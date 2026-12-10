@@ -67,7 +67,7 @@ impl CSSTransition {
     }
 
     // https://drafts.csswg.org/css-transitions-2/#dom-csstransition-transitionproperty
-    pub(crate) fn transition_property(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn transition_property(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.animation.record().css_transition_property())
     }
 }

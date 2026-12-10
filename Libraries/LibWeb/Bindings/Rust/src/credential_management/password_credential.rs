@@ -74,7 +74,7 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-passwordcredential
-    pub(crate) fn construct_from_form(cx: &mut CallContext, form: CppInterface) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_form(cx: &CallContext, form: CppInterface) -> WebIdlResult<Ref<Self>> {
         // 1. Let origin be the current settings object’s origin.
         let origin = current_settings_object_origin(cx);
 
@@ -86,7 +86,7 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-passwordcredential-data
-    pub(crate) fn construct_from_data(cx: &mut CallContext, data: PasswordCredentialData) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_data(cx: &CallContext, data: PasswordCredentialData) -> WebIdlResult<Ref<Self>> {
         let origin = current_settings_object_origin(cx);
 
         // 1. Let r be the result of executing Create a PasswordCredential from PasswordCredentialData on data.
@@ -95,17 +95,17 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-password
-    pub(crate) fn password(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn password(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.password.clone())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.user_data.name())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-iconurl
-    pub(crate) fn icon_url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn icon_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.user_data.icon_url())
     }
 }

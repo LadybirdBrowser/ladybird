@@ -18,7 +18,7 @@ pub(crate) use super::node::{
 };
 
 /// https://dom.spec.whatwg.org/#dom-documentfragment-documentfragment
-pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<DomNode> {
     // The new DocumentFragment() constructor steps are to set this's node document to current global object's
     // associated Document.
     let document = current_global_object_associated_document(cx);

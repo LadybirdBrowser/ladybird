@@ -55,22 +55,22 @@ impl Wrappable for MediaDeviceInfo {}
 
 impl MediaDeviceInfo {
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-deviceid
-    pub(crate) fn device_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn device_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.device_id.clone())
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<MediaDeviceKind> {
+    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<MediaDeviceKind> {
         Ok(self.kind)
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.label.clone())
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-groupid
-    pub(crate) fn group_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn group_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.group_id.clone())
     }
 

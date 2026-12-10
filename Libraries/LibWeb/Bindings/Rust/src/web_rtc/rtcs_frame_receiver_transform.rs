@@ -41,7 +41,7 @@ impl GetTheParent for RTCSFrameReceiverTransform {
 
 impl RTCSFrameReceiverTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframereceivertransform-rtcsframereceivertransform
-    pub(crate) fn construct(cx: &mut CallContext, _: SFrameTransformOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, _: SFrameTransformOptions) -> WebIdlResult<Ref<Self>> {
         // FIXME: RTCSFrameReceiverTransform is a stub. Wire up the options once SFrame transforms are implemented.
         let transform = allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),

@@ -40,7 +40,7 @@ impl XPathExpression {
     // https://dom.spec.whatwg.org/#dom-xpathexpression-evaluate
     pub(crate) fn evaluate(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         context_node: CppInterface,
         r#type: u16,
         result: Option<Ref<XPathResult>>,

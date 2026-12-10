@@ -24,7 +24,7 @@ fn srcdoc_attribute() -> ReflectedAttribute {
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-srcdoc
-pub(crate) fn srcdoc(this: &DomNode, _: &mut CallContext) -> WebIdlResult<TrustedHTMLOrDOMString> {
+pub(crate) fn srcdoc(this: &DomNode, _: &CallContext) -> WebIdlResult<TrustedHTMLOrDOMString> {
     // 1. Let attribute be the result of running get an attribute by namespace and local name given null, srcdoc's
     //    local name, and this.
     // SAFETY: The node is a live element, and the bindings run on the main thread.
@@ -36,7 +36,7 @@ pub(crate) fn srcdoc(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Truste
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-srcdoc
-pub(crate) fn set_srcdoc(this: &DomNode, cx: &mut CallContext, value: TrustedHTMLOrDOMString) -> WebIdlResult<()> {
+pub(crate) fn set_srcdoc(this: &DomNode, cx: &CallContext, value: TrustedHTMLOrDOMString) -> WebIdlResult<()> {
     // 1. Let compliantString be the result of invoking the Get Trusted Type compliant string algorithm with
     //    TrustedHTML, this's relevant global object, the given value, "HTMLIFrameElement srcdoc", and "script".
     let compliant_string = get_trusted_type_compliant_string_for_script(
@@ -54,6 +54,6 @@ pub(crate) fn set_srcdoc(this: &DomNode, cx: &mut CallContext, value: TrustedHTM
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-sandbox
-pub(crate) fn sandbox(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn sandbox(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Sandbox)
 }

@@ -67,7 +67,7 @@ impl Wrappable for RTCSFrameSenderTransform {}
 
 impl RTCSFrameSenderTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframesendertransform-rtcsframesendertransform
-    pub(crate) fn construct(_: &mut CallContext, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<Self> {
         // FIXME: RTCSFrameSenderTransform is a stub. Wire up the options once SFrame transforms are implemented.
         Ok(Self)
     }

@@ -44,11 +44,7 @@ impl Wrappable for TextDecoder {}
 )]
 impl TextDecoder {
     // https://encoding.spec.whatwg.org/#dom-textdecoder
-    pub(crate) fn construct(
-        _: &mut CallContext,
-        label: Utf16String,
-        options: TextDecoderOptions,
-    ) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, label: Utf16String, options: TextDecoderOptions) -> WebIdlResult<Self> {
         // 1. Let encoding be the result of getting an encoding from label.
         // 2. If encoding is failure or replacement, then throw a RangeError.
         let encoding = encoding_for_label(label.as_units())
@@ -64,20 +60,20 @@ impl TextDecoder {
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-encoding
-    pub(crate) fn encoding(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn encoding(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The encoding getter steps are to return this's encoding's name, ASCII lowercased.
         let name = self.decoder.borrow().encoding().name().to_ascii_lowercase();
         Ok(Utf16String::from_ascii(name.as_bytes()))
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-fatal
-    pub(crate) fn fatal(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn fatal(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The fatal getter steps are to return true if this's error mode is "fatal", otherwise false.
         Ok(self.decoder.borrow().fatal())
     }
 
     // https://encoding.spec.whatwg.org/#dom-textdecoder-ignorebom
-    pub(crate) fn ignore_bom(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ignore_bom(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The ignoreBOM getter steps are to return this's ignore BOM.
         Ok(self.decoder.borrow().ignore_bom())
     }
@@ -85,7 +81,7 @@ impl TextDecoder {
     // https://encoding.spec.whatwg.org/#dom-textdecoder-decode
     pub(crate) fn decode(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         input: Option<AllowSharedBufferSource>,
         options: TextDecodeOptions,
     ) -> WebIdlResult<UsvString> {

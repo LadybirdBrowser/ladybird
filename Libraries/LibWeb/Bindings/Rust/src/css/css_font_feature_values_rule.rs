@@ -98,12 +98,12 @@ impl CSSFontFeatureValuesRule {
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-fontfamily
-    pub(crate) fn font_family(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn font_family(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.serialized_font_family())
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-fontfamily
-    pub(crate) fn set_font_family(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_font_family(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         let units = value.to_utf16();
         let families = units
             .split(|unit| *unit == u16::from(b','))
@@ -125,37 +125,37 @@ impl CSSFontFeatureValuesRule {
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-annotation
-    pub(crate) fn annotation(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn annotation(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::Annotation))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-ornaments
-    pub(crate) fn ornaments(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn ornaments(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::Ornaments))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-stylistic
-    pub(crate) fn stylistic(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn stylistic(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::Stylistic))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-swash
-    pub(crate) fn swash(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn swash(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::Swash))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-charactervariant
-    pub(crate) fn character_variant(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn character_variant(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::CharacterVariant))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-styleset
-    pub(crate) fn styleset(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn styleset(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::Styleset))
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfeaturevaluesrule-historicalforms
-    pub(crate) fn historical_forms(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
+    pub(crate) fn historical_forms(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFeatureValuesMap>> {
         Ok(self.map(cx, FontFeatureValuesRuleKind::HistoricalForms))
     }
 

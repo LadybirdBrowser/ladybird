@@ -186,31 +186,31 @@ impl CSSRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-csstext
-    pub(crate) fn css_text(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn css_text(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         // The cssText attribute must return a serialization of the CSS rule.
         Ok(self.object().serialized(cx.vm()))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-csstext
-    pub(crate) fn set_css_text(&self, _: &mut CallContext, _: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_css_text(&self, _: &CallContext, _: Utf16String) -> WebIdlResult<()> {
         // On setting the cssText attribute must do nothing.
         Ok(())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-parentrule
-    pub(crate) fn parent_rule(&self, _: &mut CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn parent_rule(&self, _: &CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
         Ok(self.parent_rule_object())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-parentstylesheet
-    pub(crate) fn parent_style_sheet(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn parent_style_sheet(&self, _: &CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         let sheet = self.parent_style_sheet.borrow();
         // SAFETY: The cell is that of a live CSSStyleSheet.
         Ok(sheet.as_ref().map(|sheet| unsafe { cell_from_abi(sheet.as_ptr()) }))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrule-type
-    pub(crate) fn type_for_bindings(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn type_for_bindings(&self, _: &CallContext) -> WebIdlResult<u16> {
         // NB: Types that aren't defined in the spec must return 0.
         //     To do this, we arbitrarily make non-spec ones start at 100.
         let rule_type = self.native_rule.cssom_type() as u16;

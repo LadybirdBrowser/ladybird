@@ -43,7 +43,7 @@ impl FileSystemFileEntry {
     // https://wicg.github.io/entries-api/#dom-filesystemfileentry-file
     pub(crate) fn file(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         success_callback: CallbackFunction,
         _error_callback: Option<CallbackFunction>,
     ) -> WebIdlResult<()> {

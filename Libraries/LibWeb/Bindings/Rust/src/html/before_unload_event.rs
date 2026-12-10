@@ -56,7 +56,7 @@ impl BeforeUnloadEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-beforeunloadevent-returnvalue
-    pub(crate) fn return_value(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn return_value(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.return_value.borrow().clone())
     }
 
@@ -71,7 +71,7 @@ impl BeforeUnloadEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-beforeunloadevent-returnvalue
-    pub(crate) fn set_return_value(&self, _: &mut CallContext, return_value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_return_value(&self, _: &CallContext, return_value: Utf16String) -> WebIdlResult<()> {
         *self.return_value.borrow_mut() = return_value;
         Ok(())
     }

@@ -578,18 +578,18 @@ impl TextTrackList {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttracklist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.text_tracks.borrow().len()).expect("a list has fewer tracks than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Ref<TextTrack>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Ref<TextTrack>> {
         // To determine the value of an indexed property of a TextTrackList object for a given index index, the user
         // agent must return the indexth text track in the list represented by the TextTrackList object.
         Ok(self.text_tracks.borrow()[index as usize])
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttracklist-gettrackbyid
-    pub(crate) fn get_track_by_id(&self, _: &mut CallContext, id: Utf16String) -> WebIdlResult<Option<Ref<TextTrack>>> {
+    pub(crate) fn get_track_by_id(&self, _: &CallContext, id: Utf16String) -> WebIdlResult<Option<Ref<TextTrack>>> {
         // The getTrackById(id) method must return the first TextTrack in the TextTrackList object whose id IDL
         // attribute would return a value equal to the value of the id argument. When no tracks match the given
         // argument, the method must return null.

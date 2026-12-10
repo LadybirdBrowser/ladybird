@@ -279,7 +279,7 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-locked
-    pub(crate) fn locked(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn locked(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<bool> {
         // 1. Return ! IsReadableStreamLocked(this).
         Ok(is_readable_stream_locked(*this))
     }
@@ -305,7 +305,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#rs-get-reader
     pub(crate) fn get_reader(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         options: ReadableStreamGetReaderOptions,
     ) -> WebIdlResult<ReadableStreamReader> {
         let cx = &this.context(cx.vm());
@@ -329,7 +329,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#rs-pipe-through
     pub(crate) fn pipe_through(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         transform: ReadableWritablePair,
         options: StreamPipeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -415,7 +415,7 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-tee
-    pub(crate) fn tee<'vm>(this: &Ref<Self>, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<Self>>> {
+    pub(crate) fn tee<'vm>(this: &Ref<Self>, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<Self>>> {
         let vm = cx.vm();
         let cx = &this.context(vm);
 
@@ -430,7 +430,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#ref-for-asynchronous-iterator-initialization-steps
     pub(crate) fn asynchronous_iterator_initialization_steps(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         options: ReadableStreamIteratorOptions,
     ) -> WebIdlResult<ReadableStreamAsyncIteratorState> {
         let realm_cx = &this.context(cx.vm());
@@ -556,13 +556,8 @@ impl Transferable for ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-steps
-    fn transfer_steps(
-        this: &Ref<Self>,
-        cx: &mut CallContext,
-        data_holder: &mut TransferDataWriter,
-    ) -> WebIdlResult<()> {
+    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         let this = *this;
-        let cx = &*cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             // 1. If ! IsReadableStreamLocked(value) is true, throw a "DataCloneError" DOMException.
             if is_readable_stream_locked(this) {
@@ -596,8 +591,7 @@ impl Transferable for ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &mut CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
-        let cx = &*cx;
+    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             let value = allocate(cx.vm(), |_| Self::new(cx.realm()));
 

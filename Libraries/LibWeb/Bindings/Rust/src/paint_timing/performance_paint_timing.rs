@@ -53,11 +53,11 @@ impl PerformancePaintTiming {
         new_entry
     }
 
-    pub(crate) fn paint_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn paint_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.paint_timing_mixin.paint_time())
     }
 
-    pub(crate) fn presentation_time(&self, _: &mut CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn presentation_time(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
         Ok(self.paint_timing_mixin.presentation_time())
     }
 }

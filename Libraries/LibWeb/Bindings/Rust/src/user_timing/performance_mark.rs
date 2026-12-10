@@ -49,7 +49,7 @@ impl Inherits<PerformanceEntry> for PerformanceMark {
 
 impl PerformanceMark {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         mark_name: Utf16String,
         mark_options: PerformanceMarkOptions,
     ) -> WebIdlResult<Ref<Self>> {

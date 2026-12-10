@@ -207,7 +207,7 @@ impl AudioNode {
 
     pub(crate) fn initialize_audio_node_options(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         given_options: &AudioNodeOptions,
         default_options: &AudioNodeDefaultOptions,
     ) -> WebIdlResult<()> {
@@ -237,7 +237,7 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-connect
     pub(crate) fn connect_to_node(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         destination_node: AnyAudioNode,
         output: u32,
         input: u32,
@@ -293,7 +293,7 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-connect-destinationparam-output
     pub(crate) fn connect_to_param(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         destination_param: Ref<AudioParam>,
         output: u32,
     ) -> WebIdlResult<()> {
@@ -337,7 +337,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect
-    pub(crate) fn disconnect_all(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect_all(&self, cx: &CallContext) -> WebIdlResult<()> {
         self.output_connections.borrow_mut(cx.vm()).clear();
         self.param_connections.borrow_mut(cx.vm()).clear();
 
@@ -346,7 +346,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-output
-    pub(crate) fn disconnect_output(&self, cx: &mut CallContext, output: u32) -> WebIdlResult<()> {
+    pub(crate) fn disconnect_output(&self, cx: &CallContext, output: u32) -> WebIdlResult<()> {
         // The output parameter is an index describing which output of the AudioNode to disconnect.
         // It disconnects all outgoing connections from the given output.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
@@ -371,7 +371,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode
-    pub(crate) fn disconnect_node(&self, cx: &mut CallContext, destination_node: AnyAudioNode) -> WebIdlResult<()> {
+    pub(crate) fn disconnect_node(&self, cx: &CallContext, destination_node: AnyAudioNode) -> WebIdlResult<()> {
         // The destinationNode parameter is the AudioNode to disconnect.
         // It disconnects all outgoing connections to the given destinationNode.
         let before = self.output_connections.borrow().len();
@@ -395,7 +395,7 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode-output
     pub(crate) fn disconnect_node_output(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         destination_node: AnyAudioNode,
         output: u32,
     ) -> WebIdlResult<()> {
@@ -430,7 +430,7 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode-output-input
     pub(crate) fn disconnect_node_output_input(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         destination_node: AnyAudioNode,
         output: u32,
         input: u32,
@@ -477,11 +477,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationparam
-    pub(crate) fn disconnect_param(
-        &self,
-        cx: &mut CallContext,
-        destination_param: Ref<AudioParam>,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn disconnect_param(&self, cx: &CallContext, destination_param: Ref<AudioParam>) -> WebIdlResult<()> {
         // The destinationParam parameter is the AudioParam to disconnect.
         let before = self.param_connections.borrow().len();
         self.param_connections
@@ -504,7 +500,7 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationparam-output
     pub(crate) fn disconnect_param_output(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         destination_param: Ref<AudioParam>,
         output: u32,
     ) -> WebIdlResult<()> {
@@ -537,7 +533,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-context
-    pub(crate) fn context(&self, _: &mut CallContext) -> WebIdlResult<AnyBaseAudioContext> {
+    pub(crate) fn context(&self, _: &CallContext) -> WebIdlResult<AnyBaseAudioContext> {
         // The BaseAudioContext which owns this AudioNode.
         Ok(self.context)
     }
@@ -546,17 +542,17 @@ impl AudioNode {
         self.channel_count.get()
     }
 
-    pub(crate) fn channel_count(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn channel_count(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.channel_count_value())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-numberofinputs
-    pub(crate) fn number_of_inputs(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn number_of_inputs(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.number_of_inputs_value())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-numberofoutputs
-    pub(crate) fn number_of_outputs(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn number_of_outputs(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.number_of_outputs_value())
     }
 
@@ -568,17 +564,17 @@ impl AudioNode {
         self.this().number_of_outputs()
     }
 
-    pub(crate) fn set_channel_count(&self, cx: &mut CallContext, value: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count(&self, cx: &CallContext, value: u32) -> WebIdlResult<()> {
         self.this().set_channel_count(cx, value)
     }
 
-    pub(crate) fn set_channel_count_mode(&self, cx: &mut CallContext, value: ChannelCountMode) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_mode(&self, cx: &CallContext, value: ChannelCountMode) -> WebIdlResult<()> {
         self.this().set_channel_count_mode(cx, value)
     }
 
     pub(crate) fn set_channel_interpretation(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         value: ChannelInterpretation,
     ) -> WebIdlResult<()> {
         self.this().set_channel_interpretation(cx, value)
@@ -607,7 +603,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn channel_count_mode(&self, _: &mut CallContext) -> WebIdlResult<ChannelCountMode> {
+    pub(crate) fn channel_count_mode(&self, _: &CallContext) -> WebIdlResult<ChannelCountMode> {
         Ok(self.channel_count_mode.get())
     }
 
@@ -619,7 +615,7 @@ impl AudioNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelinterpretation
-    pub(crate) fn channel_interpretation(&self, _: &mut CallContext) -> WebIdlResult<ChannelInterpretation> {
+    pub(crate) fn channel_interpretation(&self, _: &CallContext) -> WebIdlResult<ChannelInterpretation> {
         Ok(self.channel_interpretation.get())
     }
 }
@@ -771,7 +767,7 @@ impl AnyAudioNode {
         }
     }
 
-    fn set_channel_count(self, cx: &mut CallContext, value: u32) -> WebIdlResult<()> {
+    fn set_channel_count(self, cx: &CallContext, value: u32) -> WebIdlResult<()> {
         match self {
             Self::AudioDestinationNode(node) => node.set_channel_count_override(cx, value),
             Self::ChannelMergerNode(node) => node.set_channel_count_override(cx, value),
@@ -785,7 +781,7 @@ impl AnyAudioNode {
         }
     }
 
-    fn set_channel_count_mode(self, cx: &mut CallContext, value: ChannelCountMode) -> WebIdlResult<()> {
+    fn set_channel_count_mode(self, cx: &CallContext, value: ChannelCountMode) -> WebIdlResult<()> {
         match self {
             Self::ChannelMergerNode(node) => node.set_channel_count_mode_override(cx, value),
             Self::ChannelSplitterNode(node) => node.set_channel_count_mode_override(cx, value),
@@ -798,7 +794,7 @@ impl AnyAudioNode {
         }
     }
 
-    fn set_channel_interpretation(self, cx: &mut CallContext, value: ChannelInterpretation) -> WebIdlResult<()> {
+    fn set_channel_interpretation(self, cx: &CallContext, value: ChannelInterpretation) -> WebIdlResult<()> {
         match self {
             Self::ChannelSplitterNode(node) => node.set_channel_interpretation_override(cx, value),
             _ => self.deref().set_channel_interpretation_impl(value),

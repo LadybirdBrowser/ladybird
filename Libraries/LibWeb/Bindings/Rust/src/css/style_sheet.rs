@@ -64,13 +64,13 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The type attribute must return the type.
         Ok(Utf16String::from_ascii(b"text/css"))
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-href
-    pub(crate) fn href(&self, _: &mut CallContext) -> WebIdlResult<Option<UsvString>> {
+    pub(crate) fn href(&self, _: &CallContext) -> WebIdlResult<Option<UsvString>> {
         // The href attribute must return the location.
         let mut location = 0;
         // SAFETY: The cell is live, and the out pointer is valid.
@@ -85,7 +85,7 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-ownernode
-    pub(crate) fn owner_node(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn owner_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         // The ownerNode attribute must return the owner node.
         // SAFETY: The cell is live.
         let Some(node) = NonNull::new(unsafe { web_css_sheet_state_owner_node(self.state()) }) else {
@@ -97,7 +97,7 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-parentstylesheet
-    pub(crate) fn parent_style_sheet(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn parent_style_sheet(&self, _: &CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         // The parentStyleSheet attribute must return the parent CSS style sheet.
         // SAFETY: The cell is live.
         let sheet = unsafe { web_css_sheet_state_parent_style_sheet(self.state()) };
@@ -106,7 +106,7 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-title
-    pub(crate) fn title(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn title(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         // The title attribute must return the title or null if title is the empty string.
         // SAFETY: The cell is live, and LibWeb hands over the string.
         let title = unsafe { Utf16String::from_raw_owned(web_css_sheet_state_title(self.state())) };
@@ -114,20 +114,20 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-media
-    pub(crate) fn media(&self, _: &mut CallContext) -> WebIdlResult<Ref<MediaList>> {
+    pub(crate) fn media(&self, _: &CallContext) -> WebIdlResult<Ref<MediaList>> {
         // The media attribute must return the media.
         // SAFETY: The cell is live, and LibWeb returns the live cell of a MediaList.
         Ok(unsafe { cell_from_abi(web_css_sheet_state_media(self.state())) })
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-disabled
-    pub(crate) fn disabled(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn disabled(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The disabled attribute, on getting, must return true if the disabled flag is set, or false otherwise.
         Ok(self.flag(NativeStyleSheetFlag::Disabled))
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-disabled
-    pub(crate) fn set_disabled(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_disabled(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
         // On setting, the disabled attribute must set the disabled flag if the new value is true, or unset the disabled
         // flag otherwise.
         // SAFETY: The cell is live.

@@ -55,7 +55,7 @@ impl CSSScale {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         x: CSSNumberish,
         y: CSSNumberish,
         z: Option<CSSNumberish>,
@@ -96,20 +96,20 @@ impl CSSScale {
         Ok(this)
     }
 
-    pub(crate) fn x(&self, _: &mut CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.x.borrow()))
     }
 
-    pub(crate) fn y(&self, _: &mut CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.y.borrow()))
     }
 
-    pub(crate) fn z(&self, _: &mut CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn z(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.z.borrow()))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-x
-    pub(crate) fn set_x(&self, cx: &mut CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_x(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -123,7 +123,7 @@ impl CSSScale {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-y
-    pub(crate) fn set_y(&self, cx: &mut CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_y(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -137,7 +137,7 @@ impl CSSScale {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-z
-    pub(crate) fn set_z(&self, cx: &mut CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_z(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153

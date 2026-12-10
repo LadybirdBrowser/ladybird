@@ -54,10 +54,7 @@ impl CSSUnparsedValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunparsedvalue-cssunparsedvalue
-    pub(crate) fn construct(
-        cx: &mut CallContext,
-        members: MarkedVec<'_, CSSUnparsedSegment>,
-    ) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, members: MarkedVec<'_, CSSUnparsedSegment>) -> WebIdlResult<Ref<Self>> {
         // AD-HOC: There is no spec for this, see https://github.com/w3c/css-houdini-drafts/issues/1146
         Ok(Self::create(cx.vm(), &members))
     }
@@ -67,19 +64,19 @@ impl CSSUnparsedValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunparsedvalue-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The length attribute returns the size of the [[tokens]] internal slot.
         Ok(u32::try_from(self.tokens.borrow().len()).expect("the value has fewer tokens than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<CSSUnparsedSegment> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<CSSUnparsedSegment> {
         Ok(self.tokens.borrow()[index as usize].clone())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#ref-for-dfn-set-the-value-of-an-existing-indexed-property
     pub(crate) fn set_value_of_existing_indexed_property(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         n: u32,
         new_value: CSSUnparsedSegment,
     ) -> WebIdlResult<()> {
@@ -92,7 +89,7 @@ impl CSSUnparsedValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#ref-for-dfn-set-the-value-of-a-new-indexed-property
     pub(crate) fn set_value_of_new_indexed_property(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         n: u32,
         new_value: CSSUnparsedSegment,
     ) -> WebIdlResult<()> {

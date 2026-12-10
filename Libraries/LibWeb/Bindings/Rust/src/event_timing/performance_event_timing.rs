@@ -101,20 +101,20 @@ impl PerformanceEventTiming {
         copy
     }
 
-    pub(crate) fn processing_start(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn processing_start(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.processing_start)
     }
 
-    pub(crate) fn processing_end(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn processing_end(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.processing_end.get())
     }
 
-    pub(crate) fn cancelable(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn cancelable(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.cancelable)
     }
 
     // https://w3c.github.io/event-timing/#dom-performanceeventtiming-target
-    pub(crate) fn target(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         let event_target = self.event_target.borrow();
 
         // 1. If this's eventTarget is not exposed for paint timing given null, return null.
@@ -129,11 +129,11 @@ impl PerformanceEventTiming {
         Ok(Some(wrap_cpp_cell(cx, event_target)))
     }
 
-    pub(crate) fn target_selector(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn target_selector(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.target_selector.borrow().clone())
     }
 
-    pub(crate) fn interaction_id(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn interaction_id(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(self.interaction_id.get())
     }
 

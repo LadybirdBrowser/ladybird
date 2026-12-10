@@ -27,7 +27,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-name
-pub(crate) fn name(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn name(this: &DomEventTarget, _: &CallContext) -> WebIdlResult<Utf16String> {
     Ok(global_scope_string(this, GlobalScopeString::WorkerName))
 }
 
@@ -70,7 +70,7 @@ pub(crate) fn post_message<'w>(
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-close
-pub(crate) fn close(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn close(this: &DomEventTarget, _: &CallContext) -> WebIdlResult<()> {
     // SAFETY: The global scope is live.
     unsafe { web_html_worker_global_scope_close(global_scope_cell(this), true) };
     Ok(())

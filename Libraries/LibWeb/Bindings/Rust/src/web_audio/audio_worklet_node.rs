@@ -184,7 +184,7 @@ impl AudioWorkletNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-audioworkletnode-audioworkletnode
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         name: Utf16String,
         options: AudioWorkletNodeOptions,
@@ -832,11 +832,11 @@ impl AudioWorkletNode {
         };
     }
 
-    pub(crate) fn parameters(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParamMap>> {
+    pub(crate) fn parameters(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParamMap>> {
         Ok(self.parameter_map)
     }
 
-    pub(crate) fn port(&self, _: &mut CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
         Ok(self.port)
     }
 

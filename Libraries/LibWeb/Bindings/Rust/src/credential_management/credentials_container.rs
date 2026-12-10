@@ -67,7 +67,7 @@ impl CredentialsContainer {
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-get
     pub(crate) fn get(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         options: CredentialRequestOptions<'_>,
     ) -> WebIdlResult<()> {
@@ -165,7 +165,7 @@ impl CredentialsContainer {
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-store
     pub(crate) fn store(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         credential: AnyCredential,
     ) -> WebIdlResult<()> {
@@ -184,7 +184,7 @@ impl CredentialsContainer {
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-create
     pub(crate) fn create(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         options: CredentialCreationOptions<'_>,
     ) -> WebIdlResult<()> {
@@ -280,7 +280,7 @@ impl CredentialsContainer {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-preventsilentaccess
-    pub(crate) fn prevent_silent_access(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn prevent_silent_access(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         ak::warnln!("FIXME: Unimplemented CredentialsContainer::prevent_silent_access()");
         reject_not_implemented_promise(cx.vm(), promise, "prevent silent access");
         Ok(())

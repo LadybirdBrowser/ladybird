@@ -13,6 +13,6 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_string::SVGAnimatedString;
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfemergenodeelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }

@@ -66,7 +66,7 @@ impl CSSAnimation {
     }
 
     // https://drafts.csswg.org/css-animations-2/#dom-cssanimation-animationname
-    pub(crate) fn animation_name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn animation_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.animation.record().css_animation_name())
     }
 }

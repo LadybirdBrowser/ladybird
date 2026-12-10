@@ -30,27 +30,27 @@ impl Wrappable for SpeechSynthesisVoice {}
 )]
 impl SpeechSynthesisVoice {
     // https://wicg.github.io/speech-api/#dom-speechsynthesisvoice-voiceuri
-    pub(crate) fn voice_uri(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn voice_uri(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.voice_uri.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisvoice-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisvoice-lang
-    pub(crate) fn lang(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn lang(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.lang.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisvoice-localservice
-    pub(crate) fn local_service(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn local_service(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.local_service)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisvoice-default
-    pub(crate) fn is_default(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_default(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.default)
     }
 }

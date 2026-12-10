@@ -193,14 +193,14 @@ impl DOMMatrixReadOnly {
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-dommatrixreadonly
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         init: Option<DOMStringOrUnrestrictedDoubleSequence>,
     ) -> WebIdlResult<Self> {
         Self::from_init(cx, init)
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-frommatrix
-    pub(crate) fn from_matrix(cx: &mut CallContext, other: DOMMatrixInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_matrix(cx: &CallContext, other: DOMMatrixInit) -> WebIdlResult<Ref<Self>> {
         // The fromMatrix(other) static method on DOMMatrixReadOnly must create a DOMMatrixReadOnly from the dictionary
         // other.
         let matrix = Self::from_dictionary(&other)?;
@@ -241,13 +241,13 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-fromfloat32array
-    pub(crate) fn from_float32_array(cx: &mut CallContext, array32: Gc<TypedArrayBase>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_float32_array(cx: &CallContext, array32: Gc<TypedArrayBase>) -> WebIdlResult<Ref<Self>> {
         let matrix = Self::from_typed_array(array32)?;
         Ok(allocate(cx.vm(), |_| matrix))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-fromfloat64array
-    pub(crate) fn from_float64_array(cx: &mut CallContext, array64: Gc<TypedArrayBase>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_float64_array(cx: &CallContext, array64: Gc<TypedArrayBase>) -> WebIdlResult<Ref<Self>> {
         let matrix = Self::from_typed_array(array64)?;
         Ok(allocate(cx.vm(), |_| matrix))
     }
@@ -291,129 +291,129 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-a
-    pub(crate) fn a(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn a(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The a attribute is an alias to the m11 attribute.
         Ok(self.element(1, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-b
-    pub(crate) fn b(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn b(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The b attribute is an alias to the m12 attribute.
         Ok(self.element(1, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-c
-    pub(crate) fn c(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn c(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The c attribute is an alias to the m21 attribute.
         Ok(self.element(2, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-d
-    pub(crate) fn d(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn d(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The d attribute is an alias to the m22 attribute.
         Ok(self.element(2, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-e
-    pub(crate) fn e(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn e(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The e attribute is an alias to the m41 attribute.
         Ok(self.element(4, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-f
-    pub(crate) fn f(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn f(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The f attribute is an alias to the m42 attribute.
         Ok(self.element(4, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m11
-    pub(crate) fn m11(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m11(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(1, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m12
-    pub(crate) fn m12(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m12(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(1, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m13
-    pub(crate) fn m13(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m13(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(1, 3))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m14
-    pub(crate) fn m14(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m14(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(1, 4))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m21
-    pub(crate) fn m21(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m21(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(2, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m22
-    pub(crate) fn m22(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m22(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(2, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m23
-    pub(crate) fn m23(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m23(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(2, 3))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m24
-    pub(crate) fn m24(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m24(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(2, 4))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m31
-    pub(crate) fn m31(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m31(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(3, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m32
-    pub(crate) fn m32(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m32(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(3, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m33
-    pub(crate) fn m33(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m33(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(3, 3))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m34
-    pub(crate) fn m34(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m34(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(3, 4))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m41
-    pub(crate) fn m41(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m41(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(4, 1))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m42
-    pub(crate) fn m42(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m42(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(4, 2))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m43
-    pub(crate) fn m43(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m43(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(4, 3))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-m44
-    pub(crate) fn m44(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn m44(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.element(4, 4))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-is2d
-    pub(crate) fn is2d(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is2d(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The is2D attribute must return the value of is 2D.
         Ok(self.is_2d.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-isidentity
-    pub(crate) fn is_identity(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_identity(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The isIdentity attribute must return true if m12 element, m13 element, m14 element, m21 element, m23
         // element, m24 element, m31 element, m32 element, m34 element, m41 element, m42 element, m43 element are 0 or
         // -0 and m11 element, m22 element, m33 element, m44 element are 1. Otherwise it must return false.
@@ -427,7 +427,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-translate
-    pub(crate) fn translate(&self, cx: &mut CallContext, tx: f64, ty: f64, tz: f64) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn translate(&self, cx: &CallContext, tx: f64, ty: f64, tz: f64) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -442,7 +442,7 @@ impl DOMMatrixReadOnly {
     #[allow(clippy::too_many_arguments, reason = "the operation has six arguments")]
     pub(crate) fn scale(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         scale_x: f64,
         scale_y: Option<f64>,
         scale_z: f64,
@@ -469,7 +469,7 @@ impl DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-scalenonuniform
     pub(crate) fn scale_non_uniform(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         scale_x: f64,
         scale_y: f64,
     ) -> WebIdlResult<Ref<DOMMatrix>> {
@@ -488,7 +488,7 @@ impl DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-scale3d
     pub(crate) fn scale3d(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         scale: f64,
         origin_x: f64,
         origin_y: f64,
@@ -507,7 +507,7 @@ impl DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-rotate
     pub(crate) fn rotate(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         rot_x: f64,
         rot_y: Option<f64>,
         rot_z: Option<f64>,
@@ -523,7 +523,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-rotatefromvector
-    pub(crate) fn rotate_from_vector(&self, cx: &mut CallContext, x: f64, y: f64) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn rotate_from_vector(&self, cx: &CallContext, x: f64, y: f64) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -537,7 +537,7 @@ impl DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-rotateaxisangle
     pub(crate) fn rotate_axis_angle(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         x: f64,
         y: f64,
         z: f64,
@@ -554,7 +554,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-skewx
-    pub(crate) fn skew_x(&self, cx: &mut CallContext, sx: f64) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn skew_x(&self, cx: &CallContext, sx: f64) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -566,7 +566,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-skewy
-    pub(crate) fn skew_y(&self, cx: &mut CallContext, sy: f64) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn skew_y(&self, cx: &CallContext, sy: f64) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -578,7 +578,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-multiply
-    pub(crate) fn multiply(&self, cx: &mut CallContext, other: DOMMatrixInit) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn multiply(&self, cx: &CallContext, other: DOMMatrixInit) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -591,7 +591,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-flipx
-    pub(crate) fn flip_x(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn flip_x(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -604,7 +604,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-flipy
-    pub(crate) fn flip_y(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn flip_y(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -617,7 +617,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-inverse
-    pub(crate) fn inverse(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn inverse(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // 1. Let result be the resulting matrix initialized to the values of the current matrix.
         let result = self.copy();
 
@@ -630,7 +630,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-transformpoint
-    pub(crate) fn transform_point(&self, cx: &mut CallContext, point: DOMPointInit) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn transform_point(&self, cx: &CallContext, point: DOMPointInit) -> WebIdlResult<Ref<DOMPoint>> {
         // Let pointObject be the result of invoking create a DOMPoint from the dictionary point. Return the result of
         // invoking transform a point with a matrix, given pointObject and the current matrix. The passed argument
         // does not get modified.
@@ -661,7 +661,7 @@ impl DOMMatrixReadOnly {
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-tofloat32array
     #[allow(clippy::cast_possible_truncation, reason = "a Float32Array holds floats")]
-    pub(crate) fn to_float32_array(&self, cx: &mut CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
+    pub(crate) fn to_float32_array(&self, cx: &CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
         // Returns the serialized 16 elements m11 to m44 of the current matrix in column-major order as Float32Array.
         let bytes: Vec<u8> = self
             .matrix
@@ -674,7 +674,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrixreadonly-tofloat64array
-    pub(crate) fn to_float64_array(&self, cx: &mut CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
+    pub(crate) fn to_float64_array(&self, cx: &CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
         // Returns the serialized 16 elements m11 to m44 of the current matrix in column-major order as Float64Array.
         let bytes: Vec<u8> = self
             .matrix
@@ -687,7 +687,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dommatrixreadonly-stringification-behavior
-    pub(crate) fn to_string(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         self.stringify().ok_or_else(|| {
             Exception::Dom(
                 "InvalidStateError",
@@ -1026,7 +1026,7 @@ impl Serializable for DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -1035,7 +1035,7 @@ impl Serializable for DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         deserialize_matrix(serialized)
     }
 }

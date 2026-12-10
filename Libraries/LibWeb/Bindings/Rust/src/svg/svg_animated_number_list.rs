@@ -60,12 +60,12 @@ fn synchronize_cell(cell: NonNull<c_void>) {
 
 impl SVGAnimatedNumberList {
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumberList__baseVal
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGNumberList>> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGNumberList>> {
         Ok(self.base_val)
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumberList__animVal
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGNumberList>> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGNumberList>> {
         Ok(self.anim_val)
     }
 }

@@ -44,18 +44,18 @@ fn document(document: *mut c_void) -> Option<DomNode> {
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentdocument
-pub(crate) fn content_document(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn content_document(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     Ok(document(steps(this, NavigableContainerSteps::ContentDocument)))
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
-pub(crate) fn content_window(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+pub(crate) fn content_window(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
     // NB: The bindings convert the WindowProxy to its object in the wrapper world of the realm of the call.
     // SAFETY: C++ returns a live WindowProxy, or null.
     Ok(unsafe { window_proxy_object(steps(this, NavigableContainerSteps::ContentWindow)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument
-pub(crate) fn get_svg_document(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn get_svg_document(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     Ok(document(steps(this, NavigableContainerSteps::GetSVGDocument)))
 }

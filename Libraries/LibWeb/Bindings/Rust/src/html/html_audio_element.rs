@@ -16,7 +16,7 @@ use crate::bindings::dom_node::{
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-audio
-pub(crate) fn audio(cx: &mut CallContext, src: Option<Utf16String>) -> WebIdlResult<DomNode> {
+pub(crate) fn audio(cx: &CallContext, src: Option<Utf16String>) -> WebIdlResult<DomNode> {
     // 1. Let document be the current global object's associated Document.
     let document = current_global_object_associated_document(cx);
 

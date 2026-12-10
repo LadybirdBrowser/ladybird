@@ -303,11 +303,11 @@ impl CryptoKey {
             .expect("the key type is initialized before it is read")
     }
 
-    pub(crate) fn extractable(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn extractable(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.extractable.get())
     }
 
-    pub(crate) fn bindings_type(&self, _: &mut CallContext) -> WebIdlResult<KeyType> {
+    pub(crate) fn bindings_type(&self, _: &CallContext) -> WebIdlResult<KeyType> {
         Ok(self.key_type())
     }
 
@@ -411,7 +411,7 @@ fn decode_identifier(
 impl Serializable for CryptoKey {
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -485,7 +485,7 @@ impl Serializable for CryptoKey {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
+    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
         let for_storage = serialized.is_for_storage();
 
         // 1. Initialize the [[type]] internal slot of value to serialized.[[Type]].

@@ -56,7 +56,7 @@ impl AnimationTimeline {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animationtimeline-currenttime
-    pub(crate) fn current_time(&self, cx: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn current_time(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         // Returns the current time for this timeline or null if this timeline is inactive. The value is expressed as a
         // percentage for a progress-based timeline, or as a double in milliseconds otherwise.
         // NB: Script observes the current time as the timeline is sampled for observation.
@@ -67,7 +67,7 @@ impl AnimationTimeline {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animationtimeline-duration
-    pub(crate) fn duration(&self, cx: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn duration(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         // Returns the duration for this timeline.
         Ok(self
             .record
