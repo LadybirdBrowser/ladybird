@@ -1294,6 +1294,13 @@ public:
     // they would lose if the document were unloaded without asking them.
     bool had_user_edits() const { return m_had_user_edits; }
     bool is_inside_script_edit_on_its_own() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN; }
+    void set_inside_script_edit_on_its_own(bool value)
+    {
+        if (value)
+            m_document_core.editing_flags |= RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
+        else
+            m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
+    }
     void did_make_user_edit();
 
     // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event

@@ -173,6 +173,10 @@ void RustEditingHooks::did_make_user_edit(DOM::Node* document)
 bool RustEditingHooks::perform_clipboard_action(DOM::Node* node, bool cut)
 {
     auto& document = as<DOM::Document>(*node);
+    // NB: See the note about edits for the user in exec_command() in Rust/src/editing/exec_command.rs.
+    auto was_inside_script_edit_on_its_own = document.is_inside_script_edit_on_its_own();
+    document.set_inside_script_edit_on_its_own(!script_edits_for_the_user(node));
+    ScopeGuard restore_script_edit_state = [&] { document.set_inside_script_edit_on_its_own(was_inside_script_edit_on_its_own); };
     auto navigable = document.navigable();
     if (!navigable || navigable->active_document().ptr() != &document)
         return false;
