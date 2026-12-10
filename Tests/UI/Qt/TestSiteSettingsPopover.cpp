@@ -18,8 +18,8 @@
 
 #include <QCheckBox>
 #include <QMenu>
+#include <QPointer>
 #include <QPushButton>
-#include <QTimer>
 
 static ByteString settings_path()
 {
@@ -57,6 +57,15 @@ static QPushButton& reset_button(Ladybird::SiteSettingsPopover& popover)
 {
     for (auto* widget : popover.findChildren<QPushButton*>()) {
         if (widget->text() == "Reset permissions")
+            return *widget;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static QPushButton& autoplay_button(Ladybird::SiteSettingsPopover& popover)
+{
+    for (auto* widget : popover.findChildren<QPushButton*>()) {
+        if (widget->objectName() == "LadybirdPopoverValueButton")
             return *widget;
     }
     VERIFY_NOT_REACHED();
@@ -148,23 +157,49 @@ TEST_CASE(canceling_autoplay_does_not_reset_force_dark)
     Ladybird::SiteSettingsPopover popover(nullptr, settings);
     popover.set_site(site_for());
     popover.show();
-    QPushButton* autoplay = nullptr;
-    for (auto* button : popover.findChildren<QPushButton*>()) {
-        if (button->objectName() == "LadybirdPopoverValueButton")
-            autoplay = button;
-    }
-    VERIFY(autoplay);
-    bool closed_menu = false;
-    QTimer::singleShot(0, &popover, [&] {
-        auto* menu = popover.findChild<QMenu*>();
-        EXPECT(menu);
-        if (!menu)
-            return;
-        closed_menu = true;
-        menu->close();
-    });
-    autoplay->click();
-    EXPECT(closed_menu);
+    auto& autoplay = autoplay_button(popover);
+    autoplay.click();
+    auto* menu = popover.findChild<QMenu*>();
+    VERIFY(menu);
+    EXPECT(menu->isVisible());
+    menu->close();
     EXPECT_EQ(settings.content_settings().force_dark_per_host.get("example.com"sv), true);
     EXPECT(force_dark_switch(popover).isChecked());
+}
+
+TEST_CASE(choosing_an_autoplay_policy_saves_it_for_the_site)
+{
+    remove_settings();
+    ScopeGuard cleanup { remove_settings };
+    auto settings = WebView::Settings::create(settings_path());
+    Core::EventLoop event_loop;
+    Ladybird::SiteSettingsPopover popover(nullptr, settings);
+    popover.set_site(site_for());
+    popover.show();
+    autoplay_button(popover).click();
+    auto* menu = popover.findChild<QMenu*>();
+    VERIFY(menu);
+    auto actions = menu->actions();
+    VERIFY(actions.size() == 4);
+    actions.first()->trigger();
+    EXPECT(settings.autoplay_settings().site_filters.get("https://example.com"sv) == Web::HTML::AutoplayPolicy::AllowAudioAndVideo);
+    actions.last()->trigger();
+    EXPECT(settings.autoplay_settings().site_filters.is_empty());
+}
+
+TEST_CASE(popover_can_be_destroyed_while_its_autoplay_menu_is_open)
+{
+    remove_settings();
+    ScopeGuard cleanup { remove_settings };
+    auto settings = WebView::Settings::create(settings_path());
+    Core::EventLoop event_loop;
+    auto* popover = new Ladybird::SiteSettingsPopover(nullptr, settings);
+    popover->set_site(site_for());
+    popover->show();
+    autoplay_button(*popover).click();
+    QPointer<QMenu> menu = popover->findChild<QMenu*>();
+    VERIFY(menu);
+    EXPECT(menu->isVisible());
+    delete popover;
+    EXPECT(!menu);
 }
