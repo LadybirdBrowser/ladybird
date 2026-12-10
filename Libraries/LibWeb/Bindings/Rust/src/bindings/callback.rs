@@ -571,9 +571,23 @@ impl CallbackFunction {
             .invoke_with_exception_behavior(vm, Some(this_value), arguments, ExceptionBehavior::Report);
     }
 
+    /// Constructs the callback function with the arguments, converted for the world of the callback in its realm, and
+    /// returns the result as script of the world of the call sees it,
+    /// https://webidl.spec.whatwg.org/#construct-a-callback-function
+    pub(crate) fn construct<'w>(
+        &self,
+        cx: &BrandedCallContext<'w>,
+        arguments: impl CallbackArguments,
+    ) -> WebIdlResult<world::Value<'w>> {
+        let vm = cx.vm();
+        let arguments = CallContext::new(vm, self.callback_realm()).with_brand(|cx| arguments.to_world_values(cx));
+        let result = arguments.with_values(|arguments| self.construct_with_arguments(vm, arguments))?;
+        Ok(result.to_world_value(cx))
+    }
+
     // https://webidl.spec.whatwg.org/#construct-a-callback-function
     // https://whatpr.org/webidl/1437.html#construct-a-callback-function
-    pub(crate) fn construct_raw(&self, vm: &Vm, arguments: &[Value]) -> ThrowCompletionOr<Value> {
+    fn construct_with_arguments(&self, vm: &Vm, arguments: &[Value]) -> ThrowCompletionOr<Value> {
         // 1. Let completion be an uninitialized variable.
 
         // 2. Let F be the JavaScript object corresponding to callable.

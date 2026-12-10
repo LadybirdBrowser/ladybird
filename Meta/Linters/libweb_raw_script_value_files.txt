@@ -106,8 +106,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/close_watcher.rs
 Libraries/LibWeb/Bindings/Rust/src/html/console_input_completion.rs
 Libraries/LibWeb/Bindings/Rust/src/html/create_image_bitmap.rs
 Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs
-Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs
-Libraries/LibWeb/Bindings/Rust/src/html/custom_element_reactions.rs
 Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs
 Libraries/LibWeb/Bindings/Rust/src/html/custom_state_set.rs
 Libraries/LibWeb/Bindings/Rust/src/html/data_transfer.rs
