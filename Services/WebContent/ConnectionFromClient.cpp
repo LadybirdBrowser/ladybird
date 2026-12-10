@@ -1077,8 +1077,12 @@ void ConnectionFromClient::enqueue_mouse_event(Web::PageId page_id, Optional<Web
                 return nullptr;
             if (pointer && (previous_pointer->pointer_id != pointer->pointer_id || previous_pointer->pointer_type != pointer->pointer_type))
                 return nullptr;
+            // Each step that zooms the browser needs the page's own answer, since the view zooms for every step the page
+            // doesn't cancel.
             if (event.type == Web::MouseEvent::Type::MouseWheel
-                && (mouse_event->async_scroll_performed_default_action != event.async_scroll_performed_default_action
+                && (Web::wheel_step_zooms_the_browser(event.modifiers, event.wheel_delta_precision)
+                    || mouse_event->modifiers != event.modifiers
+                    || mouse_event->async_scroll_performed_default_action != event.async_scroll_performed_default_action
                     || mouse_event->wheel_delta_precision != event.wheel_delta_precision
                     || mouse_event->scroll_gesture_phase != event.scroll_gesture_phase
                     || !wheel_steps_are_of_one_gesture(mouse_event->wheel_gesture_mark, event.wheel_gesture_mark)))

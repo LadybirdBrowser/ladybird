@@ -1,0 +1,4 @@
+fast steps the page cancels don't zoom: true
+the page gets each step: true
+fast steps the page leaves alone zoom in: true
+and as many steps the other way zoom back out: true
