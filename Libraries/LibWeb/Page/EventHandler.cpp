@@ -3555,48 +3555,6 @@ static GC::RootVector<GC::Ref<DOM::StaticRange>> target_ranges_for_input_event(D
     return target_ranges;
 }
 
-static GC::Ptr<DOM::Element> keyboard_activation_target(DOM::Node& target, UIEvents::KeyCode key)
-{
-    auto* element = as_if<DOM::Element>(target);
-    // INTEROP: Like WebKit and Gecko, only activate controls that remain focused after their key event handlers run.
-    if (!element || element->document().focused_area().ptr() != element || !element->is_connected() || !element->is_focusable())
-        return nullptr;
-    // NB: Inertness as focus sees it, where an area of an image map follows its image, which is_focusable() checks.
-    if (DOM::RustFFI::rust_html_is_inert_for_focus(element))
-        return nullptr;
-
-    if (auto* button = as_if<HTML::HTMLButtonElement>(*element))
-        return button->enabled() ? element : nullptr;
-
-    if (auto* input = as_if<HTML::HTMLInputElement>(*element)) {
-        if (!input->enabled())
-            return nullptr;
-        using enum HTML::HTMLInputElement::TypeAttributeState;
-        switch (input->type_state()) {
-        case Button:
-        case SubmitButton:
-        case ResetButton:
-        case ImageButton:
-        case FileUpload:
-        case Color:
-            return element;
-        case Checkbox:
-        case RadioButton:
-            return key == UIEvents::Key_Space ? element : nullptr;
-        default:
-            return nullptr;
-        }
-    }
-
-    if (is<HTML::HTMLSummaryElement>(*element))
-        return DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(element) ? element : nullptr;
-
-    if (key == UIEvents::Key_Return && element->creates_a_hyperlink())
-        return element;
-
-    return nullptr;
-}
-
 void EventHandler::cancel_keyboard_activation()
 {
     if (m_keyboard_activation_target)
@@ -3625,7 +3583,7 @@ EventResult EventHandler::handle_keyboard_activation(Utf16FlyString const& event
     if (key == UIEvents::Key_Space && event_name == UIEvents::EventNames::keyup) {
         GC::Ptr<DOM::Element> activation_target = m_keyboard_activation_target.ptr();
         cancel_keyboard_activation();
-        if (!cancelled && target.document().is_fully_active() && m_navigable->active_document().ptr() == &target.document() && activation_target && activation_target.ptr() == keyboard_activation_target(target, key).ptr()) {
+        if (!cancelled && target.document().is_fully_active() && m_navigable->active_document().ptr() == &target.document() && activation_target && activation_target.ptr() == DOM::RustFFI::rust_html_keyboard_activation_target(&target, true)) {
             HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, *activation_target, HTML::HTMLElement::NotTrusted::No, modifiers);
             return EventResult::Handled;
         }
@@ -3641,7 +3599,7 @@ EventResult EventHandler::handle_keyboard_activation(Utf16FlyString const& event
     if (!target.document().is_fully_active() || m_navigable->active_document().ptr() != &target.document())
         return EventResult::Dropped;
 
-    auto activation_target = keyboard_activation_target(target, key);
+    GC::Ptr activation_target = as_if<DOM::Element>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_keyboard_activation_target(&target, key == UIEvents::Key_Space)));
     if (!activation_target)
         return EventResult::Accepted;
 

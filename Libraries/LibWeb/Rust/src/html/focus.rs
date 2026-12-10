@@ -14,7 +14,11 @@
 
 use crate::dom::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use crate::dom::element_core::ELEMENT_IS_INERT;
-use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
+use crate::dom::element_core::{
+    INPUT_TYPE_STATE_BUTTON, INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_COLOR, INPUT_TYPE_STATE_FILE_UPLOAD,
+    INPUT_TYPE_STATE_IMAGE_BUTTON, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RESET_BUTTON,
+    INPUT_TYPE_STATE_SUBMIT_BUTTON,
+};
 use crate::dom::hooks;
 use crate::dom::hooks::FocusAction;
 use crate::dom::hooks::FocusStep;
@@ -30,6 +34,8 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::top_layer;
 use crate::html::dialog;
+use crate::html::form_controls::is_disabled_form_control;
+use crate::html::hyperlink;
 use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::parse_integer_units;
 use crate::html::popover;
@@ -37,6 +43,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::checked_element_in_group;
 use crate::html::radio_button_group::push_radio_button_group_members;
 use crate::html::radio_button_group::push_radio_button_group_members_in_any_order;
+use crate::html::summary;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1921,18 +1928,74 @@ pub unsafe extern "C" fn rust_html_is_focusable_area(node: &NodeCell) -> bool {
     is_focusable_area(&mut main_thread, node)
 }
 
-/// Whether the DOM anchor of `node` is inert, as the focusing steps need it.
+/// The element that a press of Space, or of Enter where `key_is_space` is false, activates as its key events are
+/// dispatched at `target`, or none.
+fn keyboard_activation_target(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    key_is_space: bool,
+) -> Option<NodeRef> {
+    // INTEROP: Like WebKit and Gecko, only activate controls that remain focused after their key event handlers run.
+    if !target.is_element()
+        || focused_area(main_thread, target.document()) != Some(target)
+        || !target.is_connected()
+        || !hooks::focus_step(main_thread, target, FocusStep::IsFocusable).0
+    {
+        return None;
+    }
+    // NB: Inertness as focus sees it, where an area of an image map follows its image, which is_focusable() checks.
+    if is_inert_for_focus(target) {
+        return None;
+    }
+
+    let class_id = target.class_id();
+    if class_id.is_a(NodeClassId::HTMLButtonElement) {
+        return (!is_disabled_form_control(main_thread, target)).then_some(target);
+    }
+
+    if class_id.is_a(NodeClassId::HTMLInputElement) {
+        if is_disabled_form_control(main_thread, target) {
+            return None;
+        }
+        return match type_state(target) {
+            INPUT_TYPE_STATE_BUTTON
+            | INPUT_TYPE_STATE_SUBMIT_BUTTON
+            | INPUT_TYPE_STATE_RESET_BUTTON
+            | INPUT_TYPE_STATE_IMAGE_BUTTON
+            | INPUT_TYPE_STATE_FILE_UPLOAD
+            | INPUT_TYPE_STATE_COLOR => Some(target),
+            INPUT_TYPE_STATE_CHECKBOX | INPUT_TYPE_STATE_RADIO_BUTTON => key_is_space.then_some(target),
+            _ => None,
+        };
+    }
+
+    if class_id.is_a(NodeClassId::HTMLSummaryElement) {
+        return summary::is_summary_for_its_parent_details(target).then_some(target);
+    }
+
+    if !key_is_space && hyperlink::creates_a_hyperlink(main_thread, target) {
+        return Some(target);
+    }
+
+    None
+}
+
+/// See keyboard_activation_target().
 ///
 /// # Safety
 ///
 /// The node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_inert_for_focus(node: &NodeCell) -> bool {
+pub unsafe extern "C" fn rust_html_keyboard_activation_target(
+    target: &NodeCell,
+    key_is_space: bool,
+) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    is_inert_for_focus(node)
+    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    keyboard_activation_target(&mut main_thread, target, key_is_space)
+        .map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell()))
 }
 
 /// The result of getting the focusable area for `focus_target` given `focus_trigger`, or null.
