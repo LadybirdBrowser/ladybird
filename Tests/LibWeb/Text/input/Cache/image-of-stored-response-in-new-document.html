@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // A PNG image of 20x10 pixels.
+    const PNG = "iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR42mNgaGAgH41qHtVMCAEALVtkAYn7PdoAAAAASUVORK5CYII=";
+
+    const server = httpTestServer();
+
+    async function createImage(path, headers) {
+        const url = new URL(
+            await server.createEcho("GET", path, {
+                status: 200,
+                body: PNG,
+                body_encoding: "base64",
+                headers: { "Content-Type": "image/png", ...headers },
+            })
+        );
+        // A request for an http: URL whose host is a domain waits to hear if the host is a known HSTS host, so it is
+        // never answered at once.
+        url.hostname = "127.0.0.1";
+        return url.href;
+    }
+
+    function createDocument() {
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        return frame.contentDocument;
+    }
+
+    function loadImage(targetDocument, url) {
+        return new Promise((resolve, reject) => {
+            const image = targetDocument.createElement("img");
+            image.onload = resolve;
+            image.onerror = reject;
+            image.src = url;
+            targetDocument.body.appendChild(image);
+        });
+    }
+
+    // The width of a box whose content is the image, right after the box is made: that of the image only if the
+    // document has the image at once.
+    function widthOfNewBoxWithImage(targetDocument, url) {
+        const box = targetDocument.createElement("div");
+        box.style.display = "inline-block";
+        box.style.content = `url("${url}")`;
+        targetDocument.body.appendChild(box);
+        return box.offsetWidth;
+    }
+
+    // Whether an img element has the image right after its src attribute is set.
+    function newImgElementHasImage(targetDocument, url) {
+        const image = targetDocument.createElement("img");
+        image.src = url;
+        return image.complete && image.naturalWidth === 20;
+    }
+
+    // What resource timing tells a document about an image that it loaded. The images are of another origin, so this is
+    // nothing about the response.
+    function resourceTimingOfImage(targetDocument, url) {
+        const [entry] = targetDocument.defaultView.performance.getEntriesByName(url);
+        return `content type "${entry.contentType}", status ${entry.responseStatus}`;
+    }
+
+    promiseTest(async () => {
+        const cases = [
+            ["A fresh stored response", "/image-of-stored-response/fresh", { "Cache-Control": "max-age=999" }],
+            ["A stored response that varies", "/image-of-stored-response/varies", { "Cache-Control": "max-age=999", Vary: "Cookie" }],
+            ["A response that is not stored", "/image-of-stored-response/not-stored", { "Cache-Control": "no-store" }],
+        ];
+        for (const [label, path, headers] of cases) {
+            const url = await createImage(path, headers);
+            const firstDocument = createDocument();
+            await loadImage(firstDocument, url);
+            println(`${label}: width of a box in the document that loaded it: ${widthOfNewBoxWithImage(firstDocument, url)}`);
+            println(`${label}: width of a box in a new document: ${widthOfNewBoxWithImage(createDocument(), url)}`);
+            println(`${label}: an img element in the document that loaded it has it at once: ${newImgElementHasImage(firstDocument, url)}`);
+            println(`${label}: an img element in a new document has it at once: ${newImgElementHasImage(createDocument(), url)}`);
+            const lastDocument = createDocument();
+            await loadImage(lastDocument, url);
+            println(`${label}: resource timing in a new document: ${resourceTimingOfImage(lastDocument, url)}`);
+        }
+    });
+</script>
