@@ -392,7 +392,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         // 4. Otherwise, if node has a child with index offset − 1 and that child is an editable a,
         //    remove that child from node, preserving its descendants. Then return true.
         if (is<HTML::HTMLAnchorElement>(offset_minus_one_child.ptr()) && offset_minus_one_child->is_editable()) {
-            remove_node_preserving_its_descendants(*offset_minus_one_child);
+            DOM::RustFFI::rust_editing_remove_node_preserving_its_descendants(&*offset_minus_one_child);
             return true;
         }
 
@@ -459,14 +459,15 @@ bool command_delete_action(DOM::Document& document, Utf16View)
 
         // 2. Normalize sublists of each item in items.
         for (auto item : items)
-            normalize_sublists_in_node(item);
+            DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*item);
 
         // 3. Record the values of the one-node list consisting of node, and let values be the
         //    result.
         auto values = record_the_values_of_nodes({ *node });
 
         // 4. Split the parent of the one-node list consisting of node.
-        split_the_parent_of_nodes({ *node });
+        GC::Ref<DOM::Node> one_node_list[] { *node };
+        DOM::RustFFI::rust_editing_split_the_parent_of_nodes(one_node_list, 1);
 
         // 5. Restore the values from values.
         restore_the_values_of_nodes(values);
@@ -933,7 +934,8 @@ bool command_format_block_action(DOM::Document& document, Utf16View value)
             if (!is_matching_descendant)
                 break;
 
-            split_the_parent_of_nodes({ node });
+            GC::Ref<DOM::Node> one_node_list[] { node };
+            DOM::RustFFI::rust_editing_split_the_parent_of_nodes(one_node_list, 1);
         }
     }
 
@@ -964,7 +966,7 @@ bool command_format_block_action(DOM::Document& document, Utf16View value)
             auto values = record_the_values_of_nodes(sublist);
 
             // 3. Remove the first member of node list from its parent, preserving its descendants.
-            remove_node_preserving_its_descendants(node_list.first());
+            DOM::RustFFI::rust_editing_remove_node_preserving_its_descendants(&*(node_list.first()));
 
             // 4. Restore the values from values.
             restore_the_values_of_nodes(values);
@@ -1338,7 +1340,7 @@ bool command_indent_action(DOM::Document& document, Utf16View)
 
     // 2. For each item in items, normalize sublists of item.
     for (auto item : items)
-        normalize_sublists_in_node(item);
+        DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*item);
 
     // 3. Block-extend the active range, and let new range be the result.
     GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
@@ -1370,7 +1372,7 @@ bool command_indent_action(DOM::Document& document, Utf16View)
 
             // 3. If sibling is an li, normalize sublists of sibling.
             if (sibling && is<HTML::HTMLLIElement>(*sibling))
-                normalize_sublists_in_node(*sibling);
+                DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*sibling);
         }
     }
 
@@ -1694,7 +1696,7 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
                 auto left_part = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*current) };
                 DOM::RustFFI::rust_editing_insert_node_before(&*left_part, &*parent, current.ptr());
                 for (size_t i = 0; i < offset; ++i)
-                    move_node_preserving_ranges(*current->first_child(), left_part, i);
+                    DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*current->first_child(), &*left_part, i);
                 gap_offset = current->index();
             } else {
                 gap_offset = current->index() + (offset > 0 ? 1 : 0);
@@ -2103,7 +2105,8 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
         && static_cast<DOM::Element&>(*container).local_name().is_one_of(HTML::TagNames::li, HTML::TagNames::dt, HTML::TagNames::dd)
         && (!container->has_children() || (container->child_count() == 1 && is<HTML::HTMLBRElement>(container->first_child())))) {
         // 1. Split the parent of the one-node list consisting of container.
-        split_the_parent_of_nodes({ *container });
+        GC::Ref<DOM::Node> one_node_list[] { *container };
+        DOM::RustFFI::rust_editing_split_the_parent_of_nodes(one_node_list, 1);
 
         // 2. If container has no children, call createElement("br") on the context object and append the result as the
         //    last child of container.
@@ -2848,7 +2851,7 @@ bool command_outdent_action(DOM::Document& document, Utf16View)
 
     // 2. For each item in items, normalize sublists of item.
     for (auto item : items)
-        normalize_sublists_in_node(item);
+        DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*item);
 
     // 3. Block-extend the active range, and let new range be the result.
     GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
@@ -2907,7 +2910,7 @@ bool command_outdent_action(DOM::Document& document, Utf16View)
         auto values = record_the_values_of_nodes(sublist);
 
         // 7. Split the parent of sublist.
-        split_the_parent_of_nodes(sublist);
+        DOM::RustFFI::rust_editing_split_the_parent_of_nodes(sublist.data(), sublist.size());
 
         // 8. Fix disallowed ancestors of each member of sublist.
         for (auto member : sublist)
@@ -2948,7 +2951,7 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
         //    before element, preserving ranges.
         auto element_index = element->index();
         while (element->has_children())
-            move_node_preserving_ranges(*element->first_child(), *element->parent(), element_index++);
+            DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*element->first_child(), &*element->parent(), element_index++);
 
         // 2. Remove element from its parent.
         DOM::RustFFI::rust_editing_remove_node(&*element);
@@ -2980,8 +2983,10 @@ bool command_remove_format_action(DOM::Document& document, Utf16View)
     // 6. For each node in node list, while node's parent is a removeFormat candidate in the same editing host as node,
     //    split the parent of the one-node list consisting of node.
     for (auto node : node_list) {
-        while (node->parent() && DOM::RustFFI::rust_editing_is_remove_format_candidate(&*node->parent()) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*node->parent(), &*node))
-            split_the_parent_of_nodes({ node });
+        while (node->parent() && DOM::RustFFI::rust_editing_is_remove_format_candidate(&*node->parent()) && DOM::RustFFI::rust_editing_is_in_same_editing_host(&*node->parent(), &*node)) {
+            GC::Ref<DOM::Node> one_node_list[] { node };
+            DOM::RustFFI::rust_editing_split_the_parent_of_nodes(one_node_list, 1);
+        }
     }
 
     // 7. For each of the entries in the following list, in the given order, set the selection's value to null, with

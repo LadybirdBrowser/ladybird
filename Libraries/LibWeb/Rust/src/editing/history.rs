@@ -60,6 +60,7 @@ use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, po
 use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal, units_slice};
+use crate::dom::trace::WrappableMember;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::stage::MainThread;
 
@@ -748,9 +749,12 @@ struct HistoryState {
     last_notified_can_undo: bool,
     last_notified_can_redo: bool,
     proxy_mutation_depth: u32,
+    /// The internal ranges of editing algorithms that moving a node while preserving ranges preserves, as it does the
+    /// active range, while they are registered.
+    mutation_tracked_ranges: Vec<WrappableMember>,
 }
 
-// SAFETY: Visits the nodes of the steps, in memory the document owns.
+// SAFETY: Visits the nodes of the steps and the tracked ranges, in memory the document owns.
 unsafe impl Trace for HistoryState {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         let steps = self
@@ -762,6 +766,9 @@ unsafe impl Trace for HistoryState {
             .chain(self.redo_stack.iter());
         for step in steps {
             step.trace(visitor);
+        }
+        for range in &self.mutation_tracked_ranges {
+            range.trace(visitor);
         }
     }
 }
@@ -869,6 +876,7 @@ fn ensure_history(document: &NodeRef) -> &EditingHistory {
                 last_notified_can_undo: false,
                 last_notified_can_redo: false,
                 proxy_mutation_depth: 0,
+                mutation_tracked_ranges: Vec::new(),
             }),
         });
         field.history.set(Box::into_raw(history).cast());
@@ -1646,6 +1654,24 @@ pub(crate) fn insert_node_into_range(main_thread: &mut MainThread<'_>, range: &R
     true
 }
 
+/// The number of ranges registered with the history of `document` as mutation-tracked ranges.
+pub(crate) fn mutation_tracked_range_count(document: NodeRef) -> usize {
+    history_of(&document).map_or(0, |history| history.state.borrow().mutation_tracked_ranges.len())
+}
+
+/// The mutation-tracked range at `index` of the history of `document`, which must be less than their number.
+///
+/// NB: The pointer is valid until the next allocation, which may move the range; a collection rewrites the registry,
+///     so callers look a range up again after anything that allocates.
+pub(crate) fn mutation_tracked_range(document: NodeRef, index: usize) -> NonNull<RangeCell> {
+    let history = history_of(&document).expect("a document with tracked ranges has a history");
+    let state = history.state.borrow();
+    state.mutation_tracked_ranges[index]
+        .get()
+        .expect("a tracked range is not null")
+        .cast()
+}
+
 /// Tells the history of `document`, if it has one, that the DOM changed, which must go through the proxy functions
 /// while an editing command is being recorded.
 pub(crate) fn notify_dom_mutation(document: NodeRef) {
@@ -1944,6 +1970,41 @@ pub unsafe extern "C" fn rust_editing_append_node(node: &NodeCell, parent: &Node
                     == PreInsertValidity::Valid
             );
             insert_node_before(main_thread, node, parent, None);
+        });
+    }
+}
+
+/// Registers `range` as a mutation-tracked range of `document`, whose node moves preserving ranges preserve it as they
+/// do the active range, or unregisters it.
+///
+/// # Safety
+///
+/// The document and the range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_set_range_is_mutation_tracked(
+    document: &NodeCell,
+    range: &RangeCell,
+    is_tracked: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |_, document| {
+            let cell = NonNull::from(range).cast::<c_void>();
+            let history = ensure_history(&document);
+            let mut state = history.state.borrow_mut();
+            let ranges = &mut state.mutation_tracked_ranges;
+            let position = ranges.iter().position(|tracked| tracked.get() == Some(cell));
+            match (is_tracked, position) {
+                (true, None) => {
+                    let member = WrappableMember::null();
+                    member.set(cell);
+                    ranges.push(member);
+                }
+                (false, Some(position)) => {
+                    ranges.swap_remove(position);
+                }
+                _ => {}
+            }
         });
     }
 }

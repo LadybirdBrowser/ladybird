@@ -62,7 +62,7 @@ static void integrate_first_pasted_list(InsertedContent& inserted_content, DOM::
     GC::Root<DOM::Node> first_item { *pasted_list->first_child() };
     GC::Root<DOM::Node> last_item { *pasted_list->last_child() };
     while (pasted_list->first_child())
-        move_node_preserving_ranges(*pasted_list->first_child(), *pasted_list->parent(), pasted_list->index());
+        DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*pasted_list->first_child(), &*pasted_list->parent(), pasted_list->index());
     DOM::RustFFI::rust_editing_remove_node(&*pasted_list);
     inserted_content.did_replace_node(pasted_list, *first_item, *last_item);
 }
@@ -103,7 +103,7 @@ static void restore_trailing_break(DOM::Node& block, HTML::HTMLBRElement& traili
     if (block.last_child() == &trailing_break)
         return;
     if (trailing_break.parent())
-        move_node_preserving_ranges(trailing_break, block, block.child_count());
+        DOM::RustFFI::rust_editing_move_node_preserving_ranges(&trailing_break, &block, block.child_count());
     else
         DOM::RustFFI::rust_editing_insert_node_before(&trailing_break, &block, nullptr);
 }

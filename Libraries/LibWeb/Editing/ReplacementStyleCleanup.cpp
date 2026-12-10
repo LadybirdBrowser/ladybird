@@ -117,7 +117,7 @@ void remove_redundant_styles_from_inserted_content(Layout::BegunRead const& read
 
         auto first_child = GC::Ref { *element->first_child() };
         auto last_child = GC::Ref { *element->last_child() };
-        unwrap_node_preserving_ranges(element);
+        DOM::RustFFI::rust_editing_unwrap_node_preserving_ranges(&*element);
         inserted_content.did_replace_node(element, first_child, last_child);
     }
 }

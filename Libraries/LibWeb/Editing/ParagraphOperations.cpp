@@ -52,7 +52,7 @@ DOM::BoundaryPoint split_inline_ancestors_at_boundary(DOM::BoundaryPoint boundar
         DOM::RustFFI::rust_editing_insert_node_before(&*container_clone, &*parent, container->next_sibling());
 
         while (boundary.offset < container->child_count())
-            move_node_preserving_ranges(*container->child_at_index(boundary.offset), container_clone, container_clone->child_count());
+            DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*container->child_at_index(boundary.offset), &*container_clone, container_clone->child_count());
 
         boundary = { parent, static_cast<WebIDL::UnsignedLong>(container_clone->index()) };
     }
@@ -67,7 +67,7 @@ GC::Ref<DOM::Node> split_containing_block_at_boundary(DOM::BoundaryPoint boundar
     auto right_block = GC::Ref<DOM::Node> { *DOM::RustFFI::rust_editing_clone_node(&*containing_block) };
     DOM::RustFFI::rust_editing_insert_node_before(&*right_block, &*containing_block->parent(), containing_block->next_sibling());
     while (boundary.offset < containing_block->child_count())
-        move_node_preserving_ranges(*containing_block->child_at_index(boundary.offset), right_block, right_block->child_count());
+        DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*containing_block->child_at_index(boundary.offset), &*right_block, right_block->child_count());
     return right_block;
 }
 

@@ -51,11 +51,11 @@ ParagraphTransferResult transfer_paragraph_contents(DOM::Node& source_paragraph,
     GC::Root<DOM::Node> last_moved_node { *source_paragraph.last_child() };
     auto insertion_point = tracked_destination.range().start();
     if (source_paragraph.parent() == insertion_point.node.ptr() && source_paragraph.index() == insertion_point.offset) {
-        unwrap_node_preserving_ranges(source_paragraph);
+        DOM::RustFFI::rust_editing_unwrap_node_preserving_ranges(&source_paragraph);
     } else {
         auto insertion_offset = insertion_point.offset;
         while (source_paragraph.first_child())
-            move_node_preserving_ranges(*source_paragraph.first_child(), *insertion_point.node, insertion_offset++);
+            DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*source_paragraph.first_child(), &*insertion_point.node, insertion_offset++);
         DOM::RustFFI::rust_editing_remove_node(&source_paragraph);
     }
 

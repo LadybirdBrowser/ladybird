@@ -3402,8 +3402,8 @@ pub(crate) fn event_handler_content_attribute_changed(
 
 /// The names of the elements that Rust creates through [`create_html_element`]: those that the methods of tables, table
 /// sections and rows create, the option elements that an HTMLOptionsCollection appends, the br elements of a rendered
-/// text fragment, and the title elements, in the HTML namespace or the SVG one, that the title setter of a document
-/// creates.
+/// text fragment, the title elements, in the HTML namespace or the SVG one, that the title setter of a document creates,
+/// and the br and li elements that editing algorithms create.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreatedElementName {
@@ -3424,6 +3424,7 @@ pub enum CreatedElementName {
     Svg,
     /// A path element in the SVG namespace.
     SvgPath,
+    Li,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,

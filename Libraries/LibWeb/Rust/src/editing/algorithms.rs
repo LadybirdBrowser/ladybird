@@ -21,14 +21,14 @@ use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monos
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
-use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
+use crate::dom::hooks::{self, CreatedElementName, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::range::{
-    RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
-    range_contains_node,
+    RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point,
+    range_boundary_points, range_common_ancestor, range_contains_node, set_the_start_or_end,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
@@ -2466,6 +2466,419 @@ fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: BoundaryPoint) -
     true
 }
 
+/// https://w3c.github.io/editing/docs/execCommand/#active-range
+pub(crate) fn active_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
+    // The active range is the range of the selection given by calling getSelection() on the context object. (Thus the
+    // active range may be null.)
+    hooks::selection_range(main_thread, document)
+}
+
+/// Where a range that a move preserves came from: the active range, or the mutation-tracked range at an index of the
+/// registry of the node document of the moved node, which is looked up again after the move, as the move may allocate.
+#[derive(Clone, Copy)]
+enum PreservedRangeSource {
+    ActiveRange,
+    MutationTracked(usize),
+}
+
+/// A range that a move preserves, with its boundary points as they were before the move, whose nodes the caller roots.
+#[derive(Clone, Copy)]
+struct PreservedRange {
+    source: PreservedRangeSource,
+    start_offset: u32,
+    end_offset: u32,
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#preserving-ranges
+///
+/// `active_range` is the active range of the node document of `node`, which the caller looked up.
+pub(crate) fn move_node_preserving_ranges(
+    main_thread: &mut MainThread<'_>,
+    active_range: Option<NonNull<RangeCell>>,
+    node: NodeRef,
+    new_parent: NodeRef,
+    new_index: u32,
+) {
+    // To move a node to a new location, preserving ranges, remove the node from its original parent
+    // (if any), then insert it in the new location. In doing so, follow these rules instead of
+    // those defined by the insert and remove algorithms:
+
+    // NB: Preserve the active selection range and internal mutation-tracked ranges. Script-created ranges retain the
+    //     DOM remove-and-insert behavior exposed by other engines. Root the boundary containers, because removing the
+    //     subtree can trigger garbage collection before the ranges are restored.
+    let document = node.document();
+    with_rooted_nodes(main_thread, |main_thread, boundary_nodes| {
+        let mut preserved_ranges: Vec<PreservedRange> = Vec::new();
+        let mut preserve_range = |main_thread: &MainThread<'_>,
+                                  boundary_nodes: &mut RootedNodes<'_>,
+                                  range: NonNull<RangeCell>,
+                                  source: PreservedRangeSource| {
+            // SAFETY: The range is live: the selection holds the active range, and C++ roots each tracked range.
+            let range = unsafe { range.as_ref() };
+            let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+            let (start_node, end_node) = (NodeRef::from(start_node), NodeRef::from(end_node));
+            if start_node.document() != document {
+                return;
+            }
+            boundary_nodes.push(start_node);
+            boundary_nodes.push(end_node);
+            preserved_ranges.push(PreservedRange {
+                source,
+                start_offset,
+                end_offset,
+            });
+        };
+        if let Some(range) = active_range {
+            preserve_range(main_thread, boundary_nodes, range, PreservedRangeSource::ActiveRange);
+        }
+        for index in 0..history::mutation_tracked_range_count(document) {
+            let range = history::mutation_tracked_range(document, index);
+            if Some(range) == active_range {
+                continue;
+            }
+            preserve_range(
+                main_thread,
+                boundary_nodes,
+                range,
+                PreservedRangeSource::MutationTracked(index),
+            );
+        }
+
+        // 1. Let node be the moved node, old parent and old index be the old parent (which may be null)
+        //    and index, and new parent and new index be the new parent and index.
+        let old_parent = node.parent();
+        let old_index = index_of(main_thread, node);
+        if old_parent.is_some() {
+            history::remove_node(main_thread, node);
+        }
+
+        let new_next_sibling = child_at_index(new_parent, new_index as usize);
+        history::insert_node_before(main_thread, node, new_parent, new_next_sibling);
+
+        for (index, preserved_range) in preserved_ranges.iter().enumerate() {
+            let adjust_boundary = |(mut boundary_node, mut boundary_offset): BoundaryPoint| -> BoundaryPoint {
+                // 2. If a boundary point's node is the same as or a descendant of node, leave it unchanged, so it
+                //    moves to the new location.
+
+                // 3. If a boundary point's node is new parent and its offset is greater than new index, add one to
+                //    its offset.
+                if boundary_node == new_parent && boundary_offset > new_index {
+                    boundary_offset += 1;
+                }
+
+                // 4. If a boundary point's node is old parent and its offset is old index or old index + 1, set its
+                //    node to new parent and preserve its position relative to the moved node.
+                if Some(boundary_node) == old_parent
+                    && (boundary_offset == old_index || boundary_offset == old_index + 1)
+                {
+                    boundary_node = new_parent;
+                    boundary_offset = new_index + (boundary_offset - old_index);
+                }
+
+                // 5. If a boundary point's node is old parent and its offset is greater than old index + 1, subtract
+                //    one from its offset.
+                if Some(boundary_node) == old_parent && boundary_offset > old_index + 1 {
+                    boundary_offset -= 1;
+                }
+                (boundary_node, boundary_offset)
+            };
+            let start = adjust_boundary((boundary_nodes.get(2 * index), preserved_range.start_offset));
+            let end = adjust_boundary((boundary_nodes.get(2 * index + 1), preserved_range.end_offset));
+
+            let range = match preserved_range.source {
+                PreservedRangeSource::ActiveRange => active_range.expect("the active range was preserved"),
+                PreservedRangeSource::MutationTracked(index) => history::mutation_tracked_range(document, index),
+            };
+            set_the_start_and_end(main_thread, range, start, end);
+        }
+    });
+}
+
+/// Sets the start of `range` to `start` and then its end to `end`, as setStart() and setEnd() do, neither of which may
+/// throw.
+fn set_the_start_and_end(
+    main_thread: &mut MainThread<'_>,
+    range: NonNull<RangeCell>,
+    start: BoundaryPoint,
+    end: BoundaryPoint,
+) {
+    // SAFETY: The range is live, see move_node_preserving_ranges().
+    let core = unsafe { range.as_ref() }.core();
+    for (point, start_or_end) in [(start, StartOrEnd::Start), (end, StartOrEnd::End)] {
+        let exception = set_the_start_or_end(main_thread, core, point.0.read(main_thread), point.1, start_or_end);
+        assert!(exception == RangeException::None, "a preserved boundary point is valid");
+    }
+    // NB: C++ told the owner document, the selection and the highlights of the range after setting each of the start
+    //     and the end. Telling them once after both leaves them as telling them twice did.
+    hooks::range_boundary_points_set(main_thread, range);
+}
+
+/// Moves the children of `node` into its parent before it, preserving ranges, then removes `node`.
+pub(crate) fn unwrap_node_preserving_ranges(
+    main_thread: &mut MainThread<'_>,
+    active_range: Option<NonNull<RangeCell>>,
+    node: NodeRef,
+) {
+    let parent = node.parent().expect("an unwrapped node has a parent");
+    while let Some(first_child) = node.first_child() {
+        let index = index_of(main_thread, node);
+        move_node_preserving_ranges(main_thread, active_range, first_child, parent, index);
+    }
+    history::remove_node(main_thread, node);
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#preserving-its-descendants
+pub(crate) fn remove_node_preserving_its_descendants(
+    main_thread: &mut MainThread<'_>,
+    active_range: Option<NonNull<RangeCell>>,
+    node: NodeRef,
+) {
+    // To remove a node node while preserving its descendants, split the parent of node's children if it has any.
+    if node.first_child().is_some() {
+        with_rooted_nodes(main_thread, |main_thread, children| {
+            let mut child = node.first_child();
+            while let Some(current) = child {
+                children.push(current);
+                child = current.next_sibling();
+            }
+            split_the_parent_of_nodes(main_thread, active_range, children.as_slice());
+        });
+        return;
+    }
+
+    // If it has no children, instead remove it from its parent.
+    history::remove_node(main_thread, node);
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#split-the-parent
+///
+/// The caller roots the nodes of `node_list`.
+pub(crate) fn split_the_parent_of_nodes(
+    main_thread: &mut MainThread<'_>,
+    active_range: Option<NonNull<RangeCell>>,
+    node_list: &[NodeRef],
+) {
+    // 1. Let original parent be the parent of the first member of node list.
+    let first_node = *node_list.first().expect("the node list is not empty");
+    let last_node = *node_list.last().expect("the node list is not empty");
+    let original_parent = first_node
+        .parent()
+        .expect("the first member of the node list has a parent");
+
+    // 2. If original parent is not editable or its parent is null, do nothing and abort these steps.
+    let Some(parent_of_original_parent) = original_parent.parent() else {
+        return;
+    };
+    if !editability::is_editable(main_thread, original_parent) {
+        return;
+    }
+
+    // 3. If the first child of original parent is in node list, remove extraneous line breaks before original parent.
+    let first_child = original_parent.first_child().expect("original parent has children");
+    let first_child_in_nodes_list = node_list.contains(&first_child);
+    if first_child_in_nodes_list {
+        remove_extraneous_line_breaks_before_node(main_thread, original_parent);
+    }
+
+    // 4. If the first child of original parent is in node list, and original parent follows a line break, set follows
+    //    line break to true. Otherwise, set follows line break to false.
+    let follows_line_break = first_child_in_nodes_list && follows_a_line_break(main_thread, original_parent);
+
+    // 5. If the last child of original parent is in node list, and original parent precedes a line break, set precedes
+    //    line break to true. Otherwise, set precedes line break to false.
+    let last_child = original_parent.last_child().expect("original parent has children");
+    let last_child_in_nodes_list = node_list.contains(&last_child);
+    let precedes_line_break = last_child_in_nodes_list && precedes_a_line_break(main_thread, original_parent);
+
+    // 6. If the first child of original parent is not in node list, but its last child is:
+    let mut original_parent_index = index_of(main_thread, original_parent);
+    let document = original_parent.document();
+    if !first_child_in_nodes_list && last_child_in_nodes_list {
+        // 1. For each node in node list, in reverse order, insert node into the parent of original parent immediately
+        //    after original parent, preserving ranges.
+        for &node in node_list.iter().rev() {
+            move_node_preserving_ranges(
+                main_thread,
+                active_range,
+                node,
+                parent_of_original_parent,
+                original_parent_index + 1,
+            );
+        }
+
+        // 2. If precedes line break is true, and the last member of node list does not precede a line break, call
+        //    createElement("br") on the context object and insert the result immediately after the last member of node
+        //    list.
+        if precedes_line_break && !precedes_a_line_break(main_thread, last_node) {
+            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let parent = last_node
+                .parent()
+                .expect("the last member of the node list has a parent");
+            history::insert_node_before(main_thread, br, parent, None);
+        }
+
+        // 3. Remove extraneous line breaks at the end of original parent.
+        remove_extraneous_line_breaks_at_the_end_of_node(main_thread, original_parent);
+
+        // 4. Abort these steps.
+        return;
+    }
+
+    // 7. If the first child of original parent is not in node list:
+    if !first_child_in_nodes_list {
+        with_rooted_nodes(main_thread, |main_thread, rooted| {
+            // 1. Let cloned parent be the result of calling cloneNode(false) on original parent.
+            let cloned_parent = history::clone_node(main_thread, original_parent);
+            rooted.push(cloned_parent);
+
+            // 2. If original parent has an id attribute, unset it.
+            history::remove_attribute(main_thread, original_parent, &ak::Utf16FlyString::from_utf8("id"));
+
+            // 3. Insert cloned parent into the parent of original parent immediately before original parent.
+            let parent = original_parent.parent().expect("original parent has a parent");
+            history::insert_node_before(main_thread, cloned_parent, parent, Some(original_parent));
+            original_parent_index = index_of(main_thread, original_parent);
+
+            // 4. While the previousSibling of the first member of node list is not null, append the first child of
+            //    original parent as the last child of cloned parent, preserving ranges.
+            while first_node.previous_sibling().is_some() {
+                let child = original_parent.first_child().expect("original parent has children");
+                let index = u32::try_from(cloned_parent.read(main_thread).length()).expect("a length fits in 32 bits");
+                move_node_preserving_ranges(main_thread, active_range, child, cloned_parent, index);
+            }
+        });
+    }
+
+    // 8. For each node in node list, insert node into the parent of original parent immediately before original parent,
+    //    preserving ranges.
+    for &node in node_list {
+        move_node_preserving_ranges(
+            main_thread,
+            active_range,
+            node,
+            parent_of_original_parent,
+            original_parent_index,
+        );
+        original_parent_index += 1;
+    }
+
+    // 9. If follows line break is true, and the first member of node list does not follow a line break, call
+    //    createElement("br") on the context object and insert the result immediately before the first member of node
+    //    list.
+    if follows_line_break && !follows_a_line_break(main_thread, first_node) {
+        let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+        let parent = first_node
+            .parent()
+            .expect("the first member of the node list has a parent");
+        history::insert_node_before(main_thread, br, parent, Some(first_node));
+    }
+
+    // 10. If the last member of node list is an inline node other than a br, and the first child of original parent is
+    //     a br, and original parent is not an inline node, remove the first child of original parent from original
+    //     parent.
+    if let Some(original_parent_first_child) = original_parent.first_child()
+        && is_inline_node(main_thread, last_node)
+        && !is_br(last_node)
+        && is_br(original_parent_first_child)
+        && !is_inline_node(main_thread, original_parent)
+    {
+        history::remove_node(main_thread, original_parent_first_child);
+    }
+
+    // 11. If original parent has no children:
+    if original_parent.first_child().is_none() {
+        // 1. Remove original parent from its parent.
+        history::remove_node(main_thread, original_parent);
+
+        // 2. If precedes line break is true, and the last member of node list does not precede a line break, call
+        //    createElement("br") on the context object and insert the result immediately after the last member of node
+        //    list.
+        if precedes_line_break && !precedes_a_line_break(main_thread, last_node) {
+            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let parent = last_node
+                .parent()
+                .expect("the last member of the node list has a parent");
+            history::insert_node_before(main_thread, br, parent, last_node.next_sibling());
+        }
+    }
+    // 12. Otherwise, remove extraneous line breaks before original parent.
+    else {
+        remove_extraneous_line_breaks_before_node(main_thread, original_parent);
+    }
+
+    // 13. If node list's last member's nextSibling is null, but its parent is not null, remove extraneous line breaks
+    //     at the end of node list's last member's parent.
+    if last_node.next_sibling().is_none()
+        && let Some(parent) = last_node.parent()
+    {
+        remove_extraneous_line_breaks_at_the_end_of_node(main_thread, parent);
+    }
+}
+
+fn is_list(node: NodeRef) -> bool {
+    let class_id = node.class_id();
+    class_id.is_a(NodeClassId::HTMLOListElement) || class_id.is_a(NodeClassId::HTMLUListElement)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
+pub(crate) fn normalize_sublists_in_node(
+    main_thread: &mut MainThread<'_>,
+    active_range: Option<NonNull<RangeCell>>,
+    item: NodeRef,
+) {
+    // 1. If item is not an li or it is not editable or its parent is not editable, abort these
+    //    steps.
+    if !is_li(item) || !editability::is_editable(main_thread, item) {
+        return;
+    }
+    let parent = item.parent().expect("an editable node has a parent");
+    if !editability::is_editable(main_thread, parent) {
+        return;
+    }
+
+    with_rooted_nodes(main_thread, |main_thread, rooted| {
+        // 2. Let new item be null.
+        let mut new_item: Option<NodeRef> = None;
+
+        // 3. While item has an ol or ul child:
+        while core::iter::successors(item.first_child(), |child| child.next_sibling()).any(is_list) {
+            // 1. Let child be the last child of item.
+            let child = item.last_child().expect("item has an ol or ul child");
+
+            // 2. If child is an ol or ul, or new item is null and child is a Text node whose data
+            //    consists of zero of more space characters:
+            if is_list(child)
+                || (new_item.is_none() && is_text(child) && data_consists_of(main_thread, child, is_ascii_whitespace))
+            {
+                // 1. Set new item to null.
+                new_item = None;
+
+                // 2. Insert child into the parent of item immediately following item, preserving
+                //    ranges.
+                let parent = item.parent().expect("item has a parent");
+                let index = index_of(main_thread, item) + 1;
+                move_node_preserving_ranges(main_thread, active_range, child, parent, index);
+            }
+            // 3. Otherwise:
+            else {
+                // 1. If new item is null, let new item be the result of calling createElement("li") on
+                //    the ownerDocument of item, then insert new item into the parent of item
+                //    immediately after item.
+                let new_item = *new_item.get_or_insert_with(|| {
+                    let li = hooks::create_html_element(main_thread, item.document(), CreatedElementName::Li);
+                    rooted.push(li);
+                    let parent = item.parent().expect("item has a parent");
+                    history::insert_node_before(main_thread, li, parent, item.next_sibling());
+                    li
+                });
+
+                // 2. Insert child into new item as its first child, preserving ranges.
+                move_node_preserving_ranges(main_thread, active_range, child, new_item, 0);
+            }
+        }
+    });
+}
+
 // The exports below answer for the editing algorithms that are still in C++.
 
 /// Runs `steps` with the main thread token and `node`.
@@ -2746,30 +3159,6 @@ pub unsafe extern "C" fn rust_editing_is_allowed_child_of_node(
     let child = as_node_or_name(&main_thread, child_node, child_name.as_ref());
     let parent = as_node_or_name(&main_thread, parent_node, parent_name.as_ref());
     is_allowed_child_of_node(&main_thread, child, parent)
-}
-
-/// Whether the node follows a line break.
-/// https://w3c.github.io/editing/docs/execCommand/#follows-a-line-break
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_follows_a_line_break(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, follows_a_line_break) }
-}
-
-/// Whether the node precedes a line break.
-/// https://w3c.github.io/editing/docs/execCommand/#precedes-a-line-break
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_precedes_a_line_break(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, precedes_a_line_break) }
 }
 
 /// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
@@ -3312,5 +3701,97 @@ pub unsafe extern "C" fn rust_editing_is_at_start_of_line(node: &NodeCell, offse
         with_node(node, |main_thread, node| {
             is_at_start_of_line(main_thread, (node, offset))
         })
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#preserving-ranges
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_move_node_preserving_ranges(
+    node: &NodeCell,
+    new_parent: &NodeCell,
+    new_index: u32,
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            // SAFETY: The new parent is live.
+            let new_parent = NodeRef::from_cell(new_parent, main_thread);
+            let active_range = active_range(main_thread, node.document());
+            move_node_preserving_ranges(main_thread, active_range, node, new_parent, new_index);
+        });
+    }
+}
+
+/// Moves the children of the node into its parent before it, preserving ranges, then removes the node.
+///
+/// # Safety
+///
+/// The node must be live and have a parent, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_unwrap_node_preserving_ranges(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            let active_range = active_range(main_thread, node.document());
+            unwrap_node_preserving_ranges(main_thread, active_range, node);
+        });
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#preserving-its-descendants
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_remove_node_preserving_its_descendants(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(node, |main_thread, node| {
+            let active_range = active_range(main_thread, node.document());
+            remove_node_preserving_its_descendants(main_thread, active_range, node);
+        });
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#split-the-parent
+///
+/// # Safety
+///
+/// `nodes` must point to `count` live nodes, at least one, the first of which has a parent, and the call must be made
+/// on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_split_the_parent_of_nodes(nodes: *const NodeRef, count: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let nodes = unsafe { ak::slice_from_raw_parts(nodes, count) };
+    with_rooted_nodes(&mut main_thread, |main_thread, node_list| {
+        node_list.reserve(nodes.len());
+        for &node in nodes {
+            node_list.push(node);
+        }
+        let active_range = active_range(main_thread, node_list.get(0).document());
+        split_the_parent_of_nodes(main_thread, active_range, node_list.as_slice());
+    });
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_normalize_sublists_in_node(item: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(item, |main_thread, item| {
+            let active_range = active_range(main_thread, item.document());
+            normalize_sublists_in_node(main_thread, active_range, item);
+        });
     }
 }

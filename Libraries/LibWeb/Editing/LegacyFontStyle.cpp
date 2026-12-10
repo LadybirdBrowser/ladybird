@@ -35,7 +35,7 @@ void remove_single_run_legacy_font_style(DOM::Node& node)
     auto font = single_legacy_font_run(node);
     if (!font)
         return;
-    unwrap_node_preserving_ranges(*font);
+    DOM::RustFFI::rust_editing_unwrap_node_preserving_ranges(&*font);
 }
 
 enum class ChildRunMaterialization {
@@ -87,10 +87,10 @@ static void materialize_single_run_legacy_font_style(DOM::Node& node, HTML::HTML
             MUST(span.style()->set_property(CSS::PropertyID::Color, materialized_color));
         }
         DOM::RustFFI::rust_editing_insert_node_before(&span, &node, &font);
-        move_node_preserving_ranges(*font.first_child(), span, 0);
+        DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*font.first_child(), &span, 0);
         if (!preserve_child_runs) {
             while (font.first_child())
-                move_node_preserving_ranges(*font.first_child(), span, span.child_count());
+                DOM::RustFFI::rust_editing_move_node_preserving_ranges(&*font.first_child(), &span, span.child_count());
         }
     } while (font.first_child());
     DOM::RustFFI::rust_editing_remove_node(&font);
