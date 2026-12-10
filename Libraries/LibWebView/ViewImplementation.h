@@ -48,6 +48,7 @@
 #include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/FaviconChangeCause.h>
 #include <LibWebCommon/HTML/FileFilter.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/MuteState.h>
@@ -233,7 +234,7 @@ public:
     void set_title(Badge<WebContentPage>, Utf16String title) { set_title(move(title)); }
     Utf16String const& title() const { return m_title; }
 
-    void set_favicon(Badge<WebContentPage>, Gfx::Bitmap const& favicon, Optional<URL::URL const&> icon_url) { set_favicon(favicon, icon_url); }
+    void set_favicon(Badge<WebContentPage>, Gfx::Bitmap const& favicon, Optional<URL::URL const&> icon_url, Web::HTML::FaviconChangeCause cause) { set_favicon(favicon, icon_url, cause); }
 
     String const& handle() const { return m_window_handle; }
 
@@ -947,7 +948,7 @@ protected:
     void cancel_paste_confirmation();
     void answer_paste_confirmation_if_ready_for_testing();
     void set_title(Utf16String);
-    void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {});
+    void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
     void finish_discard_request();
     void stop_counting_as_owned_view();

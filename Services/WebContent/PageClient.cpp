@@ -1726,9 +1726,9 @@ void PageClient::page_did_request_dismiss_dialog()
     client().async_did_request_dismiss_dialog(m_id);
 }
 
-void PageClient::page_did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> const& icon_url, Gfx::Bitmap const& favicon)
+void PageClient::page_did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> const& icon_url, Gfx::Bitmap const& favicon, Web::HTML::FaviconChangeCause cause)
 {
-    client().async_did_change_favicon(m_id, document_id, icon_url, favicon.to_shareable_bitmap());
+    client().async_did_change_favicon(m_id, document_id, icon_url, favicon.to_shareable_bitmap(), cause);
 }
 
 Optional<Core::SharedVersion> PageClient::page_did_request_document_cookie_version(Core::SharedVersionIndex document_index)

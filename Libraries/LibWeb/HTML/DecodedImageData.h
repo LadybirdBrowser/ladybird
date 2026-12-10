@@ -16,6 +16,7 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Painting/ImagePaint.h>
+#include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Platform {
@@ -58,6 +59,7 @@ public:
 
     Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize = {}) const;
     Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize = {}) const;
+    Optional<Gfx::DecodedImageFrame> vector_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
 
     void restart_animation();
 

@@ -554,11 +554,12 @@ static bool have_same_pixels(Gfx::Bitmap const* a, Gfx::Bitmap const* b)
     return __builtin_memcmp(a->scanline_u8(0), b->scanline_u8(0), a->data_size()) == 0;
 }
 
-void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url)
+void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url, Web::HTML::FaviconChangeCause cause)
 {
-    // NB: A page may set the favicon it already has again, which changes nothing the user sees.
+    // NB: A page may set the favicon it already has again, which changes nothing the user sees. A favicon drawn again
+    //     for another color scheme is not the page's doing either.
     auto const* new_favicon = favicon.has_value() ? &favicon.value() : nullptr;
-    if (shows_background_activity() && !have_same_pixels(m_favicon.ptr(), new_favicon))
+    if (cause == Web::HTML::FaviconChangeCause::Page && shows_background_activity() && !have_same_pixels(m_favicon.ptr(), new_favicon))
         m_changed_favicon_while_hidden = true;
     m_favicon = new_favicon;
     if (on_favicon_change)

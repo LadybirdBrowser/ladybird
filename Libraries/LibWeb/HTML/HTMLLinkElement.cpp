@@ -37,6 +37,7 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -84,6 +85,8 @@ void HTMLLinkElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_fetch_controller);
+    if (m_loaded_icon)
+        visitor.visit(m_loaded_icon->svg_image);
     visitor.visit(m_loaded_style_sheet);
     visitor.visit(m_style_sheet_kept_while_disabled);
 }
@@ -1331,22 +1334,39 @@ void HTMLLinkElement::process_linked_resource(bool success, URL::URL const& requ
     }
 }
 
-static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>> decode_favicon(ReadonlyBytes favicon_data, URL::URL const& favicon_url, Optional<MimeSniff::MimeType> mime_type, GC::Ref<DOM::Document> document)
+// FIXME: Calculate size based on device pixel ratio
+static constexpr Gfx::IntSize favicon_size { 32, 32 };
+
+RefPtr<Gfx::Bitmap const> HTMLLinkElement::rasterize_svg_favicon(DecodedImageData const& image, CSS::PreferredColorScheme color_scheme)
 {
-    auto promise = Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>::construct();
+    auto frame = image.vector_frame(favicon_size, color_scheme);
+    if (!frame.has_value())
+        return {};
+    return frame->bitmap_sharing_pixels();
+}
+
+struct DecodedFavicon {
+    NonnullRefPtr<Gfx::Bitmap const> bitmap;
+    GC::Root<HTML::DecodedImageData> svg_image;
+    CSS::PreferredColorScheme color_scheme { CSS::PreferredColorScheme::Auto };
+};
+
+static NonnullRefPtr<Core::Promise<DecodedFavicon>> decode_favicon(ReadonlyBytes favicon_data, URL::URL const& favicon_url, Optional<MimeSniff::MimeType> mime_type, GC::Ref<DOM::Document> document)
+{
+    auto promise = Core::Promise<DecodedFavicon>::construct();
 
     auto is_svg_icon = (mime_type.has_value() && mime_type.value().essence() == "image/svg+xml"sv) || favicon_url.basename().ends_with(".svg"sv);
 
     if (is_svg_icon) {
         SVG::decode_svg_image(document->page(), favicon_url, favicon_data)
-            ->when_resolved([promise](auto& image_data) {
-                // FIXME: Calculate size based on device pixel ratio
-                auto decoded_frame = image_data->default_frame({ 32, 32 });
-                if (!decoded_frame.has_value()) {
+            ->when_resolved([promise, document = GC::Root(document)](auto& image_data) {
+                auto color_scheme = document->page().preferred_color_scheme();
+                auto bitmap = HTMLLinkElement::rasterize_svg_favicon(*image_data, color_scheme);
+                if (!bitmap) {
                     promise->reject(Error::from_string_view("Failed to get bitmap from SVG favicon"sv));
                     return;
                 }
-                promise->resolve(decoded_frame->bitmap_sharing_pixels());
+                promise->resolve({ bitmap.release_nonnull(), image_data, color_scheme });
             })
             .when_rejected([promise](Error& error) {
                 promise->reject(move(error));
@@ -1366,7 +1386,7 @@ static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>> decode_fav
         auto favicon_bitmap = decoded_image.frames[0].bitmap;
         dbgln_if(IMAGE_DECODER_DEBUG, "Decoded favicon, {}", favicon_bitmap->size());
 
-        promise->resolve(favicon_bitmap.release_nonnull());
+        promise->resolve({ favicon_bitmap.release_nonnull(), {} });
         return {};
     };
 
@@ -1384,11 +1404,11 @@ void HTMLLinkElement::process_icon_resource(bool success, URL::URL const& reques
 
     auto generation = m_current_fetch_generation;
     decode_favicon(body_bytes.span(), response.url().value_or(request_url), Fetch::Infrastructure::extract_mime_type(response.header_list()), document())
-        ->when_resolved(GC::weak_callback(*this, [generation, request_url](HTMLLinkElement& element, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
+        ->when_resolved(GC::weak_callback(*this, [generation, request_url](HTMLLinkElement& element, DecodedFavicon& favicon) {
             if (element.m_current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
-            element.m_loaded_icon = make<LoadedFavicon>(favicon, request_url);
+            element.m_loaded_icon = make<LoadedFavicon>(favicon.bitmap, request_url, favicon.svg_image.ptr(), favicon.color_scheme);
             element.document().check_favicon_after_loading_link_resource();
         }))
         .when_rejected(GC::weak_callback(*this, [generation](HTMLLinkElement& element, Error&) {
@@ -1398,6 +1418,21 @@ void HTMLLinkElement::process_icon_resource(bool success, URL::URL const& reques
             element.m_loaded_icon.clear();
             element.document().check_favicon_after_loading_link_resource();
         }));
+}
+
+// An SVG favicon is rasterized in the page's preferred color scheme.
+bool HTMLLinkElement::update_svg_icon_for_color_scheme()
+{
+    auto color_scheme = document().page().preferred_color_scheme();
+    if (!m_loaded_icon || !m_loaded_icon->svg_image || m_loaded_icon->svg_color_scheme == color_scheme)
+        return false;
+
+    auto bitmap = rasterize_svg_favicon(*m_loaded_icon->svg_image, color_scheme);
+    if (!bitmap)
+        return false;
+    m_loaded_icon->bitmap = bitmap.release_nonnull();
+    m_loaded_icon->svg_color_scheme = color_scheme;
+    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:process-the-linked-resource
@@ -1672,9 +1707,17 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
 
         auto process_body = GC::create_function(GC::Heap::the(), GC::captures(document, move(icon_url), move(response_url), move(mime_type)), [](auto& document, auto& icon_url, auto& response_url, auto& mime_type, ByteBuffer body) {
             decode_favicon(body, response_url, mime_type, document)
-                ->when_resolved(GC::weak_callback(*document, [icon_url](DOM::Document& document, NonnullRefPtr<Gfx::Bitmap const>& favicon) {
-                    if (auto navigable = document.navigable(); navigable && navigable->is_traversable() && document.is_fully_active())
-                        navigable->page().client().page_did_change_favicon(document.id(), icon_url, *favicon);
+                ->when_resolved(GC::weak_callback(*document, [icon_url](DOM::Document& document, DecodedFavicon& favicon) {
+                    auto navigable = document.navigable();
+                    if (!navigable || !navigable->is_traversable() || !document.is_fully_active())
+                        return;
+                    if (document.has_active_favicon())
+                        return;
+                    if (favicon.svg_image)
+                        document.set_fallback_svg_favicon(*favicon.svg_image, icon_url, favicon.color_scheme);
+                    else
+                        document.clear_fallback_svg_favicon();
+                    navigable->page().client().page_did_change_favicon(document.id(), icon_url, *favicon.bitmap, FaviconChangeCause::Page);
                 }));
         });
         auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
