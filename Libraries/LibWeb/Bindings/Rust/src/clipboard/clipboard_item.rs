@@ -14,8 +14,8 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context, wrap};
-use crate::bindings::promise::{TaskSource, WebIdlPromise, deferred_invoke, queue_a_global_task};
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard::{
     SystemClipboardItem, clipboard_item_data_blob, os_specific_well_known_format, string_to_code_points,
@@ -163,8 +163,8 @@ impl ClipboardItem {
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboarditem-clipboarditem
     pub(crate) fn construct(
-        cx: &mut CallContext,
-        items: MarkedVec<'_, (Utf16String, WebIdlPromise)>,
+        cx: &mut BrandedCallContext<'_>,
+        items: MarkedVec<'_, (Utf16String, StoredPromise)>,
         options: ClipboardItemOptions,
     ) -> WebIdlResult<Ref<ClipboardItem>> {
         let vm = cx.vm();
@@ -238,7 +238,7 @@ impl ClipboardItem {
             clipboard_item.representations.borrow_mut(vm).push(Representation {
                 mime_type: mime_type_serialized,
                 is_custom,
-                data: (*value).into(),
+                data: *value,
             });
         }
 
@@ -284,7 +284,15 @@ impl ClipboardItem {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboarditem-gettype
-    pub(crate) fn get_type(&self, cx: &mut CallContext, r#type: Utf16String) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn get_type<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        r#type: Utf16String,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self.get_type_steps(cx, r#type)?.load(cx))
+    }
+
+    fn get_type_steps(&self, cx: &CallContext, r#type: Utf16String) -> WebIdlResult<StoredPromise> {
         let vm = cx.vm();
         let realm = cx.realm();
 

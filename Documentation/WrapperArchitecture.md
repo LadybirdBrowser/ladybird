@@ -184,8 +184,8 @@ does not compile, and neither does returning a value that another call gave.
 Dictionaries hold their `any` and `object` members as `StoredValue`, and a
 sequence of `any` or `object`, as a transfer list or variadic arguments, is a
 `MarkedVec` of `StoredValue`. A promise argument is a `StoredPromise`, as the
-implementation keeps it, and the object of a union such as `(object or
-DOMString)` is a `StoredValue`. Only the generated bindings brand the arguments of a
+implementation keeps it, as are the values of a record of promises, and the
+object of a union such as `(object or DOMString)` is a `StoredValue`. Only the generated bindings brand the arguments of a
 call, through
 `BrandedCallContext::argument_unchecked()`, and those of the type `object` as an
 `Object<'w>`, through `object_argument_unchecked()`. `raw()` leaves the brand,
@@ -252,9 +252,8 @@ off the second list settle and react to promises only through `StoredPromise`:
 the lint rejects the raw promise functions there.
 
 Some member shapes need support in the generator first. The generator then
-stops before any Rust error, with a message such as `... has the type
-record<DOMString, Promise<(DOMString or Blob)>>, which holds script values of a
-wrapper world that the Rust bindings do not brand yet`.
+stops before any Rust error, with a message that names the member and its type
+and ends in `which the Rust bindings do not brand yet`.
 
 `load()` may run script, as a structured clone runs getters. Hold no borrow of
 a cell across it. Keep a stored value of its own in a `Cell`, whose `get()`
