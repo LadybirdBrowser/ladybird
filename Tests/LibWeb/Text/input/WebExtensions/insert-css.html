@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<style>
+    #important { color: rgb(255, 0, 0) !important; }
+    #normal { color: rgb(255, 0, 0); }
+    #author { color: rgb(255, 0, 0); }
+    #author-important { color: rgb(255, 0, 0) !important; }
+</style>
+<div id="important"></div>
+<div id="normal"></div>
+<div id="author"></div>
+<div id="author-important"></div>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const color = id => getComputedStyle(document.getElementById(id)).color;
+        const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = `<style>#inner { color: rgb(255, 0, 0) !important; background-color: rgb(255, 0, 0); }</style><div id="inner"></div>`;
+        const inner = shadowRoot.getElementById("inner");
+        const sheetCounts = () => `${document.styleSheets.length} ${document.adoptedStyleSheets.length} ${shadowRoot.styleSheets.length}`;
+
+        println(`before: important=${color("important")} normal=${color("normal")} sheets=${sheetCounts()}`);
+
+        // A user sheet's !important rules beat the author's, and its normal rules lose to them.
+        const userCSS = "#important, #inner { color: rgb(0, 128, 0) !important; } #normal { color: rgb(0, 0, 255); } #inner { background-color: rgb(0, 128, 0); }";
+        const userHandle = internals.insertCSS(userCSS, "user");
+        println(`user sheet: important=${color("important")} normal=${color("normal")} sheets=${sheetCounts()}`);
+        println(`user sheet in shadow tree: color=${getComputedStyle(inner).color} background=${getComputedStyle(inner).backgroundColor}`);
+
+        // An author sheet follows every author sheet of the document, including ones that arrive after it.
+        const authorCSS = "#author { color: rgb(0, 128, 0); } #author-important { color: rgb(0, 0, 255); } #inner { background-color: rgb(0, 0, 255) !important; }";
+        const authorHandle = internals.insertCSS(authorCSS, "author");
+        const later = document.createElement("style");
+        later.textContent = "#author { color: rgb(255, 255, 0); }";
+        document.head.appendChild(later);
+        const adopted = new CSSStyleSheet();
+        adopted.replaceSync("#author { color: rgb(255, 0, 255); }");
+        document.adoptedStyleSheets = [adopted];
+        println(`author sheet: author=${color("author")} author-important=${color("author-important")} sheets=${sheetCounts()}`);
+        println(`author sheet in shadow tree: background=${getComputedStyle(inner).backgroundColor}`);
+        println(`injected fonts are not in document.fonts: ${(internals.insertCSS("@font-face { font-family: injected; src: url(injected.woff); }", "author"), document.fonts.size === 0 && ![...document.fonts].length)}`);
+        println(`no sheet of the page reaches the injected rules: ${[...document.styleSheets, ...document.adoptedStyleSheets].every(sheet => ![...sheet.cssRules].some(rule => rule.cssText.includes("0, 128, 0")))}`);
+
+        // Removal by text and origin, and by handle, restores the previous computed style.
+        println(`remove user sheet with the author origin: ${internals.removeCSS(userCSS, "author")}`);
+        println(`remove user sheet: ${internals.removeCSS(userCSS, "user")} important=${color("important")} normal=${color("normal")} inner=${getComputedStyle(inner).color}`);
+        println(`remove it again: ${internals.removeCSS(userCSS, "user")}`);
+        println(`remove author sheet: ${internals.removeCSSByHandle(authorHandle)} author=${color("author")} author-important=${color("author-important")}`);
+        println(`remove it again: ${internals.removeCSSByHandle(authorHandle)} ${internals.removeCSSByHandle(userHandle)}`);
+        println(`after: sheets=${sheetCounts()}`);
+    });
+</script>

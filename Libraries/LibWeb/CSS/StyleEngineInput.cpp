@@ -2866,6 +2866,7 @@ static StyleComputer::NonAuthorStyleSheetsKey non_author_style_sheets_key(DOM::D
         .needs_mathml_and_svg_user_agent_style_sheets = document.needs_mathml_and_svg_user_agent_style_sheets(),
         .is_html_document = document.document_type() == DOM::Document::Type::HTML,
         .user_style_sheet = style_scope.m_user_style_sheet.ptr(),
+        .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),
     };
 }
 

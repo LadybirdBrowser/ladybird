@@ -77,7 +77,11 @@ bool web_dom_adopted_style_sheet_is_owned_by(CSS::CSSStyleSheet* style_sheet, No
 void web_dom_adopted_style_sheet_attached(Node* document_or_shadow_root, CSS::CSSStyleSheet* style_sheet, CSS::CSSStyleSheet* before)
 {
     auto& state = style_sheet->state();
-    CSS::record_stylesheet_attached(state, *document_or_shadow_root, before ? &before->state() : nullptr);
+    auto* following = before ? &before->state() : nullptr;
+    // The injected author sheets of a document cascade after its adopted sheets.
+    if (auto* document = as_if<Document>(*document_or_shadow_root); !following && document)
+        following = document->style_scope().first_injected_author_style_sheet();
+    CSS::record_stylesheet_attached(state, *document_or_shadow_root, following);
     CSS::Invalidation::invalidate_style_after_adopting_style_sheet(*document_or_shadow_root, state);
 }
 

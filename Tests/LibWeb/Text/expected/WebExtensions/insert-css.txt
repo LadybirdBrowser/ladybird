@@ -1,0 +1,13 @@
+before: important=rgb(255, 0, 0) normal=rgb(255, 0, 0) sheets=1 0 1
+user sheet: important=rgb(0, 128, 0) normal=rgb(255, 0, 0) sheets=1 0 1
+user sheet in shadow tree: color=rgb(0, 128, 0) background=rgb(255, 0, 0)
+author sheet: author=rgb(0, 128, 0) author-important=rgb(255, 0, 0) sheets=2 1 1
+author sheet in shadow tree: background=rgb(255, 0, 0)
+injected fonts are not in document.fonts: true
+no sheet of the page reaches the injected rules: true
+remove user sheet with the author origin: false
+remove user sheet: true important=rgb(255, 0, 0) normal=rgb(255, 0, 0) inner=rgb(255, 0, 0)
+remove it again: false
+remove author sheet: true author=rgb(255, 0, 255) author-important=rgb(255, 0, 0)
+remove it again: false false
+after: sheets=2 1 1

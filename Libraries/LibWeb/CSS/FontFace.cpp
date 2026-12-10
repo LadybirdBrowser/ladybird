@@ -407,6 +407,8 @@ NonnullRefPtr<FontFaceState> FontFaceState::create_css_connected(HTML::Environme
 
     font_face->m_css_font_face_rule_identity = rule_identity;
     font_face->m_source_style_sheet = &sheet;
+    for (auto const* ancestor = &sheet; ancestor; ancestor = ancestor->parent_style_sheet())
+        font_face->m_is_from_injected_style_sheet |= ancestor->is_injected();
     font_face->reparse_connected_css_font_face_rule_descriptors();
 
     // NB: A change to the rule's src connects a new FontFace, so the sources stay the rule's for this one's lifetime.
