@@ -82,7 +82,7 @@ bool Document::needs_highlight_style_update() const
     //     waits for it.
     auto const& selection_state = highlight_style_observability(CSS::PseudoElement::Selection);
     return m_highlight_style_observability_dom_tree_version != dom_tree_version()
-        || any_of(m_highlight_style_observability, [&](auto const& state) { return state.needs_update && !(&state == &selection_state && m_running_editing_command_action); })
+        || any_of(m_highlight_style_observability, [&](auto const& state) { return state.needs_update && !(&state == &selection_state && is_running_editing_command_action()); })
         || custom_highlight_static_ranges_may_have_changed();
 }
 
@@ -294,7 +294,7 @@ void Document::update_highlight_style_observability(CSS::PseudoElement pseudo_el
     //     during the action must not activate selection styles throughout the document for these
     //     intermediate ranges. Observe the final selection after the action, including in input
     //     event handlers. Explicit ::selection queries can still compute their style on demand.
-    if (pseudo_element == CSS::PseudoElement::Selection && m_running_editing_command_action)
+    if (pseudo_element == CSS::PseudoElement::Selection && is_running_editing_command_action())
         return;
 
     // OPTIMIZATION: Whatever moves what shows a highlight notes that it needs an update, so one that needs none has

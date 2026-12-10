@@ -433,6 +433,18 @@ pub const DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P: u8 = 1 << 2;
 /// returns the document's selection.
 /// https://w3c.github.io/selection-api/#dom-document-getselection
 pub const DOCUMENT_EDITING_HAS_BROWSING_CONTEXT: u8 = 1 << 3;
+/// Whether execCommand() or a command that a user edit runs is running in the document, which refuses to run another
+/// meanwhile, see exec_command.rs.
+pub const DOCUMENT_EDITING_INSIDE_EXEC_COMMAND: u8 = 1 << 4;
+/// Whether execCommand() runs the action of the copy or the cut command in the document, whose script callbacks must not
+/// run another command.
+pub const DOCUMENT_EDITING_INSIDE_CLIPBOARD_EXEC_COMMAND: u8 = 1 << 5;
+/// Whether a script runs execCommand() in the document on its own, rather than to edit for the user, as an edit that
+/// the user would not lose.
+pub const DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN: u8 = 1 << 6;
+/// Whether the action of an editing command is being taken in the document, during which C++ leaves the styles of its
+/// selection highlight alone.
+pub const DOCUMENT_EDITING_RUNNING_COMMAND_ACTION: u8 = 1 << 7;
 
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
@@ -608,6 +620,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn add_flags(&self, flags: u8) {
         self.flags.set(self.flags.get() | flags);
+    }
+
+    /// Clears the DOCUMENT_* flags `flags`.
+    #[inline(always)]
+    pub(crate) fn remove_flags(&self, flags: u8) {
+        self.flags.set(self.flags.get() & !flags);
     }
 
     /// Whether the DOCUMENT_EDITING_* flag `flag` is set.

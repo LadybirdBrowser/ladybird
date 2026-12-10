@@ -3312,6 +3312,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/editing/command_table.rs"),
             manifest_dir.join("src/editing/commands.rs"),
             manifest_dir.join("src/editing/deletion.rs"),
+            manifest_dir.join("src/editing/exec_command.rs"),
             manifest_dir.join("src/editing/formatting.rs"),
             manifest_dir.join("src/editing/history.rs"),
             manifest_dir.join("src/editing/replacement.rs"),

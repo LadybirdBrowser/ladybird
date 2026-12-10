@@ -16,40 +16,6 @@
 
 namespace Web::Editing {
 
-// https://w3c.github.io/editing/docs/execCommand/#active-range
-GC::Ptr<DOM::Range> active_range(DOM::Document const& document)
-{
-    // The active range is the range of the selection given by calling getSelection() on the context object. (Thus the
-    // active range may be null.)
-    auto selection = document.get_selection();
-    if (!selection)
-        return {};
-    return selection->range();
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
-RecordedOverrides::RecordedOverrides(DOM::Document& document)
-    : count(document.has_command_overrides() ? DOM::RustFFI::rust_editing_record_overrides(&document, entries.data()) : 0)
-{
-}
-
-RecordedOverrides::~RecordedOverrides()
-{
-    for (size_t index = 0; index < count; ++index) {
-        if (entries[index].kind == 2)
-            (void)Utf16String::adopt_raw(entries[index].value);
-    }
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
-void RecordedOverrides::restore(DOM::Document& document, DOM::RustFFI::RestoreOverrides restore) const
-{
-    // OPTIMIZATION: Restoring no overrides does nothing.
-    if (count == 0)
-        return;
-    DOM::RustFFI::rust_editing_restore_overrides(&document, restore, entries.data(), count);
-}
-
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node> node)
 {
     auto resolved_property = resolved_value(node, CSS::PropertyID::Display);

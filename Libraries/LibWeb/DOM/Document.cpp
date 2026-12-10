@@ -10441,6 +10441,15 @@ void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
     }
 }
 
+void Document::did_make_user_edit()
+{
+    if (m_had_user_edits || is_inside_script_edit_on_its_own())
+        return;
+    m_had_user_edits = true;
+    if (auto navigable = this->navigable())
+        navigable->page().update_had_user_edits();
+}
+
 void Document::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
 {
     switch (should_invalidate_display_list) {

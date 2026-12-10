@@ -36,7 +36,6 @@ use crate::editing::formatting::{
     set_the_selections_value,
 };
 use crate::editing::history;
-use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
 use crate::selection::caret_navigation::canonical_location_for_editing;
 use crate::selection::core as selection_core;
@@ -842,44 +841,6 @@ pub(crate) fn css_styling_flag(document: NodeRef) -> bool {
         .has_editing_flag(DOCUMENT_EDITING_CSS_STYLING_FLAG)
 }
 
-/// How C++ hands a recorded override over: the command, as the index of its name in `Command`, whether it is a state
-/// or a value, and the state, or the raw word of the value.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EditingRecordedOverride {
-    pub command: u8,
-    /// 0 for a state that is false, 1 for a state that is true, and 2 for a value.
-    pub kind: u8,
-    /// The raw word of the value where it is one, or 0.
-    pub value: usize,
-}
-
-/// The most overrides that "record current overrides" and "record current states and values" record.
-pub const EDITING_MAXIMUM_RECORDED_OVERRIDES: usize = 11;
-
-const COMMANDS: [Command; 13] = [
-    Command::BackColor,
-    Command::Bold,
-    Command::CreateLink,
-    Command::FontName,
-    Command::FontSize,
-    Command::ForeColor,
-    Command::HiliteColor,
-    Command::Italic,
-    Command::Strikethrough,
-    Command::Subscript,
-    Command::Superscript,
-    Command::Underline,
-    Command::Unlink,
-];
-
-fn command_index(command: Command) -> u8 {
-    COMMANDS
-        .iter()
-        .position(|&candidate| candidate == command)
-        .expect("every command is in the list") as u8
-}
-
 /// Runs `steps` with the main thread token and the node `node` is.
 ///
 /// # Safety
@@ -893,105 +854,45 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// Whether to restore all the overrides, as "restore states and values" does, or only those that add formatting.
-#[repr(u8)]
+/// How to restore the overrides that a command preserved, as "restore states and values" does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RestoreOverrides {
+pub(crate) enum RestoreOverrides {
     StatesAndValues,
     /// As "restore states and values" does after the delete or the forwardDelete command preserved the overrides.
     StatesAndValuesAfterDeletion,
-    ThoseThatAddFormatting,
 }
 
-/// Records the current overrides of the document into `out`, which has room for EDITING_MAXIMUM_RECORDED_OVERRIDES of
-/// them, and answers their number. C++ adopts the values.
-/// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
-///
-/// # Safety
-///
-/// The document must be live, `out` must have room for EDITING_MAXIMUM_RECORDED_OVERRIDES entries, and the call must
-/// be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_record_overrides(
-    document: &NodeCell,
-    out: *mut EditingRecordedOverride,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let overrides = unsafe { with_node(document, |_, document| record_current_overrides(document)) };
-    let count = overrides.len();
-    assert!(count <= EDITING_MAXIMUM_RECORDED_OVERRIDES);
-    for (index, recorded) in overrides.into_iter().enumerate() {
-        let (kind, value) = match recorded.value {
-            OverrideValue::State(state) => (u8::from(state), 0),
-            OverrideValue::Value(value) => (2, value.into_raw()),
-        };
-        // SAFETY: The caller made room for this many entries.
-        unsafe {
-            out.add(index).write(EditingRecordedOverride {
-                command: command_index(recorded.command),
-                kind,
-                value,
-            });
-        }
-    }
-    count
-}
-
-/// Restores the `count` overrides from `overrides` that rust_editing_record_overrides() recorded, as `restore` says.
+/// Restores the overrides `overrides` that "record current overrides" recorded, as `restore` says.
 /// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
-///
-/// # Safety
-///
-/// The document must be live, `overrides` must point to `count` entries whose values are live, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_restore_overrides(
-    document: &NodeCell,
+pub(crate) fn restore_recorded_overrides(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     restore: RestoreOverrides,
-    overrides: *const EditingRecordedOverride,
-    count: usize,
+    mut overrides: Vec<RecordedOverride>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let entries = unsafe { ak::slice_from_raw_parts(overrides, count) };
-    let mut overrides: Vec<RecordedOverride> = entries
-        .iter()
-        .map(|entry| RecordedOverride {
-            command: COMMANDS[usize::from(entry.command)],
-            value: match entry.kind {
-                0 => OverrideValue::State(false),
-                1 => OverrideValue::State(true),
-                // SAFETY: The value of the entry is live.
-                _ => OverrideValue::Value(unsafe { ak::Utf16String::from_raw_borrowed(entry.value) }),
-            },
-        })
-        .collect();
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| match restore {
-            RestoreOverrides::StatesAndValues => restore_states_and_values(main_thread, document, &overrides),
-            RestoreOverrides::StatesAndValuesAfterDeletion => {
-                // INTEROP: A deleted link's inherited style must not recreate the link on the next keystroke.
-                let focus = active_range_ref(main_thread, document).map(|range| {
-                    let ((start_node, _), _) = range_boundary_points(main_thread, range);
-                    NodeRef::from(start_node)
+    match restore {
+        RestoreOverrides::StatesAndValues => restore_states_and_values(main_thread, document, &overrides),
+        RestoreOverrides::StatesAndValuesAfterDeletion => {
+            // INTEROP: A deleted link's inherited style must not recreate the link on the next keystroke.
+            let focus = active_range_ref(main_thread, document).map(|range| {
+                let ((start_node, _), _) = range_boundary_points(main_thread, range);
+                NodeRef::from(start_node)
+            });
+            if overrides.iter().any(|recorded| recorded.command == Command::CreateLink)
+                && focus.is_some_and(|focus| {
+                    !core::iter::successors(Some(focus), |node| node.parent())
+                        .any(|node| node.class_id().is_a(NodeClassId::HTMLAnchorElement))
+                })
+            {
+                overrides.retain(|recorded| {
+                    !matches!(
+                        recorded.command,
+                        Command::CreateLink | Command::Underline | Command::ForeColor
+                    )
                 });
-                if overrides.iter().any(|recorded| recorded.command == Command::CreateLink)
-                    && focus.is_some_and(|focus| {
-                        !core::iter::successors(Some(focus), |node| node.parent())
-                            .any(|node| node.class_id().is_a(NodeClassId::HTMLAnchorElement))
-                    })
-                {
-                    overrides.retain(|recorded| {
-                        !matches!(
-                            recorded.command,
-                            Command::CreateLink | Command::Underline | Command::ForeColor
-                        )
-                    });
-                }
-                restore_states_and_values(main_thread, document, &overrides);
             }
-            RestoreOverrides::ThoseThatAddFormatting => restore_overrides_that_add_formatting(document, &overrides),
-        });
+            restore_states_and_values(main_thread, document, &overrides);
+        }
     }
 }
 
@@ -1032,17 +933,6 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
     let offset = u32::try_from(offset).expect("an offset fits in an unsigned long");
     collapse_selection(main_thread, document, (node, offset));
     restore_overrides_that_add_formatting(document, &overrides);
-}
-
-/// See canonicalize_collapsed_selection_for_editing().
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_canonicalize_collapsed_selection(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, canonicalize_collapsed_selection_for_editing) }
 }
 
 /// Calls collapse(`point`) on the selection of `document`.
@@ -1384,25 +1274,4 @@ pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: N
 
     // 8. Return true.
     true
-}
-
-/// Takes the action for the insertHTML command with the fragment `fragment` that a user paste made of the HTML it
-/// sanitized, which is inserted as is, and answers what it returns.
-/// https://w3c.github.io/editing/docs/execCommand/#the-inserthtml-command
-///
-/// # Safety
-///
-/// The document and the fragment must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_insert_pasted_fragment(document: &NodeCell, fragment: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document and the fragment are live.
-    let (document, fragment) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            NodeRef::from_cell(fragment, &main_thread),
-        )
-    };
-    insert_html(&mut main_thread, document, InsertedHtml::Fragment(fragment))
 }

@@ -57,7 +57,7 @@ public:
 
     // What changes whenever the document's content does, which tells whether an edit changed anything.
     static Array<u64, 2> content_versions(Document const&);
-    static void did_run_user_edit(Document&, WebIDL::ExceptionOr<bool>& editing_result, Array<u64, 2> content_versions_before);
+    static void did_run_user_edit(Document&, RustFFI::EditingCommandResult editing_result, Array<u64, 2> content_versions_before);
 
 private:
     EditingHostManager(GC::Ref<Document>);

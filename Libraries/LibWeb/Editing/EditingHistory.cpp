@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
 #include <LibWeb/CSS/CSSRuleList.h>
@@ -16,9 +17,18 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/Editing/SpellCheckController.h>
+#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
+#include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/Parser/HTMLParser.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
+#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Namespace.h>
+#include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Selection/SelectionModifier.h>
@@ -142,6 +152,100 @@ DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* rang
     if (result.is_exception())
         return nullptr;
     return result.release_value().ptr();
+}
+
+// NB: A page may edit for the user, such as with execCommand("insertText") from a keydown handler, or from the click
+//     handler of a toolbar button, which gives the window transient activation. That edit is the user's, unlike one a
+//     script makes on its own.
+bool RustEditingHooks::script_edits_for_the_user(DOM::Node* document)
+{
+    if (Web::EventHandler::is_handling_user_key_press_or_paste())
+        return true;
+    auto window = as<DOM::Document>(*document).window();
+    return window && window->has_transient_activation();
+}
+
+void RustEditingHooks::did_make_user_edit(DOM::Node* document)
+{
+    as<DOM::Document>(*document).did_make_user_edit();
+}
+
+bool RustEditingHooks::perform_clipboard_action(DOM::Node* node, bool cut)
+{
+    auto& document = as<DOM::Document>(*node);
+    auto navigable = document.navigable();
+    if (!navigable || navigable->active_document().ptr() != &document)
+        return false;
+    auto trigger = Web::EventHandler::ClipboardActionTrigger::Script;
+    if (!cut)
+        return navigable->event_handler().perform_copy_action(trigger);
+    return navigable->event_handler().perform_cut_action(trigger);
+}
+
+void RustEditingHooks::edit_text_control(DOM::Node* element, DOM::RustFFI::EditingCommand command, size_t raw_value)
+{
+    using EditingCommand = DOM::RustFFI::EditingCommand;
+    HTML::FormAssociatedTextControlElement& control = is<HTML::HTMLInputElement>(*element)
+        ? static_cast<HTML::FormAssociatedTextControlElement&>(as<HTML::HTMLInputElement>(*element))
+        : as<HTML::HTMLTextAreaElement>(*element);
+    auto value = Utf16String::from_raw(raw_value);
+
+    // NB: See the note at CursorRevealAfterEdit.
+    using CursorRevealAfterEdit = HTML::FormAssociatedTextControlElement::CursorRevealAfterEdit;
+    control.set_cursor_reveal_after_edit(CursorRevealAfterEdit::InNextRenderingUpdate);
+    ScopeGuard reveal_cursor_immediately_again = [&] {
+        control.set_cursor_reveal_after_edit(CursorRevealAfterEdit::Immediately);
+    };
+
+    if (command == EditingCommand::Delete) {
+        control.handle_delete(UIEvents::InputTypes::deleteContentBackward);
+    } else if (command == EditingCommand::ForwardDelete) {
+        control.handle_delete(UIEvents::InputTypes::deleteContentForward);
+    } else if (command == EditingCommand::InsertText) {
+        control.handle_insert(UIEvents::InputTypes::insertText, value);
+    } else if (command == EditingCommand::InsertHTML) {
+        // NB: A text control can only contain text, so insert the text of the HTML. Parse it with a div as the
+        //     context element, since a textarea as the context element would parse it as text.
+        auto context = MUST(DOM::create_element(control.text_control_to_html_element().document(), HTML::TagNames::div, Namespace::HTML));
+        auto fragment = HTML::HTMLParser::parse_html_fragment(context, value);
+        auto text = fragment.is_error() ? Utf16String {} : fragment.value()->text_content().value_or({});
+        control.handle_insert(UIEvents::InputTypes::insertText, text);
+    } else if (command == EditingCommand::InsertLineBreak) {
+        control.handle_insert(UIEvents::InputTypes::insertLineBreak, u"\n"sv);
+    } else if (command == EditingCommand::InsertParagraph) {
+        control.handle_insert(UIEvents::InputTypes::insertParagraph, u"\n"sv);
+    } else if (command == EditingCommand::SelectAll) {
+        control.select_all();
+    } else {
+        VERIFY_NOT_REACHED();
+    }
+}
+
+void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, bool is_user_edit, size_t input_type, size_t data)
+{
+    auto& document = as<DOM::Document>(*node);
+    if (is_user_edit) {
+        document.spell_check_controller().did_user_edit(*editing_host);
+        document.writing_suggestion_controller().did_user_edit(*editing_host);
+    }
+
+    if (input_type) {
+        UIEvents::InputEventOptions event_init;
+        event_init.input_type = Utf16FlyString::from_raw(input_type);
+        if (data)
+            event_init.data = Utf16String::from_raw(data);
+
+        // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
+        // true if the input event occurs as part of a composition session; that is, after a compositionstart event and
+        // before the corresponding compositionend event.
+        event_init.is_composing = document.is_input_method_composing();
+
+        auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
+        editing_host->dispatch_event(event);
+    }
+
+    if (auto selection = document.get_selection())
+        selection->scroll_focus_into_view();
 }
 
 ProxyMutationScope::ProxyMutationScope(DOM::Node& node)

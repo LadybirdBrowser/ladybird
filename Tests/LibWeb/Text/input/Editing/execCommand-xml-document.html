@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const xmlDocument = new DOMParser().parseFromString("<root/>", "application/xml");
+        const calls = [
+            ["execCommand", () => xmlDocument.execCommand("bold")],
+            ["execCommand unsupported", () => xmlDocument.execCommand("notACommand")],
+            ["queryCommandEnabled", () => xmlDocument.queryCommandEnabled("bold")],
+            ["queryCommandIndeterm", () => xmlDocument.queryCommandIndeterm("bold")],
+            ["queryCommandState", () => xmlDocument.queryCommandState("bold")],
+            ["queryCommandSupported", () => xmlDocument.queryCommandSupported("bold")],
+            ["queryCommandValue", () => xmlDocument.queryCommandValue("bold")],
+        ];
+        for (const [name, call] of calls) {
+            try {
+                println(`${name}: ${call()}`);
+            } catch (error) {
+                println(`${name}: ${error.name}: ${error.message}`);
+            }
+        }
+        println(`HTML queryCommandSupported("copy"): ${document.queryCommandSupported("copy")}`);
+        println(`HTML queryCommandValue("unsupported"): "${document.queryCommandValue("unsupported")}"`);
+    });
+</script>

@@ -45,6 +45,7 @@ use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
+use crate::editing::command_table::EditingCommand;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
@@ -504,6 +505,22 @@ pub struct EditingHooks {
         unsafe extern "C" fn(element: RawNodeRef, serialized_style: &mut usize) -> InlineStyleRedundancyKind,
     /// See [`materialized_legacy_font_color`].
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
+    /// See [`script_edits_for_the_user`].
+    pub script_edits_for_the_user: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`did_make_user_edit`].
+    pub did_make_user_edit: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`perform_clipboard_action`].
+    pub perform_clipboard_action: unsafe extern "C" fn(document: RawNodeRef, cut: bool) -> bool,
+    /// See [`edit_text_control`].
+    pub edit_text_control: unsafe extern "C" fn(control: RawNodeRef, command: EditingCommand, value: usize),
+    /// See [`finish_editing_command`].
+    pub finish_editing_command: unsafe extern "C" fn(
+        document: RawNodeRef,
+        editing_host: RawNullableNodeRef,
+        is_user_edit: bool,
+        input_type: usize,
+        data: usize,
+    ),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -4864,6 +4881,92 @@ pub(crate) fn dispatch_history_input_event(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).editing.dispatch_history_input_event)(editing_host, action, before_input) }
+}
+
+/// Whether a script that calls execCommand() on `document` now edits for the user: it runs while the user presses a
+/// key or pastes, or the window of `document` has transient activation, as from the click handler of a toolbar button.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn script_edits_for_the_user(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.script_edits_for_the_user)(document) }
+}
+
+/// Notes that the user changed the content of an editing host in `document`, which they would lose if the document
+/// were unloaded without asking them, unless a script edits on its own.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.did_make_user_edit)(document) }
+}
+
+/// Performs the copy action, or the cut action where `cut` holds, of the event handler of the navigable of `document`,
+/// as a script triggers it, and answers what the action returns, or false where `document` is not the active document
+/// of a navigable.
+///
+/// Can run script, and change the tree.
+#[inline]
+pub(crate) fn perform_clipboard_action(main_thread: &mut MainThread<'_>, document: NodeRef, cut: bool) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.perform_clipboard_action)(document, cut) }
+}
+
+/// Applies `command`, one that makes sense for plain text, with `value`, to the text control `control`.
+///
+/// Can run script, and change the tree.
+#[inline]
+pub(crate) fn edit_text_control(
+    main_thread: &mut MainThread<'_>,
+    control: NodeRef,
+    command: EditingCommand,
+    value: &ak::Utf16String,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, and reads the value during the call.
+    unsafe { (hooks(main_thread).editing.edit_text_control)(control, command, value.raw_identity()) }
+}
+
+/// The input event that [`finish_editing_command`] fires: its inputType attribute, and its data attribute, if not null.
+pub(crate) struct CommandInputEvent<'a> {
+    pub input_type: &'a ak::Utf16FlyString,
+    pub data: Option<&'a ak::Utf16String>,
+}
+
+/// Finishes an editing command that ran in `document`: Tells the spellchecker and the writing suggestions of the
+/// document that the user edited in `editing_host` where `is_user_edit` holds, fires `input_event`, if any, at
+/// `editing_host`, and then scrolls the focus of the selection of `document` into view.
+///
+/// The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing attribute says
+/// whether an input method is composing in the document. It fires while replacing the data of a node in the document
+/// with the same data keeps the offsets of its selection.
+///
+/// Runs script where it fires the input event.
+#[inline]
+pub(crate) fn finish_editing_command(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    editing_host: Option<NodeRef>,
+    is_user_edit: bool,
+    input_event: Option<CommandInputEvent<'_>>,
+) {
+    let (input_type, data) = input_event.map_or((0, 0), |event| {
+        (
+            event.input_type.raw_identity(),
+            event.data.map_or(0, ak::Utf16String::raw_identity),
+        )
+    });
+    // SAFETY: The callback is called on the main thread with live nodes, and reads the strings during the call.
+    unsafe {
+        (hooks(main_thread).editing.finish_editing_command)(
+            document,
+            editing_host.into(),
+            is_user_edit,
+            input_type,
+            data,
+        );
+    }
 }
 
 /// Tells the user interface of the page of `document` whether undo and redo are available.

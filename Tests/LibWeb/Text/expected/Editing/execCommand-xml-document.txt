@@ -1,0 +1,9 @@
+execCommand: InvalidStateError: execCommand is only supported on HTML documents
+execCommand unsupported: InvalidStateError: execCommand is only supported on HTML documents
+queryCommandEnabled: InvalidStateError: queryCommandEnabled is only supported on HTML documents
+queryCommandIndeterm: InvalidStateError: queryCommandIndeterm is only supported on HTML documents
+queryCommandState: InvalidStateError: queryCommandState is only supported on HTML documents
+queryCommandSupported: InvalidStateError: queryCommandSupported is only supported on HTML documents
+queryCommandValue: InvalidStateError: queryCommandValue is only supported on HTML documents
+HTML queryCommandSupported("copy"): true
+HTML queryCommandValue("unsupported"): ""

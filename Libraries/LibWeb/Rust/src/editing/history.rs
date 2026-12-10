@@ -1856,40 +1856,19 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
 
 /// Starts recording a user editing action at `editing_host` onto the editing history of `document`, the document whose
 /// execCommand() runs, which the editing host need not be in.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_begin_recording(
-    document: &NodeCell,
-    editing_host: &NodeCell,
+pub(crate) fn begin_recording(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    editing_host: NodeRef,
     category: UndoStepCategory,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            // SAFETY: The editing host is live.
-            let editing_host = NodeRef::from_cell(editing_host, main_thread);
-            ensure_history(&document).begin_recording(main_thread, editing_host, category);
-        });
-    }
+    ensure_history(&document).begin_recording(main_thread, editing_host, category);
 }
 
 /// Ends the recording of the user editing action of `document`, if one is being recorded.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_end_recording(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            if let Some(history) = history_of(&document) {
-                history.end_recording(main_thread);
-            }
-        });
+pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if let Some(history) = history_of(&document) {
+        history.end_recording(main_thread);
     }
 }
 
@@ -1939,24 +1918,14 @@ pub unsafe extern "C" fn rust_editing_history_notify_dom_mutation(document: &Nod
 }
 
 /// Whether the editing history of `document` has a step to undo, or to redo.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_has_step(document: &NodeCell, action: HistoryAction) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |_, document| {
-            history_of(&document).is_some_and(|history| {
-                let mut state = history.state.borrow_mut();
-                match action {
-                    HistoryAction::Undo => state.can_undo(),
-                    HistoryAction::Redo => state.can_redo(),
-                }
-            })
-        })
-    }
+pub(crate) fn has_step(document: NodeRef, action: HistoryAction) -> bool {
+    history_of(&document).is_some_and(|history| {
+        let mut state = history.state.borrow_mut();
+        match action {
+            HistoryAction::Undo => state.can_undo(),
+            HistoryAction::Redo => state.can_redo(),
+        }
+    })
 }
 
 /// Undoes or redoes the most recent step of the editing history of `document`, as the undo and the redo commands do,

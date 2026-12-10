@@ -2939,28 +2939,6 @@ pub unsafe extern "C" fn rust_editing_is_inline_node(node: &NodeCell) -> bool {
     unsafe { with_node(node, is_inline_node) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#invisible
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_invisible_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_invisible_node) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#whitespace-node
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_whitespace_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_whitespace_node) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
 ///
 /// # Safety
@@ -2970,17 +2948,6 @@ pub unsafe extern "C" fn rust_editing_is_whitespace_node(node: &NodeCell) -> boo
 pub unsafe extern "C" fn rust_editing_is_prohibited_paragraph_child(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, |_, node| is_prohibited_paragraph_child(node)) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#non-list-single-line-container
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_non_list_single_line_container(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |_, node| is_non_list_single_line_container(node)) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
@@ -3064,32 +3031,6 @@ pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell
             let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
             create_range(main_thread, start, end)
         })
-    }
-}
-
-/// Where the extraneous line breaks that C++ asks to remove are.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExtraneousLineBreaks {
-    AtTheEndOf,
-    Before,
-}
-
-/// Removes the extraneous line breaks at the end of the node, or before it.
-/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-at-the-end-of
-/// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-before
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_extraneous_line_breaks(node: &NodeCell, which: ExtraneousLineBreaks) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| match which {
-            ExtraneousLineBreaks::AtTheEndOf => remove_extraneous_line_breaks_at_the_end_of_node(main_thread, node),
-            ExtraneousLineBreaks::Before => remove_extraneous_line_breaks_before_node(main_thread, node),
-        });
     }
 }
 

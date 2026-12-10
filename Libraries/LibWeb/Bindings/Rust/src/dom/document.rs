@@ -18,6 +18,7 @@ use libweb_rust::dom::bindings::{
     DocumentBodyColor, HookException, RangeCell, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::document_or_shadow_root::{NodeCollection, node_collection};
@@ -45,7 +46,7 @@ use crate::bindings::dom_range::DomRange;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::navigable::CppNavigable;
@@ -54,6 +55,9 @@ use crate::navigation_timing::performance_navigation_timing::PerformanceNavigati
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::selection::selection::Selection;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
+use crate::trusted_types::trusted_type_policy::{
+    TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string_for_script,
+};
 use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
@@ -791,17 +795,6 @@ enum DocumentSteps {
     WebkitExitFullscreen = 0,
 }
 
-/// The queries of the editing commands that web_dom_document_query_command() runs.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum QueryCommand {
-    Enabled = 0,
-    Indeterm = 1,
-    State = 2,
-    Supported = 3,
-    Value = 4,
-}
-
 unsafe extern "C" {
     fn web_dom_document_string(document: *mut c_void, which: DocumentString) -> usize;
     fn web_dom_document_cookie(exception: *mut HookException, document: *mut c_void, result: *mut usize) -> bool;
@@ -861,23 +854,6 @@ unsafe extern "C" {
         trusted_html: *const *mut c_void,
         strings: *const usize,
         count: usize,
-    ) -> bool;
-    fn web_dom_document_exec_command(
-        exception: *mut HookException,
-        document: *mut c_void,
-        command: usize,
-        show_ui: bool,
-        trusted_html: *mut c_void,
-        value: usize,
-        result: *mut bool,
-    ) -> bool;
-    fn web_dom_document_query_command(
-        exception: *mut HookException,
-        document: *mut c_void,
-        which: QueryCommand,
-        command: usize,
-        boolean_result: *mut bool,
-        string_result: *mut usize,
     ) -> bool;
     fn web_dom_document_run(document: *mut c_void, steps: DocumentSteps);
     fn web_dom_document_exit_fullscreen(document: *mut c_void, promise: *mut c_void);
@@ -1369,47 +1345,44 @@ pub(crate) fn writeln(
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()
 pub(crate) fn exec_command(
     this: &DomNode,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     command_id: Utf16String,
-    show_ui: bool,
+    _show_ui: bool,
     value: TrustedHTMLOrDOMString,
 ) -> WebIdlResult<bool> {
-    let (trusted_html, string) = value.to_abi();
-    let mut result = false;
-    // SAFETY: The node is a live document, and the value and the command are lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_exec_command(
-            exception,
-            document_ptr(this),
-            command_id.raw_identity(),
-            show_ui,
-            trusted_html,
-            string,
-            &raw mut result,
+    let cx = &*cx;
+    let compliant_value = |is_insert_html: bool| {
+        let value = TrustedTypeOrString::from(value);
+        if !is_insert_html {
+            return Ok(value.stringified());
+        }
+        get_trusted_type_compliant_string_for_script(
+            this,
+            cx,
+            TrustedTypeName::TrustedHTML,
+            value,
+            "Document execCommand",
         )
-    })?;
-    Ok(result)
+    };
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    match unsafe { exec_command::exec_command(this.cell(), &command_id, compliant_value) } {
+        Ok(result) => Ok(result),
+        Err(ExecCommandError::NotAnHtmlDocument) => Err(not_an_html_document("execCommand")),
+        Err(ExecCommandError::Value(exception)) => Err(exception),
+    }
 }
 
-fn query_command(
-    this: &DomNode,
-    which: QueryCommand,
-    command_id: &Utf16String,
-    string_result: &mut usize,
-) -> WebIdlResult<bool> {
-    let mut boolean_result = false;
-    // SAFETY: The node is a live document, and the command is lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_query_command(
-            exception,
-            document_ptr(this),
-            which,
-            command_id.raw_identity(),
-            &raw mut boolean_result,
-            string_result,
-        )
-    })?;
-    Ok(boolean_result)
+/// The "InvalidStateError" DOMException that the method `method` throws on a document that is not an HTML document.
+fn not_an_html_document(method: &str) -> Exception {
+    dom_exception(
+        "InvalidStateError",
+        &format!("{method} is only supported on HTML documents"),
+    )
+}
+
+fn query_command(this: &DomNode, which: QueryCommand, command_id: &Utf16String, method: &str) -> WebIdlResult<bool> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    unsafe { exec_command::query_command(this.cell(), which, command_id) }.map_err(|_| not_an_html_document(method))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandenabled()
@@ -1418,7 +1391,7 @@ pub(crate) fn query_command_enabled(
     _: &mut CallContext,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Enabled, &command_id, &mut 0)
+    query_command(this, QueryCommand::Enabled, &command_id, "queryCommandEnabled")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
@@ -1427,12 +1400,12 @@ pub(crate) fn query_command_indeterm(
     _: &mut CallContext,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Indeterm, &command_id, &mut 0)
+    query_command(this, QueryCommand::Indeterm, &command_id, "queryCommandIndeterm")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
 pub(crate) fn query_command_state(this: &DomNode, _: &mut CallContext, command_id: Utf16String) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::State, &command_id, &mut 0)
+    query_command(this, QueryCommand::State, &command_id, "queryCommandState")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandsupported()
@@ -1441,7 +1414,7 @@ pub(crate) fn query_command_supported(
     _: &mut CallContext,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Supported, &command_id, &mut 0)
+    query_command(this, QueryCommand::Supported, &command_id, "queryCommandSupported")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
@@ -1450,10 +1423,9 @@ pub(crate) fn query_command_value(
     _: &mut CallContext,
     command_id: Utf16String,
 ) -> WebIdlResult<Utf16String> {
-    let mut value = 0;
-    query_command(this, QueryCommand::Value, &command_id, &mut value)?;
-    // SAFETY: LibWeb wrote an owned string where the call completed normally.
-    Ok(unsafe { Utf16String::from_raw_owned(value) })
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    unsafe { exec_command::query_command_value(this.cell(), &command_id) }
+        .map_err(|_| not_an_html_document("queryCommandValue"))
 }
 
 /// https://w3c.github.io/pointerlock/#dom-document-exitpointerlock

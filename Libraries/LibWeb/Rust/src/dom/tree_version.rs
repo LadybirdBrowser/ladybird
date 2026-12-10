@@ -134,6 +134,12 @@ pub(crate) fn dom_tree_version(node: NodeRef) -> u64 {
     tree_version(node, TreeVersions::dom_tree_version)
 }
 
+/// The character data version of the tree `node` is in, see tree_version().
+#[inline(always)]
+pub(crate) fn character_data_version(node: NodeRef) -> u64 {
+    tree_version(node, TreeVersions::character_data_version)
+}
+
 /// The later of the DOM tree version and the character data version of the tree `node` is in, which moves whenever
 /// either does, see tree_version().
 #[inline(always)]

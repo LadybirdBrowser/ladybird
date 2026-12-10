@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSanitizer.h>
-#include <LibWeb/Editing/CommandNames.h>
 #include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/Selection/Selection.h>
@@ -46,10 +45,20 @@ Array<u64, 2> EditingHostManager::content_versions(Document const& document)
 }
 
 // NB: A command can succeed without changing anything, such as a deletion at the start of the editing host.
-void EditingHostManager::did_run_user_edit(Document& document, WebIDL::ExceptionOr<bool>& editing_result, Array<u64, 2> content_versions_before)
+void EditingHostManager::did_run_user_edit(Document& document, RustFFI::EditingCommandResult editing_result, Array<u64, 2> content_versions_before)
 {
-    if (!editing_result.is_exception() && editing_result.value() && content_versions(document) != content_versions_before)
+    if (editing_result == RustFFI::EditingCommandResult::True && content_versions(document) != content_versions_before)
         document.did_make_user_edit();
+}
+
+// Runs the command as the user's edit, as execCommand() does from the check whether the document is an HTML document on.
+static RustFFI::EditingCommandResult run_user_edit_command(Document& document, RustFFI::EditingCommand command, Utf16View value, Utf16FlyString const* input_type, StaticRange* deletion_range = nullptr, DocumentFragment* pasted_fragment = nullptr)
+{
+    auto value_string = Utf16String::from_utf16(value);
+    auto result = RustFFI::rust_editing_run_user_edit_command(&document, command, value_string.raw_identity(), input_type ? input_type->raw_identity() : 0, deletion_range, pasted_fragment);
+    if (result == RustFFI::EditingCommandResult::NotAnHtmlDocument)
+        dbgln("Editing resulted in exception: execCommand is only supported on HTML documents");
+    return result;
 }
 
 void EditingHostManager::handle_insert(Utf16FlyString const& input_type, Utf16View value)
@@ -64,11 +73,7 @@ void EditingHostManager::handle_insert(Utf16FlyString const& input_type, Utf16Vi
     // NB: The user's input type is passed along so pastes fire an input event with inputType "insertFromPaste" and
     //     form their own undo unit, even though they run the insertText command.
     auto content_versions_before = content_versions(*m_document);
-    auto editing_result = m_document->exec_command_internal(Editing::CommandNames::insertText, false, value, Document::DispatchInputEvent::Yes, input_type);
-    if (editing_result.is_exception()) {
-        dbgln("handle_insert(): editing resulted in exception: {}", editing_result.exception());
-        WebIDL::discard_exception(editing_result.exception());
-    }
+    auto editing_result = run_user_edit_command(*m_document, RustFFI::EditingCommand::InsertText, value, &input_type);
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -95,11 +100,7 @@ void EditingHostManager::handle_insert_from_clipboard(Utf16FlyString const& inpu
     // NB: insertHTML inserts the sanitized fragment itself. Serializing and reparsing it could produce a different
     //     tree from the one the sanitizer inspected.
     auto content_versions_before = content_versions(*m_document);
-    auto editing_result = m_document->exec_command_internal(Editing::CommandNames::insertHTML, false, {}, Document::DispatchInputEvent::Yes, input_type, nullptr, fragment.value());
-    if (editing_result.is_exception()) {
-        dbgln("handle_insert_from_clipboard(): editing resulted in exception: {}", editing_result.exception());
-        WebIDL::discard_exception(editing_result.exception());
-    }
+    auto editing_result = run_user_edit_command(*m_document, RustFFI::EditingCommand::InsertHTML, {}, &input_type, nullptr, fragment.value().ptr());
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -317,13 +318,9 @@ void EditingHostManager::handle_delete(Utf16FlyString const& input_type, [[maybe
             return;
     }
     auto forward = first_is_one_of(input_type, UIEvents::InputTypes::deleteContentForward, UIEvents::InputTypes::deleteWordForward, UIEvents::InputTypes::deleteHardLineForward);
-    auto command = forward ? Editing::CommandNames::forwardDelete : Editing::CommandNames::delete_;
+    auto command = forward ? RustFFI::EditingCommand::ForwardDelete : RustFFI::EditingCommand::Delete;
     auto content_versions_before = content_versions(*m_document);
-    auto editing_result = m_document->exec_command_internal(command, false, {}, Document::DispatchInputEvent::Yes, input_type, range.ptr());
-    if (editing_result.is_exception()) {
-        dbgln("handle_delete(): editing resulted in exception: {}", editing_result.exception());
-        WebIDL::discard_exception(editing_result.exception());
-    }
+    auto editing_result = run_user_edit_command(*m_document, command, {}, &input_type, range.ptr());
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -339,19 +336,16 @@ EventResult EditingHostManager::handle_return_key(Utf16FlyString const& ui_input
     // current block, such as by pressing Shift-Enter or Option-Enter while the cursor is in an editable node, the user
     // agent must call execCommand("insertlinebreak") on the relevant document.
     auto command = ui_input_type == UIEvents::InputTypes::insertParagraph
-        ? Editing::CommandNames::insertParagraph
-        : Editing::CommandNames::insertLineBreak;
+        ? RustFFI::EditingCommand::InsertParagraph
+        : RustFFI::EditingCommand::InsertLineBreak;
     // NB: Use the internal entry point like the other user edits, so that a script that focuses a text control
     //     during the key press does not redirect this edit to that text control.
     auto content_versions_before = content_versions(*m_document);
-    auto editing_result = m_document->exec_command_internal(command, false, {}, Document::DispatchInputEvent::Yes);
-    if (editing_result.is_exception()) {
-        dbgln("handle_return_key(): editing resulted in exception: {}", editing_result.exception());
-        WebIDL::discard_exception(editing_result.exception());
+    auto editing_result = run_user_edit_command(*m_document, command, {}, nullptr);
+    if (editing_result == RustFFI::EditingCommandResult::NotAnHtmlDocument)
         return EventResult::Dropped;
-    }
     did_run_user_edit(*m_document, editing_result, content_versions_before);
-    return editing_result.value() ? EventResult::Handled : EventResult::Dropped;
+    return editing_result == RustFFI::EditingCommandResult::True ? EventResult::Handled : EventResult::Dropped;
 }
 
 bool EditingHostManager::is_within_active_contenteditable(Node const& node) const

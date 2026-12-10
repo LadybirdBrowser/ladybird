@@ -27,6 +27,11 @@ struct RustEditingHooks {
     static DOM::Node* create_contextual_fragment(DOM::AbstractRange* range, size_t html);
     static DOM::RustFFI::InlineStyleRedundancyKind inline_style_without_redundant_declarations(DOM::Node* element, size_t* serialized_style);
     static bool materialized_legacy_font_color(DOM::Node* font, size_t* color);
+    static bool script_edits_for_the_user(DOM::Node* document);
+    static void did_make_user_edit(DOM::Node* document);
+    static bool perform_clipboard_action(DOM::Node* document, bool cut);
+    static void edit_text_control(DOM::Node* control, DOM::RustFFI::EditingCommand, size_t value);
+    static void finish_editing_command(DOM::Node* document, DOM::Node* editing_host, bool is_user_edit, size_t input_type, size_t data);
 };
 
 // Editing code must perform DOM mutations through the Editing proxy functions while a command is being recorded, or the
