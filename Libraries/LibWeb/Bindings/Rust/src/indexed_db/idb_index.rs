@@ -10,10 +10,10 @@
 use core::cell::RefCell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursor, IDBCursorDirection};
 use crate::indexed_db::idb_object_store::{
@@ -46,7 +46,7 @@ pub(crate) struct IDBIndex {
     name: RefCell<Utf16String>,
 
     // NB: The keyPath getter returns the same Array every time it is inspected in the same realm.
-    key_path_arrays: GcRefCell<Vec<(Gc<Object>, Gc<Object>)>>,
+    key_path_arrays: GcRefCell<Vec<(Gc<Realm>, StoredValue)>>,
 }
 
 impl Wrappable for IDBIndex {}
@@ -173,33 +173,29 @@ impl IDBIndex {
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-keypath
     pub(crate) fn key_path_value<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        // NB: The value is of the realm of the call, see key_path_value_steps().
-        Ok(self.key_path_value_steps(cx)?.to_world_value(cx))
-    }
-
-    fn key_path_value_steps(&self, cx: &CallContext) -> WebIdlResult<Value> {
         // The keyPath getter steps are to return this’s index’s key path. The key path is converted as a DOMString (if a
         // string) or a sequence<DOMString> (if a list of strings), per [WEBIDL].
         // NOTE: The returned value is not the same instance that was used when the index was created. However, if this
         //       attribute returns an object (specifically an Array), it returns the same object instance every time it is
         //       inspected. Changing the properties of the object has no effect on the index.
-        let global_object = cx.realm().global_object();
-        if let Some((_, array)) = self
+        let realm = cx.realm();
+        let cached_array = self
             .key_path_arrays
             .borrow()
             .iter()
-            .find(|(global, _)| *global == global_object)
-        {
-            return Ok(Value::from_object(*array));
+            .find(|(array_realm, _)| *array_realm == realm)
+            .map(|(_, array)| *array);
+        if let Some(array) = cached_array {
+            return Ok(array.load(cx));
         }
 
         let value = convert_a_key_path_to_a_value(cx, self.key_path());
         if value.is_object() {
             self.key_path_arrays
                 .borrow_mut(cx.vm())
-                .push((global_object, value.as_object()));
+                .push((realm, StoredValue::from(value)));
         }
-        Ok(value)
+        Ok(value.to_world_value(cx))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-multientry
