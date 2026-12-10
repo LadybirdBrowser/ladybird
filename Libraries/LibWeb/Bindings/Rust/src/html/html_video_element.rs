@@ -17,7 +17,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, create_dictionary_object, report_an_exception};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::video_playback_quality::VideoPlaybackQuality;
 
 /// The current high resolution time of the relevant global object of a video element and its video frame counts since
@@ -137,7 +137,8 @@ pub unsafe extern "C" fn web_html_run_video_frame_request_callbacks(
         // SAFETY: The video holds the live callback function of the entry.
         let callback = unsafe { CallbackFunction::from_raw(callback) };
         let metadata_object = metadata_object_for(callback.callback_realm());
-        if let Err(error) = callback.invoke_raw(vm, None, &[Value::from_f64(now), Value::from_object(metadata_object)])
+        if let Err(Exception::Thrown(error)) =
+            callback.invoke_detached(vm, (), (now, Value::from_object(metadata_object)))
         {
             report_an_exception(realm, error.value());
         }

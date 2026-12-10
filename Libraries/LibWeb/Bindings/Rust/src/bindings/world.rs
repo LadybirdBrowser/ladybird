@@ -599,6 +599,17 @@ callback_arguments!(A, B, C);
 callback_arguments!(A, B, C, D);
 callback_arguments!(A, B, C, D, E);
 
+/// A list of stored values, as the arguments of a timer, converted for the world of the callback.
+impl<'a> CallbackArguments for &'a [StoredValue] {
+    type Values = ListValues<'a>;
+
+    fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values {
+        // SAFETY: StoredValue is a transparent wrapper of a raw value.
+        let values = unsafe { ak::slice_from_raw_parts(self.as_ptr().cast::<raw::Value>(), self.len()) };
+        values.to_world_values(cx)
+    }
+}
+
 /// A list of raw values, as the variadic arguments of a call, converted for the world of the callback as a value of
 /// another call is.
 // NB: The values are lent as they are, without a copy, if each is already of the world of the callback.

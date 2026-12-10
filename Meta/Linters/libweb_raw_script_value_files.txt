@@ -18,7 +18,6 @@ Libraries/LibWeb/Bindings/Rust/src/bindings/dom_range.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/environment_settings_object.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/event_handlers.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/event_target.rs
-Libraries/LibWeb/Bindings/Rust/src/bindings/global_object.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/iterable.rs
@@ -130,7 +129,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/html_media_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_meter_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_option_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_progress_element.rs
-Libraries/LibWeb/Bindings/Rust/src/html/html_video_element.rs
 Libraries/LibWeb/Bindings/Rust/src/html/image_data.rs
 Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs
 Libraries/LibWeb/Bindings/Rust/src/html/import_meta.rs
@@ -158,8 +156,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/reader.rs
 Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/serializable.rs
 Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/writer.rs
 Libraries/LibWeb/Bindings/Rust/src/html/text_track_cue.rs
-Libraries/LibWeb/Bindings/Rust/src/html/window.rs
-Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs
 Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs
 Libraries/LibWeb/Bindings/Rust/src/html/worker.rs
 Libraries/LibWeb/Bindings/Rust/src/html/worker_debug_console_client.rs
