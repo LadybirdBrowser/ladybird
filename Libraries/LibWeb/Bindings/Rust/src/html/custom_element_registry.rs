@@ -35,6 +35,7 @@ use crate::bindings::promise::{
     resolve_promise,
 };
 use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -595,7 +596,15 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-whendefined
-    pub(crate) fn when_defined(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn when_defined<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        name: Utf16String,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(StoredPromise::from(self.when_defined_steps(cx, name)?).load(cx))
+    }
+
+    fn when_defined_steps(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
 
         // 1. If name is not a valid custom element name, then return a promise rejected with a "SyntaxError"
