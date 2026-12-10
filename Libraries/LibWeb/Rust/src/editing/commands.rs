@@ -935,9 +935,9 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
     restore_overrides_that_add_formatting(document, &overrides);
 }
 
-/// Calls collapse(`point`) on the selection of `document`.
-fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) {
-    selection_core::collapse_selection(main_thread, document, point);
+/// Calls collapse(`point`) on the selection of `document`, and answers false where it throws.
+fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) -> bool {
+    selection_core::collapse_selection(main_thread, document, point)
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
@@ -982,10 +982,16 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
     }
 
     // 4. Call collapse(start node, start offset) on the context object's selection.
-    collapse_selection(main_thread, document, start);
+    // NB: Collapsing can run script, which can change the nodes so that a boundary point is no longer valid. Nothing
+    //     is deleted then, so the command fails.
+    if !collapse_selection(main_thread, document, start) {
+        return false;
+    }
 
     // 5. Call extend(end node, end offset) on the context object's selection.
-    selection_core::extend_selection(main_thread, document, end);
+    if !selection_core::extend_selection(main_thread, document, end) {
+        return false;
+    }
 
     // 6. Delete the selection, with block merging false.
     delete_the_selection(main_thread, document, false, true, DeletionDirection::Forward);

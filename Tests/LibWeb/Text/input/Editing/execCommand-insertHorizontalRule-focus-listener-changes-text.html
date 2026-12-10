@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true">hello</div>
+<script>
+    test(() => {
+        // Collapsing the selection focuses the editing host, and a focus listener shortens the text so that the end of
+        // the selection is no longer a valid boundary point. The command then fails without inserting anything.
+        const text = editor.firstChild;
+        getSelection().setBaseAndExtent(text, 1, text, 3);
+        editor.blur();
+        editor.addEventListener("focus", () => { text.data = "h"; }, { once: true });
+        println(document.execCommand("insertHorizontalRule"));
+        println(editor.innerHTML);
+    });
+</script>

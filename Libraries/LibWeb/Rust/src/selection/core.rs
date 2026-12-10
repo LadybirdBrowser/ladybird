@@ -761,22 +761,27 @@ pub unsafe fn anchor_and_focus_are_in_document_tree(core: &SelectionCore) -> boo
     is_in_document_tree(core.focus_point(&main_thread)) && is_in_document_tree(core.anchor_point(&main_thread))
 }
 
-// What the editing algorithms do to the selection of a document. They only call these with a selection that has a
-// range, and with boundary points that are valid, so the methods throw nothing; a document without a selection is left
-// alone.
+// What the editing algorithms do to the selection of a document. They call these with a selection that has a range,
+// and with boundary points that were valid when computed. A change of range can run script, as it focuses the editing
+// host, so a boundary point computed before an earlier change can be stale by the time it is used. The helpers answer
+// whether the call threw nothing; a document without a selection is left alone, which counts as success.
 
-/// Calls collapse(`point`) on the selection of `document`.
-pub(crate) fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, (node, offset): BoundaryPoint) {
-    if let Some(selection) = get_selection(document) {
-        let _ = selection.collapse(main_thread, Some(node), offset);
-    }
+/// Calls collapse(`point`) on the selection of `document`, and answers false where it throws.
+pub(crate) fn collapse_selection(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    (node, offset): BoundaryPoint,
+) -> bool {
+    get_selection(document).is_none_or(|selection| selection.collapse(main_thread, Some(node), offset).is_ok())
 }
 
-/// Calls extend(`point`) on the selection of `document`.
-pub(crate) fn extend_selection(main_thread: &mut MainThread<'_>, document: NodeRef, (node, offset): BoundaryPoint) {
-    if let Some(selection) = get_selection(document) {
-        let _ = selection.extend(main_thread, node, offset);
-    }
+/// Calls extend(`point`) on the selection of `document`, and answers false where it throws.
+pub(crate) fn extend_selection(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    (node, offset): BoundaryPoint,
+) -> bool {
+    get_selection(document).is_none_or(|selection| selection.extend(main_thread, node, offset).is_ok())
 }
 
 /// Calls collapseToStart() on the selection of `document` if `to_start`, otherwise collapseToEnd().
