@@ -55,7 +55,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/message_record.rs
 Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs
 Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/writer.rs
 Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs
-Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_factory.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_index.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_object_store.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs
