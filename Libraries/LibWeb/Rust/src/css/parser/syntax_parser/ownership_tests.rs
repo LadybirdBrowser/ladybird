@@ -596,7 +596,7 @@ fn function_signatures_own_parameters_after_the_sheet_is_dropped() {
     assert_eq!(parameter.name.to_utf16().as_ref(), utf16("--名"));
     assert_eq!(
         serialize_style_value_to_utf16(parameter.default_value.as_ref().unwrap()),
-        utf16("\"雪\"")
+        utf16("'雪'")
     );
     assert_eq!(empty.name.units(), utf16("--空"));
     assert!(empty.parameters.is_empty());
