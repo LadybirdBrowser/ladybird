@@ -91,8 +91,7 @@ pub fn file_media_support(mime_type: &MimeTypeView<'_>) -> MediaSupportInfo {
             return MediaSupportInfo::default();
         };
 
-        info.capabilities.smooth &= capabilities.smooth;
-        info.capabilities.power_efficient &= capabilities.power_efficient;
+        info.capabilities.intersect_with(capabilities);
         if !codec.is_fully_specified() {
             info.support = MediaSupport::Maybe;
         }

@@ -14,6 +14,13 @@ pub struct DecoderCapabilities {
     pub power_efficient: bool,
 }
 
+impl DecoderCapabilities {
+    pub fn intersect_with(&mut self, other: DecoderCapabilities) {
+        self.smooth &= other.smooth;
+        self.power_efficient &= other.power_efficient;
+    }
+}
+
 pub type DecoderCapabilitiesFunction = fn(&ParsedCodec) -> Option<DecoderCapabilities>;
 
 // A codec that decoder registrations are asked about. It is encoded once for all those that take it encoded.
