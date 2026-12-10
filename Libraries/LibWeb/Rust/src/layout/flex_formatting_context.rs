@@ -1698,7 +1698,13 @@ impl<'pass> FlexFormattingContext<'pass> {
             && !self.has_definite_cross_size(index)
             && self.has_definite_main_size_used(&self.container_cells)
         {
-            flex_base_size = self.inner_main_size_used(&self.container_cells);
+            // https://drafts.csswg.org/css-sizing-3/#stretch-fit-size
+            // NB: The stretch-fit size fills the container with the item's margin box, treating auto margins as zero.
+            let item = &self.flex_items[index];
+            let margins = item.margins.main_before + item.margins.main_after;
+            let borders_and_padding = item.borders_and_padding.main_before + item.borders_and_padding.main_after;
+            flex_base_size = (self.inner_main_size_used(&self.container_cells) - margins - borders_and_padding)
+                .max(CssPixels::default());
         }
         // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-size-transfers
         // NB: Cross axis limits transfer to an indefinite main size.
