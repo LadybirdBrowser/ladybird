@@ -709,8 +709,9 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     TabDragCancellationFilter() = default;
-    explicit TabDragCancellationFilter(Function<void()> on_cancel)
-        : m_on_cancel(move(on_cancel))
+    TabDragCancellationFilter(QObject& parent, Function<void()> on_cancel)
+        : QObject(&parent)
+        , m_on_cancel(move(on_cancel))
     {
     }
 
@@ -2489,7 +2490,7 @@ void TabBar::start_strip_drag(int index)
 
     m_strip_drag_card->show();
     m_strip_drag_card->raise();
-    m_strip_drag_cancellation_filter = new TabDragCancellationFilter([this] {
+    m_strip_drag_cancellation_filter = new TabDragCancellationFilter(*this, [this] {
         end_strip_drag();
         clear_drop_preview();
     });
