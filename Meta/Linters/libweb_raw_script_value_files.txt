@@ -66,15 +66,8 @@ Libraries/LibWeb/Bindings/Rust/src/media_session/media_metadata.rs
 Libraries/LibWeb/Bindings/Rust/src/notifications_api/notification.rs
 Libraries/LibWeb/Bindings/Rust/src/permissions_api/permissions.rs
 Libraries/LibWeb/Bindings/Rust/src/pointer_lock/mod.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/cache.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/clients.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/extendable_event.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/extendable_message_event.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/fetch_event.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/lifecycle_events.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/navigation_preload_manager.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/service_worker_container.rs
-Libraries/LibWeb/Bindings/Rust/src/service_worker/window_client.rs
 Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
 Libraries/LibWeb/Bindings/Rust/src/streams/algorithms.rs
 Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs

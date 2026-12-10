@@ -29,12 +29,9 @@ use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, create_promise, promise_realm, queue_a_global_task, queue_a_task,
-    reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_a_task};
 use crate::bindings::realm_data::{RealmData, realm_data};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
@@ -112,7 +109,7 @@ pub(crate) struct ServiceWorkerContainer {
 
     // https://w3c.github.io/ServiceWorker/#serviceworkercontainer-ready-promise
     // NB: There is a ready promise for each wrapper world that asked for one.
-    ready_promises: GcRefCell<Vec<(Gc<Realm>, WebIdlPromise)>>,
+    ready_promises: GcRefCell<Vec<(Gc<Realm>, StoredPromise)>>,
 }
 
 impl Wrappable for ServiceWorkerContainer {
@@ -204,7 +201,7 @@ unsafe impl Trace for ServiceWorkerRequestKind {
 
 #[derive(Trace)]
 pub(crate) struct PendingRequest {
-    pub(crate) promise: WebIdlPromise,
+    pub(crate) promise: StoredPromise,
     kind: ServiceWorkerRequestKind,
 }
 
@@ -234,14 +231,14 @@ pub(crate) fn forget_pending_requests_of_agent() {
     PENDING_REQUESTS.with_borrow_mut(Vec::clear);
 }
 
-pub(crate) fn add_pending_request(vm: &Vm, promise: WebIdlPromise, kind: ServiceWorkerRequestKind) -> u64 {
+pub(crate) fn add_pending_request(vm: &Vm, promise: StoredPromise, kind: ServiceWorkerRequestKind) -> u64 {
     let request_id = NEXT_REQUEST_ID.with(|next| {
         next.set(next.get() + 1);
         next.get()
     });
     let request = PENDING_REQUEST_CLASS.allocate(vm, |_| PendingRequest { promise, kind });
 
-    realm_data(vm, promise_realm(promise))
+    realm_data(vm, promise.realm())
         .service_worker_pending_requests
         .borrow_mut(vm)
         .push(request);
@@ -256,7 +253,7 @@ pub(crate) fn add_pending_request(vm: &Vm, promise: WebIdlPromise, kind: Service
 /// Has the realm of an answered request's promise let go of the request. The realm would otherwise keep the promise,
 /// and what the promise is settled with, alive.
 fn release_request(vm: &Vm, request: PendingRequestRef) {
-    let Some(data) = promise_realm(request.promise).embedder_data::<RealmData>() else {
+    let Some(data) = request.promise.realm().embedder_data::<RealmData>() else {
         return;
     };
     data.service_worker_pending_requests
@@ -306,7 +303,7 @@ pub(crate) enum ServiceWorkerJobResult {
 
 #[derive(Trace)]
 struct JobSettlement {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     #[gc(untraced)]
     result: ServiceWorkerJobResult,
 }
@@ -319,7 +316,7 @@ impl EmbedderValue for JobSettlement {
 
 #[derive(Trace)]
 struct RegistrationLookup {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     kind: ServiceWorkerRequestKind,
     #[gc(untraced)]
     registrations: Vec<ServiceWorkerRegistrationSnapshot>,
@@ -386,7 +383,7 @@ impl ServiceWorkerContainer {
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-ready
-    pub(crate) fn ready(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn ready<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
         // NB: The ready promise of a wrapper world is of the realm of the call.
         let realm = cx.realm();
@@ -401,9 +398,9 @@ impl ServiceWorkerContainer {
             .map(|(_, promise)| *promise);
         if let Some(ready_promise) = existing_promise {
             // 4. Return readyPromise.
-            return Ok(ready_promise);
+            return Ok(ready_promise.load(cx));
         }
-        let ready_promise = create_promise(vm, realm);
+        let ready_promise = StoredPromise::create(vm, realm);
         self.ready_promises.borrow_mut(vm).push((realm, ready_promise));
 
         // 3. If readyPromise is pending, run the following substeps in parallel:
@@ -417,7 +414,7 @@ impl ServiceWorkerContainer {
         // NOTE: The returned ready promise will never reject. If it does not resolve in this algorithm, it will
         //       eventually resolve when a matching service worker registration is registered and its active worker is
         //       set. (See the relevant Activate algorithm step.)
-        Ok(ready_promise)
+        Ok(ready_promise.load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-register
@@ -428,7 +425,6 @@ impl ServiceWorkerContainer {
         script_url: TrustedScriptURLOrUSVString,
         options: RegistrationOptions,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
 
         // NOTE: The register(scriptURL, options) method creates or updates a service worker registration for the given
@@ -451,7 +447,7 @@ impl ServiceWorkerContainer {
         ) {
             Ok(script_url) => UsvString::from_utf16_string(&script_url),
             Err(exception) => {
-                reject_promise_with_exception(vm, promise, exception);
+                promise.reject_with_exception(vm, exception);
                 return Ok(());
             }
         };
@@ -490,11 +486,10 @@ impl ServiceWorkerContainer {
         promise: StoredPromise,
         client_url: UsvString,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
         // NB: Each early return rejects the promise of step 7.
         let reject = |exception| {
-            reject_promise_with_exception(vm, promise, exception);
+            promise.reject_with_exception(vm, exception);
             Ok(())
         };
 
@@ -549,7 +544,6 @@ impl ServiceWorkerContainer {
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-getRegistrations
     pub(crate) fn get_registrations(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. Let client be this's service worker client.
@@ -599,11 +593,11 @@ fn start_register(
     realm: Gc<Realm>,
     scope_url: Option<Option<Url>>,
     script_url: Option<Url>,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     worker_type: WorkerType,
     update_via_cache: ServiceWorkerUpdateViaCache,
 ) {
-    let reject = |message: &str| reject_promise_with_exception(vm, promise, Exception::type_error(message));
+    let reject = |message: &str| promise.reject_with_exception(vm, Exception::type_error(message));
 
     // 1. If scriptURL is failure, reject promise with a TypeError and abort these steps.
     let Some(mut script_url) = script_url else {
@@ -691,7 +685,7 @@ pub(crate) enum ServiceWorkerJobType {
 pub(crate) fn schedule_job(
     vm: &Vm,
     realm: Gc<Realm>,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     job_type: ServiceWorkerJobType,
     scope_url: &str,
     script_url: Option<&str>,
@@ -704,9 +698,8 @@ pub(crate) fn schedule_job(
     if let Some(window) = window_from_global_object(realm.global_object())
         && !window.associated_document().is_fully_active()
     {
-        reject_promise_with_exception(
+        promise.reject_with_exception(
             vm,
-            promise,
             Exception::Dom(
                 "InvalidStateError",
                 Utf16String::from_utf8("The service worker client's document is not fully active"),
@@ -744,7 +737,7 @@ pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: Servi
     // 1. If job's client is not null, queue a task, on job's client's responsible event loop using the DOM
     //    manipulation task source, to run the following substeps:
     queue_a_task(vm, TaskSource::DOMManipulation, settlement, |vm, settlement| {
-        let realm = promise_realm(settlement.promise);
+        let realm = settlement.promise.realm();
         with_temporary_execution_context_and_callbacks(realm, || match &settlement.result {
             ServiceWorkerJobResult::Registration(registration) => {
                 // 1. Let convertedValue be null.
@@ -754,24 +747,23 @@ pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: Servi
 
                 // 4. Resolve job's job promise with convertedValue.
                 let cx = CallContext::new(vm, realm);
-                resolve_promise(vm, settlement.promise, Value::from_object(wrap(&cx, converted_value)));
+                settlement
+                    .promise
+                    .resolve(vm, Value::from_object(wrap(&cx, converted_value)));
             }
             ServiceWorkerJobResult::Boolean(value) => {
                 // 3. Else, set convertedValue to value, in job's client's Realm.
                 // 4. Resolve job's job promise with convertedValue.
-                resolve_promise(vm, settlement.promise, Value::from_bool(*value));
+                settlement.promise.resolve(vm, Value::from_bool(*value));
             }
             // 1. If job's client is not null, queue a task, on job's client's responsible event loop using the DOM
             //    manipulation task source, to reject job's job promise with a new exception with errorData, in job's
             //    client's Realm.
-            ServiceWorkerJobResult::TypeError => reject_promise_with_exception(
+            ServiceWorkerJobResult::TypeError => settlement
+                .promise
+                .reject_with_exception(vm, Exception::type_error("Service worker registration failed")),
+            ServiceWorkerJobResult::SecurityError => settlement.promise.reject_with_exception(
                 vm,
-                settlement.promise,
-                Exception::type_error("Service worker registration failed"),
-            ),
-            ServiceWorkerJobResult::SecurityError => reject_promise_with_exception(
-                vm,
-                settlement.promise,
                 Exception::Dom(
                     "SecurityError",
                     Utf16String::from_utf8("Service worker registration is not allowed"),
@@ -800,11 +792,11 @@ pub(crate) fn service_worker_registration_lookup_finished(
 
     queue_a_global_task(
         vm,
-        promise_realm(promise).global_object(),
+        promise.realm().global_object(),
         TaskSource::DOMManipulation,
         lookup,
         |vm, lookup| {
-            let realm = promise_realm(lookup.promise);
+            let realm = lookup.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || resolve_registration_lookup(vm, realm, &lookup));
         },
     );
@@ -817,14 +809,16 @@ fn resolve_registration_lookup(vm: &Vm, realm: Gc<Realm>, lookup: &RegistrationL
     if lookup.kind == ServiceWorkerRequestKind::GetRegistration {
         // 1. If registration is null, resolve promise with undefined and abort these steps.
         let Some(registration) = lookup.registrations.first() else {
-            resolve_promise(vm, lookup.promise, Value::UNDEFINED);
+            lookup.promise.resolve(vm, world::Value::UNDEFINED);
             return;
         };
 
         // 2. Resolve promise with the result of getting the service worker registration object that represents
         //    registration in promise's relevant settings object.
         let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
-        resolve_promise(vm, lookup.promise, Value::from_object(wrap(&cx, registration_object)));
+        lookup
+            .promise
+            .resolve(vm, Value::from_object(wrap(&cx, registration_object)));
         return;
     }
 
@@ -845,7 +839,7 @@ fn resolve_registration_lookup(vm: &Vm, realm: Gc<Realm>, lookup: &RegistrationL
     // 3. Resolve promise with a new frozen array of registrationObjects in promise's relevant Realm.
     let array = Array::create_from_list(vm, realm, &registration_objects);
     array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
-    resolve_promise(vm, lookup.promise, Value::from_object(array.upcast::<Object>()));
+    lookup.promise.resolve(vm, Value::from_object(array.upcast::<Object>()));
 }
 
 // https://w3c.github.io/ServiceWorker/#activation-algorithm
@@ -864,11 +858,11 @@ pub(crate) fn service_worker_ready(vm: &Vm, request_id: u64, registration: Servi
     //    task source, to run the following substeps:
     queue_a_global_task(
         vm,
-        promise_realm(promise).global_object(),
+        promise.realm().global_object(),
         TaskSource::DOMManipulation,
         lookup,
         |vm, lookup| {
-            let realm = promise_realm(lookup.promise);
+            let realm = lookup.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
                 // 1. Let readyPromise be client's global object's ServiceWorkerContainer object's ready promise.
                 // 2. If readyPromise is null, then continue.
@@ -877,7 +871,9 @@ pub(crate) fn service_worker_ready(vm: &Vm, request_id: u64, registration: Servi
                 let cx = CallContext::new(vm, realm);
                 let registration_object =
                     get_the_service_worker_registration_object(vm, realm, &lookup.registrations[0]);
-                resolve_promise(vm, lookup.promise, Value::from_object(wrap(&cx, registration_object)));
+                lookup
+                    .promise
+                    .resolve(vm, Value::from_object(wrap(&cx, registration_object)));
             });
         },
     );

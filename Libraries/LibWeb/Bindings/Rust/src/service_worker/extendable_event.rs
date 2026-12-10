@@ -11,11 +11,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{WebIdlPromise, queue_a_microtask, react_to_promise};
+use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -30,7 +31,7 @@ pub(crate) struct ExtendableEventLifetime {
     event: CppEvent,
 
     // https://w3c.github.io/ServiceWorker/#extendableevent-extend-lifetime-promises
-    extend_lifetime_promises: GcRefCell<Vec<WebIdlPromise>>,
+    extend_lifetime_promises: GcRefCell<Vec<StoredPromise>>,
 
     // https://w3c.github.io/ServiceWorker/#extendableevent-pending-promises-count
     pending_promises_count: Cell<u32>,
@@ -72,7 +73,9 @@ impl ExtendableEventLifetime {
 
     pub(crate) fn extend_lifetime_promises<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, WebIdlPromise> {
         let promises = MarkedVec::new(vm);
-        promises.extend_from_slice(&self.extend_lifetime_promises.borrow());
+        for promise in &*self.extend_lifetime_promises.borrow() {
+            promises.push(promise.raw());
+        }
         promises
     }
 
@@ -162,7 +165,7 @@ impl ExtendableEvent {
     // https://w3c.github.io/ServiceWorker/#dom-extendableevent-waituntil
     pub(crate) fn wait_until(&self, cx: &mut CallContext, f: WebIdlPromise) -> WebIdlResult<()> {
         // The waitUntil(f) method steps are to add lifetime promise f to this.
-        add_lifetime_promise(cx.vm(), self.lifetime, f)
+        add_lifetime_promise(cx.vm(), self.lifetime, f.into())
     }
 }
 
@@ -170,7 +173,7 @@ impl ExtendableEvent {
 pub(crate) fn add_lifetime_promise(
     vm: &Vm,
     event: ExtendableEventLifetimeRef,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
 ) -> WebIdlResult<()> {
     // 1. If event's isTrusted attribute is false, throw an "InvalidStateError" DOMException.
     if !event.event.is_trusted() {
@@ -199,7 +202,11 @@ pub(crate) fn add_lifetime_promise(
     event.pending_promises_count.set(event.pending_promises_count.get() + 1);
 
     // 5. Upon fulfillment or rejection of promise, queue a microtask to run these substeps:
-    fn on_settled(cx: &CallContext, event: ExtendableEventLifetimeRef, _: Value) -> WebIdlResult<Value> {
+    fn on_settled<'p>(
+        cx: &BrandedCallContext<'p>,
+        event: ExtendableEventLifetimeRef,
+        _: world::Value<'p>,
+    ) -> WebIdlResult<world::Value<'p>> {
         queue_a_microtask(cx.vm(), cx.realm(), event, |vm, event| {
             // 1. Decrement event's pending promises count by one.
             event.pending_promises_count.set(event.pending_promises_count.get() - 1);
@@ -215,8 +222,8 @@ pub(crate) fn add_lifetime_promise(
                 ExtendableEventLifetime::run_steps_if_inactive(event, vm);
             }
         });
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     }
-    react_to_promise(vm, promise, event, Some(on_settled), Some(on_settled));
+    promise.react(vm, event, Some(on_settled), Some(on_settled));
     Ok(())
 }

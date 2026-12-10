@@ -285,6 +285,21 @@ impl StoredPromise {
         Self(create_promise(vm, realm))
     }
 
+    /// A new promise in the realm, resolved with the value, https://webidl.spec.whatwg.org/#a-promise-resolved-with
+    pub(crate) fn create_resolved(vm: &Vm, realm: Gc<raw::Realm>, value: impl ToWorldValue) -> Self {
+        let promise = Self::create(vm, realm);
+        promise.resolve(vm, value);
+        promise
+    }
+
+    /// A new promise in the realm, rejected with the exception, which is created in that realm,
+    /// https://webidl.spec.whatwg.org/#a-promise-rejected-with
+    pub(crate) fn create_rejected_with_exception(vm: &Vm, realm: Gc<raw::Realm>, exception: Exception) -> Self {
+        let promise = Self::create(vm, realm);
+        promise.reject_with_exception(vm, exception);
+        promise
+    }
+
     /// The promise as script of the world of the call sees it: the promise itself if it is of that world, and else the
     /// promise of the realm of the call that mirrors it.
     pub(crate) fn load<'w>(self, cx: &BrandedCallContext<'w>) -> Promise<'w> {
