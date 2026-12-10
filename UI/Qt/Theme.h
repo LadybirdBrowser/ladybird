@@ -134,9 +134,13 @@ QColor primary();
 // The fill of the selected row of a menu or a list navigated with the keyboard.
 QColor selected_row();
 
-// The color of Ladybird's logomark on the chrome: Ladybird purple in the neutral theme, and a tinted theme's base color,
-// so the window shows a single hue.
-QColor logomark();
+// The colors of Ladybird's logomark on the chrome, from its top left to its bottom right: the logomark's own blue to
+// purple in the neutral theme, and a tinted theme's base color throughout, so the window shows a single hue.
+struct LogomarkColors {
+    QColor start;
+    QColor end;
+};
+LogomarkColors logomark();
 
 QColor single_color_favicon(QWidget const&);
 

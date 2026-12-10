@@ -600,15 +600,22 @@ QColor selected_row()
     return is_dark() ? rgb(0x2463b8) : primary();
 }
 
-// A tinted theme's logomark clears 4.5:1 on both the strip and the toolbar, as the Ladybird button sits on either,
-// depending on where the tabs are.
-QColor logomark()
+// The logomark clears 3:1 on both the strip and the toolbar, and 4.5:1 in a tinted theme, as the Ladybird button sits
+// on either, depending on where the tabs are.
+LogomarkColors logomark()
 {
-    if (!s_color_theme.accent.has_value())
-        return is_dark() ? rgb(0xa684ff) : rgb(0x4b22ad);
     auto adjustment = is_dark() ? Adjustment::Lighten : Adjustment::Darken;
-    auto color = with_contrast(*s_color_theme.accent, chrome().strip, 4.5f, adjustment);
-    return with_contrast(color, chrome().toolbar, 4.5f, adjustment);
+    auto with_contrast_on_chrome = [&](QColor color, float minimum_ratio) {
+        color = with_contrast(color, chrome().strip, minimum_ratio, adjustment);
+        return with_contrast(color, chrome().toolbar, minimum_ratio, adjustment);
+    };
+    if (!s_color_theme.accent.has_value()) {
+        if (is_dark())
+            return { with_contrast_on_chrome(rgb(0x8fa8ff), 3), with_contrast_on_chrome(rgb(0xb68cff), 3) };
+        return { with_contrast_on_chrome(rgb(0x301c7b), 3), with_contrast_on_chrome(rgb(0x8966e4), 3) };
+    }
+    auto color = with_contrast_on_chrome(*s_color_theme.accent, 4.5f);
+    return { color, color };
 }
 
 // A favicon in a single color takes the color of the chrome's icons, and clears 3:1 on both the strip and the toolbar,
