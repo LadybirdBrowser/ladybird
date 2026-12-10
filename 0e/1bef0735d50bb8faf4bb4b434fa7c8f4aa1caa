@@ -1,0 +1,17 @@
+Ladybird now gives HarfBuzz the language of each text: through
+hb_ot_tag_to_language(), the language system that font-language-
+override names, or else, through hb_language_from_string(), the language
+of the content. Blink does the same in GetLanguageFromFontDescription(),
+which takes FontLanguageOverride() over the HarfbuzzLanguage() of the
+locale. So does Gecko’s gfxHarfBuzzShaper::ShapeText(), which honors an
+@font-face rule’s font-language-override descriptor as well. WebKit
+passes the locale to HarfBuzz in its Skia ComplexTextController, and to
+CoreText as kCTLanguageAttributeName in getCFStringAttributes(), but it
+doesn’t support font-language-override.
+
+Measured with Linux Libertine 4.7.5: In Chrome 158 and Firefox 151, lang
+tr, tr-TR, TR, tr_TR, and az each drop its fi ligature, in HTML and SVG
+text alike (and so does xml:lang=tr in SVG). Font-language-override
+“TRK” drops it too, “DEU” restores it under lang=tr, and “trk” has no
+effect. WebKit 26.5 matches for lang in HTML text, but sets SVG text
+without the ligature in any language.
