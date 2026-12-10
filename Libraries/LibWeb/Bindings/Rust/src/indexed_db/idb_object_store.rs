@@ -16,6 +16,7 @@ use libjs_rust::api::{Gc, GcRefCell, Must, Object, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, ToJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::structured_serialize::structured_serialize_for_storage;
@@ -51,7 +52,7 @@ pub(crate) struct IDBIndexParameters {
 pub(crate) struct IDBGetAllOptions {
     pub(crate) count: Option<u32>,
     pub(crate) direction: IDBCursorDirection,
-    pub(crate) query: Value,
+    pub(crate) query: StoredValue,
 }
 
 // https://w3c.github.io/IndexedDB/#object-store-interface
@@ -222,7 +223,12 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-keypath
-    pub(crate) fn key_path_value(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn key_path_value<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        // NB: The value is of the realm of the call, see key_path_value_steps().
+        Ok(self.key_path_value_steps(cx)?.to_world_value(cx))
+    }
+
+    fn key_path_value_steps(&self, cx: &CallContext) -> WebIdlResult<Value> {
         let vm = cx.vm();
 
         // The keyPath getter steps are to return this’s object store’s key path, or null if none. The key path is
@@ -474,7 +480,7 @@ impl IDBObjectStore {
     // https://w3c.github.io/IndexedDB/#add-or-put
     fn add_or_put(
         handle: Ref<IDBObjectStore>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         value: Value,
         key: Option<Value>,
         no_overwrite: bool,
@@ -606,29 +612,38 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-add
-    pub(crate) fn add(
+    pub(crate) fn add<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        value: Value,
-        key: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        value: world::Value<'w>,
+        key: Option<world::Value<'w>>,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let value = value.raw();
+        let key = key.map(world::Value::raw);
         // The add(value, key) method steps are to return the result of running add or put with this, value, key and the no-overwrite flag true.
         Self::add_or_put(*this, cx, value, key, true).map(request_of)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-put
-    pub(crate) fn put(
+    pub(crate) fn put<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        value: Value,
-        key: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        value: world::Value<'w>,
+        key: Option<world::Value<'w>>,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let value = value.raw();
+        let key = key.map(world::Value::raw);
         // The put(value, key) method steps are to return the result of running add or put with this, value, key and the no-overwrite flag false.
         Self::add_or_put(*this, cx, value, key, false).map(request_of)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-count
-    pub(crate) fn count(this: &Ref<Self>, cx: &mut CallContext, query: Option<Value>) -> WebIdlResult<Ref<IDBRequest>> {
+    pub(crate) fn count<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        query: Option<world::Value<'w>>,
+    ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -671,7 +686,12 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-get
-    pub(crate) fn get(this: &Ref<Self>, cx: &mut CallContext, query: Value) -> WebIdlResult<Ref<IDBRequest>> {
+    pub(crate) fn get<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        query: world::Value<'w>,
+    ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.raw();
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -712,12 +732,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-opencursor
-    pub(crate) fn open_cursor(
+    pub(crate) fn open_cursor<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        query: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        query: Option<world::Value<'w>>,
         direction: IDBCursorDirection,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -784,7 +805,12 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-delete
-    pub(crate) fn delete(this: &Ref<Self>, cx: &mut CallContext, query: Value) -> WebIdlResult<Ref<IDBRequest>> {
+    pub(crate) fn delete<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        query: world::Value<'w>,
+    ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.raw();
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -880,7 +906,12 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getkey
-    pub(crate) fn get_key(this: &Ref<Self>, cx: &mut CallContext, query: Value) -> WebIdlResult<Ref<IDBRequest>> {
+    pub(crate) fn get_key<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        query: world::Value<'w>,
+    ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.raw();
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -923,12 +954,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getall
-    pub(crate) fn get_all(
+    pub(crate) fn get_all<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        query_or_options: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        query_or_options: Option<world::Value<'w>>,
         count: Option<u32>,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query_or_options = query_or_options.map(world::Value::raw);
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this,
         //    "value", queryOrOptions, and count if given. Rethrow any exceptions.
         create_a_request_to_retrieve_multiple_items(
@@ -942,12 +974,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-openkeycursor
-    pub(crate) fn open_key_cursor(
+    pub(crate) fn open_key_cursor<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        query: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        query: Option<world::Value<'w>>,
         direction: IDBCursorDirection,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
         let realm_cx = CallContext::new(vm, realm);
@@ -1013,12 +1046,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getallkeys
-    pub(crate) fn get_all_keys(
+    pub(crate) fn get_all_keys<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
-        query_or_options: Option<Value>,
+        cx: &mut BrandedCallContext<'w>,
+        query_or_options: Option<world::Value<'w>>,
         count: Option<u32>,
     ) -> WebIdlResult<Ref<IDBRequest>> {
+        let query_or_options = query_or_options.map(world::Value::raw);
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this, "key",
         //    queryOrOptions, and count if given. Rethrow any exceptions.
         create_a_request_to_retrieve_multiple_items(
