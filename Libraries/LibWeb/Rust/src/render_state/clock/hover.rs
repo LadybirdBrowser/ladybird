@@ -72,6 +72,83 @@ unsafe extern "C" {
     );
 }
 
+/// The cursors a page can ask its client to show, as Gfx::StandardCursor numbers them.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "the client shows the cursors that no CSS cursor maps to")]
+pub enum StandardCursor {
+    None,
+    Hidden,
+    Arrow,
+    Crosshair,
+    IBeam,
+    ResizeHorizontal,
+    ResizeVertical,
+    ResizeDiagonalTLBR,
+    ResizeDiagonalBLTR,
+    ResizeColumn,
+    ResizeRow,
+    Hand,
+    Help,
+    OpenHand,
+    Drag,
+    DragCopy,
+    DragLink,
+    Move,
+    Wait,
+    Progress,
+    Disallowed,
+    Eyedropper,
+    ZoomIn,
+    ZoomOut,
+}
+
+/// The cursor the client shows for the CSS predefined cursor `css_cursor`, or None for `auto` and `context-menu`.
+pub(crate) fn standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
+    use crate::css::css_enums::cursor_predefined;
+    match css_cursor {
+        cursor_predefined::CROSSHAIR | cursor_predefined::CELL => StandardCursor::Crosshair,
+        cursor_predefined::GRAB => StandardCursor::OpenHand,
+        cursor_predefined::GRABBING => StandardCursor::Drag,
+        cursor_predefined::POINTER => StandardCursor::Hand,
+        cursor_predefined::HELP => StandardCursor::Help,
+        cursor_predefined::NONE => StandardCursor::Hidden,
+        cursor_predefined::NOT_ALLOWED | cursor_predefined::NO_DROP => StandardCursor::Disallowed,
+        cursor_predefined::TEXT | cursor_predefined::VERTICAL_TEXT => StandardCursor::IBeam,
+        cursor_predefined::MOVE | cursor_predefined::ALL_SCROLL => StandardCursor::Move,
+        cursor_predefined::PROGRESS => StandardCursor::Progress,
+        cursor_predefined::WAIT => StandardCursor::Wait,
+        cursor_predefined::COL_RESIZE => StandardCursor::ResizeColumn,
+        cursor_predefined::E_RESIZE | cursor_predefined::W_RESIZE | cursor_predefined::EW_RESIZE => {
+            StandardCursor::ResizeHorizontal
+        }
+        cursor_predefined::ROW_RESIZE => StandardCursor::ResizeRow,
+        cursor_predefined::N_RESIZE | cursor_predefined::S_RESIZE | cursor_predefined::NS_RESIZE => {
+            StandardCursor::ResizeVertical
+        }
+        cursor_predefined::NE_RESIZE | cursor_predefined::SW_RESIZE | cursor_predefined::NESW_RESIZE => {
+            StandardCursor::ResizeDiagonalBLTR
+        }
+        cursor_predefined::NW_RESIZE | cursor_predefined::SE_RESIZE | cursor_predefined::NWSE_RESIZE => {
+            StandardCursor::ResizeDiagonalTLBR
+        }
+        cursor_predefined::ZOOM_IN => StandardCursor::ZoomIn,
+        cursor_predefined::ZOOM_OUT => StandardCursor::ZoomOut,
+        cursor_predefined::COPY => StandardCursor::DragCopy,
+        cursor_predefined::ALIAS => StandardCursor::DragLink,
+        cursor_predefined::DEFAULT => StandardCursor::Arrow,
+        // FIXME: No corresponding Gfx standard cursor, fall through to None.
+        // cursor_predefined::CONTEXT_MENU
+        _ => StandardCursor::None,
+    }
+}
+
+/// See standard_cursor_for_css_cursor().
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
+    standard_cursor_for_css_cursor(css_cursor)
+}
+
 /// The cursor of a page, which the host hands a hover with its plan: what the page asks its client to show, and the
 /// calls that reach it from any thread. The cursor is retained for as long as a plan holds it.
 #[repr(C)]
@@ -80,8 +157,8 @@ pub struct FfiPageCursor {
     pub cursor: *const std::ffi::c_void,
     pub retain: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
     pub release: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
-    /// Asks the page to show the cursor of a CSS predefined cursor, never `auto`.
-    pub request: Option<unsafe extern "C" fn(*const std::ffi::c_void, u8)>,
+    /// Asks the page to show a cursor.
+    pub request: Option<unsafe extern "C" fn(*const std::ffi::c_void, StandardCursor)>,
 }
 
 /// The cursor of a page a plan holds a reference to.
@@ -108,11 +185,11 @@ impl PageCursor {
         Some(Self(ffi))
     }
 
-    /// Asks the page to show the CSS predefined cursor `cursor`.
+    /// Asks the page to show the cursor of the CSS predefined cursor `cursor`, never `auto`.
     fn request(&self, cursor: u8) {
         if let Some(request) = self.0.request {
             // SAFETY: The reference keeps the cursor live.
-            unsafe { request(self.0.cursor, cursor) };
+            unsafe { request(self.0.cursor, standard_cursor_for_css_cursor(cursor)) };
         }
     }
 }
