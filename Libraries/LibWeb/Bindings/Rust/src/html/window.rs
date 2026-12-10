@@ -34,7 +34,7 @@ use crate::bindings::interface::{Interface, Ref, implementation_of, with_tempora
 use crate::bindings::interface::{cell_from_abi, report_an_exception};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::realm_data;
+use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
@@ -614,11 +614,20 @@ object_attributes! {
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements
-pub(crate) fn custom_elements(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Ref<CustomElementRegistry>> {
+pub(crate) fn custom_elements(
+    this: &DomEventTarget,
+    cx: &mut CallContext,
+) -> WebIdlResult<Option<Ref<CustomElementRegistry>>> {
+    // AD-HOC: Script of a wrapper world other than the main one gets null, as at least one other browser does. Custom
+    //         elements are those of the main world, whose constructors and registry state no other world shares.
+    if !wrapper_world_of(cx.vm(), cx.realm()).is_main_world() {
+        return Ok(None);
+    }
+
     // SAFETY: The Window is live, and its associated Document keeps its custom element registry.
     let registry = unsafe { web_html_window_custom_elements(window_cell(this)) };
     // SAFETY: LibWeb returns the cell of a live CustomElementRegistry.
-    Ok(unsafe { cell_from_abi(registry) })
+    Ok(Some(unsafe { cell_from_abi(registry) }))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name

@@ -18,7 +18,7 @@
             check("Clipboard.readText()", () => navigator.clipboard.readText());
             check("CookieStore.get()", () => cookieStore.get("world"));
             check("CredentialsContainer.get()", () => navigator.credentials.get({}));
-            check("CustomElementRegistry.whenDefined()", () => customElements.whenDefined("world-element"));
+            check("CustomElementRegistry.whenDefined()", () => document.customElementRegistry.whenDefined("world-element"));
             check("Document.exitFullscreen()", () => document.exitFullscreen());
             check("Document.exitPictureInPicture()", () => document.exitPictureInPicture());
             check("Element.requestFullscreen()", () => document.body.requestFullscreen());

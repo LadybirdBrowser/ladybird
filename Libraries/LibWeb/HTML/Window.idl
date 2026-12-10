@@ -9,7 +9,8 @@ interface Window : EventTarget {
     [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Location location;
     [ImplementedIn=Rust, ReturnsJSValue] readonly attribute History history;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Navigation navigation;
-    [ImplementedIn=Rust] readonly attribute CustomElementRegistry customElements;
+    // AD-HOC: Nullable, as script of a wrapper world other than the main one gets null, see custom_elements().
+    [ImplementedIn=Rust] readonly attribute CustomElementRegistry? customElements;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp locationbar;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp menubar;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp personalbar;
