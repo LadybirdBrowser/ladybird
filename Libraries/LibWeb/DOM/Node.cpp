@@ -4731,7 +4731,7 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void request_select_dropdown(Node* select, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
+    static bool request_select_dropdown(Node* select, ReadonlySpan<RustFFI::SelectPickerItem> picker_items)
     {
         auto& element = as<HTML::HTMLSelectElement>(*select);
         Vector<HTML::SelectItem> items;
@@ -4762,12 +4762,12 @@ public:
 
         auto navigable = element.document().navigable();
         if (!navigable)
-            return;
+            return false;
         auto weak_element = GC::Weak<HTML::HTMLSelectElement> { element };
         CSSPixelRect rect;
         RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
         auto position = navigable->to_page_position(CSSPixelPoint { rect.x(), rect.bottom() });
-        element.document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), move(items));
+        return element.document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), move(items));
     }
 
     static i64 select_type_ahead(Node* select, u32 code_point, size_t count, i64 current, RustFFI::TypeAheadLabelAt label_at, void const* context)

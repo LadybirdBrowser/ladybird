@@ -26,10 +26,12 @@
         internals.sendKey(space, "Space");
         await tick();
         println(`Space: value=${space.value} open=${space.matches(":open")}`);
+        internals.chooseSelectPickerItem("A");
 
         internals.sendKey(alt, "Down", internals.MOD_ALT);
         await tick();
         println(`Alt+Down: value=${alt.value} open=${alt.matches(":open")}`);
+        internals.chooseSelectPickerItem("A");
 
         internals.sendText(typed, "new");
         internals.sendKey(typed, "Space");

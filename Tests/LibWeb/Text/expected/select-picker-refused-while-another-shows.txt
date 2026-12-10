@@ -1,0 +1,5 @@
+first: open=true
+second while the first picker shows: open=false
+second after Right: value=Two
+first after choosing B: value=B open=false
+first after a removed frame's picker: open=true

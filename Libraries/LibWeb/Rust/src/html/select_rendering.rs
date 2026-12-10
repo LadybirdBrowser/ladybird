@@ -677,14 +677,18 @@ fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, select: NodeR
     if !select::has_flag(select, SELECT_IS_OPEN) {
         select_core(&select).picker_options.clear();
     }
-    request_the_picker(main_thread, select);
-    set_is_open(main_thread, select, true);
+    // NB: The page refuses the request while another picker or dialog is showing, and then the select stays closed.
+    if request_the_picker(main_thread, select) {
+        set_is_open(main_thread, select, true);
+    } else {
+        select_core(&select).picker_options.clear();
+    }
 }
 
 /// Sends the items of the drop-down box of `select` to the page. Each option item's id is one past the index of its
 /// option in the picker options, which keep an option for as long as the picker stays open, so a choice made among
-/// items sent before the options changed picks the same option.
-fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
+/// items sent before the options changed picks the same option. Answers whether the page took the request.
+fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
     let core = select_core(&select);
     let mut index_of_option: HashMap<NodeRef, usize> = (0..core.picker_options.len())
         .map(|index| (core.picker_options.get(index), index))
@@ -740,7 +744,7 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
         }
     }
 
-    hooks::request_select_dropdown(main_thread, select, &items);
+    hooks::request_select_dropdown(main_thread, select, &items)
 }
 
 /// The DOMException that showPicker() throws, by its name, with its message.

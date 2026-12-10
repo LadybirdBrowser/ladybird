@@ -867,7 +867,8 @@ pub struct ElementStepHooks {
     pub select_step:
         unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef, flag: bool) -> bool,
     /// See [`request_select_dropdown`].
-    pub request_select_dropdown: unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>),
+    pub request_select_dropdown:
+        unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
     /// See [`select_type_ahead`].
     pub select_type_ahead: unsafe extern "C" fn(
         select: RawNodeRef,
@@ -2904,11 +2905,17 @@ pub struct SelectPickerItem {
     pub value: usize,
 }
 
-/// Has the page show the drop-down box of `select`, a select element, with `items`, below the element.
+/// Has the page show the drop-down box of `select`, a select element, with `items`, below the element. Answers whether
+/// the page took the request, which it refuses while another picker or dialog shows, and where the node document of
+/// `select` has no navigable.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn request_select_dropdown(main_thread: &mut MainThread<'_>, select: NodeRef, items: &[SelectPickerItem]) {
+pub(crate) fn request_select_dropdown(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    items: &[SelectPickerItem],
+) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and items that live for the call.
     unsafe { (hooks(main_thread).element_steps.request_select_dropdown)(select, ak::Span::new(items)) }
 }
