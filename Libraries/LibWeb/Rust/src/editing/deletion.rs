@@ -17,25 +17,29 @@ use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editi
 use crate::dom::hooks::{self, ElementCreation, SelectionChange};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
-    BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_node_of_node, canonicalize_whitespace,
-    child_at_index, first_equivalent_point, has_visible_children, index_of, is_allowed_child_of_node, is_block_node,
-    is_br, is_collapsed_block_prop, is_in_same_editing_host, is_inline_node, is_non_list_single_line_container,
-    is_text, last_equivalent_point, length_of, local_name, move_node_preserving_ranges, property_in_style_attribute,
-    remove_extraneous_line_breaks_at_the_end_of_node, resolved_keyword, split_the_parent_of_nodes,
-    unwrap_node_preserving_ranges,
+    BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_extend_a_range, block_node_of_node,
+    canonicalize_whitespace, child_at_index, first_equivalent_point, has_visible_children, index_of,
+    is_allowed_child_of_node, is_block_node, is_br, is_collapsed_block_prop, is_img, is_in_same_editing_host,
+    is_inline_node, is_invisible_node, is_li, is_non_list_single_line_container, is_text, last_equivalent_point,
+    length_of, local_name, move_node_preserving_ranges, normalize_sublists_in_node, property_in_style_attribute,
+    remove_extraneous_line_breaks_at_the_end_of_node, remove_node_preserving_its_descendants, resolved_keyword,
+    split_the_parent_of_nodes, unwrap_node_preserving_ranges,
 };
-use crate::editing::command_values::Command;
+use crate::editing::command_values::{Command, is_indentation_element};
 use crate::editing::commands::{record_current_states_and_values, restore_states_and_values};
 use crate::editing::formatting::{
-    boundary_points_of, child_count, element_changes_formatting, for_each_contained_node, is_ancestor_of,
-    record_the_values_of_nodes, restore_the_values_of_nodes, set_range_boundary,
+    boundary_points_of, child_count, element_changes_formatting, fix_disallowed_ancestors_of_node,
+    for_each_contained_node, is_ancestor_of, outdent, record_the_values_of_nodes, restore_the_values_of_nodes,
+    set_range_boundary, set_the_tag_name,
 };
 use crate::editing::history;
+use crate::selection::caret_navigation::{code_point_has_mark_general_category, grapheme_boundary};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1133,4 +1137,707 @@ pub unsafe extern "C" fn rust_editing_delete_the_selection(
 pub unsafe extern "C" fn rust_editing_white_space_is_from_default_style(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, white_space_is_from_default_style) }
+}
+
+fn is_li_dt_or_dd(node: NodeRef) -> bool {
+    local_name(&node).is_some_and(|name| {
+        ["li", "dt", "dd"]
+            .iter()
+            .any(|candidate| units_equal_ascii(name, candidate))
+    })
+}
+
+fn is_editable_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    is_editable(main_thread, node) && is_invisible_node(main_thread, node)
+}
+
+/// The child of `node` with index `offset` − 1, if there is one.
+fn child_before(node: NodeRef, offset: u32) -> Option<NodeRef> {
+    offset
+        .checked_sub(1)
+        .and_then(|index| child_at_index(node, index as usize))
+}
+
+/// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`.
+fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) {
+    collapse(main_thread, document, start);
+    hooks::change_selection(main_thread, document, SelectionChange::Extend, Some(end));
+}
+
+/// The code point at the code unit `offset` of the data of the Text node `text`.
+fn code_point_at(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> u32 {
+    let data = text.read(main_thread).data().units();
+    let unit = data.code_unit_at(offset);
+    if (0xd800..0xdc00).contains(&unit)
+        && offset + 1 < data.len()
+        && let next = data.code_unit_at(offset + 1)
+        && (0xdc00..0xe000).contains(&next)
+    {
+        return 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(next) - 0xdc00);
+    }
+    u32::from(unit)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
+/// NB: The C++ caller first tries to delete a character in text, see the INTEROP note at delete_character_in_text(),
+///     which reads layout. These are the steps from step 1 on, for when it did not.
+pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    let Some(range) = active_range(main_thread, document) else {
+        return false;
+    };
+    let (range_start, range_end) = boundary_points_of(main_thread, range);
+
+    // 1. If the active range is not collapsed, delete the selection and return true.
+    if range_start != range_end {
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+        return true;
+    }
+
+    // 2. Canonicalize whitespace at the active range's start.
+    canonicalize_whitespace(main_thread, range_start, CanonicalizeWhitespaceMode::FixCollapsedSpace);
+
+    // 3. Let node and offset be the active range's start node and offset.
+    let Some((range_start, _)) = active_range_points(main_thread, document) else {
+        return true;
+    };
+    let (mut node, mut offset) = range_start;
+
+    // 4. Repeat the following steps:
+    let mut offset_minus_one_child;
+    loop {
+        offset_minus_one_child = child_before(node, offset);
+
+        // 1. If offset is zero and node's previousSibling is an editable invisible node, remove node's previousSibling
+        //    from its parent.
+        if let Some(previous_sibling) = node.previous_sibling()
+            && offset == 0
+            && is_editable_invisible_node(main_thread, previous_sibling)
+        {
+            history::remove_node(main_thread, previous_sibling);
+            continue;
+        }
+
+        // 2. Otherwise, if node has a child with index offset − 1 and that child is an editable invisible node, remove
+        //    that child from node, then subtract one from offset.
+        if let Some(child) = offset_minus_one_child
+            && is_editable_invisible_node(main_thread, child)
+        {
+            history::remove_node(main_thread, child);
+            offset -= 1;
+            continue;
+        }
+
+        // 3. Otherwise, if offset is zero and node is an inline node, or if node is an invisible node, set offset to the
+        //    index of node, then set node to its parent.
+        if (offset == 0 && is_inline_node(main_thread, node)) || is_invisible_node(main_thread, node) {
+            let Some(parent) = node.parent() else {
+                break;
+            };
+            offset = index_of(main_thread, node);
+            node = parent;
+            continue;
+        }
+
+        // 4. Otherwise, if node has a child with index offset − 1 and that child is an editable a, remove that child
+        //    from node, preserving its descendants. Then return true.
+        if let Some(child) = offset_minus_one_child
+            && is_a(child, NodeClassId::HTMLAnchorElement)
+            && is_editable(main_thread, child)
+        {
+            let active_range = active_range(main_thread, document);
+            remove_node_preserving_its_descendants(main_thread, active_range, child);
+            return true;
+        }
+
+        // 5. Otherwise, if node has a child with index offset − 1 and that child is not a block node or a br or an img,
+        //    set node to that child, then set offset to the length of node.
+        if let Some(child) = offset_minus_one_child
+            && !is_block_node(main_thread, child)
+            && !is_br(child)
+            && !is_img(child)
+        {
+            node = child;
+            offset = length_of(main_thread, node);
+            continue;
+        }
+
+        // 6. Otherwise, break from this loop.
+        break;
+    }
+
+    // 5. If node is a Text node and offset is not zero, or if node is a block node that has a child with index offset −
+    //    1 and that child is a br or hr or img:
+    // INTEROP: Images can be deleted inside inline wrappers as well as blocks.
+    let child_is_deletable = child_before(node, offset).is_some_and(|child| {
+        is_img(child) || (is_block_node(main_thread, node) && (is_br(child) || is_a(child, NodeClassId::HTMLHRElement)))
+    });
+    if (is_text(node) && offset != 0) || child_is_deletable {
+        let start_offset = if is_text(node) {
+            grapheme_boundary(main_thread, node, offset as usize, false).map_or(offset - 1, |boundary| boundary as u32)
+        } else {
+            offset - 1
+        };
+
+        // 1. Call collapse(node, offset) on the context object's selection.
+        // 2. Call extend(node, offset − 1) on the context object's selection.
+        select(main_thread, document, (node, offset), (node, start_offset));
+
+        // 3. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // INTEROP: Backspacing at an inline boundary preserves the following rendered whitespace, including a
+        //          trailing space which becomes non-breaking. Insertion keeps the untouched run as authored.
+        if let Some((range_start, _)) = active_range_points(main_thread, document) {
+            let point = last_equivalent_point(main_thread, range_start);
+            canonicalize_whitespace(main_thread, point, CanonicalizeWhitespaceMode::KeepCollapsedSpace);
+        }
+
+        // 4. Return true.
+        return true;
+    }
+
+    // 6. If node is an inline node, return true.
+    if is_inline_node(main_thread, node) {
+        return true;
+    }
+
+    // 7. If node is an li or dt or dd and is the first child of its parent, and offset is zero:
+    if offset == 0 && index_of(main_thread, node) == 0 && is_li_dt_or_dd(node) {
+        with_rooted_nodes(main_thread, |main_thread, items| {
+            // 1. Let items be a list of all lis that are ancestors of node.
+            let mut ancestor = node.parent();
+            while let Some(current) = ancestor {
+                if is_li(current) {
+                    items.push(current);
+                }
+                ancestor = current.parent();
+            }
+
+            // 2. Normalize sublists of each item in items.
+            for index in 0..items.len() {
+                let active_range = active_range(main_thread, document);
+                normalize_sublists_in_node(main_thread, active_range, items.get(index));
+            }
+        });
+
+        // 3. Record the values of the one-node list consisting of node, and let values be the result.
+        let values = record_the_values_of_nodes(main_thread, &[node]);
+
+        // 4. Split the parent of the one-node list consisting of node.
+        let active_range = active_range(main_thread, document);
+        split_the_parent_of_nodes(main_thread, active_range, &[node]);
+
+        // 5. Restore the values from values.
+        restore_the_values_of_nodes(main_thread, &[node], &values);
+
+        // 6. If node is a dd or dt, and it is not an allowed child of any of its ancestors in the same editing host, set
+        //    the tag name of node to the default single-line container name and let node be the result.
+        if local_name(&node).is_some_and(|name| units_equal_ascii(name, "dd") || units_equal_ascii(name, "dt")) {
+            let allowed_child_of_any_ancestor = core::iter::successors(node.parent(), |ancestor| ancestor.parent())
+                .any(|ancestor| {
+                    is_in_same_editing_host(main_thread, node, ancestor)
+                        && is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Node(ancestor))
+                });
+            if !allowed_child_of_any_ancestor {
+                let name = hooks::default_single_line_container_name(main_thread, document);
+                node = set_the_tag_name(main_thread, node, &name);
+            }
+        }
+
+        // 7. Fix disallowed ancestors of node.
+        fix_disallowed_ancestors_of_node(main_thread, node);
+
+        // 8. Return true.
+        return true;
+    }
+
+    // 8. Let start node equal node and let start offset equal offset.
+    let mut start_node = node;
+    let mut start_offset = offset;
+
+    // 9. Repeat the following steps:
+    loop {
+        // AD-HOC: If start node is not a Node or is a Document, return false. This prevents a crash by dereferencing a
+        //         null pointer in step 1 below, and by collapsing the selection into a doctype in step 17. Edits
+        //         outside of <body> might be prohibited: https://github.com/w3c/editing/issues/405
+        if start_node.node_type() == NodeType::DOCUMENT_NODE {
+            return false;
+        }
+
+        // 1. If start offset is zero, set start offset to the index of start node and then set start node to its
+        //    parent.
+        if start_offset == 0 {
+            let Some(parent) = start_node.parent() else {
+                return false;
+            };
+            start_offset = index_of(main_thread, start_node);
+            start_node = parent;
+            continue;
+        }
+
+        // 2. Otherwise, if start node has an editable invisible child with index start offset minus one, remove it from
+        //    start node and subtract one from start offset.
+        if let Some(child) = child_before(start_node, start_offset)
+            && is_editable_invisible_node(main_thread, child)
+        {
+            history::remove_node(main_thread, child);
+            start_offset -= 1;
+            continue;
+        }
+
+        // 3. Otherwise, break from this loop.
+        break;
+    }
+
+    // 10. If offset is zero, and node has an editable inclusive ancestor in the same editing host that's an indentation
+    //     element:
+    if offset == 0
+        && core::iter::successors(Some(node), |ancestor| ancestor.parent()).any(|ancestor| {
+            is_editable(main_thread, ancestor)
+                && is_in_same_editing_host(main_thread, ancestor, node)
+                && is_indentation_element(main_thread, ancestor)
+        })
+    {
+        // 1. Block-extend the range whose start and end are both (node, 0), and let new range be the result.
+        let new_range = block_extend_a_range(main_thread, (node, 0), (node, 0));
+
+        with_rooted_nodes(main_thread, |main_thread, node_list| {
+            // 2. Let node list be a list of nodes, initially empty.
+            // 3. For each node current node contained in new range, append current node to node list if the last member
+            //    of node list (if any) is not an ancestor of current node, and current node is editable but has no
+            //    editable descendants.
+            for_each_contained_node(main_thread, new_range, |main_thread, current_node| {
+                if !node_list.is_empty() && is_ancestor_of(node_list.last(), current_node) {
+                    return ControlFlow::Continue(());
+                }
+                if !is_editable(main_thread, current_node) {
+                    return ControlFlow::Continue(());
+                }
+                let mut descendant = current_node.first_child();
+                while let Some(current) = descendant {
+                    if is_editable(main_thread, current) {
+                        return ControlFlow::Continue(());
+                    }
+                    descendant = crate::editing::algorithms::next_in_pre_order(current, Some(current_node));
+                }
+                node_list.push(current_node);
+                ControlFlow::Continue(())
+            });
+
+            // 4. Outdent each node in node list.
+            for index in 0..node_list.len() {
+                outdent(main_thread, node_list.get(index));
+            }
+        });
+
+        // 5. Return true.
+        return true;
+    }
+
+    // 11. If the child of start node with index start offset is a table, return true.
+    if child_at_index(start_node, start_offset as usize).is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement))
+    {
+        return true;
+    }
+
+    // 12. If start node has a child with index start offset − 1, and that child is a table:
+    let offset_minus_one_child = child_before(start_node, start_offset);
+    if offset_minus_one_child.is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
+        // 1. Call collapse(start node, start offset − 1) on the context object's selection.
+        // 2. Call extend(start node, start offset) on the context object's selection.
+        select(
+            main_thread,
+            document,
+            (start_node, start_offset - 1),
+            (start_node, start_offset),
+        );
+
+        // 3. Return true.
+        return true;
+    }
+
+    // 13. If offset is zero; and either the child of start node with index start offset minus one is an hr, or the
+    //     child is a br whose previousSibling is either a br or not an inline node:
+    if offset == 0
+        && let Some(child) = offset_minus_one_child
+        && (is_a(child, NodeClassId::HTMLHRElement)
+            || (is_br(child)
+                && child.previous_sibling().is_some_and(|previous_sibling| {
+                    is_br(previous_sibling) || !is_inline_node(main_thread, previous_sibling)
+                })))
+    {
+        // 1. Call collapse(start node, start offset − 1) on the context object's selection.
+        // 2. Call extend(start node, start offset) on the context object's selection.
+        select(
+            main_thread,
+            document,
+            (start_node, start_offset - 1),
+            (start_node, start_offset),
+        );
+
+        // 3. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // 4. Call collapse(node, offset) on the selection.
+        collapse(main_thread, document, (node, offset));
+
+        // 5. Return true.
+        return true;
+    }
+
+    // 14. If the child of start node with index start offset is an li or dt or dd, and that child's firstChild is an
+    //     inline node, and start offset is not zero:
+    // NB: Step 9 above guarantees that start offset is not zero here.
+    let start_offset_child = child_at_index(start_node, start_offset as usize);
+    if let Some(child) = start_offset_child
+        && is_li_dt_or_dd(child)
+        && child
+            .first_child()
+            .is_some_and(|first_child| is_inline_node(main_thread, first_child))
+    {
+        // 1. Let previous item be the child of start node with index start offset minus one.
+        let previous_item = child_before(start_node, start_offset).expect("start offset is not zero");
+
+        // 2. If previous item's lastChild is an inline node other than a br, call createElement("br") on the context
+        //    object and append the result as the last child of previous item.
+        let previous_item_last_child = previous_item.last_child();
+        if let Some(last_child) = previous_item_last_child
+            && is_inline_node(main_thread, last_child)
+            && !is_br(last_child)
+        {
+            let br = create_element(main_thread, document, "br");
+            history::insert_node_before(main_thread, br, previous_item, None);
+        }
+
+        // 3. If previous item's lastChild is an inline node, call createElement("br") on the context object and append
+        //    the result as the last child of previous item.
+        // NB: As in step 2, this looks at the last child that previous item had before step 2.
+        if let Some(last_child) = previous_item_last_child
+            && is_inline_node(main_thread, last_child)
+        {
+            let br = create_element(main_thread, document, "br");
+            history::insert_node_before(main_thread, br, previous_item, None);
+        }
+    }
+
+    // 15. If start node's child with index start offset is an li or dt or dd, and that child's previousSibling is also
+    //     an li or dt or dd:
+    if let Some(child) = start_offset_child
+        && is_li_dt_or_dd(child)
+        && child.previous_sibling().is_some_and(is_li_dt_or_dd)
+    {
+        // 1. Call cloneRange() on the active range, and let original range be the result.
+        // NB: The clone is a live range, which the deletion below updates.
+        let (original_start, original_end) = boundary_points_of(main_thread, range);
+        let original_range = hooks::create_range(
+            main_thread,
+            original_start.0,
+            original_start.1,
+            original_end.0,
+            original_end.1,
+        );
+
+        // 2. Set start node to its child with index start offset − 1.
+        start_node = child_before(start_node, start_offset).expect("start offset is not zero");
+
+        // 3. Set start offset to start node's length.
+        start_offset = length_of(main_thread, start_node);
+
+        // 4. Set node to start node's nextSibling.
+        let node = start_node.next_sibling().expect("the li, dt or dd follows start node");
+
+        // 5. Call collapse(start node, start offset) on the context object's selection.
+        // 6. Call extend(node, 0) on the context object's selection.
+        select(main_thread, document, (start_node, start_offset), (node, 0));
+
+        // 7. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // 8. Call removeAllRanges() on the context object's selection.
+        // 9. Call addRange(original range) on the context object's selection.
+        // NB: Nothing else has the original range, so selecting its boundary points is the same.
+        let (original_start, original_end) = boundary_points_of(main_thread, original_range);
+        select(main_thread, document, original_start, original_end);
+
+        // 10. Return true.
+        return true;
+    }
+
+    // 16. While start node has a child with index start offset minus one:
+    while let Some(child) = child_before(start_node, start_offset) {
+        // 1. If start node's child with index start offset minus one is editable and invisible, remove it from start
+        //    node, then subtract one from start offset.
+        if is_editable_invisible_node(main_thread, child) {
+            history::remove_node(main_thread, child);
+            start_offset -= 1;
+        }
+        // 2. Otherwise, set start node to its child with index start offset minus one, then set start offset to the
+        //    length of start node.
+        else {
+            start_node = child;
+            start_offset = length_of(main_thread, start_node);
+        }
+    }
+
+    // 17. Call collapse(start node, start offset) on the context object's selection.
+    // 18. Call extend(node, offset) on the context object's selection.
+    select(main_thread, document, (start_node, start_offset), (node, offset));
+
+    // 19. Delete the selection, with direction "backward".
+    delete_the_selection(main_thread, document, true, true, DeletionDirection::Backward);
+
+    // 20. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
+/// NB: The C++ caller first tries to delete a character in text, see the INTEROP note at delete_character_in_text(),
+///     which reads layout. These are the steps from step 1 on, for when it did not.
+pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    let Some((range_start, range_end)) = active_range_points(main_thread, document) else {
+        return false;
+    };
+
+    // 1. If the active range is not collapsed, delete the selection and return true.
+    if range_start != range_end {
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+        return true;
+    }
+
+    // 2. Canonicalize whitespace at the active range's start.
+    canonicalize_whitespace(main_thread, range_start, CanonicalizeWhitespaceMode::FixCollapsedSpace);
+
+    // 3. Let node and offset be the active range's start node and offset.
+    let Some((range_start, _)) = active_range_points(main_thread, document) else {
+        return true;
+    };
+    let (mut node, mut offset) = range_start;
+
+    // 4. Repeat the following steps:
+    loop {
+        // 1. If offset is the length of node and node's nextSibling is an editable invisible node, remove node's
+        //    nextSibling from its parent.
+        if offset == length_of(main_thread, node)
+            && let Some(next_sibling) = node.next_sibling()
+            && is_editable_invisible_node(main_thread, next_sibling)
+        {
+            history::remove_node(main_thread, next_sibling);
+            continue;
+        }
+
+        // 2. Otherwise, if node has a child with index offset and that child is an editable invisible node, remove that
+        //    child from node.
+        let child_at_offset = child_at_index(node, offset as usize);
+        if let Some(child) = child_at_offset
+            && is_editable_invisible_node(main_thread, child)
+        {
+            history::remove_node(main_thread, child);
+            continue;
+        }
+
+        // 3. Otherwise, if offset is the length of node and node is an inline node, or if node is invisible, set offset
+        //    to one plus the index of node, then set node to its parent.
+        if let Some(parent) = node.parent()
+            && ((offset == length_of(main_thread, node) && is_inline_node(main_thread, node))
+                || is_invisible_node(main_thread, node))
+        {
+            offset = index_of(main_thread, node) + 1;
+            node = parent;
+            continue;
+        }
+
+        // 4. Otherwise, if node has a child with index offset and that child is neither a block node nor a br nor an img
+        //    nor a collapsed block prop, set node to that child, then set offset to zero.
+        if let Some(child) = child_at_offset
+            && !is_block_node(main_thread, child)
+            && !is_br(child)
+            && !is_img(child)
+            && !is_collapsed_block_prop(main_thread, child)
+        {
+            node = child;
+            offset = 0;
+            continue;
+        }
+
+        // 5. Otherwise, break from this loop.
+        break;
+    }
+
+    // 5. If node is a Text node and offset is not node's length:
+    if is_text(node) && offset != length_of(main_thread, node) {
+        // 1. Let end offset be offset plus one.
+        let next_boundary = |main_thread: &mut MainThread<'_>, offset: u32| {
+            grapheme_boundary(main_thread, node, offset as usize, true).map_or(offset + 1, |boundary| boundary as u32)
+        };
+        let mut end_offset = next_boundary(main_thread, offset);
+
+        // 2. While end offset is not node's length and the end offsetth code unit of node's data has general category M
+        //    when interpreted as a Unicode code point, add one to end offset.
+        while end_offset != length_of(main_thread, node)
+            && code_point_has_mark_general_category(code_point_at(main_thread, node, end_offset as usize))
+        {
+            end_offset = next_boundary(main_thread, end_offset);
+        }
+
+        // 3. Call collapse(node, offset) on the context object's selection.
+        // 4. Call extend(node, end offset) on the context object's selection.
+        select(main_thread, document, (node, offset), (node, end_offset));
+
+        // 5. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // 6. Return true.
+        return true;
+    }
+
+    // 6. If node is an inline node, return true.
+    // INTEROP: An image in an inline wrapper is still deletable from the adjacent caret.
+    if is_inline_node(main_thread, node) && !child_at_index(node, offset as usize).is_some_and(is_img) {
+        return true;
+    }
+
+    // 7. If node has a child with index offset and that child is a br or hr or img, but is not a collapsed block prop:
+    if let Some(child) = child_at_index(node, offset as usize)
+        && (is_br(child) || is_a(child, NodeClassId::HTMLHRElement) || is_img(child))
+        && !is_collapsed_block_prop(main_thread, child)
+    {
+        // 1. Call collapse(node, offset) on the context object's selection.
+        // 2. Call extend(node, offset + 1) on the context object's selection.
+        select(main_thread, document, (node, offset), (node, offset + 1));
+
+        // 3. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // 4. Return true.
+        return true;
+    }
+
+    // 8. Let end node equal node and let end offset equal offset.
+    let mut end_node = node;
+    let mut end_offset = offset;
+
+    // 9. If end node has a child with index end offset, and that child is a collapsed block prop, add one to end
+    //    offset.
+    if let Some(child) = child_at_index(end_node, end_offset as usize)
+        && is_collapsed_block_prop(main_thread, child)
+    {
+        end_offset += 1;
+    }
+
+    // 10. Repeat the following steps:
+    loop {
+        // 1. If end offset is the length of end node, set end offset to one plus the index of end node and then set end
+        //    node to its parent.
+        if let Some(parent) = end_node.parent()
+            && end_offset == length_of(main_thread, end_node)
+        {
+            end_offset = index_of(main_thread, end_node) + 1;
+            end_node = parent;
+            continue;
+        }
+
+        // 2. Otherwise, if end node has an editable invisible child with index end offset, remove it from end node.
+        if let Some(child) = child_at_index(end_node, end_offset as usize)
+            && is_editable_invisible_node(main_thread, child)
+        {
+            history::remove_node(main_thread, child);
+            continue;
+        }
+
+        // 3. Otherwise, break from this loop.
+        break;
+    }
+
+    // 11. If the child of end node with index end offset minus one is a table, return true.
+    if child_before(end_node, end_offset).is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
+        return true;
+    }
+
+    // 12. If the child of end node with index end offset is a table:
+    if child_at_index(end_node, end_offset as usize).is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
+        // 1. Call collapse(end node, end offset) on the context object's selection.
+        // 2. Call extend(end node, end offset + 1) on the context object's selection.
+        select(
+            main_thread,
+            document,
+            (end_node, end_offset),
+            (end_node, end_offset + 1),
+        );
+
+        // 3. Return true.
+        return true;
+    }
+
+    // 13. If offset is the length of node, and the child of end node with index end offset is an hr or br:
+    if offset == length_of(main_thread, node)
+        && child_at_index(end_node, end_offset as usize)
+            .is_some_and(|child| is_a(child, NodeClassId::HTMLHRElement) || is_br(child))
+    {
+        // 1. Call collapse(end node, end offset) on the context object's selection.
+        // 2. Call extend(end node, end offset + 1) on the context object's selection.
+        select(
+            main_thread,
+            document,
+            (end_node, end_offset),
+            (end_node, end_offset + 1),
+        );
+
+        // 3. Delete the selection.
+        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+        // 4. Call collapse(node, offset) on the selection.
+        collapse(main_thread, document, (node, offset));
+
+        // 5. Return true.
+        return true;
+    }
+
+    // 14. While end node has a child with index end offset:
+    while let Some(child) = child_at_index(end_node, end_offset as usize) {
+        // 1. If end node's child with index end offset is editable and invisible, remove it from end node.
+        if is_editable_invisible_node(main_thread, child) {
+            history::remove_node(main_thread, child);
+        }
+        // 2. Otherwise, set end node to its child with index end offset and set end offset to zero.
+        else {
+            end_node = child;
+            end_offset = 0;
+        }
+    }
+
+    // 15. Call collapse(node, offset) on the context object's selection.
+    // 16. Call extend(end node, end offset) on the context object's selection.
+    select(main_thread, document, (node, offset), (end_node, end_offset));
+
+    // 17. Delete the selection.
+    delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
+
+    // AD-HOC: Return true.
+    true
+}
+
+/// Which of the two deletion commands rust_editing_delete_command_action() takes the action for.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeletionCommand {
+    Delete,
+    ForwardDelete,
+}
+
+/// Takes the action for the delete or the forwardDelete command, from step 1 on, and answers what it returns.
+/// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
+/// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_delete_command_action(document: &NodeCell, command: DeletionCommand) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| match command {
+            DeletionCommand::Delete => delete_action(main_thread, document),
+            DeletionCommand::ForwardDelete => forward_delete_action(main_thread, document),
+        })
+    }
 }

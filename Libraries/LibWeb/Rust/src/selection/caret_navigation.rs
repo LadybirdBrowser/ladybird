@@ -75,6 +75,12 @@ unsafe extern "C" {
     safe fn unicode_code_point_has_separator_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_symbol_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_extends_grapheme_cluster(code_point: u32) -> bool;
+    safe fn unicode_code_point_has_mark_general_category(code_point: u32) -> bool;
+}
+
+/// Whether `code_point` has the general category M.
+pub(crate) fn code_point_has_mark_general_category(code_point: u32) -> bool {
+    unicode_code_point_has_mark_general_category(code_point)
 }
 
 /// Whether a selection modification moves the caret, collapsing the selection, or extends the selection.
@@ -273,6 +279,23 @@ impl<'a> CachedSegmenter<'a> {
             }
         };
         found.then_some(boundary)
+    }
+}
+
+/// The grapheme cluster boundary after `offset` in the data of the Text node `text` (`forward`), or before it.
+pub(crate) fn grapheme_boundary(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: usize,
+    forward: bool,
+) -> Option<usize> {
+    match grapheme_boundary_without_segmenter(&text.read(main_thread).data().units(), offset, forward) {
+        Ok(boundary) => boundary,
+        Err(()) => {
+            let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Grapheme);
+            // SAFETY: The segmenter is the one the text node keeps, which is live.
+            unsafe { CachedSegmenter::new(segmenter, main_thread) }.boundary(offset, forward)
+        }
     }
 }
 
@@ -699,16 +722,7 @@ impl<'m> Navigator<'_, 'm> {
     ) -> Option<Location> {
         self.update_layout_for(text);
         let forward = direction == SelectionDirection::Forward;
-        let boundary =
-            match grapheme_boundary_without_segmenter(&text.read(self.main_thread()).data().units(), offset, forward) {
-                Ok(boundary) => boundary,
-                Err(()) => {
-                    let segmenter =
-                        hooks::cached_text_segmenter(self.main_thread, text, TextSegmenterGranularity::Grapheme);
-                    // SAFETY: The segmenter is the one the text node keeps, which is live.
-                    unsafe { CachedSegmenter::new(segmenter, self.main_thread()) }.boundary(offset, forward)
-                }
-            };
+        let boundary = grapheme_boundary(self.main_thread, text, offset, forward);
         let Some(row) = self.layout_row(text) else {
             return boundary.map(|boundary| Location::downstream(text, boundary));
         };
