@@ -1,0 +1,10 @@
+Ladybird now runs the callback of a Metal command buffer’s scheduled
+handler on the thread that asked for it, by posting it there from the
+handler. WebKit does the same in its WebGPU::Queue::commitMTLCommand-
+Buffer(): The scheduled handler only calls scheduleWork(), and the
+callbacks that wait on the count of scheduled command buffers run from
+the posted work. In Chrome, the handlers of Dawn’s Metal Queue::Submit-
+PendingCommandBuffer() only update the completed serial, which is
+thread-safe, and the device runs the callbacks waiting on that serial
+when it next ticks. And Gecko doesn’t present through the handlers of
+Metal command buffers at all.
