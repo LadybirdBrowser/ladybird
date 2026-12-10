@@ -18,6 +18,10 @@ fn spatial_nodes_of_clip_chain(
 
 type ReachByAnimationAndSpace = BTreeMap<(u32, RasterSpaceIndex), IntRect>;
 
+/// The most reaches of animated content a plan holds, one per animation and space. A plan holds none past it, and
+/// the compositor then makes a frame for every animation.
+const MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_PLAN: usize = 1 << 14;
+
 // Appends transform animations on `node` or its ancestors to `animations`, jumping from each animated ancestor to the
 // next via `nearest_animated_node_at_or_above`. Returns false if `node`'s parent chain is out of bounds or cyclic.
 fn add_transform_animations_at_or_above(
@@ -68,7 +72,7 @@ impl ListBeingPlaced<'_> {
             reach_by_animation_and_space,
             &first_run_index_by_animation_index,
         );
-        if widened_reach_by_animation_and_space.len() > MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK {
+        if widened_reach_by_animation_and_space.len() > MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_PLAN {
             return None;
         }
         Some(
