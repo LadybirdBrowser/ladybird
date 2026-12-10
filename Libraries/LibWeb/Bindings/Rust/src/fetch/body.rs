@@ -25,10 +25,8 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{
     Ref, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, exception_value, promise_realm, queue_a_global_task, reject_promise,
-    reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -82,17 +80,17 @@ pub(crate) fn body_used(body: Option<&CppBody>) -> bool {
 /// NB: The binding of the member creates the promise in the object's relevant realm.
 pub(crate) fn consume_body(
     vm: &Vm,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     body: Option<&CppBody>,
     r#type: ConsumeBodyType,
     request: Option<&CppRequest>,
     response: Option<&CppResponseView>,
 ) {
-    let realm = promise_realm(promise);
+    let realm = promise.realm();
 
     // 1. If object is unusable, then return a promise rejected with a TypeError.
     if is_unusable(body) {
-        reject_promise_with_exception(vm, promise, Exception::type_error("Body is unusable"));
+        promise.reject_with_exception(vm, Exception::type_error("Body is unusable"));
         return;
     }
 
@@ -114,13 +112,13 @@ pub(crate) fn consume_body(
     };
 
     // 6. Otherwise, fully read object’s body given successSteps, errorSteps, and object’s relevant global object.
-    fully_read(vm, realm, body, steps, realm.global_object());
+    fully_read(vm, realm, body, steps, realm);
 }
 
 /// The successSteps and the errorSteps of consuming a body, with what they capture.
 #[derive(Clone, Trace)]
 struct ConsumeBodySteps {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     #[gc(untraced)]
     r#type: ConsumeBodyType,
     #[gc(untraced)]
@@ -131,18 +129,18 @@ struct ConsumeBodySteps {
 impl ConsumeBodySteps {
     // successSteps
     fn success_steps(&self, vm: &Vm, data: Vec<u8>) {
-        let realm = promise_realm(self.promise);
+        let realm = self.promise.realm();
         // AD-HOC: An execution context is required for Promise's reject function and JSON.parse.
         with_temporary_execution_context(realm, || match self.convert_bytes_to_js_value(vm, realm, data) {
-            Ok(value) => resolve_promise(vm, self.promise, value),
-            Err(exception) => reject_promise(vm, self.promise, exception_value(vm, realm, exception)),
+            Ok(value) => self.promise.resolve(vm, value),
+            Err(exception) => self.promise.reject(vm, exception_value(vm, realm, exception)),
         });
     }
 
     // errorSteps
     fn error_steps(&self, vm: &Vm, error: Value) {
         // AD-HOC: An execution context is required for Promise's reject function.
-        with_temporary_execution_context(promise_realm(self.promise), || reject_promise(vm, self.promise, error));
+        with_temporary_execution_context(self.promise.realm(), || self.promise.reject(vm, error));
     }
 
     /// convertBytesToJSValue, the algorithm of the member that takes a byte sequence and returns a JavaScript value or
@@ -245,7 +243,8 @@ impl ConsumeBodySteps {
 #[derive(Trace)]
 pub(crate) struct FullyReadSteps {
     steps: ConsumeBodySteps,
-    task_destination: Gc<Object>,
+    /// The realm of the global object that is taskDestination.
+    task_destination_realm: Gc<Realm>,
 }
 
 /// The bytes a fetch task gives processBody, which the task captures without copying them.
@@ -264,7 +263,7 @@ impl FullyReadSteps {
         };
         queue_a_fetch_task(
             vm,
-            self.task_destination,
+            self.task_destination_realm.global_object(),
             (self.steps.clone(), bytes),
             |vm, (steps, bytes)| {
                 steps.success_steps(vm, core::mem::take(&mut *bytes.bytes.borrow_mut()));
@@ -277,7 +276,7 @@ impl FullyReadSteps {
     pub(crate) fn failure_steps(&self, vm: &Vm, error: Value) {
         queue_a_fetch_task(
             vm,
-            self.task_destination,
+            self.task_destination_realm.global_object(),
             (self.steps.clone(), error),
             |vm, (steps, error)| {
                 steps.error_steps(vm, error);
@@ -301,7 +300,7 @@ fn queue_a_fetch_task<C: Trace + Clone + 'static>(
 
 /// https://fetch.spec.whatwg.org/#body-fully-read, given the successSteps and the errorSteps of consuming the body as
 /// processBody and processBodyError.
-fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps, task_destination: Gc<Object>) {
+fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps, task_destination_realm: Gc<Realm>) {
     with_temporary_execution_context_and_callbacks(realm, || {
         // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
         // NB: Consuming a body gives a global object.
@@ -311,7 +310,7 @@ fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps
         //    given exception, with taskDestination.
         let read_all_bytes_steps = FullyReadSteps {
             steps,
-            task_destination,
+            task_destination_realm,
         };
 
         // 4. Let reader be the result of getting a reader for body’s stream. If that threw an exception, then run
