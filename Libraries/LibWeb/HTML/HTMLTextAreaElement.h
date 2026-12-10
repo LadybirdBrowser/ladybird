@@ -71,7 +71,7 @@ public:
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
-    Optional<Utf16String> placeholder_value() const;
+    bool shows_placeholder() const;
 
 private:
     explicit HTMLTextAreaElement(DOM::RustMadePrefix);

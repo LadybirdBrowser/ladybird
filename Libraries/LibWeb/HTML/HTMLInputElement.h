@@ -103,7 +103,7 @@ public:
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { create_shadow_tree_if_needed(); }
 
     Utf16String placeholder() const;
-    Optional<Utf16String> placeholder_value() const;
+    bool shows_placeholder() const;
 
     bool checked() const { return has_text_control_flag(DOM::RustFFI::INPUT_CHECKED); }
     void set_checked(bool);
