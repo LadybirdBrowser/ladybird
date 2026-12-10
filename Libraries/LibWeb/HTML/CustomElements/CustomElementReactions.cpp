@@ -94,7 +94,7 @@ static void invoke_custom_element_reactions_impl(ElementQueue& element_queue)
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#invoke-custom-element-reactions
-void invoke_custom_element_reactions(Vector<GC::Root<DOM::Element>>& element_queue)
+void invoke_custom_element_reactions(CustomElementReactionsStack::ElementQueue& element_queue)
 {
     invoke_custom_element_reactions_impl(element_queue);
 }

@@ -45,8 +45,7 @@ struct SimilarOriginWindowAgent : public Agent {
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#current-element-queue
     // A similar-origin window agent's current element queue is the element queue at the top of its custom element reactions stack.
-    auto& current_element_queue() { return custom_element_reactions_stack.element_queue_stack.last(); }
-    auto const& current_element_queue() const { return custom_element_reactions_stack.element_queue_stack.last(); }
+    // NB: See CustomElementReactionsStack::add_to_current_element_queue().
 
     // NB: The active custom element constructor map lives in the Rust bindings, see
     //     Bindings/Rust/src/html/custom_element_algorithms.rs.

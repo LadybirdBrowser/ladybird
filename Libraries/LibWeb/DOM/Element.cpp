@@ -3827,7 +3827,7 @@ void Element::enqueue_an_element_on_the_appropriate_element_queue()
     auto& reactions_stack = relevant_agent.custom_element_reactions_stack;
 
     // 2. If reactionsStack is empty, then:
-    if (reactions_stack.element_queue_stack.is_empty()) {
+    if (reactions_stack.is_empty()) {
         // 1. Add element to reactionsStack's backup element queue.
         reactions_stack.backup_element_queue.append(*this);
 
@@ -3854,7 +3854,7 @@ void Element::enqueue_an_element_on_the_appropriate_element_queue()
     }
 
     // 3. Otherwise, add element to element's relevant agent's current element queue.
-    relevant_agent.current_element_queue().append(*this);
+    reactions_stack.add_to_current_element_queue(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-upgrade-reaction
@@ -3883,6 +3883,11 @@ void Element::enqueue_an_adopted_callback_reaction(Document& old_document, Docum
 
 void Element::enqueue_an_attribute_changed_callback_reaction(Utf16FlyString const& attribute_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_uri)
 {
+    // OPTIMIZATION: A definition is told of the attributes it observes only, which are few of those that change, so
+    //               the arguments of the others are never put together.
+    if (!custom_element_definition()->observes_attribute(attribute_name))
+        return;
+
     enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::attributeChangedCallback, CustomElementAttributeChangedCallbackReactionArguments {
                                                                                                                .attribute_name = attribute_name,
                                                                                                                .old_value = old_value,
