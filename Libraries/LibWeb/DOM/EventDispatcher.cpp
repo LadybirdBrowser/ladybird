@@ -178,20 +178,9 @@ struct RustEventHooks {
         UIEvents::set_target_of_coalesced_events(*event);
     }
 
-    static void run_legacy_pre_activation_behavior(EventTarget* activation_target)
-    {
-        activation_target->legacy_pre_activation_behavior();
-    }
-
     static void run_activation_behavior(Event* event, EventTarget* activation_target)
     {
         activation_target->activation_behavior(*event);
-        activation_target->legacy_cancelled_activation_behavior_was_not_called();
-    }
-
-    static void run_legacy_canceled_activation_behavior(EventTarget* activation_target)
-    {
-        activation_target->legacy_cancelled_activation_behavior();
     }
 };
 
@@ -205,9 +194,7 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .is_disabled_form_control = RustEventHooks::is_disabled_form_control,
     .set_touch_target_list = RustEventHooks::set_touch_target_list,
     .set_target_of_coalesced_events = RustEventHooks::set_target_of_coalesced_events,
-    .run_legacy_pre_activation_behavior = RustEventHooks::run_legacy_pre_activation_behavior,
     .run_activation_behavior = RustEventHooks::run_activation_behavior,
-    .run_legacy_canceled_activation_behavior = RustEventHooks::run_legacy_canceled_activation_behavior,
 };
 
 static struct RustEventHooksRegistration {

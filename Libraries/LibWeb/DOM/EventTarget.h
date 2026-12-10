@@ -84,11 +84,6 @@ public:
     virtual bool has_activation_behavior() const;
     virtual void activation_behavior(Event const&);
 
-    // NOTE: These only exist for checkbox and radio input elements.
-    virtual void legacy_pre_activation_behavior() { }
-    virtual void legacy_cancelled_activation_behavior() { }
-    virtual void legacy_cancelled_activation_behavior_was_not_called() { }
-
     // Steps 1 to 3 of the getter of an event handler IDL attribute, up to getting the current value of the event
     // handler, see event_handler_value().
     WebIDL::CallbackType* event_handler_attribute(Utf16FlyString const& name, UncompiledEventHandler&);

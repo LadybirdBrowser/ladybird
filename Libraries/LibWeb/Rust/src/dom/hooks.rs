@@ -1174,6 +1174,12 @@ pub enum InputStep {
     FireChangeEvent,
     /// Whether parsing the relevant value of the target as a CSS color value succeeds.
     RelevantValueParsesAsACSSColor,
+    /// Fires an event named input at the target, with the bubbles and composed attributes initialized to true. Runs
+    /// script.
+    FireInputEvent,
+    /// Shows the picker of the target, if applicable.
+    /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
+    ShowThePickerIfApplicable,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
@@ -1242,8 +1248,8 @@ pub(crate) fn format_date_time_parts(
 
 /// Runs `step` for `input`, with `flag` as `step` says.
 ///
-/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue and
-/// FireChangeEvent, which run script, so a caller must read the state of `input` again after them.
+/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue,
+/// FireChangeEvent and FireInputEvent, which run script, so a caller must read the state of `input` again after them.
 #[inline]
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
@@ -1423,9 +1429,6 @@ pub enum FormString {
     /// The URL of the target, a document, serialized.
     /// https://dom.spec.whatwg.org/#concept-document-url
     DocumentUrl,
-    /// The selected coordinate of the target, an input element in the Image Button state, as x, "," and y.
-    /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-image-coordinate
-    SelectedCoordinate,
     /// The optional value of the target, a submit button whose class keeps its value in C++.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
     OptionalValue,

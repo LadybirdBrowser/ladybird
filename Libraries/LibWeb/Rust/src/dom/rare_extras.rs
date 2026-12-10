@@ -36,6 +36,7 @@ use crate::html::dialog::DialogListsField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
+use crate::html::input_extras::InputExtrasField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
@@ -94,6 +95,8 @@ pub(crate) struct RarerExtras {
     pub(crate) reflected_objects: ReflectedObjectsField,
     /// The fields of a date and time input.
     pub(crate) date_time_fields: DateTimeFieldsField,
+    /// The state of an input element that only inputs of some types keep.
+    pub(crate) input_extras: InputExtrasField,
 }
 
 impl RareExtras {

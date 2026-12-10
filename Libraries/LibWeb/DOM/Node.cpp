@@ -3893,10 +3893,6 @@ public:
             return as<Document>(*target).encoding_or_default().into_raw();
         case RustFFI::FormString::DocumentUrl:
             return as<Document>(*target).url_string_for_bindings().into_raw();
-        case RustFFI::FormString::SelectedCoordinate: {
-            auto [x, y] = as<HTML::HTMLInputElement>(*target).selected_coordinate();
-            return Utf16String::formatted("{},{}", x, y).into_raw();
-        }
         case RustFFI::FormString::OptionalValue:
             if (auto value = as<HTML::HTMLElement>(*target).optional_value(); value.has_value())
                 return move(*value).into_raw();

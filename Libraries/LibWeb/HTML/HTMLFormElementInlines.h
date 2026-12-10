@@ -12,7 +12,6 @@
 #include <LibGC/RootVector.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
@@ -36,22 +35,10 @@ inline DOM::Node const* form_default_button(HTMLFormElement const& form)
     return DOM::RustFFI::rust_html_form_default_button(&form);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-inline void submit_form(HTMLFormElement& form, HTMLElement& submitter, UserNavigationInvolvement user_involvement)
-{
-    DOM::RustFFI::rust_html_submit_form(&form, &submitter, to_underlying(user_involvement));
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
 inline void implicitly_submit_form(HTMLFormElement& form)
 {
     DOM::RustFFI::rust_html_implicitly_submit_form(&form);
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-inline void reset_form(HTMLFormElement& form)
-{
-    DOM::RustFFI::rust_html_reset_form(&form);
 }
 
 // Restyles the old and the new default button of the form and the element, whose :default state was was_default.

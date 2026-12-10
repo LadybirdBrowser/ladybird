@@ -128,19 +128,6 @@ pub(crate) fn record_user_edit(text_area: NodeRef, previous_value: &ak::Utf16Str
     text_area_core(&text_area).replace_value_before_first_user_edit(previous_value.clone());
 }
 
-/// Sets the user validity of `text_area` to `value`, and restyles it where that changes.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-fn set_user_validity(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: bool) {
-    // `:user-valid` and `:user-invalid` turn on the first time the user has interacted with the control, which no
-    // attribute and no value says. The style engine is told what the element now holds rather than asking.
-    let core = text_control_core(&text_area);
-    if core.has(TEXT_CONTROL_USER_VALIDITY) == value {
-        return;
-    }
-    core.set(TEXT_CONTROL_USER_VALIDITY, value);
-    hooks::invalidate_style_after_validity_change(main_thread, text_area);
-}
-
 /// What a textarea element does with the user edit that no change event has committed yet as it loses focus.
 fn commit_user_edit(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
     // NB: Consume the pending edit before dispatch, including removal, so reentrant focus changes cannot commit it again.
@@ -153,7 +140,7 @@ fn commit_user_edit(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
 
     // INTEROP: The spec never sets the user validity of a textarea, but other engines count any edit that the user
     //          made as interaction, even one that left the value as it was, like they do for an input element.
-    set_user_validity(main_thread, text_area, true);
+    crate::html::text_control::set_user_validity(main_thread, text_area, true);
     if value_before_first_user_edit == api_value(text_area) {
         return;
     }
