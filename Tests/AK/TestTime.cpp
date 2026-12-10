@@ -343,13 +343,13 @@ TEST_CASE(is_negative)
 }
 
 struct YearAndDays {
-    int year;
+    i64 year;
     i64 days;
 };
 
 TEST_CASE(years_to_days_since_epoch_points)
 {
-    Array<YearAndDays, 24> test_data = { {
+    Array<YearAndDays, 29> test_data = { {
         { 1969, -365 },
         { 1970, 0 },
         { 1971, 365 },
@@ -376,9 +376,15 @@ TEST_CASE(years_to_days_since_epoch_points)
         // The following two values haven't been verified by any other algorithm, but are very close to "year * 365.2425", and prove that there is no UB due to signed overflow:
         { 2147483647, 784351576412 },
         { -2147483648, -784353015833 },
+        // Years beyond the range of an int:
+        { 2147483648, 784351576777 },
+        { -2147483649, -784353016198 },
+        { 4294967295, 1568703872717 },
+        { 1000000000000, 365242499280472 },
+        { -1000000000000, -365242500719528 },
     } };
     for (auto entry : test_data) {
-        int year = entry.year;
+        i64 year = entry.year;
         i64 expected_days = entry.days;
         i64 actual_days = years_to_days_since_epoch(year);
         EXPECT_EQ(actual_days, expected_days);
@@ -418,6 +424,7 @@ TEST_CASE(days_since_epoch)
     EXPECT_EQ(days_since_epoch(2'147'483'647, 1, 1), 784351576412);   // Guess: 784351576411
     EXPECT_EQ(days_since_epoch(2'147'483'647, 12, 31), 784351576776); // Guess: 784351576777
     EXPECT_EQ(days_since_epoch(2'147'483'647, 12, 255), 784351577000);
+    EXPECT_EQ(days_since_epoch(4'294'967'295, 12, 31), 1568703873081);
     // FIXME: shouldn't crash: EXPECT_EQ(days_since_epoch(2'147'483'647, 255, 255), 784351577000);
     // FIXME: Restrict interface to only take sensible types, and ensure callers pass only sensible values for that type.
 }
@@ -568,6 +575,38 @@ TEST_CASE(years_to_days_since_epoch_span)
         i64 actual_days = years_to_days_since_epoch(year);
         EXPECT_EQ(actual_days, expected_days);
     }
+}
+
+TEST_CASE(day_of_week)
+{
+    EXPECT_EQ(day_of_week(1970, 1, 1), 4u);
+    EXPECT_EQ(day_of_week(1970, 1, -6), 4u);
+    EXPECT_EQ(day_of_week(1970, 1, 32), 0u);
+    EXPECT_EQ(day_of_week(2000, 1, 1), 6u);
+    EXPECT_EQ(day_of_week(2000, 2, 29), 2u);
+    EXPECT_EQ(day_of_week(2026, 12, 10), 4u);
+    EXPECT_EQ(day_of_week(1, 1, 1), 1u);
+    EXPECT_EQ(day_of_week(0, 1, 1), 6u);
+    EXPECT_EQ(day_of_week(0, 3, 1), 3u);
+    EXPECT_EQ(day_of_week(-1, 12, 31), 5u);
+    EXPECT_EQ(day_of_week(-400, 1, 1), 6u);
+    EXPECT_EQ(day_of_week(-2'147'483'648, 1, 1), 2u);
+    EXPECT_EQ(day_of_week(2'147'483'647, 12, 31), 2u);
+    EXPECT_EQ(day_of_week(4'294'967'295, 12, 31), 6u);
+    EXPECT_EQ(day_of_week(-4'294'967'296, 1, 1), 5u);
+}
+
+TEST_CASE(iso8061_weeks_in_year)
+{
+    EXPECT_EQ(iso8061_weeks_in_year(2004), 53u);
+    EXPECT_EQ(iso8061_weeks_in_year(2021), 52u);
+    EXPECT_EQ(iso8061_weeks_in_year(2026), 53u);
+    EXPECT_EQ(iso8061_weeks_in_year(0), 52u);
+    EXPECT_EQ(iso8061_weeks_in_year(-2), 53u);
+    EXPECT_EQ(iso8061_weeks_in_year(-30), 53u);
+    EXPECT_EQ(iso8061_weeks_in_year(4'294'967'204), 53u);
+    EXPECT_EQ(iso8061_weeks_in_year(4'294'967'295), 52u);
+    EXPECT_EQ(iso8061_weeks_in_year(-2'147'483'692), 53u);
 }
 
 TEST_CASE(user_defined_literals)
@@ -734,6 +773,7 @@ TEST_CASE(from_unix_time_parts_overflow)
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(-2'147'483'648, 1, 1, 0, 0, 0, 0).offset_to_epoch(), -67768100567971200, 0); // Guess: -67768100567916336, off by 54864 seconds
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(-2'147'483'648, 1, 0, 0, 0, 0, 0).offset_to_epoch(), -67768100568057600, 0); // Guess: -67768100568002736, off by the same 54864 seconds
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(-2'147'483'648, 0, 0, 0, 0, 0, 0).offset_to_epoch(), -67768100567971200, 0);
+    EXPECT_DURATION(UnixDateTime::from_unix_time_parts(-2'147'483'649, 1, 1, 0, 0, 0, 0).offset_to_epoch(), -67768100599507200, 0);
 
     // Positive overflow
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(1970, 1, 1, 0, 0, 0, 65535).offset_to_epoch(), 65, 535'000'000);
@@ -748,6 +788,8 @@ TEST_CASE(from_unix_time_parts_overflow)
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'647, 12, 255, 0, 0, 0, 0).offset_to_epoch(), 67767976252800000, 0);
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'647, 12, 255, 255, 255, 255, 65535).offset_to_epoch(), 67767976253733620, 535'000'000);
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'647, 255, 255, 255, 255, 255, 65535).offset_to_epoch(), 67767976202930420, 535'000'000);
+    EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'648, 1, 1, 0, 0, 0, 0).offset_to_epoch(), 67767976233532800, 0);
+    EXPECT_DURATION(UnixDateTime::from_unix_time_parts(4'294'967'295, 12, 31, 23, 59, 59, 999).offset_to_epoch(), 135536014634284799, 999'000'000);
 }
 
 TEST_CASE(time_to_string)
