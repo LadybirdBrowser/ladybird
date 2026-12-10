@@ -384,10 +384,16 @@ FontFeatureValues const& FontComputer::font_feature_values_for_family(Utf16FlySt
     return m_font_feature_values_cache.ensure(move(key), [&] { return move(font_feature_values); });
 }
 
+// The font of the initial values of font-family (serif) and font-size (medium, 16px), which font-relative lengths
+// outside an element, such as those of a media query, use.
 Gfx::Font const& FontComputer::initial_font()
 {
-    // FIXME: This is not correct.
-    static auto const& font = Platform::FontPlugin::the().default_font(12).release_nonnull().leak_ref();
+    static auto const& font = [] -> Gfx::Font const& {
+        auto& plugin = Platform::FontPlugin::the();
+        if (auto font = Gfx::FontDatabase::the().get(plugin.generic_font_name(Platform::GenericFont::Serif), 12, 400, Gfx::FontWidth::Normal, 0))
+            return font.release_nonnull().leak_ref();
+        return plugin.default_font(12).release_nonnull().leak_ref();
+    }();
     return font;
 }
 
