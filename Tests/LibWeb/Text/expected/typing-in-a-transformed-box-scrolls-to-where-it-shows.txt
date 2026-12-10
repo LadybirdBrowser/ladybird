@@ -1,0 +1,7 @@
+translated box in view: stays, in view
+translated box below the view: scrolls down, in view
+scaled box in view: stays, in view
+translated box below an inner scroller's view: scrolls down, in view
+box under a rotateY() perspective in an inner scroller's view: stays, in view
+box beyond the view of a rotateY() inner scroller: scrolls right, in view
+textarea in a translated box in view: stays, in view

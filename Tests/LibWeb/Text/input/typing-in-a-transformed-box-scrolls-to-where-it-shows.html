@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .tall { height: 4000px; position: relative; }
+    .item { position: absolute; top: 0; left: 0; width: 300px; }
+    .editor { border: 1px solid; min-height: 20px; }
+    #inner { overflow: auto; height: 100px; width: 300px; position: relative; }
+</style>
+<div id="root"></div>
+<script src="include.js"></script>
+<script>
+    const cases = {
+        "translated box in view": '<div class="tall"><div class="item" style="transform: translateY(1500px)"><div class="editor" contenteditable></div></div></div>',
+        "translated box below the view": '<div class="tall"><div class="item" style="transform: translateY(1500px)"><div class="editor" contenteditable></div></div></div>',
+        "scaled box in view": '<div class="tall"><div class="item" style="top: 2400px; transform: scale(0.5); transform-origin: 0 0"><div class="editor" contenteditable></div></div></div>',
+        "translated box below an inner scroller's view": '<div id="inner"><div style="height: 600px; position: relative"><div class="item" style="transform: translateY(300px)"><div class="editor" contenteditable></div></div></div></div><div style="height: 2000px"></div>',
+        "box under a rotateY() perspective in an inner scroller's view": '<div id="inner" style="width: 400px; height: 120px"><div style="width: 2400px; height: 60px; position: relative"><div style="position: absolute; left: 0; top: 10px; transform-origin: 0 0; transform: perspective(500px) rotateY(60deg) translateX(1000px)"><div class="editor" contenteditable style="width: 120px; white-space: nowrap; overflow: hidden"></div></div></div></div>',
+        "box beyond the view of a rotateY() inner scroller": '<div id="inner" style="width: 400px; height: 100px; transform: rotateY(60deg); transform-origin: 0 0"><div class="editor" contenteditable style="width: 100px; margin-left: 500px; transform: translateY(1px)"></div></div>',
+        "textarea in a translated box in view": '<div class="tall"><div class="item" style="transform: translateY(1500px)"><textarea class="editor"></textarea></div></div>',
+    };
+
+    test(() => {
+        const scrollingElement = document.scrollingElement;
+        for (const [label, html] of Object.entries(cases)) {
+            root.innerHTML = html;
+            const editor = root.querySelector(".editor");
+            const scroller = document.getElementById("inner") ?? scrollingElement;
+            if (label.includes("inner"))
+                scrollingElement.scrollTop = 0;
+            else if (label.includes("below"))
+                scrollingElement.scrollTop = 500;
+            else
+                editor.scrollIntoView({ block: "center" });
+            editor.focus({ preventScroll: true });
+            const before = { left: scroller.scrollLeft, top: scroller.scrollTop };
+            for (const character of "abc")
+                internals.sendText(editor, character);
+            const rect = editor.getBoundingClientRect();
+            const view = scroller === scrollingElement ? { left: 0, right: innerWidth, top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+            const shows = rect.bottom > view.top && rect.top < view.bottom && rect.right > view.left && rect.left < view.right;
+            const moves = [];
+            if (scroller.scrollTop !== before.top)
+                moves.push(scroller.scrollTop > before.top ? "scrolls down" : "scrolls up");
+            if (scroller.scrollLeft !== before.left)
+                moves.push(scroller.scrollLeft > before.left ? "scrolls right" : "scrolls left");
+            println(`${label}: ${moves.join(" and ") || "stays"}, ${shows ? "in view" : "out of view"}`);
+        }
+    });
+</script>
