@@ -721,6 +721,21 @@ pub struct Requests_ExportedRequest {
     pub reason_phrase: Option<Utf8String>,
     pub response_headers: Vec<HTTP_Header>,
     pub may_rely_on_certificate_exception: bool,
-    pub body: File,
-    pub status: File,
+    pub body: Requests_ExportedRequestBody,
+}
+
+/// `Requests::ExportedRequest`'s body: a pipe that streams it and a pipe for the transfer's outcome, or the file that
+/// holds a complete response from the disk cache.
+#[derive(Debug, Encode, Decode)]
+pub enum Requests_ExportedRequestBody {
+    Streamed {
+        body: File,
+        status: File,
+    },
+    File {
+        file: File,
+        offset: u64,
+        size: u64,
+        timing_info: Requests_RequestTimingInfo,
+    },
 }
