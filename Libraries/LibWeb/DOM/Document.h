@@ -1286,7 +1286,7 @@ public:
 
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
     // they would lose if the document were unloaded without asking them.
-    bool had_user_edits() const { return m_had_user_edits; }
+    bool had_user_edits() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS; }
     bool is_inside_script_edit_on_its_own() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN; }
     void set_inside_script_edit_on_its_own(bool value)
     {
@@ -2588,8 +2588,6 @@ private:
 
     GC::Ref<EditingHostManager> m_editing_host_manager;
     bool m_is_input_method_composing { false };
-
-    bool m_had_user_edits { false };
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
     // A Document object has an associated session storage holder, which is null or a Storage object. It is initially null.

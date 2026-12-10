@@ -639,6 +639,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         html::TEXT_AREA
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
             .with_reset_algorithm(text_area::reset_algorithm)
+            .with_clear_algorithm(text_area::clear_algorithm)
             .with_cloning_steps(text_area::cloning_steps),
     ),
     (

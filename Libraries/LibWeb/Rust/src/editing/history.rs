@@ -62,6 +62,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::dom::trace::WrappableMember;
 use crate::editing::command_values::Command;
+use crate::html::text_area;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
@@ -548,7 +549,7 @@ fn replay_replace_data(
     assert!(replaced.is_ok(), "the replaced range is ordered");
     // NB: History edits also create a pending change, while its input event is dispatched once by the history.
     if control.class_id().is_a(NodeClassId::HTMLTextAreaElement) {
-        hooks::text_area_record_user_edit(main_thread, control, &current_data);
+        text_area::record_user_edit(control, &current_data);
     }
     true
 }
@@ -1984,69 +1985,54 @@ pub unsafe extern "C" fn rust_editing_history_forget_steps_for(editing_host: &No
     }
 }
 
-/// Replaces the code units from `start` to `end` of the relevant value of `text_control` with the string whose raw word
-/// is `replacement`, as a user edit, and records the edit on the editing history of its document, so the user can undo
-/// it. Where `closes_after_next_merge` is set, the next action that merges into the undo step closes it.
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element with a text node, `replacement` the raw word of a live string,
-/// and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_replace_text_control_range(
-    text_control: &NodeCell,
-    replacement: usize,
+/// Replaces the code units from `start` to `end` of the relevant value of `text_control`, an input or textarea element
+/// with a text node, with `replacement`, as a user edit, and records the edit on the editing history of its document,
+/// so the user can undo it. Where `closes_after_next_merge` is set, the next action that merges into the undo step
+/// closes it.
+pub(crate) fn replace_text_control_range(
+    main_thread: &mut MainThread<'_>,
+    text_control: NodeRef,
+    replacement: &ak::Utf16String,
     start: u32,
     end: u32,
     category: UndoStepCategory,
     closes_after_next_merge: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let replacement = unsafe { ak::Utf16String::from_raw_borrowed(replacement) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(text_control, |main_thread, text_control| {
-            let document = text_control.document();
-            let history = ensure_history(&document);
-            history.begin_recording(main_thread, text_control, category);
-            let old_value = text_control::relevant_value(main_thread, text_control);
-            let old_length = old_value.length_in_code_units();
-            let clamped_start = (start as usize).min(old_length);
-            let clamped_end = (end as usize).min(old_length);
-            let removed_data = ak::Utf16String::from_units_concatenation([units_slice(
-                old_value.as_units(),
-                clamped_start,
-                clamped_end,
-            )]);
-            {
-                let _proxy_scope = ProxyMutationScope::new(&document);
-                let replaced = text_control::set_range_text(
-                    main_thread,
-                    text_control,
-                    &replacement,
-                    start,
-                    end,
-                    SelectionMode::End,
-                    SelectionSource::ValueChange,
-                );
-                assert!(replaced.is_ok(), "the selection is ordered");
-            }
-            let text_node = text_control::text_node(&text_control).expect("the text control has a text node");
-            if !units_equal(removed_data.as_units(), replacement.as_units()) {
-                history.record(EditStep::ReplaceData {
-                    node: HeldNode::new(Some(text_node)),
-                    offset: clamped_start,
-                    removed_data,
-                    inserted_data: replacement.clone(),
-                });
-            }
-            if closes_after_next_merge && let Some(step) = history.state.borrow_mut().undo_step_being_recorded.as_mut()
-            {
-                step.closes_after_next_merge = true;
-            }
-            history.end_recording(main_thread);
+    let document = text_control.document();
+    let history = ensure_history(&document);
+    history.begin_recording(main_thread, text_control, category);
+    let old_value = text_control::relevant_value(main_thread, text_control);
+    let old_length = old_value.length_in_code_units();
+    let clamped_start = (start as usize).min(old_length);
+    let clamped_end = (end as usize).min(old_length);
+    let removed_data =
+        ak::Utf16String::from_units_concatenation([units_slice(old_value.as_units(), clamped_start, clamped_end)]);
+    {
+        let _proxy_scope = ProxyMutationScope::new(&document);
+        let replaced = text_control::set_range_text(
+            main_thread,
+            text_control,
+            replacement,
+            start,
+            end,
+            SelectionMode::End,
+            SelectionSource::ValueChange,
+        );
+        assert!(replaced.is_ok(), "the selection is ordered");
+    }
+    let text_node = text_control::text_node(&text_control).expect("the text control has a text node");
+    if !units_equal(removed_data.as_units(), replacement.as_units()) {
+        history.record(EditStep::ReplaceData {
+            node: HeldNode::new(Some(text_node)),
+            offset: clamped_start,
+            removed_data,
+            inserted_data: replacement.clone(),
         });
     }
+    if closes_after_next_merge && let Some(step) = history.state.borrow_mut().undo_step_being_recorded.as_mut() {
+        step.closes_after_next_merge = true;
+    }
+    history.end_recording(main_thread);
 }
 
 /// Registers `range` as a mutation-tracked range of `document`, whose node moves preserving ranges preserve it as they

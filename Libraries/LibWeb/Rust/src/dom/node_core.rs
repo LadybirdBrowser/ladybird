@@ -295,7 +295,7 @@ impl StyleEngineHostField {
 pub struct TextCore {
     assigned_slot: ElementMember,
     /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none,
-    /// which only C++ reads and writes.
+    /// which only C++ writes.
     max_length: Cell<u32>,
     // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT.
 }
@@ -311,6 +311,13 @@ impl TextCore {
     #[inline(always)]
     pub fn assigned_slot(&self) -> Option<NodePointer> {
         self.assigned_slot.get()
+    }
+
+    /// The maximum length of the text of the form control whose value the node holds, if it has one.
+    #[inline(always)]
+    pub(crate) fn max_length(&self) -> Option<u32> {
+        let max_length = self.max_length.get();
+        (max_length != TEXT_NO_MAX_LENGTH).then_some(max_length)
     }
 }
 
@@ -446,6 +453,16 @@ pub const DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN: u8 = 1 << 6;
 /// selection highlight alone.
 pub const DOCUMENT_EDITING_RUNNING_COMMAND_ACTION: u8 = 1 << 7;
 
+// The other flags of a document's core, a bit each in its extra flags byte, which C++ keeps.
+
+/// Whether the document's custom element registry is a global custom element registry, which C++ keeps as it sets the
+/// registry. Whether a registry is scoped never changes, so this changes only with the registry.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#is-a-global-custom-element-registry
+pub const DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL: u8 = 1 << 0;
+/// Whether the user has edited the document, which C++ sets as it records the first user edit, see
+/// DOM::Document::did_make_user_edit(). It is never cleared.
+pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
+
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
 
@@ -487,10 +504,8 @@ pub const DOCUMENT_STYLE_EDITING_FOLLOWS_CARET: u8 = 1 << 7;
 pub struct DocumentCore {
     /// The DOCUMENT_* flags.
     flags: Cell<u8>,
-    /// Whether the document's custom element registry is a global custom element registry, which C++ keeps as it sets
-    /// the registry. Whether a registry is scoped never changes, so this changes only with the registry.
-    /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-a-global-custom-element-registry
-    custom_element_registry_is_global: Cell<bool>,
+    /// The DOCUMENT_EXTRA_* flags.
+    extra_flags: Cell<u8>,
     /// The DOCUMENT_STYLE_* flags, in what was padding before the Window.
     style_flags: Cell<u8>,
     /// The DOCUMENT_EDITING_* flags, which the editing algorithms keep, in what was padding before the Window.
@@ -564,7 +579,7 @@ impl DocumentCore {
     pub(super) fn new(heap: *mut GCHeap) -> Self {
         Self {
             flags: Cell::new(0),
-            custom_element_registry_is_global: Cell::new(false),
+            extra_flags: Cell::new(0),
             style_flags: Cell::new(0),
             editing_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
@@ -740,7 +755,13 @@ impl DocumentCore {
     /// Whether the document's custom element registry is a global custom element registry.
     #[inline(always)]
     pub(super) fn custom_element_registry_is_global(&self) -> bool {
-        self.custom_element_registry_is_global.get()
+        self.extra_flags.get() & DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL != 0
+    }
+
+    /// Whether the document has recorded a user edit, see DOCUMENT_EXTRA_HAD_USER_EDITS.
+    #[inline(always)]
+    pub(crate) fn had_user_edits(&self) -> bool {
+        self.extra_flags.get() & DOCUMENT_EXTRA_HAD_USER_EDITS != 0
     }
 
     /// The elements of the document tree by their IDs.

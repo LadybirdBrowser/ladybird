@@ -18,7 +18,6 @@ namespace Web::Editing {
 struct RustEditingHooks {
     static bool dispatch_history_input_event(DOM::Node* editing_host, DOM::RustFFI::HistoryAction, bool before_input);
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
-    static void text_area_record_user_edit(DOM::Node* text_area, size_t previous_value);
     static DOM::Node* create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation);
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
@@ -29,7 +28,7 @@ struct RustEditingHooks {
     static bool script_edits_for_the_user(DOM::Node* document);
     static void did_make_user_edit(DOM::Node* document);
     static bool perform_clipboard_action(DOM::Node* document, bool cut);
-    static void edit_text_control(DOM::Node* control, DOM::RustFFI::EditingCommand, size_t value);
+    static size_t text_content_of_html_fragment(DOM::Node* document, size_t html);
     static void finish_editing_command(DOM::Node* document, DOM::Node* editing_host, u8 tasks, size_t input_type, size_t data);
     static void request_spell_check(DOM::Node* document, u64 request_id, size_t text);
     static bool is_accepted_spelling_word(DOM::Node* document, size_t word);

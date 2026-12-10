@@ -169,8 +169,6 @@ public:
     virtual HTMLElement& text_control_to_html_element() = 0;
     HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
 
-    virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) = 0;
-
     GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
     // The text node that shows the value, which a control that makes it only when it is needed makes here.
     virtual GC::Ptr<DOM::Text> ensure_text_node() { return m_text_node; }
@@ -215,15 +213,15 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
+    static void did_user_edit(DOM::Node* control, size_t input_type, size_t data, bool data_changed);
+
+    static void fire_input_event(HTMLElement&, Utf16FlyString const& input_type, Optional<Utf16String> const& data);
 
     // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
     // NB: The browser process holds the request with conditional mediation, if the document has one, and offers the
     //     credentials for it when the user interacts with a form control that has the "webauthn" token.
     void user_interacted_with_web_authentication_field();
     void web_authentication_field_received_focus(FocusTrigger);
-    // NB: Input also says so, once, for a control that has the focus without the user giving it, such as with
-    //     autofocus.
-    void user_typed_in_web_authentication_field();
     void conditional_web_authentication_request_started();
 
 protected:

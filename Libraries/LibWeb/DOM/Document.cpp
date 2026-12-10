@@ -10399,21 +10399,21 @@ void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
     // NB: A page without user edits keeps none as a document without any comes or goes.
     if (previous_page) {
         previous_page->update_needs_beforeunload_check();
-        if (m_had_user_edits || previous_page->had_user_edits())
+        if (had_user_edits() || previous_page->had_user_edits())
             previous_page->update_had_user_edits();
     }
     if (navigable && &navigable->page() != previous_page.ptr()) {
         navigable->page().update_needs_beforeunload_check();
-        if (m_had_user_edits || navigable->page().had_user_edits())
+        if (had_user_edits() || navigable->page().had_user_edits())
             navigable->page().update_had_user_edits();
     }
 }
 
 void Document::did_make_user_edit()
 {
-    if (m_had_user_edits || is_inside_script_edit_on_its_own())
+    if (had_user_edits() || is_inside_script_edit_on_its_own())
         return;
-    m_had_user_edits = true;
+    m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS;
     if (auto navigable = this->navigable())
         navigable->page().update_had_user_edits();
 }
@@ -11146,7 +11146,10 @@ GC::Ptr<HTML::CustomElementRegistry> Document::custom_element_registry() const
 void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
 {
     m_custom_element_registry = custom_element_registry;
-    m_document_core.custom_element_registry_is_global = HTML::is_a_global_custom_element_registry(custom_element_registry);
+    if (HTML::is_a_global_custom_element_registry(custom_element_registry))
+        m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL;
+    else
+        m_document_core.extra_flags &= ~RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL;
 }
 
 GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_registry() const
@@ -11157,7 +11160,7 @@ GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_r
     //    element registry.
     // OPTIMIZATION: Whether the registry is a global custom element registry is kept when it is set, so that this does
     //               not ask the registry each time an element looks its registry up.
-    if (m_document_core.custom_element_registry_is_global)
+    if (m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL)
         return custom_element_registry();
 
     // 2. Return null.

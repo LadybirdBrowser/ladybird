@@ -5145,7 +5145,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
-        .text_area_record_user_edit = Editing::RustEditingHooks::text_area_record_user_edit,
         .create_element_named = Editing::RustEditingHooks::create_element_named,
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
@@ -5156,7 +5155,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .script_edits_for_the_user = Editing::RustEditingHooks::script_edits_for_the_user,
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
-        .edit_text_control = Editing::RustEditingHooks::edit_text_control,
+        .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
+        .text_control_did_user_edit = HTML::FormAssociatedTextControlElement::did_user_edit,
         .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
         .request_spell_check = Editing::RustEditingHooks::request_spell_check,
         .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,

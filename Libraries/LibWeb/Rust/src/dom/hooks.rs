@@ -45,7 +45,6 @@ use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
-use crate::editing::command_table::EditingCommand;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
@@ -481,8 +480,6 @@ pub struct EditingHooks {
         unsafe extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
     /// See [`editing_history_state_changed`].
     pub editing_history_state_changed: unsafe extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
-    /// See [`text_area_record_user_edit`].
-    pub text_area_record_user_edit: unsafe extern "C" fn(text_area: RawNodeRef, previous_value: usize),
     /// See [`create_element_named`].
     pub create_element_named:
         unsafe extern "C" fn(document: RawNodeRef, local_name: usize, creation: ElementCreation) -> RawNodeRef,
@@ -506,8 +503,11 @@ pub struct EditingHooks {
     pub did_make_user_edit: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`perform_clipboard_action`].
     pub perform_clipboard_action: unsafe extern "C" fn(document: RawNodeRef, cut: bool) -> bool,
-    /// See [`edit_text_control`].
-    pub edit_text_control: unsafe extern "C" fn(control: RawNodeRef, command: EditingCommand, value: usize),
+    /// See [`text_content_of_html_fragment`].
+    pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
+    /// See [`text_control_did_user_edit`].
+    pub text_control_did_user_edit:
+        unsafe extern "C" fn(control: RawNodeRef, input_type: usize, data: usize, data_changed: bool),
     /// See [`finish_editing_command`].
     pub finish_editing_command: unsafe extern "C" fn(
         document: RawNodeRef,
@@ -1187,15 +1187,20 @@ pub enum TextAreaStep {
     ShowValue,
     /// Has the target, whose value the reset algorithm just set, show it, as for ShowValue.
     ShowResetValue,
-    /// Forgets the user edit of the target that no change event has committed yet.
-    ForgetUserEdit,
+    /// Has the target, whose value the clear algorithm just set, show it in its text node and its placeholder.
+    ShowClearedValue,
+    /// Fires a change event at the target, which bubbles.
+    FireChangeEvent,
+    /// Fires the input event of the clear algorithm at the target.
+    FireClearInputEvent,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
 }
 
 /// Runs `step` for `text_area`.
 ///
-/// Allocates and changes the shadow tree of `text_area`. Runs no script.
+/// Allocates and changes the shadow tree of `text_area`. Runs script for FireChangeEvent and FireClearInputEvent, and no
+/// script for the other steps.
 #[inline]
 pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
     // SAFETY: The callback is called on the main thread with a live element.
@@ -1217,6 +1222,11 @@ pub enum TextControlStep {
     InvalidateStyleAfterDirectionalityChange,
     /// Focuses the target without scrolling it into view.
     FocusWithoutScrolling,
+    /// Tells the page that the user interacted with the target, which offers the credentials of a request with
+    /// conditional mediation for a target with the "webauthn" autofill token.
+    UserInteractedWithWebAuthenticationField,
+    /// Selects all the text of the target, as the user does.
+    SelectAll,
 }
 
 /// Runs `step` for `text_control`, with `flag` and `source` as `step` says.
@@ -4950,18 +4960,49 @@ pub(crate) fn perform_clipboard_action(main_thread: &mut MainThread<'_>, documen
     unsafe { (hooks(main_thread).editing.perform_clipboard_action)(document, cut) }
 }
 
-/// Applies `command`, one that makes sense for plain text, with `value`, to the text control `control`.
+/// The text content of the fragment that parsing `html` as a fragment with a div element of `document` as the context
+/// element makes, or the empty string where parsing fails.
 ///
-/// Can run script, and change the tree.
+/// Allocates. Runs no script, and leaves the tree of `document` as it is.
 #[inline]
-pub(crate) fn edit_text_control(
+pub(crate) fn text_content_of_html_fragment(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    html: &ak::Utf16String,
+) -> ak::Utf16String {
+    // SAFETY: The callback is called on the main thread with a live document, reads the string during the call, and
+    //         hands back a reference of its own to the text.
+    unsafe {
+        ak::Utf16String::from_raw_owned((hooks(main_thread).editing.text_content_of_html_fragment)(
+            document,
+            html.raw_identity(),
+        ))
+    }
+}
+
+/// Finishes a user edit of the text control `control`, which changed the data of its text node where `data_changed`
+/// says so: has the page note the user edit where the data changed, restyles the control, whose validity may have
+/// changed, fires an input event at it whose inputType attribute is `input_type`, and whose data attribute is `data`,
+/// if not null, has the spellchecker and the writing suggestions look at the edit, and reveals the cursor.
+///
+/// Runs script, as it fires the input event.
+#[inline]
+pub(crate) fn text_control_did_user_edit(
     main_thread: &mut MainThread<'_>,
     control: NodeRef,
-    command: EditingCommand,
-    value: &ak::Utf16String,
+    input_type: &ak::Utf16FlyString,
+    data: Option<&ak::Utf16String>,
+    data_changed: bool,
 ) {
-    // SAFETY: The callback is called on the main thread with a live element, and reads the value during the call.
-    unsafe { (hooks(main_thread).editing.edit_text_control)(control, command, value.raw_identity()) }
+    // SAFETY: The callback is called on the main thread with a live element, and reads the strings during the call.
+    unsafe {
+        (hooks(main_thread).editing.text_control_did_user_edit)(
+            control,
+            input_type.raw_identity(),
+            data.map_or(0, ak::Utf16String::raw_identity),
+            data_changed,
+        );
+    }
 }
 
 /// The input event that [`finish_editing_command`] fires: its inputType attribute, and its data attribute, if not null.
@@ -5281,20 +5322,6 @@ pub(crate) fn materialized_legacy_font_color(
     let materializes = unsafe { (hooks(main_thread).editing.materialized_legacy_font_color)(font, &mut color) };
     // SAFETY: The callback wrote a string whose reference passes to the caller.
     materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
-}
-
-/// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a
-/// pending change.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn text_area_record_user_edit(
-    main_thread: &mut MainThread<'_>,
-    text_area: NodeRef,
-    previous_value: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live node, and copies the string during the call.
-    unsafe { (hooks(main_thread).editing.text_area_record_user_edit)(text_area, previous_value.raw_identity()) }
 }
 
 /// The units into which a text node's cached segmenter splits its data.

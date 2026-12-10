@@ -37,8 +37,6 @@ public:
     virtual void did_lose_focus() override;
     virtual void did_receive_focus() override;
 
-    virtual void clear_algorithm() override;
-
     virtual void inserted() override;
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
@@ -64,14 +62,14 @@ public:
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) override;
-    void record_user_edit(Utf16View previous_value);
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return this; }
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
     bool shows_placeholder() const;
+
+    void update_placeholder_visibility();
 
 private:
     explicit HTMLTextAreaElement(DOM::RustMadePrefix);
@@ -90,8 +88,6 @@ private:
 
     void handle_maxlength_attribute();
 
-    void update_placeholder_visibility();
-
     // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
     DOM::RustFFI::TextAreaCore m_text_area_core {};
 
@@ -99,9 +95,6 @@ private:
     GC::Member<DOM::Text> m_placeholder_text_node;
 
     GC::Member<DOM::Element> m_inner_text_element;
-
-    // NB: A missing value means that no uncommitted user edit remains.
-    Optional<Utf16String> m_value_before_first_user_edit;
 };
 
 }
