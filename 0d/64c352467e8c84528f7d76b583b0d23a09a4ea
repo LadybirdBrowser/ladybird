@@ -1,0 +1,10 @@
+Ladybird exposes each element’s computed display, serialized as
+getComputedStyle() gives it, as the “display” object attribute. Gecko
+does the same in LocalAccessible::DisplayStyle(), except on an image
+map’s area elements and on a presentational element it had to keep as
+a generic object. Blink exposes it as “display” too, from kDisplay, in
+AXPlatformNodeBase::ComputeAttributes(). WebKit’s AT-SPI2 bridge has no
+display attribute. NVDA’s browse mode, in its gecko_ia2.cpp, treats
+an object that has the attribute as a block unless it’s inline, inline-
+block or inline-flex. The engine claims come from their source, not
+from running their Linux builds.
