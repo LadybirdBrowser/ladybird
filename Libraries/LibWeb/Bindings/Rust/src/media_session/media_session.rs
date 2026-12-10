@@ -374,7 +374,7 @@ pub extern "C" fn web_rust_media_session_run_action_handler(
     if details.has_fast_seek {
         set("fastSeek", if details.fast_seek { Value::TRUE } else { Value::FALSE });
     }
-    handler.invoke_and_report_raw(vm, &[Value::from_object(details_object)]);
+    handler.invoke_and_report(vm, (), (Value::from_object(details_object),));
 }
 
 /// The supported media session actions of the MediaSession that `session` is, as a mask of the bits that the actions

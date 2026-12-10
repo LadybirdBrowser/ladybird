@@ -19,8 +19,8 @@ The check reads the text of the files, without parsing them: it does not see a r
 through a type alias of a file on the list or a type of another file, nor one in a `static`. Of the borrows that a
 `let` binds, it sees only those whose initializer ends in the borrow call, not `Some(cell.borrow())`, and it does not
 see a borrow that the scrutinee of a `match` or an `if let` holds across a load in one of its arms. Each run checks
-the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS,
-SELF_TEST_COERCIONS and SELF_TEST_RAW_CALLS first;
+the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS and
+SELF_TEST_COERCIONS first;
 --self-test runs only that.
 """
 
@@ -99,14 +99,6 @@ STORED_VALUE_IN_GC_REF_CELL = re.compile(r"\bGcRefCell<\s*(?:Option<\s*)?Stored(
 RAW_SCRIPT_VALUE_DELIVERY = re.compile(
     r"(?<!\.)\b(?:resolve_promise|reject_promise|create_resolved_promise|create_rejected_promise|react_to_promise"
     r"|upon_fulfillment|upon_rejection)\b(?!\s*!)"
-)
-
-# The calls of callbacks that pass raw values to a callback without converting them for the world of the callback, as
-# methods or through a path: a file that is not on the list calls a callback through the methods that take ToWorldValue
-# and CallbackArguments.
-RAW_CALLBACK_CALL = re.compile(
-    r"(?:\.|::)\s*(?:invoke_raw|invoke_and_report_raw|invoke_with_this_and_report_raw|call_user_object_operation_raw"
-    r"|call_handle_event_raw|construct_raw)\s*\("
 )
 
 ITEM_START = re.compile(r"\b(struct|enum)\s+\w+")
@@ -459,14 +451,6 @@ SELF_TEST_COERCIONS = (
     ("impl<T> Object<'_, T> where T: Copy { fn to_number(self) {} }", ["to_number"]),
 )
 
-# Sources with the number of raw callback calls that the check finds in them.
-SELF_TEST_RAW_CALLS = (
-    ("callback.invoke_raw(vm, None, &[argument])", 1),
-    ("CallbackFunction::invoke_raw(callback, vm, None, &[argument])", 1),
-    ("crate::bindings::callback::CallbackInterface::call_handle_event_raw(&listener, vm, None, &[])", 1),
-    ("callback.invoke(vm, (), (argument,))", 0),
-)
-
 # Sources with the number of stored values that the check finds a struct keeping on its own in a GcRefCell.
 SELF_TEST_CELLS = (
     ("struct Event { detail: GcRefCell<StoredValue> }", 1),
@@ -478,7 +462,7 @@ SELF_TEST_CELLS = (
 
 def self_test():
     """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS,
-    SELF_TEST_CELLS, SELF_TEST_COERCIONS and SELF_TEST_RAW_CALLS."""
+    SELF_TEST_CELLS and SELF_TEST_COERCIONS."""
     failures = []
     for source, expected in SELF_TEST_FIELDS:
         found = [field for _, field in raw_script_value_fields(source)]
@@ -500,10 +484,6 @@ def self_test():
         found = [method for _, method in coercions_of_branded_types(source)]
         if found != expected:
             failures.append(f"self-test: {source!r} coerces with {found}, not {expected}")
-    for source, expected in SELF_TEST_RAW_CALLS:
-        found = len(RAW_CALLBACK_CALL.findall(source))
-        if found != expected:
-            failures.append(f"self-test: {source!r} makes {found} raw callback calls, not {expected}")
     return failures
 
 
@@ -562,10 +542,7 @@ def main():
                 "copies it out, so that no borrow is held when it loads."
             )
         if path in listed:
-            if not any(
-                pattern.search(text)
-                for pattern in (RAW_SCRIPT_VALUE_TYPE, RAW_SCRIPT_VALUE_DELIVERY, RAW_CALLBACK_CALL)
-            ):
+            if not any(pattern.search(text) for pattern in (RAW_SCRIPT_VALUE_TYPE, RAW_SCRIPT_VALUE_DELIVERY)):
                 failures.append(
                     f"{path}: the file names no raw script value type any more. Remove it from "
                     f"{LIST_PATH.relative_to(REPO_ROOT)}, so that the bindings of its interfaces brand their values."
@@ -576,13 +553,6 @@ def main():
             failures.append(
                 f"{path}:{line}: `{match.group(0)}` hands script a raw value without converting it for the world of "
                 "the script. Settle and react to the promise through StoredPromise, from crate::bindings::world."
-            )
-        for match in RAW_CALLBACK_CALL.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            failures.append(
-                f"{path}:{line}: `{match.group(0)}` passes raw values to a callback without converting them for the "
-                "world of the callback. Call it through invoke(), invoke_detached(), invoke_and_report() or "
-                "call_user_object_operation(), whose arguments convert for the world of the callback."
             )
         for line, field in raw_script_value_fields(source):
             failures.append(

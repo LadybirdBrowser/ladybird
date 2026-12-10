@@ -13,14 +13,14 @@ use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
+    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_task};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -173,15 +173,11 @@ fn timeout_milliseconds(timeout: u32) -> u64 {
 }
 
 fn invoke_position_callback(vm: &Vm, callback: &CallbackFunction, position: Ref<GeolocationPosition>) {
-    let callback_realm = callback.callback_realm();
-    let position = wrap(&CallContext::new(vm, callback_realm), position);
-    callback.invoke_and_report_raw(vm, &[Value::from_object(position)]);
+    callback.invoke_and_report(vm, (), (position,));
 }
 
 fn invoke_position_error_callback(vm: &Vm, callback: &CallbackFunction, error: Ref<GeolocationPositionError>) {
-    let callback_realm = callback.callback_realm();
-    let error = wrap(&CallContext::new(vm, callback_realm), error);
-    callback.invoke_and_report_raw(vm, &[Value::from_object(error)]);
+    callback.invoke_and_report(vm, (), (error,));
 }
 
 impl Geolocation {

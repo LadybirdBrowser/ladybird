@@ -915,7 +915,7 @@ impl Notification {
 
                     // 1. If deprecatedCallback is given, then invoke deprecatedCallback with « permissionState » and "report".
                     if let Some(deprecated_callback) = &request.deprecated_callback {
-                        deprecated_callback.invoke_and_report_raw(vm, &[permission]);
+                        deprecated_callback.invoke_and_report(vm, (), (permission,));
                     }
 
                     // 2. Resolve promise with permissionState.

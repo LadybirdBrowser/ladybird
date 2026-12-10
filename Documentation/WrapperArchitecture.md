@@ -173,9 +173,14 @@ Callbacks take their arguments the same way. `CallbackFunction::invoke(cx,
 this, (a, b))` converts the this value and a tuple of `ToWorldValue` arguments
 for the world of the callback in its realm, and returns the result as a
 `Value<'w>` of the caller's world. `invoke_detached()` and
-`invoke_and_report()` are for steps that run outside of a call,
-`PromiseCallbackFunction::invoke()` returns a `StoredPromise`, and
-`CallbackInterface::call_user_object_operation()` converts as `invoke()` does.
+`invoke_and_report()` are for steps that run outside of a call, and
+`PromiseCallbackFunction::invoke()` returns a `StoredPromise`.
+`CallbackFunction::construct()`,
+`CallbackInterface::call_user_object_operation()` and
+`CallbackInterface::call_handle_event()` convert as `invoke()` does. A list of
+raw or stored values, as the variadic arguments of a call or the arguments of a
+timer, converts as a tuple does, and is lent as it is if each value is of the
+world of the callback already. No form takes raw arguments.
 An implementation gets a callback whose results are plain data, such as a
 `NodeFilter`, as a `TypedCallbackFunction<T>` or a `TypedCallbackInterface<T>`.
 Its `invoke()` or `call()` converts the result to the return type `T` in the
@@ -183,8 +188,7 @@ realm of the callback, with the conversion that the generated bindings give
 it, and it has no method that returns a script value. A value is converted to
 its IDL type in the realm it comes from, before it crosses into another world;
 a branded value is never coerced, and the lint rejects a `to_*` method on the
-branded types. The raw forms end in `_raw`, and the lint rejects them in files
-off its list.
+branded types.
 
 An exception that script threw stays raw in `Exception::Thrown`, and
 `Exception::throw()` converts its value for the world of the realm it throws
