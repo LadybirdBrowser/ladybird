@@ -280,5 +280,27 @@
         "<'custom'>"
       ]
     }
+  },
+  "font-palette-values": {
+    "spec": "https://drafts.csswg.org/css-fonts-4/#font-palette-values",
+    "descriptors": {
+      "font-family": {
+        "syntax": [
+          "<family-name>#"
+        ]
+      },
+      "base-palette": {
+        "syntax": [
+          "light",
+          "dark",
+          "<integer [0,∞]>"
+        ]
+      },
+      "override-colors": {
+        "syntax": [
+          "[ <integer [0,∞]> <color> ]#"
+        ]
+      }
+    }
   }
 }

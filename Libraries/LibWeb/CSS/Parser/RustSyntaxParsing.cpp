@@ -104,6 +104,7 @@ static void report_diagnostics(RustStyleSheetParse const& parse)
         case FfiSyntaxDiagnosticCode::CounterStyleMustBeBlock:
         case FfiSyntaxDiagnosticCode::FontFaceMustBeBlock:
         case FfiSyntaxDiagnosticCode::FontFeatureValuesMustBeBlock:
+        case FfiSyntaxDiagnosticCode::FontPaletteValuesMustBeBlock:
         case FfiSyntaxDiagnosticCode::FunctionMustBeBlock:
         case FfiSyntaxDiagnosticCode::PageMustBeBlock:
         case FfiSyntaxDiagnosticCode::MarginMustBeBlock:
@@ -119,6 +120,9 @@ static void report_diagnostics(RustStyleSheetParse const& parse)
             break;
         case FfiSyntaxDiagnosticCode::CounterStyleMissingName:
             report_invalid_rule("Missing counter style name."_string);
+            break;
+        case FfiSyntaxDiagnosticCode::FontPaletteValuesInvalidName:
+            report_invalid_rule("Expected a single <dashed-ident> as the palette name."_string);
             break;
         case FfiSyntaxDiagnosticCode::FontFacePreludeNotAllowed:
         case FfiSyntaxDiagnosticCode::MarginPreludeNotAllowed:
@@ -259,8 +263,9 @@ RustDescriptorBlock Parser::parse_as_descriptor_declaration_block(Utf16View sour
         case AtRuleID::Property:
             return RuleContext::AtProperty;
         case AtRuleID::CounterStyle:
-            // NB: We don't actually have a `CSSDescriptors` for `@counter-style` so this function shouldn't ever be
-            //     called with `AtRuleID::CounterStyle`.
+        case AtRuleID::FontPaletteValues:
+            // NB: We don't actually have a `CSSDescriptors` for `@counter-style` or `@font-palette-values` so this
+            //     function shouldn't ever be called with them.
             VERIFY_NOT_REACHED();
         }
         VERIFY_NOT_REACHED();

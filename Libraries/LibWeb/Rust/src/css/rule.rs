@@ -12,6 +12,7 @@ use crate::css::declaration_block::{DeclarationBlock, visit_declaration_images};
 use crate::css::descriptor_block::FfiDescriptorBlock;
 use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc, OwnedRc, RcRef};
 use crate::css::font_feature_values::FontFeatureValuesRule;
+use crate::css::font_palette_values::FfiFontPaletteValues;
 use crate::css::function_signature::FunctionSignature;
 use crate::css::import_rule::ImportRuleData;
 use crate::css::keyframes::FfiKeyframe;
@@ -74,6 +75,7 @@ pub enum NativeRuleType {
     Scope = 107,
     PositionTry = 108,
     StartingStyle = 109,
+    FontPaletteValues = 110,
 }
 
 // Borrowed payload handles used when creating or inspecting a document-local
@@ -129,6 +131,7 @@ pub(crate) enum RulePayload {
     },
     Namespace(Arc<NamespaceRuleData>),
     CounterStyle(Box<FfiCounterStyle>),
+    FontPaletteValues(Box<FfiFontPaletteValues>),
     Supports(Arc<FfiQueryHandle>),
     FontFeatureValues(Box<FontFeatureValuesRule>),
     LayerNames(Arc<LayerNames>),
@@ -1083,6 +1086,7 @@ fn rule_external_memory_size(rule: &NativeRule) -> usize {
             size_of::<DeclarationBlock>().saturating_add(size_of_val(name.units()))
         }
         RulePayload::CounterStyle(_) => size_of::<FfiCounterStyle>(),
+        RulePayload::FontPaletteValues(_) => size_of::<FfiFontPaletteValues>(),
         RulePayload::FontFeatureValues(_) => size_of::<FontFeatureValuesRule>(),
         RulePayload::NestedDeclarations(_) => size_of::<DeclarationBlock>(),
         _ => 0,
@@ -1126,6 +1130,8 @@ pub unsafe extern "C" fn rust_rule_payload(rule: &NativeRule) -> FfiRulePayload<
         }
         RulePayload::Namespace(data) => result.namespace_rule = Arc::as_ptr(data),
         RulePayload::CounterStyle(data) => result.counter_style = &raw const **data,
+        // NB: C++ reads an @font-palette-values rule through rust_rule_view_font_palette_values().
+        RulePayload::FontPaletteValues(_) => {}
         RulePayload::Supports(data) => result.supports = Arc::as_ptr(data),
         RulePayload::FontFeatureValues(data) => result.font_feature_values = &raw const **data,
         RulePayload::LayerNames(data) => result.layer_names = Arc::as_ptr(data),

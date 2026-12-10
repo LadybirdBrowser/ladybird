@@ -271,7 +271,7 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
          pub(crate) enum DescriptorSyntax { Keyword(&'static str), Property(u16), ValueType(DescriptorValueType) }\n\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
-         pub(crate) enum DescriptorValueType { CounterStyleSystem, CounterStyleAdditiveSymbols, CounterStyleName, CounterStyleNegative, CounterStylePad, CounterStyleRange, CropOrCross, FamilyName, FontSrcList, FontWeightAbsolutePair, FontWidthPair, Length, OptionalDeclarationValue, PageSize, PositivePercentage, String, Symbol, Symbols, UnicodeRangeTokens }\n\n\
+         pub(crate) enum DescriptorValueType { CounterStyleSystem, CounterStyleAdditiveSymbols, CounterStyleName, CounterStyleNegative, CounterStylePad, CounterStyleRange, CropOrCross, FamilyName, FamilyNames, FontSrcList, FontWeightAbsolutePair, FontWidthPair, Length, NonNegativeInteger, OptionalDeclarationValue, OverrideColors, PageSize, PositivePercentage, String, Symbol, Symbols, UnicodeRangeTokens }\n\n\
          pub(crate) struct DescriptorMetadata { pub id: u8, pub syntax: &'static [DescriptorSyntax], pub allow_arbitrary_substitution_functions: bool, pub allow_css_wide_keywords: bool }\n\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
          pub(crate) struct DescriptorLonghand { pub descriptor_id: u8, pub property_id: u16, pub name: &'static str }\n\n\
@@ -305,6 +305,8 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
                 } else if syntax.starts_with('<') {
                     let value_type = match syntax {
                         "<family-name>" => "FamilyName",
+                        "<family-name>#" => "FamilyNames",
+                        "<integer [0,∞]>" => "NonNegativeInteger",
                         "<font-src-list>" => "FontSrcList",
                         "<font-weight-absolute>{1,2}" => "FontWeightAbsolutePair",
                         "<'font-width'>{1,2}" => "FontWidthPair",
@@ -330,6 +332,11 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
                     )?;
                 } else if syntax == "crop || cross" {
                     write!(output, "DescriptorSyntax::ValueType(DescriptorValueType::CropOrCross),")?;
+                } else if syntax == "[ <integer [0,∞]> <color> ]#" {
+                    write!(
+                        output,
+                        "DescriptorSyntax::ValueType(DescriptorValueType::OverrideColors),"
+                    )?;
                 } else {
                     write!(output, "DescriptorSyntax::Keyword(\"{syntax}\"),")?;
                 }
@@ -3513,6 +3520,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/layer_names.rs"),
             manifest_dir.join("src/css/container_conditions.rs"),
             manifest_dir.join("src/css/font_feature_values.rs"),
+            manifest_dir.join("src/css/font_palette_values.rs"),
             manifest_dir.join("src/css/font_matching.rs"),
             manifest_dir.join("src/css/keyframes.rs"),
             manifest_dir.join("src/css/style_rule.rs"),

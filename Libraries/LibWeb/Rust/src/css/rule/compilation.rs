@@ -203,6 +203,7 @@ fn has_compiled_children(rule: RuleRef<'_>) -> bool {
     !matches!(
         rule.rule_type(),
         NativeRuleType::FontFeatureValues
+            | NativeRuleType::FontPaletteValues
             | NativeRuleType::CounterStyle
             | NativeRuleType::Function
             | NativeRuleType::LayerStatement

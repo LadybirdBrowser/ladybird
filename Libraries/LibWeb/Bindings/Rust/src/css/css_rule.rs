@@ -20,6 +20,7 @@ use super::css_container_rule::CSSContainerRule;
 use super::css_counter_style_rule::CSSCounterStyleRule;
 use super::css_font_face_rule::CSSFontFaceRule;
 use super::css_font_feature_values_rule::CSSFontFeatureValuesRule;
+use super::css_font_palette_values_rule::CSSFontPaletteValuesRule;
 use super::css_function_declarations::CSSFunctionDeclarations;
 use super::css_function_rule::CSSFunctionRule;
 use super::css_grouping_rule::CSSGroupingRule;
@@ -233,6 +234,7 @@ pub(crate) enum AnyCSSRule {
     CSSCounterStyleRule(Ref<CSSCounterStyleRule>),
     CSSFontFaceRule(Ref<CSSFontFaceRule>),
     CSSFontFeatureValuesRule(Ref<CSSFontFeatureValuesRule>),
+    CSSFontPaletteValuesRule(Ref<CSSFontPaletteValuesRule>),
     CSSFunctionDeclarations(Ref<CSSFunctionDeclarations>),
     CSSFunctionRule(Ref<CSSFunctionRule>),
     CSSGroupingRule(Ref<CSSGroupingRule>),
@@ -262,6 +264,7 @@ macro_rules! for_each_rule {
             AnyCSSRule::CSSCounterStyleRule($object) => $expression,
             AnyCSSRule::CSSFontFaceRule($object) => $expression,
             AnyCSSRule::CSSFontFeatureValuesRule($object) => $expression,
+            AnyCSSRule::CSSFontPaletteValuesRule($object) => $expression,
             AnyCSSRule::CSSFunctionDeclarations($object) => $expression,
             AnyCSSRule::CSSFunctionRule($object) => $expression,
             AnyCSSRule::CSSImportRule($object) => $expression,
@@ -318,6 +321,9 @@ impl AnyCSSRule {
             NativeRuleType::Supports => Self::CSSSupportsRule(CSSSupportsRule::create(vm, rule)),
             NativeRuleType::FontFeatureValues => {
                 Self::CSSFontFeatureValuesRule(CSSFontFeatureValuesRule::create(vm, rule))
+            }
+            NativeRuleType::FontPaletteValues => {
+                Self::CSSFontPaletteValuesRule(CSSFontPaletteValuesRule::create(vm, rule))
             }
             NativeRuleType::LayerBlock => Self::CSSLayerBlockRule(CSSLayerBlockRule::create(vm, rule)),
             NativeRuleType::LayerStatement => Self::CSSLayerStatementRule(CSSLayerStatementRule::create(vm, rule)),

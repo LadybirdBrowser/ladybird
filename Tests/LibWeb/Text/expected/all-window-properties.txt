@@ -51,6 +51,7 @@ CSSFontFaceDescriptors
 CSSFontFaceRule
 CSSFontFeatureValuesMap
 CSSFontFeatureValuesRule
+CSSFontPaletteValuesRule
 CSSFunctionDeclarations
 CSSFunctionDescriptors
 CSSFunctionRule

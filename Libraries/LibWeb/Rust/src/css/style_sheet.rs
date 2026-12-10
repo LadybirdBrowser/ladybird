@@ -132,7 +132,10 @@ impl NativeStyleSheet {
             );
             result.font_rule_inputs_changed |= matches!(
                 rule.rule_type(),
-                NativeRuleType::FontFace | NativeRuleType::FontFeatureValues | NativeRuleType::Import
+                NativeRuleType::FontFace
+                    | NativeRuleType::FontFeatureValues
+                    | NativeRuleType::FontPaletteValues
+                    | NativeRuleType::Import
             );
             let _ = rule.visit_children(&mut |child| {
                 note_changed(child, result);
