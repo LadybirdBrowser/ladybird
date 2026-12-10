@@ -103,7 +103,7 @@ fn decoding_an_entire_stream_refuses_audio_past_the_size_limit() {
     let _installed_decoders = install_audio_decoders_for_test();
     let data = read_test_file("WAV/tone_8000_mono.wav");
     let decode_with_limit = |maximum_decoded_byte_count: usize| {
-        let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&data);
+        let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&data);
         decode_entire_audio_stream(&stream, None, maximum_decoded_byte_count)
     };
 

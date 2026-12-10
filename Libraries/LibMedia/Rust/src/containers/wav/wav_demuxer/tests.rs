@@ -101,7 +101,7 @@ fn make_wave(layout: &WaveLayout) -> Vec<u8> {
 }
 
 fn demuxer_for(data: &[u8]) -> DecoderErrorOr<Arc<dyn Demuxer>> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(data);
     WAVDemuxer::from_stream(&stream)
 }
 

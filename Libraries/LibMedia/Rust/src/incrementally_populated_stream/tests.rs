@@ -253,7 +253,7 @@ fn eviction_during_scan_does_not_change_its_availability_snapshot() {
 fn create_from_data_and_buffer() {
     let data = make_test_data(256);
 
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     assert!(stream.expected_size().is_some());
     assert_eq!(stream.expected_size().unwrap(), 256);
     assert_eq!(stream.size(), 256);

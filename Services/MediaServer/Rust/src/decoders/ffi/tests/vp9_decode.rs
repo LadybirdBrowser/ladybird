@@ -55,7 +55,7 @@ fn decode_scene_peaks(
     scene_peaks: &mut ScenePeakChecker,
     mut adjust: impl FnMut(&mut CodedFrame),
 ) -> usize {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = create_demuxer(&stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap();
     assert!(track.is_some());
@@ -132,7 +132,7 @@ fn a_frame_without_a_scene_peak_is_decoded_without_one() {
 }
 
 fn decode_first_frame_through_registry(path: &str, traits_to_use: Option<VideoStreamTraits>) -> Arc<VideoFrame> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = create_demuxer(&stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let mut context = demuxer.create_context_for_track(&track).unwrap();
