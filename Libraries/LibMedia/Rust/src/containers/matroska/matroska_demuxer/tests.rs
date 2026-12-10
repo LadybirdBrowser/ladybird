@@ -53,7 +53,7 @@ fn demux_with_each_read_aborted_in_turn(path: &str, expected_frame_count: usize,
 
     let first_frame_position;
     {
-        let stream = IncrementallyPopulatedStream::create_from_buffer(&file_data);
+        let stream = IncrementallyPopulatedStream::create_from_data(&file_data);
         let demuxer = create_demuxer(stream).unwrap();
         let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
         let mut context = demuxer.create_context_for_track(&track).unwrap();
@@ -114,9 +114,8 @@ fn demux_with_each_read_aborted_in_turn(path: &str, expected_frame_count: usize,
 fn a_frame_keeps_what_its_block_additions_say_when_reading_them_is_aborted() {
     let mut frame_count: usize = 0;
     {
-        let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(
-            "./vp9_hdr10_plus_in_block_additions.webm",
-        ));
+        let stream =
+            IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_hdr10_plus_in_block_additions.webm"));
         let demuxer = create_demuxer(stream).unwrap();
         let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
         let mut context = demuxer.create_context_for_track(&track).unwrap();
@@ -132,7 +131,7 @@ fn a_frame_keeps_what_its_block_additions_say_when_reading_them_is_aborted() {
 }
 
 fn first_codec_configuration(path: &str) -> Box<[u8]> {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = create_demuxer(stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
     assert!(track.is_some());
@@ -160,7 +159,7 @@ fn aac_configuration_is_rebuilt_for_tracks_without_codec_private_data() {
 
 #[test]
 fn seek_past_eos() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vfr.mkv"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./vfr.mkv"));
     let demuxer = create_demuxer(stream).unwrap();
 
     let optional_track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap();
@@ -197,7 +196,7 @@ fn seek_past_eos() {
 #[test]
 fn the_demuxer_tells_webm_apart_from_other_matroska() {
     let name_of_demuxer_for = |path: &str| {
-        let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+        let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
         create_demuxer(stream).unwrap().name()
     };
     assert_eq!(name_of_demuxer_for("./vp9_in_webm.webm"), "WebM Demuxer");
@@ -206,7 +205,7 @@ fn the_demuxer_tells_webm_apart_from_other_matroska() {
 
 #[test]
 fn frames_of_a_track_with_alpha_carry_the_alpha_of_their_block_additions() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vp9_alpha_ramp.webm"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_alpha_ramp.webm"));
     let demuxer = create_demuxer(stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let mut context = demuxer.create_context_for_track(&track).unwrap();
@@ -256,7 +255,7 @@ fn only_the_codecs_that_define_alpha_in_block_additions_are_taken_to_have_it() {
 fn frames_of_a_track_without_alpha_carry_none_from_their_block_additions() {
     // The track's blocks have additions, but nothing says that they are alpha.
     let stream =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vp9_hdr10_plus_in_block_additions.webm"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_hdr10_plus_in_block_additions.webm"));
     let demuxer = create_demuxer(stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let mut context = demuxer.create_context_for_track(&track).unwrap();
@@ -267,7 +266,7 @@ fn frames_of_a_track_without_alpha_carry_none_from_their_block_additions() {
 
 #[test]
 fn vp9_in_webm_demuxes_and_seeks_to_the_reference_values() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vp9_in_webm.webm"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_in_webm.webm"));
     let demuxer = create_demuxer(stream).unwrap();
     assert_eq!(demuxer.name(), "WebM Demuxer");
     assert_eq!(

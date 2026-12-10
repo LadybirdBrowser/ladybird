@@ -165,10 +165,6 @@ impl IncrementallyPopulatedStream {
         stream
     }
 
-    pub fn create_from_buffer(buffer: &[u8]) -> Arc<IncrementallyPopulatedStream> {
-        Self::create_from_data(buffer)
-    }
-
     // Like create_from_data(), but the stream keeps the data as its one chunk instead of copying it.
     pub fn create_from_owned_data(data: Vec<u8>) -> Arc<IncrementallyPopulatedStream> {
         assert!(!data.is_empty());

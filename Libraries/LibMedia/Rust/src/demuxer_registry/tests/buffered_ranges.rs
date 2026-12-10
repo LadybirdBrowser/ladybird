@@ -50,7 +50,7 @@ fn read_fixture(path: &str) -> Vec<u8> {
 }
 
 fn create_complete_stream(data: &[u8]) -> Arc<IncrementallyPopulatedStream> {
-    IncrementallyPopulatedStream::create_from_buffer(data)
+    IncrementallyPopulatedStream::create_from_data(data)
 }
 
 fn create_disjoint_stream(

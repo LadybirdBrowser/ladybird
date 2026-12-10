@@ -250,7 +250,7 @@ fn superseded_submissions_to_the_cpp_server_are_not_waited_for_after_a_flush() {
 }
 
 fn create_started_producer(event_loop: &Arc<ManuallyPumpedEventLoop>, path: &str) -> Arc<DecodedVideoProducer> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
     let demuxer = MatroskaDemuxer::from_stream(&stream).unwrap();
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let producer = DecodedVideoProducer::try_create(

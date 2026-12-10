@@ -33,7 +33,7 @@ fn read_fixture(path: &str) -> Vec<u8> {
 }
 
 fn demuxer_for(data: &[u8]) -> DecoderErrorOr<Arc<dyn Demuxer>> {
-    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(data);
     FLACDemuxer::from_stream(&stream)
 }
 
@@ -82,7 +82,7 @@ fn read_every_frame(reader: &mut dyn DemuxerTrackReader) -> Vec<FrameIdentity> {
 }
 
 fn frame_headers_of(data: &[u8]) -> Vec<FrameHeader> {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream = IncrementallyPopulatedStream::create_from_data(data);
     let reader = Reader::from_stream(&mut *stream.create_cursor()).unwrap();
     let mut iterator = FrameIterator::new(
         stream.create_cursor(),
@@ -593,7 +593,7 @@ fn demuxer_reads_no_more_of_a_seek_table_than_it_can_use() {
     }
     tabled_data.extend_from_slice(&file_data[first_frame_position..]);
 
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&tabled_data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&tabled_data);
     let reader = Reader::from_stream(&mut *stream.create_cursor()).unwrap();
     assert_eq!(reader.seek_points().len(), headers.len());
 

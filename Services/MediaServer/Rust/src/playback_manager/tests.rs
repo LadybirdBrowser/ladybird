@@ -191,7 +191,7 @@ fn buffering_at_the_download_head_holds_until_data_arrives() {
 }
 
 fn play_to_end(event_loop: &Arc<ManuallyPumpedEventLoop>) -> Option<PlaybackManager> {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("Ogg/sine_opus_1005ms.ogg"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("Ogg/sine_opus_1005ms.ogg"));
     let manager = create_manager(event_loop, PlaybackMode::Default);
 
     let (source_added, promise) = resolution_flag();
@@ -244,7 +244,7 @@ fn seek_after_pausing_at_the_end_stays_paused() {
 fn debug_info_describes_each_track_under_its_demuxer() {
     let _installed_decoders = install_decoders();
     let event_loop = ManuallyPumpedEventLoop::create();
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("Ogg/sine_opus_1005ms.ogg"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("Ogg/sine_opus_1005ms.ogg"));
     let manager = create_manager(&event_loop, PlaybackMode::Default);
 
     let (source_added, promise) = resolution_flag();
@@ -337,7 +337,7 @@ fn removed_media_source_can_be_added_again() {
         let demuxer = demuxer.clone();
         add_stream(
             &manager,
-            &IncrementallyPopulatedStream::create_from_buffer(&file_data),
+            &IncrementallyPopulatedStream::create_from_data(&file_data),
             Box::new(move |result| {
                 if let Ok(added_tracks) = result {
                     *demuxer.borrow_mut() = Some(added_tracks.demuxer);
@@ -367,7 +367,7 @@ fn removed_media_source_can_be_added_again() {
         let rejected = rejected.clone();
         add_stream(
             &manager,
-            &IncrementallyPopulatedStream::create_from_buffer(&file_data),
+            &IncrementallyPopulatedStream::create_from_data(&file_data),
             Box::new(move |result| match result {
                 Ok(_) => added_again.set(true),
                 Err(_) => rejected.set(true),
@@ -384,7 +384,7 @@ fn media_source_removed_while_being_added_is_abandoned() {
     let _installed_decoders = install_decoders();
     let event_loop = ManuallyPumpedEventLoop::create();
     let file_data = read_test_file("Ogg/sine_opus_1005ms.ogg");
-    let demuxer = create_test_demuxer(&IncrementallyPopulatedStream::create_from_buffer(&file_data));
+    let demuxer = create_test_demuxer(&IncrementallyPopulatedStream::create_from_data(&file_data));
     let manager = create_manager(&event_loop, PlaybackMode::Default);
 
     let settled = Rc::new(Cell::new(false));
@@ -399,7 +399,7 @@ fn media_source_removed_while_being_added_is_abandoned() {
 
     let (added_again, promise) = resolution_flag();
     manager.add_media_source_from_demuxer(
-        &create_test_demuxer(&IncrementallyPopulatedStream::create_from_buffer(&file_data)),
+        &create_test_demuxer(&IncrementallyPopulatedStream::create_from_data(&file_data)),
         promise,
     );
     assert!(event_loop.pump_until(|| added_again.get(), Duration::from_seconds(2)));

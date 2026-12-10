@@ -557,7 +557,7 @@ fn expect_approximate(value: f32, expected: f32) {
 }
 
 fn first_frame_codec_configuration(data: &[u8]) -> Option<Box<[u8]>> {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(data);
+    let stream = IncrementallyPopulatedStream::create_from_data(data);
     let demuxer = create_demuxer(stream);
     let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
     assert!(track.is_some());
@@ -767,7 +767,7 @@ fn demuxes_quicktime_with_a_leading_wide_atom() {
         false,
     );
 
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&bytes);
+    let stream = IncrementallyPopulatedStream::create_from_data(&bytes);
     let demuxer = create_demuxer(stream);
     let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
     let mut reader = demuxer.create_context_for_track(&track).unwrap();
@@ -851,7 +851,7 @@ fn video_track_reader(demuxer: &Arc<dyn Demuxer>) -> (Track, Box<dyn DemuxerTrac
 
 #[test]
 fn demuxes_sample_tables_in_decode_order_with_signed_composition_offsets() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(false, None, true));
+    let stream = IncrementallyPopulatedStream::create_from_data(&seek_test_file(false, None, true));
     let demuxer = create_demuxer(stream);
     let (_, mut reader) = video_track_reader(&demuxer);
     let timestamps: [i64; 6] = [0, 3, 1, 2, 6, 4];
@@ -886,7 +886,7 @@ fn demuxes_negative_composition_offsets_from_a_version_0_box() {
         false,
     );
 
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&bytes);
+    let stream = IncrementallyPopulatedStream::create_from_data(&bytes);
     let demuxer = create_demuxer(stream);
     let (_, mut reader) = video_track_reader(&demuxer);
     for timestamp in [0i64, 3, 1, 2, 6, 4] {
@@ -899,7 +899,7 @@ fn demuxes_negative_composition_offsets_from_a_version_0_box() {
 
 #[test]
 fn seeks_by_pts_and_skips_seeks_that_do_not_improve_position() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(false, None, true));
+    let stream = IncrementallyPopulatedStream::create_from_data(&seek_test_file(false, None, true));
     let demuxer = create_demuxer(stream);
     let (track, mut reader) = video_track_reader(&demuxer);
     let target = Duration::from_seconds(5);
@@ -939,7 +939,7 @@ fn seeks_by_pts_and_skips_seeks_that_do_not_improve_position() {
 
 #[test]
 fn keeps_its_position_while_reading_the_targets_group_of_pictures() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(false, None, true));
+    let stream = IncrementallyPopulatedStream::create_from_data(&seek_test_file(false, None, true));
     let demuxer = create_demuxer(stream);
     let (_, mut reader) = video_track_reader(&demuxer);
     let target = Duration::from_seconds(2);
@@ -980,7 +980,7 @@ fn keeps_its_position_while_reading_the_targets_group_of_pictures() {
 
 #[test]
 fn seeks_across_movie_and_fragment_samples_in_both_directions() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(true, None, true));
+    let stream = IncrementallyPopulatedStream::create_from_data(&seek_test_file(true, None, true));
     let demuxer = create_demuxer(stream);
     let (_, mut reader) = video_track_reader(&demuxer);
     for index in 0..8u8 {
@@ -999,7 +999,7 @@ fn seeks_across_movie_and_fragment_samples_in_both_directions() {
 #[test]
 fn sample_tables_remain_available_after_movie_bytes_are_evicted() {
     let bytes = seek_test_file(false, None, true);
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&bytes);
+    let stream = IncrementallyPopulatedStream::create_from_data(&bytes);
     let demuxer = create_demuxer(stream.clone());
     // Retain only the mdat. Creating iterators and seeking must use the owned table bytes.
     stream.remove_byte_range(14, bytes.len() as u64);
@@ -1198,7 +1198,7 @@ fn seeking_movie_samples_does_not_wait_for_later_fragments() {
 
 #[test]
 fn aborted_sample_iteration_can_be_resumed() {
-    let source = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(true, None, true));
+    let source = IncrementallyPopulatedStream::create_from_data(&seek_test_file(true, None, true));
     let demuxer = create_demuxer(source);
     let (_, mut reader) = video_track_reader(&demuxer);
     for index in 0..8u8 {
@@ -1372,7 +1372,7 @@ fn seeking_uses_the_first_sample_when_no_samples_are_marked_sync() {
         Some(&|bytes: &mut Vec<u8>| append_seek_test_tables(bytes, 0, 8, false, 1)),
         false,
     );
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&bytes);
+    let stream = IncrementallyPopulatedStream::create_from_data(&bytes);
     let demuxer = create_demuxer(stream);
     let (_, mut reader) = video_track_reader(&demuxer);
     for target in [0i64, 2, 5, 10] {
@@ -1385,7 +1385,7 @@ fn seeking_uses_the_first_sample_when_no_samples_are_marked_sync() {
 
 #[test]
 fn explicit_fragment_decode_time_overrides_movie_duration() {
-    let source = IncrementallyPopulatedStream::create_from_buffer(&seek_test_file(true, Some(100), true));
+    let source = IncrementallyPopulatedStream::create_from_data(&seek_test_file(true, Some(100), true));
     let demuxer = create_demuxer(source);
     let (_, mut reader) = video_track_reader(&demuxer);
     reader
@@ -1407,7 +1407,7 @@ fn fragment_decode_time_continues_across_successive_fragments() {
     let mut fragment_bytes = bytes[header.end_position().unwrap()..].to_vec();
     patch_u32(&mut fragment_bytes, 20, 2); // mfhd sequence_number
     bytes.extend_from_slice(&fragment_bytes);
-    let source = IncrementallyPopulatedStream::create_from_buffer(&bytes);
+    let source = IncrementallyPopulatedStream::create_from_data(&bytes);
     let demuxer = create_demuxer(source);
     let (_, mut reader) = video_track_reader(&demuxer);
     for index in 0..10i64 {
@@ -2143,7 +2143,7 @@ fn an_audio_track_naming_twice_its_timescale_is_described_as_high_efficiency() {
 #[test]
 fn avc_mp4_demuxes_to_the_reference_values() {
     let data = read_test_file("./avc.mp4");
-    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_buffer(&data));
+    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&data));
     assert_eq!(demuxer.name(), "ISOBMFF Demuxer");
     assert_eq!(
         demuxer.total_duration().unwrap(),
