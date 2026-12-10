@@ -141,6 +141,9 @@ enum GlobKind {
 /// A glob, where "*" matches any run of characters and, if asked for, "?" matches any one character. Every other
 /// character matches only itself.
 ///
+/// Matching is plain string matching: a glob knows nothing about URLs. Match patterns and the content script matcher
+/// give it URL strings in the normalized form that the `matching_url` module describes.
+///
 /// Matching takes time linear in the length of the input when the glob has no "?" wildcard, and at most the length of
 /// the input times the length of the glob otherwise.
 #[derive(Clone, Debug, Eq, PartialEq)]
