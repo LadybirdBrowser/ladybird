@@ -89,6 +89,7 @@
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
+#include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/ConsoleInputCompletion.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ScriptCompilation.h>
@@ -4357,6 +4358,7 @@ void web_internals_set_devtools_objects(Internals&, GC::ForeignCell&);
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
 GC::Cell* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
+GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
 bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, Bindings::Wrappable& relevant_global);
 HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
@@ -4367,6 +4369,13 @@ size_t web_internals_active_timer_ids(Internals&, HTML::Window&, i32* ids, size_
 GC::Cell* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
 {
     return internals.world_realm_execution_context(Utf16String::from_raw(world_name)).ptr();
+}
+
+// A classic script of the source, which the caller gives up, of the realm that the global object of the settings object
+// has in a wrapper world other than the main one, as the content script of an extension is.
+GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject& settings, GC::Cell& world_realm, FlatPtr source)
+{
+    return HTML::ClassicScript::create({}, Utf16String::adopt_raw(source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm).ptr();
 }
 
 bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, Bindings::Wrappable& relevant_global)

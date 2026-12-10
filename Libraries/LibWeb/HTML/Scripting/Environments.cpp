@@ -196,7 +196,10 @@ EventLoop& EnvironmentSettingsObject::responsible_event_loop()
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#check-if-we-can-run-script
-RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
+// NB: The script bypasses disabled scripting if it is of a wrapper world other than the main one.
+// INTEROP: The sandboxing of a page without "allow-scripts" and its settings that disable scripting do not stop script
+//          of another world, such as the content script of an extension, as they do not stop it being injected.
+RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings, BypassDisabledScripting bypass_disabled_scripting)
 {
     // 1. If the global object specified by settings is a Window object whose Document object is not fully active,
     //     then return "do not run".
@@ -206,7 +209,7 @@ RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
     }
 
     // 2. If scripting is disabled for settings, then return "do not run".
-    if (is_scripting_disabled(settings))
+    if (is_scripting_disabled(settings) && bypass_disabled_scripting == BypassDisabledScripting::No)
         return RunScriptDecision::DoNotRun;
 
     // 3. Return "run".

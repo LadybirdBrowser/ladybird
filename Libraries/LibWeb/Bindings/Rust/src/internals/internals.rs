@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object,
-    PropertyKey, Realm, Script, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
+    PropertyKey, Realm, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::HookException;
@@ -20,12 +20,14 @@ use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
+use crate::html::scripts::javascript_state_of;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
@@ -38,6 +40,14 @@ unsafe extern "C" {
     /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
     /// name, which the window keeps alive.
     fn web_internals_world_realm_execution_context(internals: *mut c_void, world_name: usize) -> NonNull<c_void>;
+
+    /// A classic script of the source, an AK::Utf16String that the caller gives up, of the realm, which the global
+    /// object of the settings object has in a wrapper world other than the main one.
+    fn web_internals_create_world_script(
+        settings_object: *mut c_void,
+        world_realm: *mut c_void,
+        source: usize,
+    ) -> NonNull<c_void>;
 
     /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
     /// null, or else in the relevant global, the Window or WorkerGlobalScope of the realm of its wrapper.
@@ -825,13 +835,16 @@ pub(crate) fn evaluate_in_world(
     let realm = unsafe { execution_context.as_ref() }
         .realm()
         .expect("a realm execution context has a realm");
-    let script = match Script::parse(vm, &source, realm) {
-        Ok(script) => script,
-        Err(parser_errors) => {
-            let message = parser_errors.first().map(ToString::to_string).unwrap_or_default();
-            let error = ErrorKind::SyntaxError.create(vm, realm, Utf16String::from_utf8(&message));
-            return Err(Throw::new(Value::from_object(error.upcast::<Object>())).into());
-        }
+    // NB: The script is a classic script of the world, as the content script of an extension is, which is the
+    //     referencing script of what it imports.
+    let settings_object = settings_object_of_realm(vm, realm);
+    // SAFETY: The settings object and the realm are live, and the source is given up.
+    let script = unsafe {
+        web_internals_create_world_script(settings_object.as_ptr(), realm.as_ptr().cast(), source.into_raw())
+    };
+    let state = javascript_state_of(script);
+    let Some(script) = state.script_record() else {
+        return Err(Throw::new(state.parse_error()).into());
     };
     vm.push_execution_context(execution_context);
     let result = vm.run_script(script, None);

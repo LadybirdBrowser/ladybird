@@ -1,2 +1,2 @@
 main world: rejected with a TypeError
-extension: rejected with a TypeError
+extension: resolved with imported

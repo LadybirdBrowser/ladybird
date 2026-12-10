@@ -1,5 +1,5 @@
 a string with a syntax error:
   extension error listener: SyntaxError, of this realm: true
-import() in a string: extension: rejected with a TypeError, of this realm: true
-a string where scripting is disabled: did not run
-import() where scripting is disabled: TypeError
+import() in a string: extension: resolved
+a string where scripting is disabled: ran
+import() where scripting is disabled: imported
