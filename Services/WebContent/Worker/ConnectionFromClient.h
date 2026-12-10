@@ -48,6 +48,7 @@ public:
     virtual void close_worker() override;
 
     void request_file(Web::FileRequest);
+    void request_extension_resource(URL::URL const&, Web::PageClient::ExtensionResourceCallback);
 
     DedicatedWorkerThreadLink* dedicated_worker_thread_link() { return m_dedicated_worker_thread_link.ptr(); }
     NonnullRefPtr<Web::HTML::ScriptAbortHandle> script_abort_handle() const { return m_script_abort_handle; }
@@ -90,6 +91,7 @@ private:
     virtual void start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest) override;
     virtual void connect_shared_worker(Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject) override;
     virtual void handle_file_return(i32 error, Optional<IPC::File> file, i32 request_id) override;
+    virtual void handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) override;
     virtual void report_violation_of_environment(Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) override;
@@ -128,6 +130,7 @@ private:
     // FIXME: Route console messages to the Browser UI using a ConsoleClient
 
     HashMap<int, Web::FileRequest> m_requested_files {};
+    HashMap<int, Web::PageClient::ExtensionResourceCallback> m_requested_extension_resources {};
     int last_id { 0 };
 
     RefPtr<DedicatedWorkerThreadLink> m_dedicated_worker_thread_link;

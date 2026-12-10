@@ -1111,6 +1111,10 @@ public:
     virtual void page_did_notify_about_user_activation([[maybe_unused]] HTML::CrossProcessId document_id) { }
 
     virtual void request_file(FileRequest) = 0;
+    // Asks the Hub process for the file of a WebExtension that the URL names. Gives no data if there is no such file,
+    // or if this process may not load it.
+    using ExtensionResourceCallback = Function<void(Optional<ByteBuffer>, Vector<HTTP::Header>)>;
+    virtual void request_extension_resource(URL::URL const&, ExtensionResourceCallback on_complete) { on_complete({}, {}); }
 
     // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     virtual void page_did_request_color_picker([[maybe_unused]] Color current_color) { }

@@ -2365,6 +2365,11 @@ void PageClient::request_file(Web::FileRequest file_request)
     client().request_file(m_id, move(file_request));
 }
 
+void PageClient::request_extension_resource(URL::URL const& url, ExtensionResourceCallback on_complete)
+{
+    client().request_extension_resource(m_id, url, move(on_complete));
+}
+
 void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest file_request)
 {
     client().request_file_for_webdriver(m_id, command_id, move(file_request));

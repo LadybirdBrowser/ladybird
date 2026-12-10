@@ -1,0 +1,10 @@
+origin: ladybird-extension://c0ffee00-0000-4000-8000-000000000001
+isSecureContext: true
+ownScript: loaded, ran: true
+ownFile: 200 text/plain not web-accessible
+ownFileThroughXHR: 200 not web-accessible
+missingFile: TypeError
+directory: TypeError
+dynamicImport: imported twice
+worker: ladybird-extension://c0ffee00-0000-4000-8000-000000000001 not web-accessible true
+moduleWorker: ladybird-extension://c0ffee00-0000-4000-8000-000000000001 twice

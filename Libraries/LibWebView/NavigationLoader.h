@@ -74,7 +74,7 @@ public:
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-    [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, PopulationCompletionSteps);
+    [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, PopulationCompletionSteps);
     void choose_page_to_populate(WebContentPage&);
     RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }

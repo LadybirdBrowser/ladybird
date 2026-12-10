@@ -51,6 +51,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibTextCodec/Encoder.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
@@ -1145,6 +1146,11 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
         if (request->current_url().scheme() == "file"sv && !request->destination().has_value())
             return error;
 
+        return nonstandard_resource_loader_file_or_http_network_fetch(fetch_params);
+    }
+    // AD-HOC: The Hub process serves the files of WebExtensions, and decides which of them the requesting process may
+    //         load. It fails a request for one it may not load as it fails one for a file that does not exist.
+    else if (request->current_url().scheme() == URL::extension_scheme()) {
         return nonstandard_resource_loader_file_or_http_network_fetch(fetch_params);
     }
     // -> HTTP(S) scheme

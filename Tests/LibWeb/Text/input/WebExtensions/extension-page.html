@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension page runs with the extension's origin, as a secure context. It may load each file of its
+    // extension, and nothing else under the extension's URL.
+    promiseTest(async () => {
+        const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html";
+        document.body.appendChild(iframe);
+        for (const [key, value] of Object.entries(await results))
+            println(`${key}: ${value}`);
+    });
+</script>

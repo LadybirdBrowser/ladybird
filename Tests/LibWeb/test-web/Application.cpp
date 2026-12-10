@@ -14,8 +14,10 @@
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibDatabase/Database.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibGamepad/SDLGamepadSource.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/RecordingNotificationBackend.h>
@@ -169,6 +171,35 @@ ErrorOr<void> Application::create_service_worker_store()
     default_session().service_worker_store = TRY(WebView::ServiceWorkerStore::create(*database));
     default_session().service_worker_cache_store = TRY(WebView::ServiceWorkerCacheStore::create(*database));
     default_session().service_worker_registry->load_stored_caches();
+    return {};
+}
+
+ErrorOr<void> Application::load_test_extensions()
+{
+    struct TestExtension {
+        StringView directory;
+        StringView id;
+        StringView uuid;
+    };
+    static constexpr Array test_extensions {
+        TestExtension { "basic"sv, "basic@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000001"sv },
+    };
+
+    for (auto const& test_extension : test_extensions) {
+        // NB: A test root without the extension, such as one that only lists its tests or that has tests of its own,
+        //     runs without it. The tests that need it then fail on their own.
+        auto directory = LexicalPath::join(test_root_path, "Extensions"sv, test_extension.directory).string();
+        if (!FileSystem::is_directory(directory))
+            continue;
+        if (auto result = extension_registry().pin_uuid_for_testing(test_extension.id, test_extension.uuid); result.is_error()) {
+            warnln("Unable to pin the UUID of the test extension {}: {}", test_extension.id, result.error());
+            return Error::from_string_literal("Unable to pin the UUID of a test extension");
+        }
+        if (auto result = extension_registry().load(directory); result.is_error()) {
+            warnln("Unable to load the test extension in {}: {}", directory, result.error());
+            return Error::from_string_literal("Unable to load a test extension");
+        }
+    }
     return {};
 }
 

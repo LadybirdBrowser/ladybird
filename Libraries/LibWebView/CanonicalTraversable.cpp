@@ -1448,7 +1448,9 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     changing_navigable->population = ChangingNavigable::Populating { loader };
 
     // AD-HOC: The redirects reach targetEntry when its document is activated.
-    auto started = loader->attempt_to_populate_the_history_entrys_document(*changing_navigable->target_entry, navigable, source_page, source, allow_POST ? AllowPOST::Yes : AllowPOST::No, may_read_local_file,
+    // NB: A traversal loads the files of an extension only as the entry's document state held them, see
+    //     extension_navigation_access().
+    auto started = loader->attempt_to_populate_the_history_entrys_document(*changing_navigable->target_entry, navigable, source_page, source, allow_POST ? AllowPOST::Yes : AllowPOST::No, may_read_local_file, StartedInBrowserUI::No,
         [this, operation_id, navigable_id, job_page = NonnullRefPtr { source_page }](RefPtr<WebContentPage> host) {
             continue_history_navigation_population(operation_id, navigable_id, job_page, move(host));
         });

@@ -38,6 +38,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -1815,6 +1816,28 @@ void WebContentPage::did_request_file(ByteString path, i32 request_id)
         async_handle_file_return(0, file.release_value(), request_id);
 }
 
+// A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
+// extensions. The response does not tell a file the process may not load from one that does not exist.
+void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id)
+{
+    auto extension = Application::extension_registry().extension_for_url(url);
+    // FIXME: Let extensions run in private sessions once the user can allow them to.
+    if (!extension || client().is_private() == IsPrivate::Yes) {
+        async_handle_extension_resource_return(request_id, {}, {});
+        return;
+    }
+    auto access = client().hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
+    extension->read_resource_in_background(url.serialize_path(), access, [page = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
+        if (!page->is_open())
+            return;
+        if (!resource.has_value()) {
+            page->async_handle_extension_resource_return(request_id, {}, {});
+            return;
+        }
+        page->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+    });
+}
+
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
 //     those files and no others.
 void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id)
@@ -3481,13 +3504,35 @@ NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalF
     return network_loader;
 }
 
-RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
+// A navigation the user starts in the browser's UI may load every file of every extension, a traversal to an entry
+// whose document was an extension's page every file of that extension, and a navigation that an extension's page starts
+// every file of that extension. The others may load only web-accessible files. The process that hosts the source
+// document hosts the pages of an extension only if site isolation put them there.
+static ExtensionNavigationAccess extension_navigation_access(WebContentClient const& requesting_client, StartedInBrowserUI started_in_browser_ui, Optional<WebContentPage::SourceOfNavigation> const& source, Optional<String> const& held_extension_uuid)
+{
+    using Scope = ExtensionNavigationAccess::Scope;
+    // FIXME: Let extensions run in private sessions once the user can allow them to.
+    if (requesting_client.is_private() == IsPrivate::Yes)
+        return { Scope::None, {} };
+    if (started_in_browser_ui == StartedInBrowserUI::Yes)
+        return { Scope::EveryExtension, {} };
+    if (held_extension_uuid.has_value())
+        return { Scope::OneExtension, *held_extension_uuid };
+    if (source.has_value()) {
+        if (auto const& extension_uuid = source->page->client().hosted_extension_uuid(); extension_uuid.has_value())
+            return { Scope::OneExtension, *extension_uuid };
+    }
+    return { Scope::WebAccessibleResources, {} };
+}
+
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)
 {
     auto const& fetch_client = request.source_snapshot_params.fetch_client;
     auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
 
     auto& session = client().session();
     auto network_loader = create_network_loader(may_read_local_file);
+    network_loader->set_extension_access(extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
@@ -3557,8 +3602,11 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     };
     NonnullRefPtr loader = NavigationLoader::create(move(population_request));
     ongoing_navigation->state = CanonicalNavigation::Populating { loader };
+    // NB: The view of the tab remembers the navigation that the user started in the browser's UI.
+    auto view = navigable->is_top_level_traversable() ? navigable->top_level_traversable().view() : Optional<ViewImplementation&> {};
+    auto started_in_browser_ui = view.has_value() && view->started_navigation_in_browser_ui(navigation_id) ? StartedInBrowserUI::Yes : StartedInBrowserUI::No;
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
-    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes,
+    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes, started_in_browser_ui,
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
             if (!weak_navigable)
                 return;

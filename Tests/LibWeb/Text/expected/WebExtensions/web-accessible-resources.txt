@@ -1,0 +1,18 @@
+script /war/exposed.js: loaded
+script /private.js: error
+script /missing.js: error
+script /war/../private.js: error
+script /war/%2e%2e/private.js: error
+script /war/..%2fprivate.js: error
+script /war/%2E%2E%2Fprivate.js: error
+script /WAR/exposed.js: error
+script /war/exposed.js%00: error
+script //private.js: error
+exposed script ran: true
+private script ran: false
+no-cors fetch /war/exposed.txt: response of type opaque
+no-cors fetch /private.txt: TypeError
+no-cors fetch /missing.txt: TypeError
+cors fetch /war/exposed.txt: TypeError
+cors fetch /private.txt: TypeError
+unknown extension: TypeError

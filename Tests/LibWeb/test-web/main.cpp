@@ -1648,6 +1648,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     TRY(Core::Directory::create(app->results_directory, Core::Directory::CreateDirectories::Yes));
 
     TRY(app->launch_test_fixtures());
+    TRY(app->load_test_extensions());
     TRY(app->create_service_worker_store());
 
     return TestWeb::run_tests(theme, window_size);

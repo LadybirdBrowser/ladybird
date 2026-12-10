@@ -171,6 +171,11 @@ void PageHost::request_file(Web::FileRequest request)
     m_client.request_file(move(request));
 }
 
+void PageHost::request_extension_resource(URL::URL const& url, ExtensionResourceCallback on_complete)
+{
+    m_client.request_extension_resource(url, move(on_complete));
+}
+
 Web::FileSystem::Response PageHost::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)
 {
     auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestFileSystemOperation>(environment.id, request);

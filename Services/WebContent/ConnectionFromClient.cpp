@@ -3635,6 +3635,20 @@ void ConnectionFromClient::handle_file_return(Web::PageId, i32 error, Optional<I
     file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
 }
 
+void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, Web::PageClient::ExtensionResourceCallback on_complete)
+{
+    i32 const id = last_id++;
+    m_requested_extension_resources.set(id, move(on_complete));
+    async_did_request_extension_resource(page_id, url, id);
+}
+
+void ConnectionFromClient::handle_extension_resource_return(Web::PageId, i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
+{
+    auto on_complete = m_requested_extension_resources.take(request_id);
+    VERIFY(on_complete.has_value());
+    (*on_complete)(move(data), move(response_headers));
+}
+
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)
 {
     i32 const id = last_id++;

@@ -42,6 +42,8 @@ public:
     virtual void open_url_in_new_tab_from_notification(URL::URL const&, Web::PageId originating_page, WebView::CanonicalTraversable*, WebView::IsPrivate) override;
 
     ErrorOr<void> launch_test_fixtures();
+    // Loads the WebExtensions in Tests/LibWeb/Extensions, with the UUIDs that the tests name in their URLs.
+    ErrorOr<void> load_test_extensions();
     ErrorOr<void> create_service_worker_store();
 
     static constexpr u8 VERBOSITY_LEVEL_LOG_TEST_OUTPUT = 1;

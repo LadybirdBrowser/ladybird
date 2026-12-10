@@ -1341,6 +1341,8 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
     document->determine_whether_it_is_local_file_content(blob_url_store(), resource_origin.value_or(document->origin()));
     if (document->is_local_file_content())
         document_state->held_local_file_content = true;
+    if (auto const& extension_uuid = document->extension_uuid(); extension_uuid.has_value())
+        document_state->held_extension_uuid = *extension_uuid;
     abandon_populated_document(document_state);
     auto is_for_navigation = any_of(m_navigations, [&](auto const& navigation) {
         return navigation->history_entry && navigation->history_entry->document_state == document_state;
@@ -1734,8 +1736,10 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
         auto document_state = CanonicalDocumentState::create_from_descriptor(*updates.replacement_document_state);
         document_state->document = exchange(entry.document_state->document, nullptr);
         document_state->populated_document = exchange(entry.document_state->populated_document, {});
-        if (document_state->populated_document)
+        if (document_state->populated_document) {
             document_state->held_local_file_content = document_state->populated_document->is_local_file_content();
+            document_state->held_extension_uuid = document_state->populated_document->extension_uuid();
+        }
         if (m_document_state_populated_by_history_job == entry.document_state)
             m_document_state_populated_by_history_job = document_state;
         entry.document_state = move(document_state);

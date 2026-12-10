@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A page may name an extension URL without a host. Fetching it from the page and from a worker, and navigating to
+    // it, fails as for any URL that names no file of an extension. The page is not a secure context, so that no mixed
+    // content check stops the requests before they reach the browser.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = "ladybird-extension:x";
+        const fetchScript = `fetch(${JSON.stringify(url)}, { mode: "no-cors" }).then(() => "response", error => error.name)`;
+        const workerScript = `${fetchScript}.then(result => postMessage(result));`;
+        const pageUrl = new URL(
+            await server.createEcho("GET", `/extension-url-without-host-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><iframe></iframe><script>
+                    (async () => {
+                        const fetched = await ${fetchScript};
+                        const worker = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(workerScript)}])));
+                        const fetchedByWorker = await new Promise(resolve => (worker.onmessage = event => resolve(event.data)));
+                        opener.postMessage({ fetched, fetchedByWorker }, "*");
+                        location.href = ${JSON.stringify(url)};
+                    })();
+                <\/script>`,
+            })
+        );
+        pageUrl.hostname = uniqueTestHostname("extension-url-without-host");
+
+        const results = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const popup = window.open(pageUrl.href);
+        const { fetched, fetchedByWorker } = await results;
+        println(`fetch: ${fetched}`);
+        println(`fetch from a worker: ${fetchedByWorker}`);
+        // NB: The page has a frame, and what replaces it has none.
+        println(`navigation left the page: ${await waitForCondition(() => popup.length === 0)}`);
+        popup.close();
+
+        const exposed = await fetch("ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt", {
+            mode: "no-cors",
+        }).then(
+            response => `response of type ${response.type}`,
+            error => error.name
+        );
+        println(`a web-accessible file still loads: ${exposed}`);
+    });
+</script>

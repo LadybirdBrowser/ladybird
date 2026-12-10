@@ -70,6 +70,10 @@ public:
 
     // Whether the UI process populated local file content for this document state.
     bool held_local_file_content { false };
+    // The UUID of the WebExtension whose page the UI process populated for this document state, if any. Traversing
+    // back to the entry may load every file of that extension again.
+    // FIXME: Keep this in the session history that is saved and restored, as held_local_file_content is.
+    Optional<String> held_extension_uuid;
 
 private:
     explicit CanonicalDocumentState(Web::HTML::CrossProcessId);

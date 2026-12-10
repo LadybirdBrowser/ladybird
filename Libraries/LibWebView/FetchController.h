@@ -41,6 +41,30 @@ enum class MayReadLocalFile : u8 {
     Yes,
 };
 
+// Whether the user started a navigation in the browser's UI: from the address bar, a bookmark or the command line, say.
+// Only the Hub knows, as a navigation without a source document can also be a traversal that a page asked for.
+enum class StartedInBrowserUI : u8 {
+    No,
+    Yes,
+};
+
+// Which extensions' files a navigation may load all of. It may load the other extensions' files only if they are
+// web-accessible.
+struct ExtensionNavigationAccess {
+    enum class Scope : u8 {
+        // A navigation in a private session, and any fetch other than a navigation's, loads no extension's files.
+        None,
+        WebAccessibleResources,
+        // A navigation that an extension's page starts, or a traversal to an entry that held one.
+        OneExtension,
+        // A navigation that the user starts from the browser's UI.
+        EveryExtension,
+    };
+    Scope scope { Scope::None };
+    // The UUID of the extension, for OneExtension.
+    String extension_uuid;
+};
+
 // Loads each request through a RequestServer client bound to its network partition key's sites.
 class WEBVIEW_API NetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
 public:
@@ -58,6 +82,8 @@ public:
     void set_disk_cache_enabled_for_testing() { m_disk_cache_enabled_for_testing = true; }
 
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
+
+    void set_extension_access(ExtensionNavigationAccess access) { m_extension_access = move(access); }
 
     // The content blocker does not filter a request whose top-level creation URL's site is one of these hosts.
     void set_sites_without_content_blocking(HashTable<String> sites) { m_sites_without_content_blocking = move(sites); }
@@ -79,10 +105,12 @@ private:
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
     void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
+    void load_extension_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
 
     ClientProvider m_client_provider;
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
+    ExtensionNavigationAccess m_extension_access;
     RefPtr<PartitionedRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };
