@@ -687,7 +687,7 @@ fn is_supported_image_type(main_thread: &mut MainThread<'_>, node: NodeRef, mime
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
 /// be the img element itself.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
+pub(crate) fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
     // INTEROP: Chrome, Firefox and Safari expose dimension hints to synchronous style queries before the deferred
     //          image update. Select only the source element here; resolving sizes could depend on layout, and
     //          currentSrc must remain deferred.

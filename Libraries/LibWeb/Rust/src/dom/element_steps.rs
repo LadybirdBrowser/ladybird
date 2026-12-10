@@ -62,6 +62,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::hyperlink;
+use crate::html::image;
 use crate::html::input_activation;
 use crate::html::input_attributes;
 use crate::html::input_state;
@@ -533,7 +534,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
-    (NodeClassId::HTMLImageElement, html::IMAGE),
+    (
+        NodeClassId::HTMLImageElement,
+        html::IMAGE.with_attribute_change_steps(image::attribute_change_steps),
+    ),
     (
         NodeClassId::HTMLInputElement,
         html::INPUT
