@@ -1,0 +1,1434 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The manifest.json of a WebExtension, Manifest V2.
+//!
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json
+
+use std::fmt;
+
+use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, ContentScriptMatcherInit};
+use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
+use serde_json::{Map, Value};
+
+/// The most bytes that the text of a manifest.json may take. The manifest comes from the extension's directory, so this
+/// bounds the memory and time that reading it takes.
+pub const MAX_MANIFEST_LENGTH: usize = 1024 * 1024;
+/// The most bytes that all strings of the manifest may take once its messages are put in.
+pub const MAX_LOCALIZED_MANIFEST_LENGTH: usize = 16 * 1024 * 1024;
+/// The most bytes that the version of a manifest may take.
+pub const MAX_VERSION_LENGTH: usize = 128;
+/// The most bytes that the name of a locale may take, as in "en" or "pt_BR".
+pub const MAX_LOCALE_LENGTH: usize = 32;
+/// The most match patterns and globs that a manifest may have, in its content scripts and permissions together. Each
+/// one is checked against the URL of every document the extension might touch.
+pub const MAX_MATCH_PATTERNS: usize = 4096;
+
+/// What is wrong with a manifest, and at which key, such as "content_scripts[1].matches".
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManifestError {
+    pub key: String,
+    pub message: String,
+}
+
+impl ManifestError {
+    fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ManifestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.key.is_empty() {
+            return formatter.write_str(&self.message);
+        }
+        write!(formatter, "{}: {}", self.key, self.message)
+    }
+}
+
+type Result<T> = std::result::Result<T, ManifestError>;
+
+/// An icon in each size it comes in, or one for every size.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Icon {
+    Any(String),
+    Sizes(Vec<(u32, String)>),
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Background {
+    Page {
+        page: String,
+        persistent: bool,
+    },
+    Scripts {
+        scripts: Vec<String>,
+        is_module: bool,
+        persistent: bool,
+    },
+}
+
+impl Background {
+    pub fn is_persistent(&self) -> bool {
+        match self {
+            Self::Page { persistent, .. } | Self::Scripts { persistent, .. } => *persistent,
+        }
+    }
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_action
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BrowserAction {
+    pub default_icon: Option<Icon>,
+    pub default_title: Option<String>,
+    pub default_popup: Option<String>,
+    pub default_area: Option<String>,
+    pub browser_style: Option<bool>,
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/commands
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Command {
+    pub name: String,
+    pub description: Option<String>,
+    // Kept as the manifest has it, with a key for each platform.
+    pub suggested_key: Option<Value>,
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts#run_at
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RunAt {
+    DocumentStart,
+    DocumentEnd,
+    #[default]
+    DocumentIdle,
+}
+
+/// An entry of content_scripts, with the paths of its files as the manifest names them.
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ContentScriptEntry {
+    pub matches: Vec<String>,
+    pub exclude_matches: Vec<String>,
+    pub include_globs: Option<Vec<String>>,
+    pub exclude_globs: Option<Vec<String>>,
+    pub js: Vec<String>,
+    pub css: Vec<String>,
+    pub run_at: RunAt,
+    pub all_frames: bool,
+    pub match_about_blank: bool,
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_ui
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OptionsUi {
+    pub page: String,
+    pub open_in_tab: bool,
+    pub browser_style: Option<bool>,
+}
+
+/// The permissions of permissions or optional_permissions: the names of APIs, and the match patterns of hosts.
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Permissions {
+    pub api: Vec<String>,
+    pub hosts: Vec<String>,
+}
+
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BrowserSpecificSettings {
+    pub id: Option<String>,
+    pub strict_min_version: Option<String>,
+    pub strict_max_version: Option<String>,
+    // Kept as the manifest has it.
+    pub value: Option<Value>,
+}
+
+/// The default Content Security Policy of the pages of a Manifest V2 extension.
+pub const DEFAULT_CONTENT_SECURITY_POLICY: &str = "script-src 'self'; object-src 'self';";
+
+// The directives that decide where scripts come from: a custom policy must keep each of them to the extension's own
+// files.
+const SCRIPT_DIRECTIVES: &[&str] = &[
+    "default-src",
+    "script-src",
+    "script-src-elem",
+    "script-src-attr",
+    "worker-src",
+    "child-src",
+];
+
+/// Checks a custom `content_security_policy` of a Manifest V2 extension, and says what is wrong with it.
+///
+/// The policy must have a `script-src` or `default-src` directive, `script-src` must allow 'self', and no directive
+/// that decides where scripts come from may allow anything but the extension's own files: only the keywords 'self',
+/// 'none', 'unsafe-eval' and 'wasm-unsafe-eval', and hash sources, are taken. Hosts, schemes such as `https:`,
+/// `data:` or `blob:`, `*`, nonces, 'unsafe-inline' and 'strict-dynamic' would let the extension run code that is not
+/// in its package, so a policy with any of them is not used. An `object-src` directive may allow only 'self' and
+/// 'none', and a policy with a control character or a comma is not used either.
+///
+/// So the policy that the extension's pages run under never lets them run scripts or load plugin content from outside
+/// the extension's package: a custom policy without `script-src` or `object-src` gets the default directive for it.
+pub fn check_content_security_policy(policy: &str) -> std::result::Result<(), String> {
+    // NB: A comma separates policies, and a line break could end the header that carries the policy.
+    if policy
+        .chars()
+        .any(|character| character.is_control() || character == ',')
+    {
+        return Err("The policy must not have a control character or a comma".to_owned());
+    }
+    let mut seen_directives: Vec<String> = Vec::new();
+    let mut has_script_or_default_src = false;
+    for directive in policy.split(';') {
+        let mut tokens = directive.split_ascii_whitespace();
+        let Some(name) = tokens.next() else {
+            continue;
+        };
+        let name = name.to_ascii_lowercase();
+        // As in CSP, only the first directive of a name counts.
+        if seen_directives.contains(&name) {
+            continue;
+        }
+        seen_directives.push(name.clone());
+        if name == "object-src" {
+            let mut sources = tokens;
+            if let Some(source) =
+                sources.find(|source| !matches!(source.to_ascii_lowercase().as_str(), "'self'" | "'none'"))
+            {
+                return Err(format!(
+                    "'object-src' must not allow '{source}': only 'self' and 'none' are allowed"
+                ));
+            }
+            continue;
+        }
+        if !SCRIPT_DIRECTIVES.contains(&name.as_str()) {
+            continue;
+        }
+        let mut allows_self = false;
+        for source in tokens {
+            let lowercase = source.to_ascii_lowercase();
+            match lowercase.as_str() {
+                "'self'" => allows_self = true,
+                "'none'" | "'unsafe-eval'" | "'wasm-unsafe-eval'" => {}
+                _ if is_hash_source(&lowercase) => {}
+                _ => {
+                    return Err(format!(
+                        "'{name}' must not allow '{source}': only 'self', 'none', 'unsafe-eval', \
+                         'wasm-unsafe-eval' and hash sources are allowed"
+                    ));
+                }
+            }
+        }
+        if name == "script-src" && !allows_self {
+            return Err("'script-src' must allow 'self'".to_owned());
+        }
+        if name == "script-src" || name == "default-src" {
+            has_script_or_default_src = true;
+        }
+    }
+    if !has_script_or_default_src {
+        return Err("A 'script-src' or 'default-src' directive is required".to_owned());
+    }
+    Ok(())
+}
+
+fn is_hash_source(source: &str) -> bool {
+    ["'sha256-", "'sha384-", "'sha512-"]
+        .iter()
+        .any(|prefix| source.starts_with(prefix) && source.ends_with('\'') && source.len() > prefix.len() + 1)
+}
+
+// Adds the directives of the default policy that a custom policy does not have.
+fn with_default_directives(policy: &str) -> String {
+    let has_directive = |wanted: &str| {
+        policy.split(';').any(|directive| {
+            directive
+                .split_ascii_whitespace()
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+        })
+    };
+    let mut policy = policy.trim_end().trim_end_matches(';').trim_end().to_owned();
+    for name in ["script-src", "object-src"] {
+        if !has_directive(name) {
+            policy.push_str(&format!("; {name} 'self'"));
+        }
+    }
+    policy
+}
+
+/// The policy that the pages and workers of a Manifest V2 extension run under.
+///
+/// INTEROP: Manifest V2 extensions compile WebAssembly under a policy without 'wasm-unsafe-eval', as they could
+///          before CSP covered WebAssembly. So the directive that governs it gets 'wasm-unsafe-eval' when it allows
+///          neither that nor 'unsafe-eval'. String eval stays blocked unless the policy has 'unsafe-eval'.
+fn extension_pages_content_security_policy(policy: &str) -> String {
+    let directives: Vec<&str> = policy.split(';').collect();
+    let names: Vec<String> = directives
+        .iter()
+        .map(|directive| {
+            directive
+                .split_ascii_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        })
+        .collect();
+    // WebAssembly compilation consults the first 'script-src', else the first 'default-src'.
+    let governing = names
+        .iter()
+        .position(|name| name == "script-src")
+        .or_else(|| names.iter().position(|name| name == "default-src"));
+    let Some(index) = governing else {
+        return policy.to_owned();
+    };
+    let allows_wasm = directives[index].split_ascii_whitespace().skip(1).any(|source| {
+        source.eq_ignore_ascii_case("'unsafe-eval'") || source.eq_ignore_ascii_case("'wasm-unsafe-eval'")
+    });
+    if allows_wasm {
+        return policy.to_owned();
+    }
+    let mut directives: Vec<String> = directives.iter().map(|directive| (*directive).to_owned()).collect();
+    let directive = &mut directives[index];
+    let trimmed_length = directive.trim_end().len();
+    directive.insert_str(trimmed_length, " 'wasm-unsafe-eval'");
+    directives.join(";")
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Manifest {
+    pub manifest_version: u64,
+    pub name: String,
+    pub short_name: Option<String>,
+    pub version: String,
+    pub description: Option<String>,
+    pub author: Option<String>,
+    pub default_locale: Option<String>,
+    pub icons: Vec<(u32, String)>,
+    pub background: Option<Background>,
+    pub browser_action: Option<BrowserAction>,
+    pub commands: Vec<Command>,
+    pub content_scripts: Vec<ContentScriptEntry>,
+    pub options_ui: Option<OptionsUi>,
+    pub permissions: Permissions,
+    pub optional_permissions: Permissions,
+    pub web_accessible_resources: Vec<String>,
+    pub browser_specific_settings: BrowserSpecificSettings,
+    /// The manifest's custom policy, if it has one that `check_content_security_policy()` takes.
+    pub content_security_policy: Option<String>,
+    /// Why the manifest's custom policy is not used, if it is not.
+    pub content_security_policy_error: Option<String>,
+    // What `content_security_policy()` gives.
+    extension_pages_content_security_policy: String,
+    pub sidebar_action: Option<Value>,
+    /// The keys of the manifest that are not modeled above, as the manifest has them.
+    pub other_keys: Map<String, Value>,
+    /// What the manifest has that is not used, such as a host permission that is not a valid match pattern.
+    pub warnings: Vec<String>,
+}
+
+const MODELED_KEYS: &[&str] = &[
+    "manifest_version",
+    "name",
+    "short_name",
+    "version",
+    "description",
+    "author",
+    "default_locale",
+    "icons",
+    "background",
+    "browser_action",
+    "commands",
+    "content_scripts",
+    "options_ui",
+    "permissions",
+    "optional_permissions",
+    "web_accessible_resources",
+    "browser_specific_settings",
+    "applications",
+    "content_security_policy",
+    "sidebar_action",
+];
+
+/// Parses the text of a manifest.json into its JSON object, which is to be localized before it is read.
+pub fn parse_json(text: &str) -> Result<Map<String, Value>> {
+    if text.len() > MAX_MANIFEST_LENGTH {
+        return Err(ManifestError::new(
+            "",
+            format!("The manifest is longer than {MAX_MANIFEST_LENGTH} bytes"),
+        ));
+    }
+    // A UTF-8 byte order mark may start the file.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| ManifestError::new("", format!("Invalid JSON: {error}")))?;
+    match value {
+        Value::Object(object) => Ok(object),
+        _ => Err(ManifestError::new("", "The manifest is not a JSON object")),
+    }
+}
+
+/// The default_locale of a manifest's JSON object, which says where its messages are before it can be localized.
+pub fn default_locale(object: &Map<String, Value>) -> Result<Option<String>> {
+    let locale = Reader::new(object, "").string("default_locale")?;
+    // NB: The locale names a directory under _locales, so it may not name any other path.
+    if let Some(locale) = &locale
+        && !is_valid_locale(locale)
+    {
+        return Err(ManifestError::new(
+            "default_locale",
+            format!("Expected a locale of 1 to {MAX_LOCALE_LENGTH} ASCII letters, digits, \"_\" and \"-\""),
+        ));
+    }
+    Ok(locale)
+}
+
+fn is_valid_locale(locale: &str) -> bool {
+    !locale.is_empty()
+        && locale.len() <= MAX_LOCALE_LENGTH
+        && locale
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// Replaces "__MSG_name__" in each string of the manifest, its keys left alone.
+pub fn localize(value: &mut Value, localize_string: &dyn Fn(&str) -> Option<String>) -> Result<()> {
+    fn localize_value(
+        value: &mut Value,
+        localize_string: &dyn Fn(&str) -> Option<String>,
+        length: &mut usize,
+    ) -> Result<()> {
+        let too_long = || ManifestError {
+            key: String::new(),
+            message: "The localized manifest is too long".to_owned(),
+        };
+        match value {
+            Value::String(string) if string.contains("__MSG_") => {
+                *string = localize_string(string).ok_or_else(too_long)?;
+                *length += string.len();
+                if *length > MAX_LOCALIZED_MANIFEST_LENGTH {
+                    return Err(too_long());
+                }
+            }
+            Value::Array(values) => {
+                for value in values {
+                    localize_value(value, localize_string, length)?;
+                }
+            }
+            Value::Object(object) => {
+                for value in object.values_mut() {
+                    localize_value(value, localize_string, length)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    localize_value(value, localize_string, &mut 0)
+}
+
+// Reads the values of a JSON object, naming each key it finds fault with by its path from the manifest.
+struct Reader<'a> {
+    object: &'a Map<String, Value>,
+    path: String,
+}
+
+impl<'a> Reader<'a> {
+    fn new(object: &'a Map<String, Value>, path: &str) -> Self {
+        Self {
+            object,
+            path: path.to_owned(),
+        }
+    }
+
+    fn key_path(&self, key: &str) -> String {
+        if self.path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{}.{key}", self.path)
+        }
+    }
+
+    fn value(&self, key: &str) -> Option<&'a Value> {
+        self.object.get(key).filter(|value| !value.is_null())
+    }
+
+    fn string(&self, key: &str) -> Result<Option<String>> {
+        match self.value(key) {
+            None => Ok(None),
+            Some(Value::String(string)) => Ok(Some(string.clone())),
+            Some(_) => Err(ManifestError::new(self.key_path(key), "Expected a string")),
+        }
+    }
+
+    fn required_string(&self, key: &str) -> Result<String> {
+        self.string(key)?
+            .ok_or_else(|| ManifestError::new(self.key_path(key), "Required, but missing"))
+    }
+
+    fn boolean(&self, key: &str) -> Result<Option<bool>> {
+        match self.value(key) {
+            None => Ok(None),
+            Some(Value::Bool(value)) => Ok(Some(*value)),
+            Some(_) => Err(ManifestError::new(self.key_path(key), "Expected a boolean")),
+        }
+    }
+
+    fn string_list(&self, key: &str) -> Result<Option<Vec<String>>> {
+        let Some(value) = self.value(key) else {
+            return Ok(None);
+        };
+        let Value::Array(values) = value else {
+            return Err(ManifestError::new(self.key_path(key), "Expected an array of strings"));
+        };
+        values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| match value {
+                Value::String(string) => Ok(string.clone()),
+                _ => Err(ManifestError::new(
+                    format!("{}[{index}]", self.key_path(key)),
+                    "Expected a string",
+                )),
+            })
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
+    }
+
+    fn object(&self, key: &str) -> Result<Option<Reader<'a>>> {
+        match self.value(key) {
+            None => Ok(None),
+            Some(Value::Object(object)) => Ok(Some(Reader::new(object, &self.key_path(key)))),
+            Some(_) => Err(ManifestError::new(self.key_path(key), "Expected an object")),
+        }
+    }
+
+    fn icon_sizes(&self, key: &str) -> Result<Option<Vec<(u32, String)>>> {
+        let Some(icons) = self.object(key)? else {
+            return Ok(None);
+        };
+        let mut sizes = Vec::new();
+        for (size, path) in icons.object {
+            let key_path = icons.key_path(size);
+            let size = size
+                .parse::<u32>()
+                .map_err(|_| ManifestError::new(&key_path, "Expected an icon size in pixels"))?;
+            let Value::String(path) = path else {
+                return Err(ManifestError::new(&key_path, "Expected a string"));
+            };
+            sizes.push((size, path.clone()));
+        }
+        sizes.sort();
+        Ok(Some(sizes))
+    }
+}
+
+impl Manifest {
+    /// Reads a manifest from its JSON object, once its strings are localized.
+    pub fn from_json(object: &Map<String, Value>) -> Result<Self> {
+        let reader = Reader::new(object, "");
+
+        let manifest_version = match reader.value("manifest_version") {
+            None => return Err(ManifestError::new("manifest_version", "Required, but missing")),
+            Some(value) => value
+                .as_u64()
+                .ok_or_else(|| ManifestError::new("manifest_version", "Expected an integer"))?,
+        };
+        if manifest_version != 2 {
+            return Err(ManifestError::new(
+                "manifest_version",
+                format!("Manifest version {manifest_version} is not supported, only version 2 is"),
+            ));
+        }
+
+        let mut warnings = Vec::new();
+        let mut manifest = Manifest {
+            manifest_version,
+            name: reader.required_string("name")?,
+            short_name: reader.string("short_name")?,
+            version: reader.required_string("version")?,
+            description: reader.string("description")?,
+            author: reader.string("author")?,
+            default_locale: default_locale(object)?,
+            icons: reader.icon_sizes("icons")?.unwrap_or_default(),
+            background: read_background(&reader)?,
+            browser_action: read_browser_action(&reader)?,
+            commands: read_commands(&reader)?,
+            content_scripts: read_content_scripts(&reader, &mut warnings)?,
+            options_ui: read_options_ui(&reader)?,
+            permissions: read_permissions(&reader, "permissions")?,
+            optional_permissions: read_permissions(&reader, "optional_permissions")?,
+            web_accessible_resources: read_web_accessible_resources(&reader)?,
+            browser_specific_settings: read_browser_specific_settings(&reader)?,
+            content_security_policy: None,
+            content_security_policy_error: None,
+            extension_pages_content_security_policy: String::new(),
+            sidebar_action: None,
+            other_keys: Map::new(),
+            warnings,
+        };
+
+        if manifest.name.trim().is_empty() {
+            return Err(ManifestError::new("name", "Must not be empty"));
+        }
+        if manifest.version.is_empty() || manifest.version.len() > MAX_VERSION_LENGTH {
+            return Err(ManifestError::new(
+                "version",
+                format!("Expected a version of 1 to {MAX_VERSION_LENGTH} bytes"),
+            ));
+        }
+        // INTEROP: Other browsers load extensions whose version is not dot-separated integers, such as "1.0-beta".
+        if !is_valid_version(&manifest.version) {
+            manifest.warnings.push(format!(
+                "version: \"{}\" is not one to four dot-separated integers",
+                manifest.version
+            ));
+        }
+
+        // A custom policy that would let the extension run code from outside its package is not used: the extension
+        // loads, under the default policy, and the error says why.
+        if let Some(policy) = reader.string("content_security_policy")? {
+            match check_content_security_policy(&policy) {
+                Ok(()) => manifest.content_security_policy = Some(policy),
+                Err(error) => manifest.content_security_policy_error = Some(error),
+            }
+        }
+        manifest.extension_pages_content_security_policy =
+            extension_pages_content_security_policy(&match &manifest.content_security_policy {
+                Some(policy) => with_default_directives(policy),
+                None => DEFAULT_CONTENT_SECURITY_POLICY.to_owned(),
+            });
+
+        manifest.drop_invalid_host_permissions();
+        manifest.check_match_patterns()?;
+
+        if let Some(sidebar_action) = reader.value("sidebar_action") {
+            if !sidebar_action.is_object() {
+                return Err(ManifestError::new("sidebar_action", "Expected an object"));
+            }
+            manifest.sidebar_action = Some(sidebar_action.clone());
+        }
+
+        for (key, value) in object {
+            if !MODELED_KEYS.contains(&key.as_str()) {
+                manifest.other_keys.insert(key.clone(), value.clone());
+            }
+        }
+        Ok(manifest)
+    }
+
+    /// The policy that the extension's pages and workers run under.
+    pub fn content_security_policy(&self) -> &str {
+        &self.extension_pages_content_security_policy
+    }
+
+    // Checks that there are not too many match patterns and globs, and that each of them is valid, so that what the
+    // browser later matches against URLs is known to parse.
+    fn check_match_patterns(&self) -> Result<()> {
+        let content_script_patterns: usize = self
+            .content_scripts
+            .iter()
+            .map(|entry| {
+                entry.matches.len()
+                    + entry.exclude_matches.len()
+                    + entry.include_globs.as_ref().map_or(0, Vec::len)
+                    + entry.exclude_globs.as_ref().map_or(0, Vec::len)
+            })
+            .sum();
+        let count = content_script_patterns + self.permissions.hosts.len() + self.optional_permissions.hosts.len();
+        if count > MAX_MATCH_PATTERNS {
+            return Err(ManifestError::new(
+                "",
+                format!("The manifest has more than {MAX_MATCH_PATTERNS} match patterns and globs"),
+            ));
+        }
+
+        fn strings(list: &[String]) -> Vec<&str> {
+            list.iter().map(String::as_str).collect()
+        }
+        for (index, entry) in self.content_scripts.iter().enumerate() {
+            let init = ContentScriptMatcherInit {
+                matches: strings(&entry.matches),
+                exclude_matches: strings(&entry.exclude_matches),
+                include_globs: entry.include_globs.as_deref().map(strings),
+                exclude_globs: entry.exclude_globs.as_deref().map(strings),
+                all_frames: entry.all_frames,
+                match_about_blank: entry.match_about_blank,
+            };
+            ContentScriptMatcher::new(&init)
+                .map_err(|error| ManifestError::new(format!("content_scripts[{index}]"), error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    // INTEROP: A host permission that is not a valid match pattern is left out with a warning, as in other browsers,
+    //          since extensions carry permissions for other browsers too. It does not make the manifest invalid.
+    fn drop_invalid_host_permissions(&mut self) {
+        let warnings = &mut self.warnings;
+        for (key, permissions) in [
+            ("permissions", &mut self.permissions),
+            ("optional_permissions", &mut self.optional_permissions),
+        ] {
+            permissions.hosts.retain(|host| match MatchPattern::parse(host) {
+                Ok(_) => true,
+                Err(error) => {
+                    warnings.push(format!("{key}: \"{host}\" is not used: {error}"));
+                    false
+                }
+            });
+        }
+    }
+}
+
+// A version is one to four dot-separated integers of at most nine digits, as in "1.9.15.101". Versions such as
+// "1.0b1" were once allowed, and are still taken where the parts start with a digit.
+fn is_valid_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    !parts.is_empty()
+        && parts.len() <= 4
+        && parts.iter().all(|part| {
+            part.len() <= 9
+                && part.starts_with(|character: char| character.is_ascii_digit())
+                && part.chars().all(|character| character.is_ascii_alphanumeric())
+        })
+}
+
+fn read_background(reader: &Reader<'_>) -> Result<Option<Background>> {
+    let Some(background) = reader.object("background")? else {
+        return Ok(None);
+    };
+    let persistent = background.boolean("persistent")?.unwrap_or(true);
+    let page = background.string("page")?;
+    let scripts = background.string_list("scripts")?;
+    let is_module = match background.string("type")?.as_deref() {
+        None | Some("classic") => false,
+        Some("module") => true,
+        Some(_) => {
+            return Err(ManifestError::new(
+                background.key_path("type"),
+                "Expected \"classic\" or \"module\"",
+            ));
+        }
+    };
+    match (page, scripts) {
+        (Some(_), Some(_)) => Err(ManifestError::new(
+            "background",
+            "Only one of \"page\" and \"scripts\" may be given",
+        )),
+        (Some(page), None) => Ok(Some(Background::Page { page, persistent })),
+        (None, Some(scripts)) => Ok(Some(Background::Scripts {
+            scripts,
+            is_module,
+            persistent,
+        })),
+        (None, None) if background.value("service_worker").is_some() => Err(ManifestError::new(
+            background.key_path("service_worker"),
+            "A background service worker is not supported",
+        )),
+        (None, None) => Err(ManifestError::new("background", "Expected \"page\" or \"scripts\"")),
+    }
+}
+
+fn read_icon(reader: &Reader<'_>, key: &str) -> Result<Option<Icon>> {
+    match reader.value(key) {
+        None => Ok(None),
+        Some(Value::String(path)) => Ok(Some(Icon::Any(path.clone()))),
+        Some(Value::Object(_)) => Ok(reader.icon_sizes(key)?.map(Icon::Sizes)),
+        Some(_) => Err(ManifestError::new(
+            reader.key_path(key),
+            "Expected a string or an object",
+        )),
+    }
+}
+
+fn read_browser_action(reader: &Reader<'_>) -> Result<Option<BrowserAction>> {
+    let Some(action) = reader.object("browser_action")? else {
+        return Ok(None);
+    };
+    Ok(Some(BrowserAction {
+        default_icon: read_icon(&action, "default_icon")?,
+        default_title: action.string("default_title")?,
+        default_popup: action.string("default_popup")?,
+        default_area: action.string("default_area")?,
+        browser_style: action.boolean("browser_style")?,
+    }))
+}
+
+fn read_commands(reader: &Reader<'_>) -> Result<Vec<Command>> {
+    let Some(commands) = reader.object("commands")? else {
+        return Ok(Vec::new());
+    };
+    let mut result = Vec::new();
+    for name in commands.object.keys() {
+        let Some(command) = commands.object(name)? else {
+            continue;
+        };
+        result.push(Command {
+            name: name.clone(),
+            description: command.string("description")?,
+            suggested_key: command.value("suggested_key").cloned(),
+        });
+    }
+    Ok(result)
+}
+
+fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Result<Vec<ContentScriptEntry>> {
+    let Some(value) = reader.value("content_scripts") else {
+        return Ok(Vec::new());
+    };
+    let Value::Array(entries) = value else {
+        return Err(ManifestError::new("content_scripts", "Expected an array"));
+    };
+    let mut content_scripts = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let content_script = {
+            let path = format!("content_scripts[{index}]");
+            let Value::Object(object) = entry else {
+                return Err(ManifestError::new(path, "Expected an object"));
+            };
+            let entry = Reader::new(object, &path);
+            let matches = entry
+                .string_list("matches")?
+                .ok_or_else(|| ManifestError::new(entry.key_path("matches"), "Required, but missing"))?;
+            if matches.is_empty() {
+                return Err(ManifestError::new(entry.key_path("matches"), "Must not be empty"));
+            }
+            let run_at = match entry.string("run_at")?.as_deref() {
+                None | Some("document_idle") => RunAt::DocumentIdle,
+                Some("document_start") => RunAt::DocumentStart,
+                Some("document_end") => RunAt::DocumentEnd,
+                Some(_) => {
+                    return Err(ManifestError::new(
+                        entry.key_path("run_at"),
+                        "Expected \"document_start\", \"document_end\" or \"document_idle\"",
+                    ));
+                }
+            };
+            let content_script = ContentScriptEntry {
+                matches,
+                exclude_matches: entry.string_list("exclude_matches")?.unwrap_or_default(),
+                include_globs: entry.string_list("include_globs")?,
+                exclude_globs: entry.string_list("exclude_globs")?,
+                js: entry.string_list("js")?.unwrap_or_default(),
+                css: entry.string_list("css")?.unwrap_or_default(),
+                run_at,
+                all_frames: entry.boolean("all_frames")?.unwrap_or(false),
+                match_about_blank: entry.boolean("match_about_blank")?.unwrap_or(false),
+            };
+            if content_script.js.is_empty() && content_script.css.is_empty() {
+                warnings.push(format!("{path}: Has no \"js\" or \"css\" files, so it is not used"));
+                continue;
+            }
+            content_script
+        };
+        content_scripts.push(content_script);
+    }
+    Ok(content_scripts)
+}
+
+fn read_options_ui(reader: &Reader<'_>) -> Result<Option<OptionsUi>> {
+    let Some(options) = reader.object("options_ui")? else {
+        return Ok(None);
+    };
+    Ok(Some(OptionsUi {
+        page: options.required_string("page")?,
+        open_in_tab: options.boolean("open_in_tab")?.unwrap_or(false),
+        browser_style: options.boolean("browser_style")?,
+    }))
+}
+
+// A permission that is a match pattern names hosts. Every match pattern has a ":" after its scheme, or is <all_urls>.
+fn is_host_permission(permission: &str) -> bool {
+    permission == "<all_urls>" || permission.contains(':')
+}
+
+fn read_permissions(reader: &Reader<'_>, key: &str) -> Result<Permissions> {
+    let mut permissions = Permissions::default();
+    for permission in reader.string_list(key)?.unwrap_or_default() {
+        if is_host_permission(&permission) {
+            permissions.hosts.push(permission);
+        } else {
+            permissions.api.push(permission);
+        }
+    }
+    Ok(permissions)
+}
+
+fn read_web_accessible_resources(reader: &Reader<'_>) -> Result<Vec<String>> {
+    match reader.string_list("web_accessible_resources") {
+        Ok(resources) => Ok(resources.unwrap_or_default()),
+        Err(_) => Err(ManifestError::new(
+            "web_accessible_resources",
+            "Expected an array of paths, as in Manifest V2",
+        )),
+    }
+}
+
+// https://extensionworkshop.com/documentation/develop/extensions-and-the-add-on-id/
+// An ID is an email-like string, or a GUID in braces, of at most 80 characters.
+pub fn is_valid_extension_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > 80 {
+        return false;
+    }
+    let is_id_character = |character: char| character.is_ascii_alphanumeric() || "-._".contains(character);
+    if let Some(guid) = id.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) {
+        let groups: Vec<&str> = guid.split('-').collect();
+        return groups.len() == 5
+            && groups
+                .iter()
+                .zip([8, 4, 4, 4, 12])
+                .all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+    match id.split_once('@') {
+        Some((local, domain)) => {
+            !domain.is_empty() && local.chars().all(is_id_character) && domain.chars().all(is_id_character)
+        }
+        None => false,
+    }
+}
+
+fn read_browser_specific_settings(reader: &Reader<'_>) -> Result<BrowserSpecificSettings> {
+    // "applications" is the older name of the key.
+    let key = if reader.value("browser_specific_settings").is_some() {
+        "browser_specific_settings"
+    } else {
+        "applications"
+    };
+    let Some(settings) = reader.object(key)? else {
+        return Ok(BrowserSpecificSettings::default());
+    };
+    let mut result = BrowserSpecificSettings {
+        value: reader.value(key).cloned(),
+        ..Default::default()
+    };
+    if let Some(gecko) = settings.object("gecko")? {
+        result.id = gecko.string("id")?;
+        result.strict_min_version = gecko.string("strict_min_version")?;
+        result.strict_max_version = gecko.string("strict_max_version")?;
+        if let Some(id) = &result.id
+            && !is_valid_extension_id(id)
+        {
+            return Err(ManifestError::new(
+                gecko.key_path("id"),
+                "Expected an ID such as \"name@example.com\" or a GUID in braces",
+            ));
+        }
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<Manifest> {
+        Manifest::from_json(&parse_json(text)?)
+    }
+
+    fn error_of(text: &str) -> ManifestError {
+        parse(text).expect_err("the manifest is not valid")
+    }
+
+    const MINIMAL: &str = r#"{ "manifest_version": 2, "name": "Test", "version": "1.0" }"#;
+
+    #[test]
+    fn a_minimal_manifest_is_valid() {
+        let manifest = parse(MINIMAL).unwrap();
+        assert_eq!(manifest.name, "Test");
+        assert_eq!(manifest.version, "1.0");
+        assert_eq!(manifest.background, None);
+        assert_eq!(
+            manifest.content_security_policy(),
+            "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+        );
+    }
+
+    fn policy_of(policy: &str) -> Manifest {
+        parse(&format!(
+            r#"{{ "manifest_version": 2, "name": "T", "version": "1", "content_security_policy": {} }}"#,
+            serde_json::to_string(policy).unwrap()
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_custom_policy_lets_webassembly_compile() {
+        let manifest = policy_of("script-src 'self'; object-src 'self'; img-src *");
+        assert_eq!(manifest.content_security_policy_error, None);
+        assert_eq!(
+            manifest.content_security_policy(),
+            "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; img-src *"
+        );
+
+        // A custom policy without 'script-src' or 'object-src' gets the default directive for it.
+        assert_eq!(
+            policy_of("default-src 'self'").content_security_policy(),
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+        );
+        assert_eq!(
+            policy_of("script-src 'self';").content_security_policy(),
+            "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+        );
+
+        // 'unsafe-eval' allows WebAssembly too, and is kept only where the manifest asks for it.
+        assert_eq!(
+            policy_of("script-src 'self' 'unsafe-eval'; object-src 'self'").content_security_policy(),
+            "script-src 'self' 'unsafe-eval'; object-src 'self'"
+        );
+        assert!(
+            !policy_of("script-src 'self'")
+                .content_security_policy()
+                .contains("'unsafe-eval'")
+        );
+    }
+
+    #[test]
+    fn a_custom_policy_that_allows_code_from_elsewhere_is_not_used() {
+        for policy in [
+            "script-src 'self' https://example.com; object-src 'self'",
+            "script-src 'self' http://localhost:8000",
+            "script-src 'self' https:",
+            "script-src 'self' *",
+            "script-src 'self' data:",
+            "script-src 'self' blob:",
+            "script-src 'self' 'unsafe-inline'",
+            "script-src 'self' 'nonce-abc'",
+            "script-src 'self' 'strict-dynamic'",
+            "default-src *; script-src 'self'",
+            "script-src 'self'; worker-src https://example.com",
+            "script-src 'self'; script-src-elem https://example.com",
+            "script-src 'self'; script-src-attr 'unsafe-inline'",
+            "script-src 'self'; child-src blob:",
+            "script-src 'self'; object-src https://example.com",
+            "script-src 'self'; object-src *",
+            "script-src 'self'\r\nobject-src *",
+            "script-src 'self'\nobject-src 'self'",
+            "script-src 'self', script-src *",
+            "script-src-elem 'self'; object-src 'self'",
+            "script-src https://example.com",
+            "script-src 'none'",
+            "object-src 'self'",
+            "",
+        ] {
+            let manifest = policy_of(policy);
+            assert!(manifest.content_security_policy_error.is_some(), "{policy}");
+            assert_eq!(manifest.content_security_policy, None, "{policy}");
+            assert_eq!(
+                manifest.content_security_policy(),
+                "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+                "{policy}"
+            );
+        }
+        assert_eq!(
+            policy_of("script-src 'self' https://example.com")
+                .content_security_policy_error
+                .as_deref(),
+            Some(
+                "'script-src' must not allow 'https://example.com': only 'self', 'none', 'unsafe-eval', \
+                 'wasm-unsafe-eval' and hash sources are allowed"
+            )
+        );
+
+        // Hash sources, and directives that do not decide where scripts come from, are taken.
+        let manifest = policy_of("script-src 'self' 'sha256-abc='; style-src https://example.com");
+        assert_eq!(manifest.content_security_policy_error, None);
+    }
+
+    #[test]
+    fn a_full_manifest_is_read() {
+        let manifest = parse(
+            r#"{
+                "author": "Someone",
+                "background": { "page": "background.html" },
+                "browser_action": {
+                    "browser_style": false,
+                    "default_area": "navbar",
+                    "default_icon": { "32": "img/32.png", "16": "img/16.png" },
+                    "default_title": "Title",
+                    "default_popup": "popup.html"
+                },
+                "browser_specific_settings": { "gecko": { "id": "test@example.com", "strict_min_version": "128.0" } },
+                "commands": {
+                    "_execute_browser_action": {},
+                    "open": { "description": "Open", "suggested_key": { "default": "Ctrl+Shift+Y" } }
+                },
+                "content_scripts": [
+                    {
+                        "matches": ["http://*/*", "https://*/*"],
+                        "exclude_matches": ["https://example.com/*"],
+                        "include_globs": ["*a*"],
+                        "js": ["/js/a.js", "js/b.js"],
+                        "css": ["a.css"],
+                        "all_frames": true,
+                        "match_about_blank": true,
+                        "run_at": "document_start"
+                    },
+                    { "matches": ["https://example.org/*"], "js": ["c.js"] }
+                ],
+                "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+                "default_locale": "en",
+                "description": "Description",
+                "icons": { "128": "img/128.png", "16": "img/16.png" },
+                "manifest_version": 2,
+                "name": "Full",
+                "options_ui": { "page": "options.html", "open_in_tab": true },
+                "optional_permissions": ["downloads", "*://*.example.com/*"],
+                "permissions": ["storage", "tabs", "<all_urls>", "file:///*"],
+                "short_name": "F",
+                "sidebar_action": { "default_panel": "panel.html" },
+                "version": "1.9.15.101",
+                "web_accessible_resources": ["/web_accessible_resources/*"],
+                "homepage_url": "https://example.com/"
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(manifest.short_name.as_deref(), Some("F"));
+        assert_eq!(manifest.author.as_deref(), Some("Someone"));
+        assert_eq!(
+            manifest.icons,
+            [(16, "img/16.png".to_owned()), (128, "img/128.png".to_owned())]
+        );
+        assert_eq!(
+            manifest.background,
+            Some(Background::Page {
+                page: "background.html".to_owned(),
+                persistent: true
+            })
+        );
+        let action = manifest.browser_action.as_ref().unwrap();
+        assert_eq!(
+            action.default_icon,
+            Some(Icon::Sizes(vec![
+                (16, "img/16.png".to_owned()),
+                (32, "img/32.png".to_owned())
+            ]))
+        );
+        assert_eq!(action.default_popup.as_deref(), Some("popup.html"));
+        assert_eq!(action.browser_style, Some(false));
+        assert_eq!(
+            manifest.browser_specific_settings.id.as_deref(),
+            Some("test@example.com")
+        );
+        assert_eq!(manifest.commands.len(), 2);
+        assert_eq!(manifest.commands[1].description.as_deref(), Some("Open"));
+        assert!(manifest.commands[1].suggested_key.is_some());
+
+        assert_eq!(manifest.content_scripts.len(), 2);
+        let first = &manifest.content_scripts[0];
+        assert_eq!(first.js, ["/js/a.js", "js/b.js"]);
+        assert_eq!(first.include_globs.as_deref(), Some(&["*a*".to_owned()][..]));
+        assert_eq!(first.exclude_globs, None);
+        assert_eq!(first.run_at, RunAt::DocumentStart);
+        assert!(first.all_frames && first.match_about_blank);
+        let second = &manifest.content_scripts[1];
+        assert_eq!(second.run_at, RunAt::DocumentIdle);
+        assert!(!second.all_frames && !second.match_about_blank);
+
+        assert_eq!(manifest.permissions.api, ["storage", "tabs"]);
+        assert_eq!(manifest.permissions.hosts, ["<all_urls>", "file:///*"]);
+        assert_eq!(manifest.optional_permissions.api, ["downloads"]);
+        assert_eq!(manifest.optional_permissions.hosts, ["*://*.example.com/*"]);
+        assert_eq!(manifest.web_accessible_resources, ["/web_accessible_resources/*"]);
+        assert_eq!(
+            manifest.content_security_policy(),
+            "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+        );
+        assert_eq!(manifest.options_ui.as_ref().unwrap().page, "options.html");
+        assert!(manifest.sidebar_action.is_some());
+        assert_eq!(manifest.other_keys.len(), 1);
+        assert!(manifest.other_keys.contains_key("homepage_url"));
+    }
+
+    #[test]
+    fn background_scripts_are_read() {
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "background": { "scripts": ["a.js", "b.js"], "persistent": false, "type": "module" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            manifest.background,
+            Some(Background::Scripts {
+                scripts: vec!["a.js".to_owned(), "b.js".to_owned()],
+                is_module: true,
+                persistent: false
+            })
+        );
+    }
+
+    #[test]
+    fn only_manifest_version_2_is_supported() {
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 3, "name": "T", "version": "1" }"#).key,
+            "manifest_version"
+        );
+        assert_eq!(error_of(r#"{ "name": "T", "version": "1" }"#).key, "manifest_version");
+        assert_eq!(
+            error_of(r#"{ "manifest_version": "2", "name": "T", "version": "1" }"#).key,
+            "manifest_version"
+        );
+    }
+
+    #[test]
+    fn invalid_manifests_say_what_is_wrong() {
+        assert_eq!(error_of("[]").message, "The manifest is not a JSON object");
+        assert!(error_of("{ \"manifest_version\": ").message.starts_with("Invalid JSON"));
+        assert_eq!(error_of(r#"{ "manifest_version": 2, "version": "1" }"#).key, "name");
+        assert_eq!(error_of(r#"{ "manifest_version": 2, "name": "T" }"#).key, "version");
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "" }"#).key,
+            "version"
+        );
+        assert_eq!(
+            error_of(&format!(
+                r#"{{ "manifest_version": 2, "name": "T", "version": "{}" }}"#,
+                "1".repeat(MAX_VERSION_LENGTH + 1)
+            ))
+            .key,
+            "version"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": 5, "version": "1" }"#).message,
+            "Expected a string"
+        );
+        assert_eq!(
+            error_of(
+                r#"{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": [{ "js": ["a.js"] }] }"#
+            )
+            .key,
+            "content_scripts[0].matches"
+        );
+        assert_eq!(
+            error_of(
+                r#"{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": [{ "matches": ["<all_urls>"], "js": [1] }] }"#
+            )
+            .key,
+            "content_scripts[0].js[0]"
+        );
+        assert_eq!(
+            error_of(
+                r#"{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": [{ "matches": ["<all_urls>"], "js": ["a.js"], "run_at": "later" }] }"#
+            )
+            .key,
+            "content_scripts[0].run_at"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "page": "a.html", "scripts": ["a.js"] } }"#)
+                .key,
+            "background"
+        );
+        assert_eq!(
+            error_of(
+                r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "service_worker": "a.js" } }"#
+            )
+            .key,
+            "background.service_worker"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "web_accessible_resources": [{ "resources": ["a"] }] }"#)
+                .key,
+            "web_accessible_resources"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": { "gecko": { "id": "no-at-sign" } } }"#)
+                .key,
+            "browser_specific_settings.gecko.id"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "icons": { "big": "a.png" } }"#).key,
+            "icons.big"
+        );
+    }
+
+    #[test]
+    fn match_patterns_and_globs_are_checked() {
+        let with_content_script = |entry: &str| {
+            format!(r#"{{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": [{entry}] }}"#)
+        };
+        assert_eq!(
+            error_of(&with_content_script(
+                r#"{ "matches": ["https://*.*.org/*"], "js": ["a.js"] }"#
+            ))
+            .key,
+            "content_scripts[0]"
+        );
+        assert_eq!(
+            error_of(&with_content_script(
+                r#"{ "matches": ["<all_urls>"], "exclude_matches": ["ftp*://a/*"], "js": ["a.js"] }"#
+            ))
+            .key,
+            "content_scripts[0]"
+        );
+        let long_glob = serde_json::to_string(&"*".repeat(5000)).unwrap();
+        assert_eq!(
+            error_of(&with_content_script(&format!(
+                r#"{{ "matches": ["<all_urls>"], "include_globs": [{long_glob}], "js": ["a.js"] }}"#
+            )))
+            .key,
+            "content_scripts[0]"
+        );
+
+        // A host permission that is not a valid match pattern is left out, with a warning.
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "permissions": ["storage", "https://*.*.org/*", "https://a.org/*"],
+                 "optional_permissions": ["http:/a/"] }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.permissions.api, ["storage"]);
+        assert_eq!(manifest.permissions.hosts, ["https://a.org/*"]);
+        assert!(manifest.optional_permissions.hosts.is_empty());
+        assert_eq!(manifest.warnings.len(), 2);
+        assert!(manifest.warnings[0].starts_with("permissions: \"https://*.*.org/*\" is not used"));
+        assert!(manifest.warnings[1].starts_with("optional_permissions: \"http:/a/\""));
+        assert!(parse(MINIMAL).unwrap().warnings.is_empty());
+    }
+
+    #[test]
+    fn the_size_of_a_manifest_is_bounded() {
+        let patterns = |count: usize| {
+            let patterns: Vec<String> = (0..count).map(|index| format!(r#""https://a{index}.org/*""#)).collect();
+            format!(
+                r#"{{ "manifest_version": 2, "name": "T", "version": "1", "permissions": [{}] }}"#,
+                patterns.join(", ")
+            )
+        };
+        assert!(parse(&patterns(MAX_MATCH_PATTERNS)).is_ok());
+        assert!(
+            error_of(&patterns(MAX_MATCH_PATTERNS + 1))
+                .message
+                .contains("match patterns")
+        );
+
+        let padding = " ".repeat(MAX_MANIFEST_LENGTH);
+        assert!(error_of(&format!("{MINIMAL}{padding}")).message.contains("longer than"));
+    }
+
+    #[test]
+    fn versions_that_are_not_integers_give_a_warning() {
+        for version in ["1.0-beta", "2.1.0+build", "1.0.0-rc.1", "one"] {
+            let manifest = parse(&format!(
+                r#"{{ "manifest_version": 2, "name": "T", "version": "{version}" }}"#
+            ))
+            .unwrap();
+            assert_eq!(manifest.version, version);
+            assert_eq!(manifest.warnings.len(), 1, "{version}");
+            assert!(manifest.warnings[0].starts_with("version:"));
+        }
+        assert!(
+            parse(r#"{ "manifest_version": 2, "name": "T", "version": "1.9.15.101" }"#)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_content_script_without_files_is_left_out() {
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": [
+                 { "matches": ["<all_urls>"] },
+                 { "matches": ["<all_urls>"], "js": ["a.js"] } ] }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.content_scripts.len(), 1);
+        assert_eq!(manifest.content_scripts[0].js, ["a.js"]);
+        assert_eq!(manifest.warnings.len(), 1);
+        assert!(manifest.warnings[0].starts_with("content_scripts[0]:"));
+    }
+
+    #[test]
+    fn keys_keep_the_order_of_the_manifest() {
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "zeta": 1, "alpha": 2,
+                 "commands": { "toggle": {}, "open": {}, "_execute_browser_action": {} } }"#,
+        )
+        .unwrap();
+        let names: Vec<&str> = manifest.commands.iter().map(|command| command.name.as_str()).collect();
+        assert_eq!(names, ["toggle", "open", "_execute_browser_action"]);
+        let keys: Vec<&str> = manifest.other_keys.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["zeta", "alpha"]);
+    }
+
+    #[test]
+    fn the_default_locale_names_only_a_locale() {
+        let with_locale = |locale: &str| {
+            parse(&format!(
+                r#"{{ "manifest_version": 2, "name": "T", "version": "1", "default_locale": {} }}"#,
+                serde_json::to_string(locale).unwrap()
+            ))
+        };
+        for locale in ["en", "pt_BR", "zh-TW"] {
+            assert_eq!(with_locale(locale).unwrap().default_locale.as_deref(), Some(locale));
+        }
+        for locale in [
+            "",
+            "../../etc",
+            "en/US",
+            "en US",
+            "é",
+            &"a".repeat(MAX_LOCALE_LENGTH + 1),
+        ] {
+            assert_eq!(with_locale(locale).unwrap_err().key, "default_locale", "{locale}");
+        }
+        let object = parse_json(r#"{ "default_locale": ".." }"#).unwrap();
+        assert!(default_locale(&object).is_err());
+    }
+
+    #[test]
+    fn extension_ids_are_validated() {
+        assert!(is_valid_extension_id("uBlock0@raymondhill.net"));
+        assert!(is_valid_extension_id("{0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51}"));
+        assert!(!is_valid_extension_id("{0b4e6b7a-6c1e-4f43-a8cf}"));
+        assert!(!is_valid_extension_id("name@"));
+        assert!(!is_valid_extension_id("a b@example.com"));
+        assert!(!is_valid_extension_id(&format!("{}@example.com", "a".repeat(80))));
+    }
+
+    #[test]
+    fn strings_are_localized_before_the_manifest_is_read() {
+        let mut object = parse_json(
+            r#"{ "manifest_version": 2, "name": "__MSG_name__", "version": "1",
+                 "commands": { "__MSG_key__": { "description": "__MSG_description__" } } }"#,
+        )
+        .unwrap();
+        let mut value = Value::Object(object);
+        localize(&mut value, &|text| {
+            Some(
+                text.replace("__MSG_name__", "Localized")
+                    .replace("__MSG_description__", "D"),
+            )
+        })
+        .unwrap();
+        let Value::Object(localized) = value else {
+            unreachable!()
+        };
+        object = localized;
+        let manifest = Manifest::from_json(&object).unwrap();
+        assert_eq!(manifest.name, "Localized");
+        assert_eq!(manifest.commands[0].name, "__MSG_key__");
+        assert_eq!(manifest.commands[0].description.as_deref(), Some("D"));
+    }
+
+    #[test]
+    fn a_localized_manifest_is_bounded() {
+        let strings: Vec<String> = (0..17).map(|index| format!(r#""k{index}": "__MSG_m__""#)).collect();
+        let object = parse_json(&format!("{{ {} }}", strings.join(", "))).unwrap();
+        let megabyte = "x".repeat(1024 * 1024);
+        assert!(localize(&mut Value::Object(object.clone()), &|_| Some(megabyte.clone())).is_err());
+        assert!(localize(&mut Value::Object(object.clone()), &|_| Some("short".to_owned())).is_ok());
+        // A string that is too long by itself.
+        assert!(localize(&mut Value::Object(object), &|_| None).is_err());
+    }
+}
