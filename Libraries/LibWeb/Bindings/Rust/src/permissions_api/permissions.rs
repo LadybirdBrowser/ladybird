@@ -13,9 +13,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::ref_cell_for_trace;
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, Object, Throw, Trace, Value, Visitor, Vm,
-};
+use libjs_rust::api::{EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Throw, Trace, Value, Visitor, Vm};
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
@@ -23,7 +21,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::{PermissionState, PermissionStatus};
@@ -179,11 +177,11 @@ fn convert_to_permission_descriptor(vm: &Vm, value: Value) -> Result<PermissionD
 
 impl Permissions {
     // https://w3c.github.io/permissions/#query-method
-    pub(crate) fn query(
+    pub(crate) fn query<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         promise: StoredPromise,
-        permission_desc: Gc<Object>,
+        permission_desc: world::Object<'w>,
     ) -> WebIdlResult<()> {
         let vm = cx.vm();
         let relevant_realm = cx.realm();
@@ -212,7 +210,7 @@ impl Permissions {
 
         // 2. Let rootDesc be the object permissionDesc refers to, converted to an IDL value of type PermissionDescriptor.
         // 3. If the conversion throws an exception, return a promise rejected with that exception.
-        let root_desc = match convert_to_permission_descriptor(vm, Value::from_object(permission_desc)) {
+        let root_desc = match convert_to_permission_descriptor(vm, Value::from_object(permission_desc.raw())) {
             Ok(root_desc) => root_desc,
             Err(throw) => {
                 promise.reject(vm, throw.value());

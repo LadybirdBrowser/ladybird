@@ -10,7 +10,7 @@ pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Date, Gc, Object};
+use libjs_rust::api::{Date, Object, Value};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 pub(crate) use super::form_associated_element::{
@@ -25,6 +25,7 @@ use super::text_control::{
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::file_list::FileList;
 
@@ -75,17 +76,26 @@ pub(crate) fn set_value(this: &DomNode, _: &mut CallContext, value: Utf16String)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
-pub(crate) fn value_as_date(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+pub(crate) fn value_as_date<'w>(
+    this: &DomNode,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<Option<world::Value<'w>>> {
     // SAFETY: The node is a live input element, and the bindings run on the main thread.
     let time_value = unsafe { dom_bindings::input_value_as_date(this.cell()) };
-    Ok(time_value.map(|time_value| Date::create(cx.vm(), cx.realm(), time_value).upcast::<Object>()))
+    Ok(time_value.map(|time_value| {
+        Value::from_object(Date::create(cx.vm(), cx.realm(), time_value).upcast::<Object>()).to_world_value(cx)
+    }))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
-pub(crate) fn set_value_as_date(this: &DomNode, _: &mut CallContext, value: Option<Gc<Object>>) -> WebIdlResult<()> {
+pub(crate) fn set_value_as_date<'w>(
+    this: &DomNode,
+    _: &mut BrandedCallContext<'w>,
+    value: Option<world::Object<'w>>,
+) -> WebIdlResult<()> {
     let time_value = match value {
         None => None,
-        Some(object) => match object.downcast::<Date>() {
+        Some(object) => match object.raw().downcast::<Date>() {
             Some(date) => Some(date.date_value()),
             None => return Err(Exception::type_error("valueAsDate: input is not a Date")),
         },

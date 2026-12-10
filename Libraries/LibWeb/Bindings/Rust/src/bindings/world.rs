@@ -163,6 +163,15 @@ impl<'w> BrandedCallContext<'w> {
         Value::new(argument)
     }
 
+    /// The object of an argument of the call, branded as an object of its world.
+    ///
+    /// # Safety
+    ///
+    /// As argument_unchecked(): the object must be the value of an argument that script passed to the call.
+    pub(in crate::bindings) unsafe fn object_argument_unchecked(&self, argument: Gc<raw::Object>) -> Object<'w> {
+        Object::new(argument)
+    }
+
     /// The promise that the C++ steps of an operation return, which is for the call alone, as script of the world of
     /// the call sees it: the promise itself if it is of that world, and else the promise of the realm of the call that
     /// mirrors it, which reports its rejection in place of the promise. Only the bindings call this.
