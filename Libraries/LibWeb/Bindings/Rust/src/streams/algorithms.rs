@@ -12,7 +12,7 @@ use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace
 
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction, TypedCallbackFunction};
 use crate::bindings::interface::Ref;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::fetching::{CppBodyStreamPullSource, ResponseBodyForwarding};
 use crate::file_system::file_system_writable_file_stream::{FileSystemWritableFileStream, write_a_chunk};
@@ -52,8 +52,8 @@ pub(crate) enum StartAlgorithm {
     /// value `this_value`.
     Callback {
         start: CallbackFunction,
-        this_value: Value,
-        controller: Value,
+        this_value: StoredValue,
+        controller: StoredValue,
     },
     /// An algorithm that returns the promise.
     ReturnsPromise(StoredPromise),
@@ -82,7 +82,7 @@ pub(crate) enum PullAlgorithm {
     /// value `underlying_source`.
     Callback {
         pull: PromiseCallbackFunction,
-        underlying_source: Value,
+        underlying_source: StoredValue,
         controller: ReadableStreamController,
     },
     /// The pullAlgorithm of ReadableStreamFromIterable.
@@ -158,7 +158,7 @@ pub(crate) enum CancelAlgorithm {
     /// « reason » and callback this value `this_value`.
     Callback {
         cancel: PromiseCallbackFunction,
-        this_value: Value,
+        this_value: StoredValue,
     },
     /// The cancelAlgorithm of ReadableStreamFromIterable.
     FromIterable { iterator_record: Gc<IteratorRecord> },
@@ -247,7 +247,7 @@ pub(crate) enum WriteAlgorithm {
     /// « chunk, controller » and callback this value `underlying_sink`.
     Callback {
         write: PromiseCallbackFunction,
-        underlying_sink: Value,
+        underlying_sink: StoredValue,
         controller: Ref<WritableStreamDefaultController>,
     },
     /// The writeAlgorithm of InitializeTransformStream.
@@ -287,7 +287,7 @@ pub(crate) enum CloseAlgorithm {
     /// `underlying_sink`.
     Callback {
         close: PromiseCallbackFunction,
-        underlying_sink: Value,
+        underlying_sink: StoredValue,
     },
     /// The closeAlgorithm of InitializeTransformStream.
     TransformStream(Ref<TransformStream>),
@@ -319,7 +319,7 @@ pub(crate) enum AbortAlgorithm {
     /// « reason » and callback this value `underlying_sink`.
     Callback {
         abort: PromiseCallbackFunction,
-        underlying_sink: Value,
+        underlying_sink: StoredValue,
     },
     /// The abortAlgorithm of InitializeTransformStream.
     TransformStream(Ref<TransformStream>),
@@ -349,7 +349,7 @@ pub(crate) enum TransformAlgorithm {
     /// « chunk, controller » and callback this value `transformer`.
     Callback {
         transform: PromiseCallbackFunction,
-        transformer: Value,
+        transformer: StoredValue,
         controller: Ref<TransformStreamDefaultController>,
     },
     /// The transformAlgorithm of SetUpTransformStreamDefaultControllerFromTransformer for a transformer without a
@@ -405,7 +405,7 @@ pub(crate) enum FlushAlgorithm {
     /// value `transformer`.
     Callback {
         flush: PromiseCallbackFunction,
-        transformer: Value,
+        transformer: StoredValue,
         controller: Ref<TransformStreamDefaultController>,
     },
     /// The flushAlgorithmWrapper of setting up a TransformStream, given steps of an implementation in Rust.

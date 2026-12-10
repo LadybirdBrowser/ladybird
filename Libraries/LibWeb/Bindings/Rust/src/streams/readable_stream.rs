@@ -19,7 +19,7 @@ use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, FromJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
@@ -131,7 +131,7 @@ pub(crate) struct ReadableStream {
     #[gc(untraced)]
     state: Cell<ReadableStreamState>,
     // https://streams.spec.whatwg.org/#readablestream-storederror
-    stored_error: Cell<Value>,
+    stored_error: Cell<StoredValue>,
 }
 
 impl Wrappable for ReadableStream {
@@ -152,7 +152,7 @@ impl ReadableStream {
             disturbed: Cell::new(false),
             reader: Cell::new(None),
             state: Cell::new(ReadableStreamState::Readable),
-            stored_error: Cell::new(Value::UNDEFINED),
+            stored_error: Cell::new(StoredValue::UNDEFINED),
         }
     }
 
@@ -197,11 +197,11 @@ impl ReadableStream {
     }
 
     pub(crate) fn stored_error(&self) -> Value {
-        self.stored_error.get()
+        self.stored_error.get().raw()
     }
 
     pub(crate) fn set_stored_error(&self, error: Value) {
-        self.stored_error.set(error);
+        self.stored_error.set(error.into());
     }
 
     /// The context of the realm of the stream.

@@ -17,7 +17,7 @@ use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, V
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::file_system::file_system_writable_file_stream::FileSystemWritableFileStream;
 use crate::streams::abstract_operations::is_non_negative_number;
@@ -53,7 +53,7 @@ pub(crate) struct PendingAbortRequest {
     // https://streams.spec.whatwg.org/#pending-abort-request-promise
     pub(crate) promise: StoredPromise,
     // https://streams.spec.whatwg.org/#pending-abort-request-reason
-    pub(crate) reason: Value,
+    pub(crate) reason: StoredValue,
     // https://streams.spec.whatwg.org/#pending-abort-request-was-already-erroring
     #[gc(untraced)]
     pub(crate) was_already_erroring: bool,
@@ -103,7 +103,7 @@ pub(crate) struct WritableStream {
     #[gc(untraced)]
     state: Cell<WritableStreamState>,
     // https://streams.spec.whatwg.org/#writablestream-storederror
-    stored_error: Cell<Value>,
+    stored_error: Cell<StoredValue>,
     // https://streams.spec.whatwg.org/#writablestream-writer
     writer: Cell<Option<Ref<WritableStreamDefaultWriter>>>,
     // https://streams.spec.whatwg.org/#writablestream-writerequests
@@ -132,7 +132,7 @@ impl WritableStream {
             in_flight_close_request: Cell::new(None),
             pending_abort_request: Cell::new(None),
             state: Cell::new(WritableStreamState::Writable),
-            stored_error: Cell::new(Value::UNDEFINED),
+            stored_error: Cell::new(StoredValue::UNDEFINED),
             writer: Cell::new(None),
             write_requests: GcRefCell::new(VecDeque::new()),
         }
@@ -156,7 +156,7 @@ impl WritableStream {
     }
 
     pub(crate) fn stored_error(&self) -> Value {
-        self.stored_error.get()
+        self.stored_error.get().raw()
     }
 
     pub(crate) fn writer(&self) -> Option<Ref<WritableStreamDefaultWriter>> {
@@ -456,7 +456,7 @@ pub(crate) fn initialize_writable_stream(vm: &Vm, stream: Ref<WritableStream>) {
 
     // 2. Set stream.[[storedError]], stream.[[writer]], stream.[[controller]], stream.[[inFlightWriteRequest]],
     //    stream.[[closeRequest]], stream.[[inFlightCloseRequest]], and stream.[[pendingAbortRequest]] to undefined.
-    stream.stored_error.set(Value::UNDEFINED);
+    stream.stored_error.set(StoredValue::UNDEFINED);
     stream.writer.set(None);
     stream.controller.set(None);
     stream.in_flight_write_request.set(None);
@@ -615,7 +615,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
     //     and was already erroring is wasAlreadyErroring.
     stream.pending_abort_request.set(Some(PendingAbortRequest {
         promise,
-        reason,
+        reason: reason.into(),
         was_already_erroring,
     }));
 
@@ -789,7 +789,7 @@ pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<Writ
     }
 
     // 12. Let promise be ! stream.[[controller]].[[AbortSteps]](abortRequest’s reason).
-    let promise = WritableStreamDefaultController::abort_steps(controller, cx, abort_request.reason);
+    let promise = WritableStreamDefaultController::abort_steps(controller, cx, abort_request.reason.raw());
 
     promise.react(
         vm,
@@ -839,7 +839,7 @@ pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: R
     // 6. If state is "erroring",
     if state == WritableStreamState::Erroring {
         // 1. Set stream.[[storedError]] to undefined.
-        stream.stored_error.set(Value::UNDEFINED);
+        stream.stored_error.set(StoredValue::UNDEFINED);
 
         // 2. If stream.[[pendingAbortRequest]] is not undefined,
         // 1. Resolve stream.[[pendingAbortRequest]]'s promise with undefined.
@@ -1032,7 +1032,7 @@ pub(crate) fn writable_stream_start_erroring(cx: &CallContext, stream: Ref<Writa
     stream.state.set(WritableStreamState::Erroring);
 
     // 6. Set stream.[[storedError]] to reason.
-    stream.stored_error.set(reason);
+    stream.stored_error.set(reason.into());
 
     // 7. Let writer be stream.[[writer]].
     // 8. If writer is not undefined, perform ! WritableStreamDefaultWriterEnsureReadyPromiseRejected(writer, reason).

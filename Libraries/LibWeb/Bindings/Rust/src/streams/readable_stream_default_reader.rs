@@ -18,7 +18,7 @@ use libjs_rust::api::{
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::body::FullyReadSteps;
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppReadRequest};
@@ -39,7 +39,7 @@ use crate::streams::underlying_source::ReadableStreamController;
 ///     creates this.
 pub(crate) struct ReadableStreamReadResult {
     pub(crate) done: Option<bool>,
-    pub(crate) value: Option<Value>,
+    pub(crate) value: Option<StoredValue>,
 }
 
 // https://streams.spec.whatwg.org/#readablestreamdefaultreader
