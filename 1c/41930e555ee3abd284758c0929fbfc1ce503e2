@@ -1,0 +1,27 @@
+Ladybird’s foreColor command now takes any CSS color, and when the color
+is opaque, writes it as a font element’s color attribute in hex, so
+lab(50 40 30) becomes color="#bb5846". Firefox 151 does the same. Chrome
+158 and WebKit 26.5 parse it as a CSS color too (Blink’s
+StyleChange::ExtractTextStyles() through GetFontColor(), and WebKit’s
+StyleChange::extractTextStyles() through textColorFromStyle()), but
+write its CSS serialization, lab(50 40 30), into the color attribute,
+where the legacy color parser reads it as a different color. For
+currentColor, the backColor and hiliteColor commands now apply nothing,
+like Chrome and WebKit; Firefox applies background-color: currentcolor.
+For a system color such as Canvas, foreColor now applies the keyword in
+a style, color: canvas, so it follows the element’s color scheme.
+Firefox 151 and WebKit 26.5 do the same, and Chrome 158 writes
+color="rgba(0, 0, 0, 0)" instead. When an inserted node moves out of an
+ancestor that set a system color, Ladybird compares the colors at the
+node, so the node keeps the keyword in a style. Firefox 151 keeps it
+too, and Chrome 158 and WebKit 26.5 drop it, so the node takes the
+editor’s color.
+When a wrapper’s color is currentColor or a system color, Ladybird
+leaves it where it is, rather than reorder it, since moving it could
+change its color. Chrome 158, Firefox 151, and WebKit 26.5 leave such
+a wrapper in place as well, with the same markup.
+Every color that depends on context gets the same treatment, so
+foreColor and backColor keep light-dark(red, blue) and a color-mix()
+over it in a style. Firefox 151 does the same. WebKit 26.5 keeps
+foreColor’s in a style and applies no backColor, and Chrome 158 writes
+color="rgba(0, 0, 0, 0)" for foreColor and applies no backColor.
