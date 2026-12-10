@@ -369,7 +369,9 @@ void StyleSheetState::for_each_effective_rule_data(TraversalOrder order, Functio
 void StyleSheetState::add_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)
 {
     VERIFY(document_or_shadow_root.is_document() || document_or_shadow_root.is_shadow_root());
-    auto had_document_owner = has_document_owner();
+    // NB: Only a document that becomes an owner asks whether one was, so a sheet's thousandth shadow root does not
+    //     walk the owners before it.
+    auto had_document_owner = document_or_shadow_root.is_document() && has_document_owner();
     m_owning_documents_or_shadow_roots.set(document_or_shadow_root);
     document_or_shadow_root.document().note_style_sheet_set_change();
 
