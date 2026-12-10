@@ -1446,6 +1446,26 @@ bool Internals::set_http_memory_cache_enabled(bool enabled)
     return was_enabled;
 }
 
+static CSS::CascadeOrigin cascade_origin_from_internals(Bindings::InternalsCSSOrigin origin)
+{
+    return origin == Bindings::InternalsCSSOrigin::User ? CSS::CascadeOrigin::User : CSS::CascadeOrigin::Author;
+}
+
+WebIDL::UnsignedLongLong Internals::insert_css(Utf16String const& css, Bindings::InternalsCSSOrigin origin)
+{
+    return window().associated_document().style_scope().add_injected_style_sheet(css, cascade_origin_from_internals(origin));
+}
+
+bool Internals::remove_css(Utf16String const& css, Bindings::InternalsCSSOrigin origin)
+{
+    return window().associated_document().style_scope().remove_injected_style_sheets(css, cascade_origin_from_internals(origin));
+}
+
+bool Internals::remove_css_by_handle(WebIDL::UnsignedLongLong handle)
+{
+    return window().associated_document().style_scope().remove_injected_style_sheet(handle);
+}
+
 bool Internals::compiled_script_cache_contains(Utf16String const& url)
 {
     auto parsed_url = DOMURL::parse(url);

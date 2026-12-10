@@ -174,6 +174,10 @@ StyleSheetState* StyleScope::following_sheet(StyleSheetState& sheet)
                 following = &adopted_sheet;
         });
     }
+
+    // Injected author sheets cascade after every sheet of the document, adopted or not.
+    if (!following)
+        following = first_injected_author_style_sheet();
     return following;
 }
 
@@ -221,6 +225,8 @@ void StyleScope::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_node);
     visitor.visit(m_user_style_sheet);
     visitor.visit(m_style_sheets);
+    for (auto& injected_sheet : m_injected_style_sheets)
+        visitor.visit(injected_sheet.sheet);
 }
 
 StyleScope::StyleScope(GC::Ref<DOM::Node> node)
@@ -309,6 +315,93 @@ void StyleScope::invalidate_user_style_sheet()
     m_user_style_sheet = nullptr;
     invalidate_style_cache();
     invalidate_counter_style_cache();
+}
+
+u64 StyleScope::add_injected_style_sheet(Utf16String text, CascadeOrigin origin)
+{
+    VERIFY(m_node->is_document());
+    VERIFY(origin == CascadeOrigin::Author || origin == CascadeOrigin::User);
+    static u64 s_next_handle = 1;
+
+    auto sheet = parse_css_stylesheet(Parser::ParsingParams { document() }, text.utf16_view());
+    sheet->set_injected();
+    auto handle = s_next_handle++;
+    m_injected_style_sheets.append({ .handle = handle, .origin = origin, .text = move(text), .sheet = sheet });
+
+    if (origin == CascadeOrigin::User) {
+        injected_user_style_sheets_did_change();
+        return handle;
+    }
+
+    // NB: These are the steps of adding a sheet to the list of document CSS style sheets, without the list. As the last
+    //     injected author sheet, the sheet follows every other author sheet of the document.
+    sheet->add_owning_document_or_shadow_root(node());
+    document().fonts()->synchronize_css_connected_font_order();
+    record_stylesheet_attached(*sheet, node(), nullptr);
+    sheet->evaluate_media_queries(document());
+    record_stylesheet_conditions(*sheet, node(), !sheet->disabled() && sheet->native_media_list().matches());
+    invalidate_rule_cache_after_style_sheet_change(node(), *sheet);
+    return handle;
+}
+
+bool StyleScope::remove_injected_style_sheet(u64 handle)
+{
+    auto index = m_injected_style_sheets.find_first_index_if([&](auto const& injected_sheet) { return injected_sheet.handle == handle; });
+    if (!index.has_value())
+        return false;
+
+    auto injected_sheet = m_injected_style_sheets.take(*index);
+    if (injected_sheet.origin == CascadeOrigin::User) {
+        injected_user_style_sheets_did_change();
+        return true;
+    }
+
+    auto& sheet = *injected_sheet.sheet;
+    sheet.remove_owning_document_or_shadow_root(node());
+    document().fonts()->synchronize_css_connected_font_order();
+    record_stylesheet_detached(sheet, node());
+    invalidate_rule_cache_after_style_sheet_change(node(), sheet);
+    return true;
+}
+
+bool StyleScope::remove_injected_style_sheets(Utf16View text, CascadeOrigin origin)
+{
+    Vector<u64> handles;
+    for (auto const& injected_sheet : m_injected_style_sheets) {
+        if (injected_sheet.origin == origin && injected_sheet.text == text)
+            handles.append(injected_sheet.handle);
+    }
+    for (auto handle : handles)
+        remove_injected_style_sheet(handle);
+    return !handles.is_empty();
+}
+
+void StyleScope::injected_user_style_sheets_did_change()
+{
+    // NB: As with a new user style sheet, the style engine takes the change in when the document's user-agent and user
+    //     sheets are recorded, which happens now if the document has a style computer yet.
+    ++m_injected_user_style_sheets_version;
+    invalidate_style_cache();
+    invalidate_counter_style_cache();
+    if (document().style_computer_if_created())
+        record_non_author_stylesheets(document());
+}
+
+void StyleScope::for_each_injected_style_sheet(CascadeOrigin origin, Function<void(StyleSheetState&)> const& callback) const
+{
+    for (auto const& injected_sheet : m_injected_style_sheets) {
+        if (injected_sheet.origin == origin)
+            callback(*injected_sheet.sheet);
+    }
+}
+
+StyleSheetState* StyleScope::first_injected_author_style_sheet() const
+{
+    for (auto const& injected_sheet : m_injected_style_sheets) {
+        if (injected_sheet.origin == CascadeOrigin::Author)
+            return injected_sheet.sheet.ptr();
+    }
+    return nullptr;
 }
 
 void StyleScope::build_user_style_sheet_if_needed()
@@ -467,6 +560,7 @@ void StyleScope::for_each_stylesheet(CascadeOrigin cascade_origin, Function<void
         style_scope.build_user_style_sheet_if_needed();
         if (style_scope.m_user_style_sheet)
             callback(*style_scope.m_user_style_sheet);
+        for_each_injected_style_sheet(CascadeOrigin::User, callback);
     }
     if (cascade_origin == CascadeOrigin::Author) {
         for_each_active_css_style_sheet(move(callback));

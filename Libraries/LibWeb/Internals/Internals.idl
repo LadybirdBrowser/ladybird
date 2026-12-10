@@ -232,6 +232,13 @@ interface Internals {
     boolean setHttpMemoryCacheEnabled(boolean enabled);
     // Whether two functions run the same compiled code, which compiles them if they did not run yet.
     [ImplementedIn=Rust] boolean functionsShareCode(any a, any b);
+    // Adds a style sheet to this window's document with the given cascade origin, which no script of the document can
+    // see, and returns the handle that removes it.
+    unsigned long long insertCSS(DOMString css, InternalsCSSOrigin origin);
+    // Removes the sheets that insertCSS() added with this text and origin, and returns whether there were any.
+    boolean removeCSS(DOMString css, InternalsCSSOrigin origin);
+    // Removes the sheet that insertCSS() returned the handle of, and returns whether there was one.
+    boolean removeCSSByHandle(unsigned long long handle);
     // Whether a classic script from the given URL is in the compiled script cache for this window's partition.
     boolean compiledScriptCacheContains(DOMString url);
     boolean setDiskCacheEnabledForNavigations(boolean enabled);
@@ -628,6 +635,7 @@ enum InternalsNavigatorCompatibilityMode { "chrome", "gecko", "webkit" };
 enum SpellingMenuItem { "none", "guess", "ignore", "learn" };
 enum DisplayListDumpFormat { "text", "jsonl" };
 enum ScrollGesturePhase { "none", "ongoing", "momentum", "ended" };
+enum InternalsCSSOrigin { "author", "user" };
 enum MouseEventThroughUIProcessType { "mousedown", "mouseup", "mousemove", "mouseleave" };
 
 dictionary StyleRecordsDumpOptions {

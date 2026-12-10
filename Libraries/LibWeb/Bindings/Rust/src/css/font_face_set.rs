@@ -44,6 +44,7 @@ unsafe extern "C" {
     fn web_css_font_face_visit_edges(font_face: *mut c_void, visitor: *mut c_void);
     fn web_css_font_face_cssom_font_face(font_face: *mut c_void) -> *mut c_void;
     fn web_css_font_face_is_css_connected(font_face: *mut c_void) -> bool;
+    fn web_css_font_face_is_from_injected_style_sheet(font_face: *mut c_void) -> bool;
     fn web_css_font_face_css_rule_identity(font_face: *mut c_void, identity: *mut u64) -> bool;
     fn web_css_font_face_is_loading(font_face: *mut c_void) -> bool;
     fn web_css_font_face_is_loaded(font_face: *mut c_void) -> bool;
@@ -136,6 +137,14 @@ impl CppFontFaceState {
     fn is_css_connected(&self) -> bool {
         // SAFETY: The FontFace is live.
         unsafe { web_css_font_face_is_css_connected(self.as_ptr()) }
+    }
+
+    /// Whether the face comes from a style sheet that was injected into the document, as by a WebExtension. The set
+    /// keeps it for the fonts of the document, but no script of the document sees it: it is not in the set entries
+    /// that script can reach, matches nothing for load() and check(), and takes no part in the set's loading status.
+    fn is_hidden(&self) -> bool {
+        // SAFETY: The FontFace is live.
+        unsafe { web_css_font_face_is_from_injected_style_sheet(self.as_ptr()) }
     }
 
     fn css_rule_identity(&self) -> Option<u64> {
@@ -266,7 +275,11 @@ impl FontFaceSet {
     }
 
     pub(crate) fn size(&self) -> usize {
-        self.font_faces.borrow().len()
+        self.font_faces
+            .borrow()
+            .iter()
+            .filter(|font_face| !font_face.is_hidden())
+            .count()
     }
 
     fn did_change_loading_fonts(&self) {
@@ -312,10 +325,12 @@ impl FontFaceSet {
         }
 
         self.font_faces.borrow_mut(vm).push(font.clone());
-        let cx = CallContext::new(vm, self.realm);
-        self.set_entries.for_each_live(vm, |set| {
-            set.set_add(vm, font.wrapper(&context_of_set(&cx, set)));
-        });
+        if !font.is_hidden() {
+            let cx = CallContext::new(vm, self.realm);
+            self.set_entries.for_each_live(vm, |set| {
+                set.set_add(vm, font.wrapper(&context_of_set(&cx, set)));
+            });
+        }
         // SAFETY: The FontFace and the set are live.
         unsafe { web_css_font_face_did_join_set(font.as_ptr(), self.as_abi()) };
 
@@ -332,6 +347,10 @@ impl FontFaceSet {
 
     /// What every FontFaceSet does when a font in it starts to load, or when a font that is loading joins it.
     pub(crate) fn font_started_loading(&self, vm: &Vm, font: CppFontFaceState) {
+        if font.is_hidden() {
+            return;
+        }
+
         // 1. If the FontFaceSet’s [[LoadingFonts]] list is empty, switch the FontFaceSet to loading.
         if self.loading_fonts.borrow().is_empty() {
             self.switch_to_loading(vm);
@@ -344,6 +363,10 @@ impl FontFaceSet {
 
     /// What every FontFaceSet does when a font in it loaded, or failed to.
     pub(crate) fn font_finished_loading(&self, vm: &Vm, font: CppFontFaceState, succeeded: bool) {
+        if font.is_hidden() {
+            return;
+        }
+
         // 1. Add font face to the FontFaceSet’s [[LoadedFonts]] list, or to its [[FailedFonts]] list.
         let list = if succeeded {
             &self.loaded_fonts
@@ -438,7 +461,9 @@ impl FontFaceSet {
                 set.set_clear(vm);
                 let cx = context_of_set(&cx, set);
                 for font_face in ordered_font_faces.values().iter() {
-                    set.set_add(vm, font_face.wrapper(&cx));
+                    if !font_face.is_hidden() {
+                        set.set_add(vm, font_face.wrapper(&cx));
+                    }
                 }
             });
         }
@@ -491,10 +516,12 @@ impl FontFaceSet {
     }
 
     fn did_remove_from_set_entries(&self, vm: &Vm, font: &CppFontFaceState) {
-        let cx = CallContext::new(vm, self.realm);
-        self.set_entries.for_each_live(vm, |set| {
-            set.set_remove(vm, font.wrapper(&context_of_set(&cx, set)));
-        });
+        if !font.is_hidden() {
+            let cx = CallContext::new(vm, self.realm);
+            self.set_entries.for_each_live(vm, |set| {
+                set.set_remove(vm, font.wrapper(&context_of_set(&cx, set)));
+            });
+        }
         // SAFETY: The FontFace and the set are live.
         unsafe { web_css_font_face_did_leave_set(font.as_ptr(), self.as_abi()) };
     }
@@ -567,7 +594,13 @@ impl FontFaceSet {
         // 6. For each family in font family list, use the font matching rules to select the font faces from available
         //    font faces that match the font style, and add them to matched font faces. The use of the unicodeRange
         //    attribute means that this may be more than just a single font face.
-        let font_faces = self.entries(vm);
+        // NB: The faces of injected style sheets are not available to script.
+        let font_faces = MarkedVec::with_capacity(vm, self.font_faces.borrow().len());
+        for font_face in self.entries(vm).values().iter() {
+            if !font_face.is_hidden() {
+                font_faces.push(font_face.clone());
+            }
+        }
         let font_faces = font_faces.values();
         let family_names: Vec<_> = font_faces.iter().map(CppFontFaceState::family_name).collect();
         for font_family_name in &font_family_list {
@@ -826,20 +859,20 @@ impl Setlike for FontFaceSet {
         self.set_entries.get_or_create(cx, || {
             let set = Set::create(cx.vm(), cx.realm());
             for font_face in self.entries(cx.vm()).values().iter() {
-                set.set_add(cx.vm(), font_face.wrapper(cx));
+                if !font_face.is_hidden() {
+                    set.set_add(cx.vm(), font_face.wrapper(cx));
+                }
             }
             set
         })
     }
 
     fn set_entries_size(&self) -> usize {
-        self.font_faces.borrow().len()
+        self.size()
     }
 
     fn set_entries_contain(&self, value: Value) -> bool {
-        contains(
-            &self.font_faces.borrow(),
-            &CppFontFaceState::of_wrapper(value.as_object()),
-        )
+        let font_face = CppFontFaceState::of_wrapper(value.as_object());
+        !font_face.is_hidden() && contains(&self.font_faces.borrow(), &font_face)
     }
 }

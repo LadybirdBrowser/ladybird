@@ -44,6 +44,7 @@ void web_css_font_face_unref(void* font_face);
 void web_css_font_face_visit_edges(void* font_face, void* visitor);
 void* web_css_font_face_cssom_font_face(void* font_face);
 bool web_css_font_face_is_css_connected(void* font_face);
+bool web_css_font_face_is_from_injected_style_sheet(void* font_face);
 bool web_css_font_face_css_rule_identity(void* font_face, u64* identity);
 bool web_css_font_face_is_loading(void* font_face);
 bool web_css_font_face_is_loaded(void* font_face);
@@ -141,6 +142,11 @@ void* web_css_font_face_cssom_font_face(void* font_face)
 bool web_css_font_face_is_css_connected(void* font_face)
 {
     return state_from_abi(font_face).is_css_connected();
+}
+
+bool web_css_font_face_is_from_injected_style_sheet(void* font_face)
+{
+    return state_from_abi(font_face).is_from_injected_style_sheet();
 }
 
 bool web_css_font_face_css_rule_identity(void* font_face, u64* identity)

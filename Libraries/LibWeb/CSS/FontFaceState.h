@@ -57,6 +57,9 @@ public:
     static constexpr size_t attribute_count = 12;
 
     bool is_css_connected() const { return m_css_font_face_rule_identity.has_value(); }
+    // Whether the face comes from a style sheet that was injected into the document. The document's fonts use it, but
+    // no script of the document can see it.
+    bool is_from_injected_style_sheet() const { return m_is_from_injected_style_sheet; }
     Optional<u64> css_rule_identity() const
     {
         return m_css_font_face_rule_identity;
@@ -189,6 +192,7 @@ private:
     RefPtr<Core::Promise<NonnullRefPtr<Gfx::Typeface const>>> m_font_load_promise;
 
     Optional<u64> m_css_font_face_rule_identity;
+    bool m_is_from_injected_style_sheet { false };
     RefPtr<StyleSheetState> m_source_style_sheet;
     HashTable<GC::Ref<FontFaceSet>> m_containing_sets;
     mutable GC::Weak<FontFace> m_cssom_font_face;
