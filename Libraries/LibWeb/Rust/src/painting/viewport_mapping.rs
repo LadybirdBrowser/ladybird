@@ -19,6 +19,7 @@ use crate::painting::visual_context::{
 use crate::painting::visual_context::{basic_shapes, node_values};
 use crate::render_state::DocumentHost;
 use libcompositing_rust::scrolling::ScrollStateSnapshot;
+use libcompositing_rust::visual_context::world_transforms::MINIMUM_PROJECTION_W;
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -53,6 +54,16 @@ struct Transforms<'a> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ViewportMapping<'a> {
     transforms: Option<Transforms<'a>>,
+}
+
+// The matrix that maps the z=0 plane of a space as `matrix` does, and leaves z as it is.
+fn z0_plane_of(matrix: FloatMatrix4x4) -> FloatMatrix4x4 {
+    let mut elements = matrix.elements;
+    for row in &mut elements {
+        row[2] = 0.0;
+    }
+    elements[2] = [0.0, 0.0, 1.0, 0.0];
+    FloatMatrix4x4 { elements }
 }
 
 impl<'a> ViewportMapping<'a> {
@@ -116,6 +127,66 @@ impl<'a> ViewportMapping<'a> {
         }
         let context = arena.paintable_data(painter).accumulated_visual_context_for_descendants;
         self.rect_in_space_to_viewport(context.spatial, rect, space)
+    }
+
+    /// Maps `rect`, of the line content of `node` that the line root `root` lays out, into the space in which
+    /// `container` lays out its content, through the transforms, scroll offsets and sticky offsets between the two.
+    pub(crate) fn line_content_rect_to_content_of(
+        &self,
+        arena: &impl PaintRead,
+        root: NodeSlotId,
+        node: NodeSlotId,
+        rect: CssPixelRect,
+        container: NodeSlotId,
+    ) -> CssPixelRect {
+        let Some(transforms) = &self.transforms else {
+            return rect;
+        };
+        let painter =
+            crate::painting::fragment_ownership::nearest_self_painting_inline_box(arena, node).unwrap_or(root);
+        if !arena.paintable_row_is_populated(painter) || !arena.paintable_row_is_populated(container) {
+            return rect;
+        }
+        let from = arena
+            .paintable_data(painter)
+            .accumulated_visual_context_for_descendants
+            .spatial;
+        let to = arena
+            .paintable_data(container)
+            .accumulated_visual_context_for_descendants
+            .spatial;
+        if from == to {
+            return rect;
+        }
+        let to_viewport = |spatial| {
+            transforms
+                .world_transforms
+                .to_viewport_matrix(spatial, ViewportSpace::LayoutViewport.into())
+        };
+        // The container's content lies in its z=0 plane, so invert just that plane: A box inside that flattens the
+        // container's 3D transform keeps no depth for a full inverse to map back.
+        let Some(from_viewport) = z0_plane_of(to_viewport(to)).inverse() else {
+            return rect;
+        };
+        let to_container = from_viewport.multiplied(to_viewport(from));
+        let pixel_ratio = transforms.device_pixels_per_css_pixel;
+        let mapped = libgfx_rust::map_rect_through_matrix(
+            to_container,
+            FloatRect {
+                x: rect.x.to_float() * pixel_ratio,
+                y: rect.y.to_float() * pixel_ratio,
+                width: rect.width.to_float() * pixel_ratio,
+                height: rect.height.to_float() * pixel_ratio,
+            },
+            MINIMUM_PROJECTION_W,
+        );
+        let inverse_pixel_ratio = 1.0 / pixel_ratio;
+        CssPixelRect {
+            x: CssPixels::nearest_value_for_f32(mapped.x * inverse_pixel_ratio),
+            y: CssPixels::nearest_value_for_f32(mapped.y * inverse_pixel_ratio),
+            width: CssPixels::nearest_value_for_f32(mapped.width * inverse_pixel_ratio),
+            height: CssPixels::nearest_value_for_f32(mapped.height * inverse_pixel_ratio),
+        }
     }
 
     /// Maps `rect`, in the local space of `spatial`, into the viewport.

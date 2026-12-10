@@ -137,11 +137,9 @@ pub(crate) fn scroll_target_for_text_position(
         }
         container = containing_block;
     }
-    // Layout places the caret where its box would be without sticky positioning, so shift it to where the box shows.
-    let caret_sticky_offset = viewport_mapping.sticky_offset(arena, caret.owner);
-    let container_sticky_offset = viewport_mapping.sticky_offset(arena, container);
-    rect.x += caret_sticky_offset.x - container_sticky_offset.x;
-    rect.y += caret_sticky_offset.y - container_sticky_offset.y;
+    // Layout places the caret where its box would be without transforms or sticky positioning, so map it to where it
+    // shows in the content the container scrolls.
+    let mut rect = viewport_mapping.line_content_rect_to_content_of(arena, caret.owner, caret.node, rect, container);
     let snapport = scroll_snap::scroll_snapport_rect(arena, container, absolute_padding_box_rect(arena, container));
     let current_offset = arena.row_scroll_offset(container);
     if !scroll_block_axis {
