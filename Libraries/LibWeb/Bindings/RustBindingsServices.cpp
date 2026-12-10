@@ -219,19 +219,19 @@ bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentS
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue()
 {
     auto& reactions_stack = main_thread_similar_origin_window_agent().custom_element_reactions_stack;
-    reactions_stack.element_queue_stack.append({});
+    reactions_stack.push_element_queue();
     return &reactions_stack;
 }
 
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack* reactions_stack)
 {
-    auto& element_queue_stack = reactions_stack->element_queue_stack;
     // OPTIMIZATION: Invoking the custom element reactions in an empty queue does nothing.
-    if (element_queue_stack.last().is_empty()) {
-        element_queue_stack.take_last();
+    if (reactions_stack->current_element_queue_is_empty()) {
+        reactions_stack->element_queue_starts.take_last();
         return;
     }
-    auto queue = element_queue_stack.take_last();
+    HTML::CustomElementReactionsStack::ElementQueue queue;
+    reactions_stack->pop_element_queue(queue);
     HTML::invoke_custom_element_reactions(queue);
 }
 
