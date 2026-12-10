@@ -277,15 +277,18 @@ impl ErrorData {
                     return ControlFlow::Continue(());
                 }
             }
+            // NB: A full traceback stops the walk at the next frame, hidden or not, so that capture never walks all the
+            //     hidden frames below. That does not change what script sees: capture() shows every frame of a traceback
+            //     that reached the limit, as of one whose outermost frame is hidden.
+            if traceback.len() == limit {
+                reached_limit = true;
+                return ControlFlow::Break(());
+            }
             if !vm.realm_may_see_frame(observer, &frame) {
                 outermost_frame_is_hidden = true;
                 return ControlFlow::Continue(());
             }
             outermost_frame_is_hidden = false;
-            if traceback.len() == limit {
-                reached_limit = true;
-                return ControlFlow::Break(());
-            }
             traceback.push(TracebackFrame {
                 function_name: frame
                     .function

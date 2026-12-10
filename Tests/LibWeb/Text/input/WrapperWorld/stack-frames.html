@@ -4,7 +4,7 @@
 <script>
     // Script of one world never sees the frames of another world's code: a stack of an error leaves them out, without
     // a placeholder, and no function has a caller of another world.
-    test(() => {
+    asyncTest(async done => {
         removeTestErrorHandler();
         const inWorld = source => internals.evaluateInWorld("extension", source);
         const target = document.getElementById("target");
@@ -67,5 +67,47 @@
         }
         mainClicker();
         println(inWorld(`lines.join("\\n")`));
+
+        // A stack that Error.stackTraceLimit cuts looks the same whether the frames below the listener are of the main
+        // world or of another world, whose frames it leaves out.
+        const functionNames = stack => stack.split("\n").map(line => line.trim()).filter(line => line.startsWith("at ")).map(line => line.split(" ")[1].includes(":") ? "(anonymous)" : line.split(" ")[1]).join(", ");
+        let limitedStack = "";
+        let listenerRan = () => {};
+        function limitedListener() {
+            limitedStack = new Error().stack;
+            listenerRan();
+        }
+        const stackOfClickFromTimer = startTimer => new Promise(resolve => {
+            listenerRan = () => {
+                listenerRan = () => {};
+                resolve(functionNames(limitedStack));
+            };
+            startTimer();
+        });
+        function mainLimitedClicker() {
+            target.click();
+        }
+        inWorld(`
+            function extensionLimitedClicker() {
+                document.getElementById("target").click();
+            }
+        `);
+        target.addEventListener("click", limitedListener);
+        const defaultLimit = Error.stackTraceLimit;
+        for (const limit of [0, 1, 2, 3, defaultLimit, 100]) {
+            Error.stackTraceLimit = limit;
+            mainLimitedClicker();
+            const mainStack = functionNames(limitedStack);
+            inWorld(`extensionLimitedClicker()`);
+            const extensionStack = functionNames(limitedStack);
+            println(`limit ${limit}, called by the main world: [${mainStack}], called by the extension: [${extensionStack}]`);
+            // NB: The outermost frame of a click from a timer of the extension is one of the extension.
+            const mainTimerStack = await stackOfClickFromTimer(() => setTimeout(mainLimitedClicker, 0));
+            const extensionTimerStack = await stackOfClickFromTimer(() => inWorld(`setTimeout(extensionLimitedClicker, 0)`));
+            println(`limit ${limit}, from a timer of the main world: [${mainTimerStack}], of the extension: [${extensionTimerStack}]`);
+        }
+        Error.stackTraceLimit = defaultLimit;
+        target.removeEventListener("click", limitedListener);
+        done();
     });
 </script>
