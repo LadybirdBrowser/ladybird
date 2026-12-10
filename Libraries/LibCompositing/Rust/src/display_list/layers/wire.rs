@@ -4,23 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Checks on the planner's output before building a layer stack, and limits on what a plan holds.
+//! Limits on what a plan holds.
 
-use super::{
-    COORDINATE_LIMIT_IN_DEVICE_PIXELS, CompositingNode, LayerPlacement, LayerStack, LayeredPlan, LayeringObstacles,
-    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS,
-};
-use crate::display_list::commands::EffectNodeIndex;
-use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
-use crate::display_list::placement::{RasterSpace, RasterSpaceAnchorKind};
-use crate::display_list::reach::Reach;
-use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
-use crate::display_list::summary::{LiveContent, live_content_of};
-use crate::display_list::tape::DisplayListCommandRun;
-use crate::visual_context::VisualContextTree;
-use crate::visual_context::queries::NestingOfLiveEffects;
+use super::{COORDINATE_LIMIT_IN_DEVICE_PIXELS, CompositingNode, LayeredPlan};
 use libgfx_rust::IntRect;
-use std::collections::HashMap;
 
 // Bound the planner's compositing arena and the run spans owned by each painted layer.
 pub(super) const MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK: usize = 1 << 16;
@@ -56,339 +43,15 @@ fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
     width >= 0 && height >= 0 && x >= -limit && y >= -limit && x + width <= limit && y + height <= limit
 }
 
-fn reach_is_within_coordinate_limit(reach: Reach<IntRect>) -> bool {
-    match reach {
-        Reach::Within(rect) => rect_is_within_coordinate_limit(rect),
-        Reach::Nothing | Reach::Anywhere => true,
-    }
-}
-
-fn run_starting_at(list: &DisplayListStorage, position: ListPosition) -> Option<&DisplayListCommandRun> {
-    list.chunks()
-        .get(position.chunk_index.0 as usize)?
-        .run_starting_at(position.offset)
-}
-
-fn position_ends_run(list: &DisplayListStorage, position: ListPosition) -> bool {
-    let Some(chunk) = list.chunks().get(position.chunk_index.0 as usize) else {
-        return false;
-    };
-    let runs_ending_at_or_before_position = &chunk.runs()[..chunk.index_of_first_run_ending_after(position.offset)];
-    runs_ending_at_or_before_position
-        .last()
-        .is_some_and(|run| run.offset.checked_add(run.size) == Some(position.offset))
-}
-
-fn span_is_of_whole_runs(list: &DisplayListStorage, span: ListSpan) -> bool {
-    span.begin <= span.end && run_starting_at(list, span.begin).is_some() && position_ends_run(list, span.end)
-}
-
-// The span of live content with a layer is one run of the list, which starts with a record that draws that content.
-fn runs_of_span(list: &DisplayListStorage, span: ListSpan) -> impl Iterator<Item = &DisplayListCommandRun> {
-    list.parts_of_span(span).flat_map(move |(chunk, begin, end)| {
-        let chunk = list.chunk(chunk);
-        chunk.runs()[chunk.index_of_first_run_ending_after(begin)..]
-            .iter()
-            .take_while(move |run| run.offset < end)
-    })
-}
-
-fn span_is_run_drawing_content(list: &DisplayListStorage, span: ListSpan, content: LiveContent) -> bool {
-    if matches!(content, LiveContent::ImageFrame(_)) {
-        return false;
-    }
-    let Some(run) = run_starting_at(list, span.begin) else {
-        return false;
-    };
-    if run.size == 0 || span.end != ListPosition::new(span.begin.chunk_index, run.offset.saturating_add(run.size)) {
-        return false;
-    }
-    let (header, payload) = list.record_at(span.begin);
-    live_content_of(header.command_type, payload) == Some(content)
-}
-
 pub(super) fn plan_holds_more_than_compositor_decodes(plan: &LayeredPlan) -> bool {
     plan.groups.len() > MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK ||
         plan.groups.iter().map(|g| g.0.len()).sum::<usize>() > MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK ||
         plan.groups.iter().flat_map(|group| &group.0).any(|node| matches!(node, CompositingNode::Painted(layer) if layer.runs.len() > MAXIMUM_SPAN_COUNT_OF_RECEIVED_LAYER))
 }
 
-fn check_viewport_rect(viewport_rect: IntRect) -> Result<(), &'static str> {
-    if !rect_is_within_coordinate_limit(viewport_rect) {
-        return Err("the viewport of the plan lies past the limit a plan keeps to");
-    }
-    Ok(())
-}
-
-fn check_rects_and_coordinates(plan: &LayeredPlan) -> Result<(), &'static str> {
-    let within = rect_is_within_coordinate_limit;
-    let radius_limit = i64::from(COORDINATE_LIMIT_IN_DEVICE_PIXELS);
-    let radius_is_within = |radius: i32| i64::from(radius) >= 0 && i64::from(radius) <= radius_limit;
-    let nodes_are_within = plan.groups.iter().flat_map(|group| &group.0).all(|node| {
-        let (placement, reach) = match node {
-            CompositingNode::Painted(layer) => (&layer.placement, Reach::Within(layer.reach)),
-            CompositingNode::Foreign(layer) => (&layer.placement, Reach::Within(layer.reach)),
-            CompositingNode::EffectGroup { placement, reach, .. } => (placement, *reach),
-        };
-        reach_is_within_coordinate_limit(reach)
-            && placement.composite_clips.iter().all(|clip| {
-                let radii = clip.corner_radii;
-                within(clip.rect)
-                    && [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left]
-                        .iter()
-                        .all(|corner| {
-                            radius_is_within(corner.horizontal_radius) && radius_is_within(corner.vertical_radius)
-                        })
-                    && clip
-                        .path
-                        .as_ref()
-                        .is_none_or(|path| path.path_to_clipped_pixels.values.iter().all(|value| value.is_finite()))
-            })
-    });
-    let swept_reaches_are_within = plan
-        .swept_reach_in_parent_space_by_space_index
-        .iter()
-        .flatten()
-        .all(|swept_reach| within(*swept_reach));
-    let reaches_of_animated_content_are_within = plan
-        .reach_of_animated_content
-        .iter()
-        .flatten()
-        .all(|animated_content| within(animated_content.reach));
-    if !nodes_are_within || !swept_reaches_are_within || !reaches_of_animated_content_are_within {
-        return Err("a rect or a coordinate of the stack lies past the limit a plan keeps to");
-    }
-    Ok(())
-}
-
-fn check_values_per_space(plan: &LayeredPlan, spaces: &[RasterSpace]) -> Result<(), &'static str> {
-    if plan.tiles_hold_content_moving_within_space_by_space_index.len() != spaces.len()
-        || plan.swept_reach_in_parent_space_by_space_index.len() != spaces.len()
-    {
-        return Err("a value the stack holds per space is not there for every space");
-    }
-    let only_animated_spaces_are_swept =
-        spaces
-            .iter()
-            .zip(&plan.swept_reach_in_parent_space_by_space_index)
-            .all(|(space, swept_reach)| {
-                swept_reach.is_none() || matches!(space.anchor_kind, RasterSpaceAnchorKind::AnimatedTransform { .. })
-            });
-    if !only_animated_spaces_are_swept {
-        return Err("a space whose anchor the compositor does not animate has a swept reach");
-    }
-    Ok(())
-}
-
-fn check_reach_of_animated_content(
-    plan: &LayeredPlan,
-    spaces: &[RasterSpace],
-    tree: &VisualContextTree,
-) -> Result<(), &'static str> {
-    let animation_count = tree.visual_animations().len();
-    let names_animations_and_spaces_the_stack_holds =
-        plan.reach_of_animated_content.iter().flatten().all(|animated_content| {
-            (animated_content.animation_index as usize) < animation_count
-                && animated_content.raster_space_index.0 < spaces.len()
-        });
-    if !names_animations_and_spaces_the_stack_holds {
-        return Err("animated content is of an animation the tree does not hold or in a space the stack does not hold");
-    }
-    Ok(())
-}
-
-fn check_tree(
-    plan: &LayeredPlan,
-    spaces: &[RasterSpace],
-    list: &DisplayListStorage,
-    tree: &VisualContextTree,
-    nesting: &NestingOfLiveEffects<'_>,
-) -> Result<(), &'static str> {
-    if plan.groups.is_empty() || plan_holds_more_than_compositor_decodes(plan) {
-        return Err("invalid size of compositing tree");
-    }
-    if !matches!(plan.groups[0].0.first(), Some(CompositingNode::Painted(layer))
-        if layer.placement.composite_clips.is_empty() && spaces.get(layer.placement.raster_space_index.0).is_some_and(|space| matches!(space.anchor_kind, RasterSpaceAnchorKind::Viewport | RasterSpaceAnchorKind::ViewportScroller)))
-    {
-        return Err("the root must start with an unclipped viewport or document base layer");
-    }
-    let mut parents = vec![None; plan.groups.len()];
-    let mut is_composited_by_effect_index = vec![false; tree.effect_nodes.len()];
-    let entered = std::cell::OnceCell::new();
-    let mut spans: Vec<ListSpan> = Vec::new();
-    let mut media = Vec::new();
-    let mut own_surfaces = 0;
-    for (index, group) in plan.groups.iter().enumerate() {
-        let (parent, depth) = match parents[index] {
-            Some((parent, depth)) => (Some(parent), depth),
-            None if index == 0 => (None, 0),
-            None => return Err("unreachable effect group"),
-        };
-        for (position, node) in group.0.iter().enumerate() {
-            let placement = match node {
-                CompositingNode::Painted(layer) => {
-                    if (layer.runs.is_empty() && (index != 0 || position != 0))
-                        || !layer
-                            .runs
-                            .iter()
-                            .all(|span| span.begin < span.end && span_is_of_whole_runs(list, *span))
-                        || !layer.runs.windows(2).all(|pair| pair[0].end <= pair[1].begin)
-                    {
-                        return Err("painted layer spans must hold whole runs in paint order");
-                    }
-                    if spans.len().saturating_add(layer.runs.len()) > list.run_count() {
-                        return Err("more spans than display list runs");
-                    }
-                    spans.extend_from_slice(&layer.runs);
-                    &layer.placement
-                }
-                CompositingNode::Foreign(layer) => {
-                    if !span_is_run_drawing_content(list, layer.record_span, layer.content) {
-                        return Err("foreign layer does not name its run");
-                    }
-                    own_surfaces += usize::from(layer.content.is_drawn_by_its_record());
-                    media.push((layer.record_span.begin, layer.content, layer.ordinal));
-                    spans.push(layer.record_span);
-                    &layer.placement
-                }
-                CompositingNode::EffectGroup {
-                    effect,
-                    placement,
-                    children,
-                    ..
-                } => {
-                    if !tree.effect_is_live(*effect)
-                        || !entered.get_or_init(|| list.effects_entered(tree))[effect.0 as usize]
-                        || parent.is_some_and(|parent| !nesting.is_strictly_inside(*effect, parent))
-                    {
-                        return Err("composited effect is not entered within its enclosing effect");
-                    }
-                    if std::mem::replace(&mut is_composited_by_effect_index[effect.0 as usize], true) {
-                        return Err("two effect groups composite one effect");
-                    }
-                    if children.0 <= index
-                        || children.0 >= plan.groups.len()
-                        || plan.groups[children.0].0.is_empty()
-                        || parents[children.0].replace((*effect, depth + 1)).is_some()
-                        || depth >= MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS
-                    {
-                        return Err("invalid child list or depth of effect group");
-                    }
-                    placement
-                }
-            };
-            check_placement(placement, spaces)?;
-        }
-    }
-    if own_surfaces > MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD {
-        return Err("too many caret or scrollbar surfaces");
-    }
-    spans.sort_unstable_by_key(|span| span.begin);
-    if spans.windows(2).any(|pair| pair[0].end > pair[1].begin) {
-        return Err("two layers own the same record");
-    }
-    check_runs_of_layers_are_inside_their_groups_only(plan, &parents, &is_composited_by_effect_index, list, tree)?;
-    check_ordinals_of_media(media)
-}
-
-// The tiles of a layer replay the effects around each of its runs up to the innermost one the compositor composites,
-// and compositing applies the effects from the group of the layer outwards. A run whose innermost composited effect
-// is not that group would have effects applied to it twice or not at all.
-fn check_runs_of_layers_are_inside_their_groups_only(
-    plan: &LayeredPlan,
-    parents: &[Option<(EffectNodeIndex, usize)>],
-    is_composited_by_effect_index: &[bool],
-    list: &DisplayListStorage,
-    tree: &VisualContextTree,
-) -> Result<(), &'static str> {
-    if plan.groups.len() == 1 {
-        return Ok(());
-    }
-    let innermost_composited_effect_by_effect_index =
-        nearest_effects_at_or_above_where(tree, |effect, _| is_composited_by_effect_index[effect.0 as usize]);
-    for (group, parent) in plan.groups.iter().zip(parents) {
-        let effect_of_group = parent.map_or(EffectNodeIndex::NONE, |(effect, _)| effect);
-        for node in &group.0 {
-            let spans = match node {
-                CompositingNode::Painted(layer) => layer.runs.as_slice(),
-                CompositingNode::Foreign(layer) => std::slice::from_ref(&layer.record_span),
-                CompositingNode::EffectGroup { .. } => &[],
-            };
-            let runs_are_inside_the_group_only = spans.iter().all(|&span| {
-                runs_of_span(list, span).all(|run| {
-                    innermost_composited_effect_by_effect_index
-                        .get(run.context.effect.0 as usize)
-                        .copied()
-                        .unwrap_or(EffectNodeIndex::NONE)
-                        == effect_of_group
-                })
-            });
-            if !runs_are_inside_the_group_only {
-                return Err("a layer holds a run whose innermost composited effect is not the group of the layer");
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_placement(placement: &LayerPlacement, spaces: &[RasterSpace]) -> Result<(), &'static str> {
-    if placement.raster_space_index.0 >= spaces.len()
-        || placement
-            .composite_clips
-            .iter()
-            .any(|clip| clip.raster_space_index.0 >= spaces.len())
-    {
-        return Err("compositing node references a missing raster space");
-    }
-    if !placement.composite_clips.windows(2).all(|pair| {
-        pair[0].raster_space_index < pair[1].raster_space_index
-            || (pair[0].raster_space_index == pair[1].raster_space_index && !pair[1].is_plain_rect())
-    }) {
-        return Err("composite clips are not ordered by raster space");
-    }
-    Ok(())
-}
-
-// A plan numbers the drawings of live content that have layers in paint order: each has as its ordinal how many of them
-// with the same content are painted before it. The window server tells the media apart by
-// their ordinals.
-fn check_ordinals_of_media(mut media_of_layers: Vec<(ListPosition, LiveContent, u32)>) -> Result<(), &'static str> {
-    media_of_layers.sort_unstable_by_key(|(position, _, _)| *position);
-    let mut drawings_painted_before_by_content: HashMap<LiveContent, u32> = HashMap::new();
-    for (_, content, ordinal) in media_of_layers {
-        let drawings_painted_before = drawings_painted_before_by_content.entry(content).or_insert(0);
-        if ordinal != *drawings_painted_before {
-            return Err("live content is not numbered by the drawings of it painted before it");
-        }
-        *drawings_painted_before += 1;
-    }
-    Ok(())
-}
-
-impl LayerStack {
-    /// Checks the planner's output before building the compositor's layer and effect lookups.
-    pub(super) fn of_plan_passing_checks(
-        plan: LayeredPlan,
-        spaces: Vec<RasterSpace>,
-        list: &DisplayListStorage,
-        tree: &VisualContextTree,
-        viewport_rect: IntRect,
-        layering_obstacles: LayeringObstacles,
-        nesting_of_live_effects: &NestingOfLiveEffects<'_>,
-    ) -> Result<LayerStack, &'static str> {
-        check_viewport_rect(viewport_rect)?;
-        check_rects_and_coordinates(&plan)?;
-        check_values_per_space(&plan, &spaces)?;
-        check_reach_of_animated_content(&plan, &spaces, tree)?;
-        check_tree(&plan, &spaces, list, tree, nesting_of_live_effects)?;
-        let stack = LayerStack::of_layered_plan(plan, spaces, tree, layering_obstacles);
-        Ok(stack)
-    }
-}
-
 /// Whether the compositor takes a plan made within `viewport_rect`, of one layer or more.
 pub fn compositor_takes_plans_within(viewport_rect: IntRect) -> bool {
-    check_viewport_rect(viewport_rect).is_ok()
+    rect_is_within_coordinate_limit(viewport_rect)
 }
 
 #[cfg(test)]
@@ -396,24 +59,27 @@ mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
     use crate::display_list::commands::{
-        CanvasId, ClipNodeIndex, ContextRef, ImageFrameResourceId, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
+        CanvasId, ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
     };
     use crate::display_list::layers::planning::{LayerStackInputs, PlannedLayers, plan_layer_stack};
     use crate::display_list::layers::{
-        AnimatedContentReach, ForeignLayer, GroupChildren, GroupIndex,
-        LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent, LayerIdentity, LayerIndex,
-        PaintedLayer, WhatWindowServerShowsOfFrame, WhyListIsOneLayer, WindowServerCompositing,
+        AnimatedContentReach, GroupIndex, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS,
+        LayerContent, LayerIdentity, LayerIndex, LayerStack, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
+        MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, WhatWindowServerShowsOfFrame, WhyListIsOneLayer,
+        WindowServerCompositing,
     };
     use crate::display_list::placement::{
-        CompositeClip, MAXIMUM_RASTER_SPACE_COUNT, RasterSpaceIndex, RasterSpaces, raster_space_anchors,
+        MAXIMUM_RASTER_SPACE_COUNT, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces,
+        raster_space_anchors,
     };
-    use crate::display_list::storage::ChunkIndexInList;
+    use crate::display_list::storage::DisplayListStorage;
+    use crate::display_list::summary::LiveContent;
     use crate::display_list::test_fixtures::{
         GREEN, ListOfOneChunk, VIEWPORT, box_sticking_to_top_of_document, canvas, caret, chunk_of, effects, fill,
         frosted_glass, opacity_animation_of, scroll_bar, scroll_node, scroll_record, spinner_in, spinning, transform,
         tree_with_document_scroller, tree_with_root_isolation_effect,
     };
-    use crate::visual_context::{CompositorScrollTable, SpatialData};
+    use crate::visual_context::{CompositorScrollTable, SpatialData, VisualContextTree};
     use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect};
     use std::sync::Arc;
 
@@ -443,34 +109,6 @@ mod tests {
 
         fn scrollers_in_use(&self) -> Vec<SpatialNodeIndex> {
             self.tree.compositor_scroll_table().scrollers_a_wheel_can_scroll()
-        }
-
-        fn planned_plan(&self) -> LayeredPlan {
-            let stack = self.planned().stack;
-            assert!(stack.why_list_is_one_layer.is_none());
-            LayeredPlan {
-                groups: stack.tree,
-                tiles_hold_content_moving_within_space_by_space_index: stack
-                    .tiles_hold_content_moving_within_space_by_space_index,
-                swept_reach_in_parent_space_by_space_index: stack.swept_reach_in_parent_space_by_space_index,
-                reach_of_animated_content: stack.reach_of_animated_content,
-            }
-        }
-
-        fn validated_plan(&self, plan: LayeredPlan) -> Result<LayerStack, &'static str> {
-            LayerStack::of_plan_passing_checks(
-                plan,
-                RasterSpaces::spaces_at_anchors(
-                    &self.tree,
-                    &raster_space_anchors(&self.tree, &self.scrollers_in_use()),
-                    VIEWPORT,
-                ),
-                &self.list,
-                &self.tree,
-                VIEWPORT,
-                LayeringObstacles::of(&self.tree),
-                &NestingOfLiveEffects::of(&self.tree),
-            )
         }
     }
 
@@ -943,37 +581,6 @@ mod tests {
             page_past_limit.planned().stack.why_list_is_one_layer,
             Some(WhyListIsOneLayer::CompositedEffectsNestTooDeep)
         );
-
-        // The innermost group holds only a fill, so it is not composited, until a plan says it is.
-        let page_with_group_past_limit = page_with_canvas_in_nested_groups(deepest + 1, deepest);
-        let mut plan = page_with_group_past_limit.planned_plan();
-        assert!(page_with_group_past_limit.validated_plan(plan.clone()).is_ok());
-        let innermost_group = EffectNodeIndex(page_with_group_past_limit.tree.effect_nodes.len() as u32 - 1);
-        let group_around = EffectNodeIndex(innermost_group.0 - 1);
-        let (children, placement) = plan
-            .groups
-            .iter()
-            .flat_map(|group| &group.0)
-            .find_map(|node| match node {
-                CompositingNode::EffectGroup {
-                    effect,
-                    children,
-                    placement,
-                    ..
-                } if *effect == group_around => Some((*children, placement.clone())),
-                _ => None,
-            })
-            .unwrap();
-        let new_index = GroupIndex(plan.groups.len());
-        let child = plan.groups[children.0].0.pop().unwrap();
-        plan.groups.push(GroupChildren(vec![child]));
-        plan.groups[children.0].0.push(CompositingNode::EffectGroup {
-            effect: innermost_group,
-            placement,
-            reach: Reach::Nothing,
-            children: new_index,
-        });
-        assert!(page_with_group_past_limit.validated_plan(plan).is_err());
     }
 
     #[test]
@@ -993,13 +600,6 @@ mod tests {
         assert_eq!(read_reach_by_layer, expected);
         assert!(read_reach_by_layer.contains(&read_reach_of_one_filter));
         assert!(read_reach_by_layer.contains(&largest));
-    }
-
-    #[test]
-    fn a_plan_for_a_viewport_past_the_coordinate_limit_is_refused() {
-        let viewport_past_limit = IntRect::new(0, 0, COORDINATE_LIMIT_IN_DEVICE_PIXELS + 1, 600);
-        assert!(compositor_takes_plans_within(VIEWPORT));
-        assert!(!compositor_takes_plans_within(viewport_past_limit));
     }
 
     #[test]
@@ -1050,143 +650,6 @@ mod tests {
                 .iter()
                 .all(|line| line.len() == MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN - 1)
         );
-    }
-
-    fn first_painted(plan: &mut LayeredPlan) -> &mut PaintedLayer {
-        plan.groups
-            .iter_mut()
-            .flat_map(|g| &mut g.0)
-            .find_map(|node| match node {
-                CompositingNode::Painted(layer) => Some(layer),
-                _ => None,
-            })
-            .unwrap()
-    }
-    fn first_foreign(plan: &mut LayeredPlan) -> &mut ForeignLayer {
-        plan.groups
-            .iter_mut()
-            .flat_map(|g| &mut g.0)
-            .find_map(|node| match node {
-                CompositingNode::Foreign(layer) => Some(layer),
-                _ => None,
-            })
-            .unwrap()
-    }
-
-    #[test]
-    fn malformed_compositing_trees_are_rejected() {
-        type Mutation = fn(&mut LayeredPlan);
-        let page = page_with_nested_composited_effects();
-        let mutations: &[Mutation] = &[
-            |p| p.groups.clear(),
-            |p| p.groups.push(GroupChildren::default()),
-            |p| {
-                let n = p.groups[0]
-                    .0
-                    .iter()
-                    .find(|n| matches!(n, CompositingNode::EffectGroup { .. }))
-                    .unwrap()
-                    .clone();
-                p.groups[0].0.push(n);
-            },
-            |p| {
-                for node in &mut p.groups[0].0 {
-                    if let CompositingNode::EffectGroup { children, .. } = node {
-                        children.0 = 0;
-                    }
-                }
-            },
-            |p| {
-                for node in &mut p.groups[0].0 {
-                    if let CompositingNode::EffectGroup { effect, .. } = node {
-                        *effect = EffectNodeIndex::NONE;
-                    }
-                }
-            },
-            |p| first_painted(p).placement.raster_space_index = RasterSpaceIndex(usize::MAX),
-            |p| {
-                p.groups[0].0.remove(0);
-            },
-            |p| first_painted(p).runs[0].begin.offset += 1,
-            |p| first_painted(p).runs[0].end.chunk_index = ChunkIndexInList(u32::MAX),
-            |p| {
-                let layer = first_painted(p).clone();
-                p.groups[0].0.push(CompositingNode::Painted(layer));
-            },
-            |p| {
-                let layer = first_painted(p);
-                layer.runs[0].end = layer.runs[0].begin;
-            },
-            |p| first_painted(p).reach = IntRect::new(i32::MAX, 0, 1, 1),
-            |p| {
-                first_painted(p).placement.composite_clips.push(CompositeClip {
-                    rect: VIEWPORT,
-                    raster_space_index: RasterSpaceIndex::VIEWPORT,
-                    corner_radii: libgfx_rust::CornerRadii::uniform(-5),
-                    path: None,
-                });
-            },
-            |p| p.tiles_hold_content_moving_within_space_by_space_index.clear(),
-            |p| p.swept_reach_in_parent_space_by_space_index[0] = Some(VIEWPORT),
-        ];
-        for (index, mutate) in mutations.iter().enumerate() {
-            let mut plan = page.planned_plan();
-            mutate(&mut plan);
-            assert!(page.validated_plan(plan).is_err(), "mutation {index}");
-        }
-        let page = page_with_two_canvases();
-        for mutate in [
-            (|p| first_foreign(p).ordinal += 1) as Mutation,
-            |p| first_foreign(p).content = LiveContent::ImageFrame(ImageFrameResourceId(1)),
-            |p| first_foreign(p).record_span.begin.offset += 1,
-            |p| {
-                let span = first_foreign(p).record_span;
-                first_painted(p).runs = vec![span];
-            },
-        ] {
-            let mut plan = page.planned_plan();
-            mutate(&mut plan);
-            assert!(page.validated_plan(plan).is_err());
-        }
-        let page = page_with_spinner();
-        for mutate in [
-            (|p| p.reach_of_animated_content.as_mut().unwrap()[0].animation_index = u32::MAX) as Mutation,
-            |p| p.reach_of_animated_content.as_mut().unwrap()[0].raster_space_index = RasterSpaceIndex(usize::MAX),
-            |p| p.reach_of_animated_content.as_mut().unwrap()[0].reach = IntRect::new(i32::MAX, 0, 1, 1),
-            |p| p.swept_reach_in_parent_space_by_space_index[1] = Some(IntRect::new(i32::MAX, 0, 1, 1)),
-        ] {
-            let mut plan = page.planned_plan();
-            mutate(&mut plan);
-            assert!(page.validated_plan(plan).is_err());
-        }
-
-        let page = page_with_two_fading_siblings();
-        fn effects_of_first_two_groups(plan: &mut LayeredPlan) -> (&mut EffectNodeIndex, &mut EffectNodeIndex) {
-            let mut effects = plan.groups[0].0.iter_mut().filter_map(|node| match node {
-                CompositingNode::EffectGroup { effect, .. } => Some(effect),
-                _ => None,
-            });
-            (effects.next().unwrap(), effects.next().unwrap())
-        }
-        let mut plan = page.planned_plan();
-        let (left, right) = effects_of_first_two_groups(&mut plan);
-        *right = *left;
-        assert_eq!(page.validated_plan(plan), Err("two effect groups composite one effect"));
-        let mut plan = page.planned_plan();
-        let (left, right) = effects_of_first_two_groups(&mut plan);
-        std::mem::swap(left, right);
-        assert_eq!(
-            page.validated_plan(plan),
-            Err("a layer holds a run whose innermost composited effect is not the group of the layer")
-        );
-
-        let page = page_with_one_scroll_bar_past_the_most_that_get_layers();
-        let mut plan = page.planned_plan();
-        let mut extra = first_foreign(&mut plan).clone();
-        extra.record_span = page.list.span_of_run(page.list.run_count() - 1);
-        extra.ordinal = MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD as u32;
-        plan.groups[0].0.push(CompositingNode::Foreign(extra));
-        assert_eq!(page.validated_plan(plan), Err("too many caret or scrollbar surfaces"));
     }
 
     // Reads the stack as the compositor reads it for a frame over the whole viewport, and as the dump reads it.

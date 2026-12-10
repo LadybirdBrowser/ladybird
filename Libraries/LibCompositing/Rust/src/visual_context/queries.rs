@@ -657,10 +657,6 @@ impl<'a> NestingOfLiveEffects<'a> {
             _ => false,
         }
     }
-
-    pub(crate) fn is_strictly_inside(&self, effect: EffectNodeIndex, ancestor: EffectNodeIndex) -> bool {
-        effect != ancestor && self.is_or_is_inside(effect, ancestor)
-    }
 }
 
 // A node goes into the walk after its parent, so a parent that a broken tree visits later is taken as no parent.

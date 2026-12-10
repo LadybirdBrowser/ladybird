@@ -143,12 +143,6 @@ impl ListChunk {
         &self.runs
     }
 
-    pub fn run_starting_at(&self, offset: u32) -> Option<&DisplayListCommandRun> {
-        let runs = self.runs();
-        runs.get(runs.partition_point(|run| run.offset < offset))
-            .filter(|run| run.offset == offset)
-    }
-
     /// The index of the first run whose records end past `offset`, which is the run that holds the record at `offset`
     /// where a run holds it.
     pub fn index_of_first_run_ending_after(&self, offset: u32) -> usize {

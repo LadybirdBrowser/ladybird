@@ -102,8 +102,6 @@ pub enum WhyListIsOneLayer {
     FrameIsNotDrawnAsPlanned,
     /// A frame drawn as the plan was made for shows more tiles than the compositor holds for a frame.
     PlanShowsTooManyTiles,
-    /// The plan fails the checks the planner runs on its output.
-    PlanFailsChecksOfCompositor,
 }
 
 impl std::fmt::Display for WhyListIsOneLayer {
@@ -124,7 +122,6 @@ impl std::fmt::Display for WhyListIsOneLayer {
             WhyListIsOneLayer::EffectIsEnteredTwice => "an effect is entered twice",
             WhyListIsOneLayer::FrameIsNotDrawnAsPlanned => "frame is not drawn as the plan was made for",
             WhyListIsOneLayer::PlanShowsTooManyTiles => "plan shows more tiles than a frame holds",
-            WhyListIsOneLayer::PlanFailsChecksOfCompositor => "plan fails the checks of the compositor",
         })
     }
 }

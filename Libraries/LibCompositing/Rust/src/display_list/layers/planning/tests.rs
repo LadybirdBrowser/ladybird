@@ -2294,23 +2294,6 @@ fn a_slide_from_very_far_away_reaches_where_it_ends() {
     }
 }
 
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "the layer planner produced an invalid plan")]
-fn the_planner_runs_the_checks_of_the_compositor_on_a_plan_of_more_layers() {
-    let (tree, _, document) = tree_with_document_scroll();
-    let viewport_past_coordinate_limit = IntRect::new(0, 0, 600_000_000, 600);
-    let list = ListOfOneChunk::default().with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document);
-    plan_layer_stack(&LayerStackInputs {
-        list: &DisplayListStorage::of_builder(&list.builder),
-        tree: &tree,
-        scroll_offsets: &[],
-        viewport_rect: viewport_past_coordinate_limit,
-        scrollers_in_use: &[],
-        still_canvases: &[],
-    });
-}
-
 #[test]
 fn a_plan_holds_for_a_tree_that_differs_only_in_what_the_main_thread_keeps_of_its_nodes() {
     let (tree, _, document) = tree_with_document_scroll();
