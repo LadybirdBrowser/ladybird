@@ -54,7 +54,8 @@ use crate::bindings::promise::{
 };
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world_value::{
-    operation_promise_object_for_world_of_call, promise_object_for_world_of_call, value_for_world_of_call,
+    operation_promise_object_for_world_of_call, promise_object_for_world_of_call, set_value_for_world_of_call,
+    value_for_world_of_call,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
@@ -266,6 +267,13 @@ impl StoredValue {
     /// This may run script, as the structured clone runs getters: hold no borrow across it.
     pub(crate) fn load<'w>(self, cx: &BrandedCallContext<'w>) -> Value<'w> {
         Value::new(value_for_world_of_call(cx, self.0))
+    }
+
+    /// Makes `object`, an object of the realm of the call, what load() returns there from now on in place of the clone
+    /// of the value, which is a value of another world that cannot be cloned, as for an attribute that is [SameObject]
+    /// and returns an object of its own then.
+    pub(crate) fn keep_in_place_of_clone(self, cx: &BrandedCallContext<'_>, object: Gc<raw::Object>) {
+        set_value_for_world_of_call(cx, self.0, raw::Value::from_object(object));
     }
 
     /// The value as load() returns it, except that a Promise is the promise that StoredPromise::load() returns. This

@@ -37,7 +37,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/devtools_object_table.rs
 Libraries/LibWeb/Bindings/Rust/src/html/environments.rs
 Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs
 Libraries/LibWeb/Bindings/Rust/src/html/html_image_element.rs
-Libraries/LibWeb/Bindings/Rust/src/html/image_data.rs
 Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs
 Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs
 Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs
