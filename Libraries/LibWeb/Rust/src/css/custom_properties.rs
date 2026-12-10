@@ -2176,7 +2176,13 @@ fn replace_var_function(
     };
     // 4. If result contains the guaranteed-invalid value, and second arg was provided, set result to the result of
     //    substitute arbitrary substitution functions on second arg.
-    substitute_tokens(store, registry, &arguments[comma + 1..], context, recursion_depth + 1)
+    substitute_tokens(
+        store,
+        registry,
+        trim_whitespace(&arguments[comma + 1..]),
+        context,
+        recursion_depth + 1,
+    )
 }
 
 fn replace_inherit_function(
@@ -2229,7 +2235,13 @@ fn replace_inherit_function(
     let Some(comma) = comma else {
         return TokenResolution::Invalid;
     };
-    substitute_tokens(store, registry, &arguments[comma + 1..], context, recursion_depth + 1)
+    substitute_tokens(
+        store,
+        registry,
+        trim_whitespace(&arguments[comma + 1..]),
+        context,
+        recursion_depth + 1,
+    )
 }
 
 fn replace_env_function(
@@ -2290,7 +2302,13 @@ fn replace_env_function(
     let Some(comma) = comma else {
         return TokenResolution::Invalid;
     };
-    substitute_tokens(store, registry, &arguments[comma + 1..], context, recursion_depth + 1)
+    substitute_tokens(
+        store,
+        registry,
+        trim_whitespace(&arguments[comma + 1..]),
+        context,
+        recursion_depth + 1,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3345,7 +3363,14 @@ fn replace_if_function(
         };
         match evaluate_if_condition(store, registry, &condition, context, recursion_depth + 1) {
             ConditionEvaluation::Match(true) => {
-                return substitute_tokens(store, registry, &branch[colon + 1..], context, recursion_depth + 1);
+                // NB: The value starts after the whitespace that follows the colon, but keeps any it ends with, as in
+                //     other engines.
+                let value = &branch[colon + 1..];
+                let start = value
+                    .iter()
+                    .position(|value| !value.is_whitespace())
+                    .unwrap_or(value.len());
+                return substitute_tokens(store, registry, &value[start..], context, recursion_depth + 1);
             }
             ConditionEvaluation::Match(false) | ConditionEvaluation::Invalid => {}
             ConditionEvaluation::Cyclic => return TokenResolution::Cyclic,
@@ -3483,7 +3508,13 @@ fn attr_fallback(
         }
         return TokenResolution::Invalid;
     };
-    substitute_tokens(store, registry, &arguments[comma + 1..], context, recursion_depth + 1)
+    substitute_tokens(
+        store,
+        registry,
+        trim_whitespace(&arguments[comma + 1..]),
+        context,
+        recursion_depth + 1,
+    )
 }
 
 fn replace_attr_function(
@@ -4120,7 +4151,7 @@ mod tests {
         else {
             panic!("expected fallback substitution");
         };
-        assert_eq!(serialize_tokens(&tokens), utf16("calc( 1px + 2px)"));
+        assert_eq!(serialize_tokens(&tokens), utf16("calc(1px + 2px)"));
     }
 
     #[test]
@@ -4194,7 +4225,7 @@ mod tests {
         else {
             panic!("expected environment fallback");
         };
-        assert_eq!(serialize_tokens(&tokens), utf16(" 4px"));
+        assert_eq!(serialize_tokens(&tokens), utf16("4px"));
     }
 
     #[test]
@@ -4202,7 +4233,7 @@ mod tests {
         let TokenResolution::Resolved(tokens) = substitute_without_custom_properties("if(else: 5px)") else {
             panic!("expected unconditional branch substitution");
         };
-        assert_eq!(serialize_tokens(&tokens), utf16(" 5px"));
+        assert_eq!(serialize_tokens(&tokens), utf16("5px"));
     }
 
     #[test]
@@ -4303,7 +4334,7 @@ mod tests {
         let TokenResolution::Resolved(tokens) = substitute_without_custom_properties("var(--missing, 1)px") else {
             panic!("expected fallback substitution");
         };
-        assert_eq!(serialize_tokens(&tokens), utf16(" 1/**/px"));
+        assert_eq!(serialize_tokens(&tokens), utf16("1/**/px"));
     }
 
     #[test]
@@ -4371,10 +4402,10 @@ mod tests {
         else {
             panic!("expected fallback substitution");
         };
-        assert_eq!(values.token_count, 8);
-        assert_eq!(values[0].token_count(), 8);
+        assert_eq!(values.token_count, 7);
+        assert_eq!(values[0].token_count(), 7);
         let (_, children) = values[0].function().unwrap();
-        assert_eq!(children[0].token_count(), 6);
+        assert_eq!(children[0].token_count(), 5);
     }
 
     #[test]
@@ -4389,7 +4420,8 @@ mod tests {
 
     #[test]
     fn substitution_limit_preserves_intermediate_counts() {
-        let limit = "a ".repeat(MAX_SUBSTITUTED_TOKEN_COUNT / 2);
+        // NB: A fallback loses the whitespace it starts and ends with, so the tokens that reach the limit end in none.
+        let limit = "a,".repeat(MAX_SUBSTITUTED_TOKEN_COUNT / 2);
         for (source, valid) in [
             (format!("var(--missing,{limit})"), true),
             (format!("var(--missing,{limit})b"), false),
