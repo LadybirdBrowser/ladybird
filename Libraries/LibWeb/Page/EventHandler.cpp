@@ -66,7 +66,6 @@
 #include <LibWeb/Layout/TextNode.h>
 #include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/Page/AutoScrollHandler.h>
-#include <LibWeb/Page/DragAndDropEventHandler.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -89,6 +88,46 @@
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web {
+
+// The state of the input devices that the DND events of an iteration of the drag-and-drop operation report, with their
+// coordinates (Bindings/Rust/src/html/drag_and_drop.rs).
+struct DragAndDropInput {
+    double screen_x;
+    double screen_y;
+    double page_x;
+    double page_y;
+    double client_x;
+    double client_y;
+    double offset_x;
+    double offset_y;
+    u32 button;
+    u32 buttons;
+    u32 modifiers;
+};
+
+struct DraggedFile {
+    ByteBuffer* contents_owner;
+    u8 const* contents;
+    size_t contents_length;
+    FlatPtr name;
+};
+
+enum class DragAndDropResult : u8 {
+    Handled,
+    Cancelled,
+    Skipped,
+    Ended,
+};
+
+extern "C" {
+
+// Defined in Bindings/Rust/src/html/drag_and_drop.rs.
+GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count);
+DragAndDropResult web_html_continue_drag_and_drop(GC::ForeignCell&, DOM::Document&, DOM::Node&, DragAndDropInput const&);
+DragAndDropResult web_html_end_drag_and_drop(GC::ForeignCell&, DOM::Document&, bool dropped, DragAndDropInput const&);
+void web_html_abandon_drag_and_drop(GC::ForeignCell&);
+DragAndDropResult web_html_fire_drag_start(GC::ForeignCell&, DOM::Document&, DragAndDropInput const&);
+}
 
 #define FIRE(expression)                                                          \
     if (auto event_result = (expression); event_result == EventResult::Cancelled) \
@@ -221,7 +260,6 @@ static bool should_use_caret_position_from_editable_hit_node(Optional<Painting::
 
 EventHandler::EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable& navigable)
     : m_navigable(navigable)
-    , m_drag_and_drop_event_handler(make<DragAndDropEventHandler>())
 {
 }
 
@@ -253,7 +291,7 @@ void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
     visitor.visit(m_mouse_pointer.touch);
     for (auto const& entry : m_additional_pointers)
         visitor.visit(entry.value->state.touch);
-    m_drag_and_drop_event_handler->visit_edges(visitor);
+    visitor.visit(m_drag_and_drop_operation);
     if (m_captured_chrome_widget)
         m_captured_chrome_widget->visit_edges(visitor);
     if (m_auto_scroll_handler)
@@ -985,7 +1023,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
 {
     auto middle_button_autoscrolled = m_middle_button_scroll_handler && m_middle_button_scroll_handler->mouse_has_moved_beyond_dead_zone();
 
-    ScopeGuard clear_mousedown_tracking_and_stop_selection([&] {
+    ArmedScopeGuard clear_mousedown_tracking_and_stop_selection([&] {
         // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A
         //     selection ends with the release of the primary button that makes it.
         if (buttons == 0)
@@ -1003,7 +1041,13 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
         if (m_mousedown_target_is_drag_candidate) {
             auto result = handle_drag_and_drop_event(DragEvent::Type::Drop, visual_viewport_position, screen_position, button, buttons, modifiers, {});
             if (result == EventResult::Dropped && should_ignore_device_input_event())
-                return cancel_drag_and_drop_event(visual_viewport_position, screen_position, button, buttons, modifiers);
+                result = cancel_drag_and_drop_event(visual_viewport_position, screen_position, button, buttons, modifiers);
+            // NB: A release that arrives while an iteration of the operation is running ends it after that iteration,
+            //     and the press goes on until then.
+            if (should_ignore_device_input_event()) {
+                clear_mousedown_tracking_and_stop_selection.disarm();
+                return result;
+            }
             m_navigable->page().cursor().request(Gfx::StandardCursor::Arrow);
             return result;
         }
@@ -2840,7 +2884,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
     // NB: A drag starts from the press in this document, even when the pointer has since moved over a nested navigable.
     //     A drag that enters from outside the page has no press here, and starts where it enters.
     auto drag_starts_from_press_here = type == DragEvent::Type::DragStart && m_mousedown_target;
-    if (!m_drag_and_drop_event_handler->has_ongoing_drag_and_drop_operation() && !drag_starts_from_press_here) {
+    if (!m_drag_and_drop_operation && !drag_starts_from_press_here) {
         auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, nullptr, [&](EventHandler& event_handler, CSSPixelPoint position) {
             return event_handler.handle_drag_and_drop_event(type, position, screen_position, button, buttons, modifiers, move(files));
         });
@@ -2850,26 +2894,80 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
 
     auto page_offset = compute_mouse_event_page_offset(viewport_position);
     auto offset = Painting::mouse_event_offset(*target_layout_node, viewport_position);
+    DragAndDropInput input {
+        .screen_x = screen_position.x().to_double(),
+        .screen_y = screen_position.y().to_double(),
+        .page_x = page_offset.x().to_double(),
+        .page_y = page_offset.y().to_double(),
+        .client_x = viewport_position.x().to_double(),
+        .client_y = viewport_position.y().to_double(),
+        .offset_x = offset.x().to_double(),
+        .offset_y = offset.y().to_double(),
+        .button = button,
+        .buttons = buttons,
+        .modifiers = modifiers,
+    };
 
     auto was_dragging = should_ignore_device_input_event();
     ScopeGuard update_keyboard_routing = [&] {
         if (was_dragging != should_ignore_device_input_event())
             document.page().invalidate_compositor_keyboard_scroll_state_for_document(document);
     };
-    switch (type) {
-    case DragEvent::Type::DragStart: {
+    // NB: Input that arrives while an iteration of the operation is running is skipped, or deferred until after it, and
+    //     changes nothing here.
+    auto result_of_iteration = [&](DragAndDropResult result) {
+        switch (result) {
+        case DragAndDropResult::Handled:
+        case DragAndDropResult::Skipped:
+            return EventResult::Handled;
+        case DragAndDropResult::Cancelled:
+            m_drag_and_drop_operation = nullptr;
+            return EventResult::Cancelled;
+        case DragAndDropResult::Ended:
+            // NB: An end that arrived while the iteration was running ended the operation after it, which finishes here
+            //     as that end would have finished.
+            m_drag_and_drop_operation = nullptr;
+            m_navigable->page().cursor().request(Gfx::StandardCursor::Arrow);
+            clear_mousedown_tracking();
+            stop_updating_selection();
+            return EventResult::Cancelled;
+        }
+        VERIFY_NOT_REACHED();
+    };
+    auto operation = m_drag_and_drop_operation;
+    if (type == DragEvent::Type::DragStart) {
+        // NB: A drag that starts while another one goes on would replace it.
+        if (operation)
+            return EventResult::Dropped;
         auto drag_origin = m_mousedown_visual_viewport_position.has_value() ? document.visual_viewport()->map_to_layout_viewport(*m_mousedown_visual_viewport_position) : viewport_position;
-        return m_drag_and_drop_event_handler->handle_drag_start(document, m_mousedown_target.ptr(), screen_position, page_offset, viewport_position, offset, drag_origin, button, buttons, modifiers, move(files));
+        // NB: The contents of the files pass to the drag data store, and the names are lent for the call.
+        Vector<DraggedFile> dragged_files;
+        for (auto& file : files) {
+            auto contents = file.take_contents();
+            if (contents.is_error()) {
+                warnln("Unable to read dragged file {}: {}", file.name(), contents.error());
+                continue;
+            }
+            auto* owner = new ByteBuffer(contents.release_value());
+            dragged_files.append({ owner, owner->data(), owner->size(), file.name().raw_identity() });
+        }
+        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size());
+        if (!started_operation)
+            return EventResult::Cancelled;
+        // NB: The operation is the event handler's while the dragstart event is dispatched, so that the input that
+        //     arrives meanwhile goes to it.
+        m_drag_and_drop_operation = started_operation;
+        return result_of_iteration(web_html_fire_drag_start(*started_operation, document, input));
     }
-    case DragEvent::Type::DragMove:
-        return m_drag_and_drop_event_handler->handle_drag_move(document, *node, screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
-    case DragEvent::Type::DragEnd:
-        return m_drag_and_drop_event_handler->handle_drag_leave(document, screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
-    case DragEvent::Type::Drop:
-        return m_drag_and_drop_event_handler->handle_drop(document, screen_position, page_offset, viewport_position, offset, button, buttons, modifiers);
-    }
-
-    VERIFY_NOT_REACHED();
+    if (!operation)
+        return EventResult::Cancelled;
+    if (type == DragEvent::Type::DragMove)
+        return result_of_iteration(web_html_continue_drag_and_drop(*operation, document, *node, input));
+    auto result = web_html_end_drag_and_drop(*operation, document, type == DragEvent::Type::Drop, input);
+    if (result == DragAndDropResult::Skipped)
+        return EventResult::Handled;
+    m_drag_and_drop_operation = nullptr;
+    return result == DragAndDropResult::Handled ? EventResult::Handled : EventResult::Cancelled;
 }
 
 EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers)
@@ -2883,7 +2981,30 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
     auto viewport_position = document->visual_viewport()->map_to_layout_viewport(visual_viewport_position);
     auto page_offset = compute_mouse_event_page_offset(viewport_position);
     auto was_dragging = should_ignore_device_input_event();
-    auto result = m_drag_and_drop_event_handler->handle_drag_cancel(*document, screen_position, page_offset, viewport_position, {}, button, buttons, modifiers);
+    auto result = EventResult::Cancelled;
+    if (auto operation = m_drag_and_drop_operation) {
+        DragAndDropInput input {
+            .screen_x = screen_position.x().to_double(),
+            .screen_y = screen_position.y().to_double(),
+            .page_x = page_offset.x().to_double(),
+            .page_y = page_offset.y().to_double(),
+            .client_x = viewport_position.x().to_double(),
+            .client_y = viewport_position.y().to_double(),
+            .offset_x = 0,
+            .offset_y = 0,
+            .button = button,
+            .buttons = buttons,
+            .modifiers = modifiers,
+        };
+        auto drag_and_drop_result = web_html_end_drag_and_drop(*operation, *document, false, input);
+        // NB: A cancelation that arrives while an iteration of the operation is running ends it after that iteration,
+        //     and changes nothing here.
+        if (drag_and_drop_result == DragAndDropResult::Skipped)
+            return EventResult::Handled;
+        if (drag_and_drop_result == DragAndDropResult::Handled)
+            result = EventResult::Handled;
+        m_drag_and_drop_operation = nullptr;
+    }
     if (was_dragging != should_ignore_device_input_event())
         document->page().invalidate_compositor_keyboard_scroll_state_for_document(*document);
     m_navigable->page().cursor().request(Gfx::StandardCursor::Arrow);
@@ -2896,7 +3017,7 @@ bool EventHandler::should_ignore_device_input_event() const
 {
     // From the moment that the user agent is to initiate the drag-and-drop operation, until the end of the drag-and-drop
     // operation, device input events (e.g. mouse and keyboard events) must be suppressed.
-    return m_drag_and_drop_event_handler->has_ongoing_drag_and_drop_operation();
+    return m_drag_and_drop_operation != nullptr;
 }
 
 EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent const& event, Optional<RemoteInputEventTarget>* remote_target)
@@ -3934,7 +4055,7 @@ static bool is_inside_non_editable_draggable_element(GC::Ptr<DOM::Node> node)
         return false;
     if (auto const* input_element = as_if<HTML::HTMLInputElement>(*node); input_element && input_element->has_selectable_text())
         return false;
-    auto draggable_element = DragAndDropEventHandler::first_draggable_inclusive_ancestor(*node);
+    auto const* draggable_element = DOM::RustFFI::rust_html_first_draggable_inclusive_ancestor(node.ptr());
     return draggable_element && !draggable_element->is_editable_or_editing_host();
 }
 
@@ -5205,7 +5326,7 @@ Optional<EventHandler::SelectionDragForLanes> EventHandler::selection_drag_for_l
         return {};
     // NB: A press on something draggable drags it once the pointer leaves the drag threshold, which ends the selection.
     if (auto mousedown_target = m_mousedown_target.ptr(); m_mousedown_target_is_drag_candidate && mousedown_target
-        && DragAndDropEventHandler::first_draggable_inclusive_ancestor(*mousedown_target))
+        && DOM::RustFFI::rust_html_first_draggable_inclusive_ancestor(mousedown_target.ptr()))
         return {};
     auto document = m_navigable->active_document();
     if (!document)
@@ -6895,7 +7016,8 @@ void EventHandler::clear_per_test_input_state()
     m_native_mouse_hover_target = nullptr;
     m_removed_legacy_mouse_target_ancestor = nullptr;
     m_removed_native_mouse_hover_target_ancestor = nullptr;
-    m_drag_and_drop_event_handler->reset();
+    if (auto operation = exchange(m_drag_and_drop_operation, nullptr))
+        web_html_abandon_drag_and_drop(*operation);
     m_mousemove_previous_screen_position.clear();
     m_visual_animation_sample_time_nanoseconds.clear();
     m_last_known_mouse_visual_viewport_position.clear();

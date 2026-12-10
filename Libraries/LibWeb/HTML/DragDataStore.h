@@ -26,11 +26,6 @@ struct DragImage {
     CSSPixelSize size;
 };
 
-struct DragFeedback {
-    DragImage image;
-    CSSPixelPoint hot_spot;
-};
-
 class DragDataStore final : public RefCounted<DragDataStore> {
 public:
     enum class Mode : u8 {
@@ -54,13 +49,8 @@ public:
     Item item_at(size_t index) const;
     ErrorOr<String> file_data_as_base64(size_t index) const;
     size_t size() const;
-    bool has_text_item() const;
 
     void set_mode(Mode);
-
-    void set_default_feedback(DragImage image, CSSPixelPoint hot_spot) { m_default_feedback = DragFeedback { move(image), hot_spot }; }
-    Optional<DragFeedback> const& default_feedback() const { return m_default_feedback; }
-    Optional<DragFeedback> bitmap() const;
 
     RustDragDataStore const* rust_store() const { return m_store; }
 
@@ -68,9 +58,6 @@ private:
     explicit DragDataStore(RustDragDataStore*);
 
     RustDragDataStore* m_store;
-
-    // https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
-    Optional<DragFeedback> m_default_feedback;
 };
 
 }

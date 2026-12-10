@@ -1,0 +1,8 @@
+source: dragstart
+target: dragenter
+target: dragover
+target: dragover done
+move done
+target: drop
+source: dragend
+release done

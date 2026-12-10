@@ -438,7 +438,8 @@ private:
 
     OwnPtr<AutoScrollHandler> m_auto_scroll_handler;
     OwnPtr<MiddleButtonScrollHandler> m_middle_button_scroll_handler;
-    NonnullOwnPtr<DragAndDropEventHandler> m_drag_and_drop_event_handler;
+    // The drag-and-drop operation in progress, a cell of Bindings/Rust/src/html/drag_and_drop.rs.
+    GC::Ptr<GC::ForeignCell> m_drag_and_drop_operation;
 
     GC::Weak<DOM::Element> m_keyboard_activation_target;
     Optional<UIEvents::KeyCode> m_held_scroll_key;

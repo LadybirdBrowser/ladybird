@@ -1,0 +1,7 @@
+source: dragstart 1
+source: drag
+target: dragenter
+target: dragover
+target: drop hello
+source: dragend
+dragstart count: 1

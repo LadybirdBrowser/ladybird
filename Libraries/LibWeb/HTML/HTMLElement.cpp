@@ -1108,11 +1108,6 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     }
 }
 
-bool HTMLElement::draggable() const
-{
-    return DOM::RustFFI::rust_html_draggable(this);
-}
-
 bool HTMLElement::spellcheck() const
 {
     return DOM::RustFFI::rust_html_spellcheck(this);

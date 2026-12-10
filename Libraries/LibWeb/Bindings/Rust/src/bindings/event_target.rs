@@ -376,6 +376,16 @@ impl CppEvent {
         NonNull::new(unsafe { web_bindings_event_related_target(self.as_ptr()) })
     }
 
+    /// Sets the related target of the event to the EventTarget whose cell starts at `related_target`, or to null.
+    ///
+    /// # Safety
+    ///
+    /// `related_target` must be null or the start of a live EventTarget.
+    pub(crate) unsafe fn set_related_target_raw(&self, related_target: *mut c_void) {
+        // SAFETY: The event is live, and the caller passes null or a live EventTarget.
+        unsafe { web_bindings_event_set_related_target(self.as_ptr(), related_target) };
+    }
+
     /// Sets the related target of the event, which must be an EventTarget.
     pub(crate) fn set_related_target(&self, related_target: Option<CppInterface>) {
         // SAFETY: The event and the related target are live.
@@ -399,15 +409,47 @@ impl CppEvent {
         detail: i32,
         kind: UIEventKind,
     ) -> Self {
-        let time_stamp = current_high_resolution_time(realm);
-        // SAFETY: The view is live, the type is lent for the call, and LibWeb returns a live event.
+        // SAFETY: The view is null or the WindowProxy of a live WindowProxy object.
+        unsafe {
+            Self::create_ui_event_for_owner_at(
+                current_high_resolution_time(realm),
+                r#type,
+                bubbles,
+                cancelable,
+                composed,
+                view.map_or(core::ptr::null_mut(), window_proxy_cell),
+                detail,
+                kind,
+            )
+        }
+    }
+
+    /// A new RustUIEvent whose time stamp is `time_stamp` and whose view is the WindowProxy `view`, or none if it is
+    /// null, for an object of an interface that inherits from UIEvent to own.
+    ///
+    /// # Safety
+    ///
+    /// `view` must be null or a live WindowProxy.
+    #[allow(clippy::too_many_arguments, reason = "the members of a UIEventInit")]
+    pub(crate) unsafe fn create_ui_event_for_owner_at(
+        time_stamp: f64,
+        r#type: &Utf16String,
+        bubbles: bool,
+        cancelable: bool,
+        composed: bool,
+        view: *mut c_void,
+        detail: i32,
+        kind: UIEventKind,
+    ) -> Self {
+        // SAFETY: The caller guarantees the view is null or a live WindowProxy, the type is lent for the call, and LibWeb
+        //         returns a live event.
         Self(unsafe {
             CppCell::from_raw(web_bindings_create_rust_ui_event(
                 r#type.raw_identity(),
                 bubbles,
                 cancelable,
                 composed,
-                view.map_or(core::ptr::null_mut(), window_proxy_cell),
+                view,
                 detail,
                 kind,
                 time_stamp,

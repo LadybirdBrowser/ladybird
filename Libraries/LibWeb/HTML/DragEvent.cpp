@@ -6,55 +6,32 @@
  */
 
 #include <LibWeb/Bindings/RustEventTarget.h>
-#include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/DragEvent.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowProxy.h>
 
 namespace Web::HTML {
 
 extern "C" {
 
-void web_rust_initialize_drag_event(DOM::Event const*, UIEvents::MouseEventData const*, RustDragDataStore const*, size_t current_drag_operation);
-void web_rust_finish_drag_event(Bindings::RustInterfaceCell const*);
-FlatPtr web_rust_drag_event_drop_effect(Bindings::RustInterfaceCell const*);
-FlatPtr web_rust_drag_event_operation(Bindings::RustInterfaceCell const*);
-}
+// Defined in Bindings/Rust/src/html/drag_event.rs.
+void web_rust_initialize_drag_event_for_create_event(DOM::Event const*);
 
-GC::Ref<DOM::Event> create_drag_event(Utf16FlyString const& name, UIEvents::MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp, DragDataStore const& store, Utf16FlyString const& current_drag_operation)
-{
-    auto event = UIEvents::create_event_for_mouse_event(name, options, time_stamp);
-    auto data = UIEvents::mouse_event_data(options, page_x, page_y, offset_x, offset_y);
-    web_rust_initialize_drag_event(event.ptr(), &data, store.rust_store(), current_drag_operation.raw_identity());
-    return event;
+// Called by Bindings/Rust/src/html/drag_and_drop.rs.
+WindowProxy* web_html_relevant_window_proxy(DOM::Node&);
 }
 
 GC::Ref<DOM::Event> create_drag_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     auto event = UIEvents::create_event_for_mouse_event(Utf16FlyString {}, {}, time_stamp);
-    UIEvents::MouseEventData data;
-    web_rust_initialize_drag_event(event.ptr(), &data, nullptr, "none"_utf16_fly_string.raw_identity());
+    web_rust_initialize_drag_event_for_create_event(event.ptr());
     return event;
 }
 
-static Bindings::RustInterfaceCell const* drag_event_owner(DOM::Event const& event)
+WindowProxy* web_html_relevant_window_proxy(DOM::Node& node)
 {
-    auto* owner = event.rust_event_owner(Bindings::InterfaceName::DragEvent);
-    VERIFY(owner);
-    return owner;
-}
-
-void finish_drag_event(DOM::Event const& event)
-{
-    web_rust_finish_drag_event(drag_event_owner(event));
-}
-
-Utf16FlyString drag_event_drop_effect(DOM::Event const& event)
-{
-    return Utf16FlyString::adopt_raw(web_rust_drag_event_drop_effect(drag_event_owner(event)));
-}
-
-Utf16FlyString drag_event_operation(DOM::Event const& event)
-{
-    return Utf16FlyString::adopt_raw(web_rust_drag_event_operation(drag_event_owner(event)));
+    return relevant_window(node).window().ptr();
 }
 
 }

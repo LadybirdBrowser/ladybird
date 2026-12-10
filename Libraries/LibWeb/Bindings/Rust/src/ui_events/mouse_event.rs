@@ -63,7 +63,7 @@ const MODIFIER_SYMBOL_LOCK: u16 = 1 << 13;
 /// The state of a MouseEvent, which C++ passes as UIEvents::MouseEventData when it creates one, and receives with the
 /// values of the attributes when it reads one.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct MouseEventData {
     screen_x: f64,
     screen_y: f64,
@@ -78,6 +78,35 @@ pub(crate) struct MouseEventData {
     button: i16,
     buttons: u16,
     modifiers: u16,
+}
+
+impl MouseEventData {
+    /// The state of a MouseEvent that the user agent creates for user interaction, with the movement left at zero.
+    #[allow(clippy::too_many_arguments, reason = "the members of the state")]
+    pub(crate) fn of_user_interaction(
+        screen: (f64, f64),
+        page: (f64, f64),
+        client: (f64, f64),
+        offset: (f64, f64),
+        button: i16,
+        buttons: u16,
+        modifiers: u16,
+    ) -> Self {
+        Self {
+            screen_x: screen.0,
+            screen_y: screen.1,
+            page_x: page.0,
+            page_y: page.1,
+            client_x: client.0,
+            client_y: client.1,
+            offset_x: offset.0,
+            offset_y: offset.1,
+            button,
+            buttons,
+            modifiers,
+            ..Self::default()
+        }
+    }
 }
 
 /// The dictionary MouseEventInit of UIEvents/MouseEvent.idl.
