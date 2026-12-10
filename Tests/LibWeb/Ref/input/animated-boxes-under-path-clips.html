@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/animated-boxes-under-path-clips-ref.html">
+<style>
+    @keyframes still-shift { from, to { transform: translate(30px, 20px); } }
+    body { margin: 0; }
+    .clipped { position: absolute; top: 20px; width: 200px; height: 300px; background: purple; }
+    /* Every edge of both paths lies on whole pixels, so that no pixel depends on how an edge is antialiased. */
+    #notched { left: 20px; overflow: clip; border-radius: 40px; corner-shape: notch; }
+    #stepped { left: 240px; clip-path: polygon(0 0, 120px 0, 120px 100px, 200px 100px, 200px 300px, 60px 300px, 60px 240px, 0 240px); }
+    .shifted { height: 300px; background: orange; animation: still-shift 100s linear infinite; }
+</style>
+<div class="clipped" id="notched"><div class="shifted"></div></div>
+<div class="clipped" id="stepped"><div class="shifted"></div></div>
+<script>
+    // A box with a running transform animation has a layer of its own, which a frame composites within the paths that
+    // clip the box.
+    Promise.all(document.getAnimations().map(animation => animation.ready)).then(() => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+        });
+    });
+</script>
+</html>

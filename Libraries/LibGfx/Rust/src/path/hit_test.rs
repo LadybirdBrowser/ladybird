@@ -20,7 +20,7 @@
 
 use super::curves::{Curve, Point};
 use super::geometry::{PathElement, PathGeometry, Segment};
-use crate::geometry::FloatPoint;
+use crate::geometry::{FloatPoint, FloatRect};
 use crate::paint_enums::WindingRule;
 
 /// The furthest that a point may be off a curve, relative to the size of its coordinates, and still
@@ -68,6 +68,43 @@ pub fn contains(geometry: &PathGeometry, x: f32, y: f32, fill_rule: WindingRule)
         WindingRule::Nonzero => winding != 0,
         WindingRule::EvenOdd => winding % 2 != 0,
     }
+}
+
+/// Whether the fill of the path surely covers all of the rect: the middle of the rect is inside the
+/// path, and no segment that bounds the fill can pass through the inside of the rect, as the bounds of
+/// the points of each segment lie outside it. A rect the fill covers is answered false for where a
+/// segment only passes near it.
+pub fn surely_covers_rect(geometry: &PathGeometry, rect: FloatRect, fill_rule: WindingRule) -> bool {
+    let (left, top, right, bottom) = (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+    if ![left, top, right, bottom].iter().all(|edge| edge.is_finite()) {
+        return false;
+    }
+    let mut a_segment_may_pass_through_rect = false;
+    for_each_filled_segment(geometry, |segment| {
+        // A conic of a negative weight leaves the bounds of its points.
+        let stays_within_bounds_of_its_points = match segment {
+            Segment::Conic(_, weight) => weight >= 0.0,
+            Segment::Line(_) | Segment::Quad(_) | Segment::Cubic(_) => true,
+        } && segment
+            .points()
+            .iter()
+            .all(|point| point.x.is_finite() && point.y.is_finite());
+        let lowest = |coordinates: &mut dyn Iterator<Item = f32>| coordinates.fold(f32::INFINITY, f32::min);
+        let highest = |coordinates: &mut dyn Iterator<Item = f32>| coordinates.fold(f32::NEG_INFINITY, f32::max);
+        let points = segment.points();
+        a_segment_may_pass_through_rect |= !stays_within_bounds_of_its_points
+            || (lowest(&mut points.iter().map(|point| point.x)) < right
+                && highest(&mut points.iter().map(|point| point.x)) > left
+                && lowest(&mut points.iter().map(|point| point.y)) < bottom
+                && highest(&mut points.iter().map(|point| point.y)) > top);
+    });
+    !a_segment_may_pass_through_rect
+        && contains(
+            geometry,
+            rect.x + rect.width / 2.0,
+            rect.y + rect.height / 2.0,
+            fill_rule,
+        )
 }
 
 /// Calls the callback with the segments that bound the fill: those of the path, and a line back

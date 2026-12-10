@@ -24,8 +24,8 @@ impl LayerPlacement {
             composite_clips: self
                 .composite_clips
                 .iter()
-                .copied()
                 .filter(|clip| clip.raster_space_index != parent)
+                .cloned()
                 .collect(),
         }
     }

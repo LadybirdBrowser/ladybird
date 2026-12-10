@@ -1202,6 +1202,7 @@ mod tests {
             space_to_frame: SpaceToFrame::Transform(transform),
             composite_clip: None,
             rounded_composite_clips: Vec::new(),
+            paths_of_composite_clips: Vec::new(),
             presentation: LayerPresentation::HeldByFrame,
         }
     }

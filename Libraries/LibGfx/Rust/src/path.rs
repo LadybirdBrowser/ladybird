@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use foldhash::fast::RandomState;
 use hashbrown::HashMap;
 
-use crate::geometry::{FloatPoint, FloatSize};
+use crate::geometry::{FloatPoint, FloatRect, FloatSize};
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
 use geometry::PathGeometry;
@@ -311,6 +311,11 @@ impl Path {
 
     pub fn contains(&self, x: f32, y: f32, winding_rule: WindingRule) -> bool {
         hit_test::contains(&self.geometry, x, y, winding_rule)
+    }
+
+    /// Whether the fill of the path surely covers all of the rect (see [`hit_test::surely_covers_rect`]).
+    pub fn surely_covers_rect(&self, rect: FloatRect, winding_rule: WindingRule) -> bool {
+        hit_test::surely_covers_rect(&self.geometry, rect, winding_rule)
     }
 
     /// The outline of the area that stroking this path with the given style covers, as a path to fill with the

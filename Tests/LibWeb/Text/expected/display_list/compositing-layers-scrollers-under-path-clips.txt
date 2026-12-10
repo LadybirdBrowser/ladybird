@@ -1,0 +1,4 @@
+reaching into the corners of a squircle: 1 layer of its own, 1 composited within a path
+clear of the corners of a squircle: 1 layer of its own, 0 composited within a path
+under a circle: 1 layer of its own, 1 composited within a path
+canvas in a scroller under a squircle: 1 layer, 1 shown by the window server

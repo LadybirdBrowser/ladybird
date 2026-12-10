@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .clipped { position: absolute; top: 20px; width: 200px; height: 300px; background: purple; }
+    #notched { left: 20px; overflow: clip; border-radius: 40px; corner-shape: notch; }
+    #stepped { left: 240px; clip-path: polygon(0 0, 120px 0, 120px 100px, 200px 100px, 200px 300px, 60px 300px, 60px 240px, 0 240px); }
+    .shifted { height: 300px; background: orange; transform: translate(30px, 20px); }
+</style>
+<div class="clipped" id="notched"><div class="shifted"></div></div>
+<div class="clipped" id="stepped"><div class="shifted"></div></div>
