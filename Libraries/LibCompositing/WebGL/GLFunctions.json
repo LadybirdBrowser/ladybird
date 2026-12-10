@@ -2146,6 +2146,39 @@
         "category": "sync"
     },
     {
+        "name": "glGetFramebufferAttachmentParameterivRobustANGLE",
+        "args": [
+            {
+                "type": "GLenum",
+                "name": "target"
+            },
+            {
+                "type": "GLenum",
+                "name": "attachment"
+            },
+            {
+                "type": "GLenum",
+                "name": "pname"
+            },
+            {
+                "type": "GLsizei",
+                "name": "bufSize"
+            },
+            {
+                "type": "GLsizei*",
+                "name": "length",
+                "out": true
+            },
+            {
+                "type": "GLint*",
+                "name": "params",
+                "out": true,
+                "payload": "bufSize * sizeof(GLint)"
+            }
+        ],
+        "category": "sync"
+    },
+    {
         "name": "glGetRenderbufferParameterivRobustANGLE",
         "args": [
             {

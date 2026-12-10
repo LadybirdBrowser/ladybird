@@ -1,0 +1,68 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<canvas width="1" height="1"></canvas>
+<script>
+    test(() => {
+        const gl = document.querySelector("canvas").getContext("webgl");
+        const COMPONENT_TYPE = 0x8211;
+
+        const byteTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, byteTexture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, byteTexture, 0);
+        println(`Component type before enabling: ${gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, COMPONENT_TYPE)}`);
+        printError("Component type query before enabling", gl);
+
+        const halfFloat = gl.getExtension("OES_texture_half_float");
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, halfFloat.HALF_FLOAT_OES, null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        println(`Half-float texture complete with only OES_texture_half_float enabled: ${gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, byteTexture, 0);
+        const name = "EXT_color_buffer_half_float";
+        println(`Extension advertised: ${gl.getSupportedExtensions().includes(name)}`);
+        const extension = gl.getExtension(name);
+        println(`Same extension object: ${extension !== null && extension === gl.getExtension(name.toLowerCase())}`);
+        println(`Constants: 0x${extension.RGBA16F_EXT.toString(16)}, 0x${extension.RGB16F_EXT.toString(16)}, 0x${extension.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT.toString(16)}, 0x${extension.UNSIGNED_NORMALIZED_EXT.toString(16)}`);
+        println(`Byte texture component type is UNSIGNED_NORMALIZED_EXT: ${gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, COMPONENT_TYPE) === extension.UNSIGNED_NORMALIZED_EXT}`);
+
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        println(`Half-float texture complete: ${gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+        println(`Half-float texture component type is FLOAT: ${gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, COMPONENT_TYPE) === gl.FLOAT}`);
+
+        gl.clearColor(2, -1, 0.5, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel = new Float32Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+        println(`Unclamped clear read as FLOAT: ${pixel.join(", ")}`);
+        printError("Read as FLOAT", gl);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        printError("Read as UNSIGNED_BYTE", gl);
+
+        const renderbuffer = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, extension.RGBA16F_EXT, 1, 1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
+        println(`RGBA16F_EXT renderbuffer complete: ${gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+
+        const depthStencil = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depthStencil);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, 1, 1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depthStencil);
+        println(`Depth-stencil component type: ${gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, COMPONENT_TYPE)}`);
+        printError("Depth-stencil component type query", gl);
+
+        const gl2 = document.createElement("canvas").getContext("webgl2");
+        const texture2 = gl2.createTexture();
+        gl2.bindTexture(gl2.TEXTURE_2D, texture2);
+        gl2.texImage2D(gl2.TEXTURE_2D, 0, gl2.RGBA8, 1, 1, 0, gl2.RGBA, gl2.UNSIGNED_BYTE, null);
+        gl2.bindFramebuffer(gl2.FRAMEBUFFER, gl2.createFramebuffer());
+        gl2.framebufferTexture2D(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.TEXTURE_2D, texture2, 0);
+        const componentType = gl2.getFramebufferAttachmentParameter(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE);
+        println(`WebGL 2 RGBA8 component type is UNSIGNED_NORMALIZED: ${componentType === gl2.UNSIGNED_NORMALIZED}`);
+        printError("WebGL 2 component type query", gl2);
+    });
+</script>

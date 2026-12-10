@@ -1,0 +1,8 @@
+// https://registry.khronos.org/webgl/extensions/EXT_color_buffer_half_float/
+[Exposed=(Window,Worker), ImplementedIn=Rust, LegacyNoInterfaceObject]
+interface EXTColorBufferHalfFloat {
+    const GLenum RGBA16F_EXT = 0x881A;
+    const GLenum RGB16F_EXT = 0x881B;
+    const GLenum FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT = 0x8211;
+    const GLenum UNSIGNED_NORMALIZED_EXT = 0x8C17;
+};
