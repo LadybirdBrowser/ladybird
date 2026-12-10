@@ -41,6 +41,12 @@ context, and the principal realm of the Window keeps it alive. A new Window
 after a navigation gets new realms on demand; those of the old Window die with
 it, or come back with it from the back/forward cache.
 
+The agent keeps the worlds other than the main one by name
+(`Agent::extension_world()`), so that each Window of the agent, in any frame of
+any page, names the same world by the same name, as script of one extension in
+every frame must share its world. The test hook `internals.evaluateInWorld()`
+names its world this way.
+
 An object is wrapped in the realm that its relevant global object has in the
 world, so that it has one wrapper per world whichever realm of the world asks
 first. The realms of one world are one world: objects pass between them as

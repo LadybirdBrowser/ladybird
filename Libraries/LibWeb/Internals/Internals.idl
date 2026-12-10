@@ -52,7 +52,8 @@ interface Internals {
     [ImplementedIn=Rust] undefined markAsGarbage(DOMString variableName);
     [ImplementedIn=Rust] boolean wrapperIsPreserved(object object);
     // Runs the script in the realm that the window of this document has in the world of the given name, which is a
-    // world other than the main one, as that of a browser extension, made on first use. Returns the completion value
+    // world other than the main one, as that of a browser extension, made on first use. Every window of the agent names
+    // the same world with the same name. Returns the completion value
     // of the script as it is, or throws what the script throws, which are of that world.
     [ImplementedIn=Rust, ReturnsValuesOfOtherWorlds] any evaluateInWorld(DOMString worldName, DOMString source);
     // Asks the global of the given document, or else the global of the object's realm.
