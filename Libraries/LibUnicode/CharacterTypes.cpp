@@ -292,6 +292,16 @@ bool code_point_has_extended_pictographic_property(u32 code_point)
     return code_point_has_property(code_point, UCHAR_EXTENDED_PICTOGRAPHIC);
 }
 
+bool code_point_has_regional_indicator_property(u32 code_point)
+{
+    return code_point_has_property(code_point, UCHAR_REGIONAL_INDICATOR);
+}
+
+bool code_point_has_variation_selector_property(u32 code_point)
+{
+    return code_point_has_property(code_point, UCHAR_VARIATION_SELECTOR);
+}
+
 bool code_point_has_default_ignorable_code_point_property(u32 code_point)
 {
     return code_point_has_property(code_point, UCHAR_DEFAULT_IGNORABLE_CODE_POINT);
