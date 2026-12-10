@@ -282,7 +282,11 @@ pub(super) fn render_text(
     assert!(options.dom_start_offset <= source_length);
     assert!(options.dom_length_in_code_units <= source_length - options.dom_start_offset);
     let mut result = if options.is_password_input {
-        map_code_points(&source, |_| 0x2022)
+        // NB: A password is masked as it was typed, as a transform can change how many grapheme clusters it has.
+        TransformedText {
+            text: source,
+            edits: Vec::new(),
+        }
     } else {
         match options.text_transform {
             // https://w3c.github.io/mathml-core/#math-auto-transform
@@ -318,16 +322,15 @@ pub(super) fn render_text(
             _ => unreachable!("invalid text-transform value"),
         }
     };
-    if !options.is_password_input {
-        let mark = match options.text_security {
-            text_security::DISC => Some(0x2022),
-            text_security::CIRCLE => Some(0x25e6),
-            text_security::SQUARE => Some(0x25a0),
-            _ => None,
-        };
-        if let Some(mark) = mark {
-            result = mask_graphemes(result, mark, source_length);
-        }
+    let mark = match options.text_security {
+        _ if options.is_password_input => Some(0x2022),
+        text_security::DISC => Some(0x2022),
+        text_security::CIRCLE => Some(0x25e6),
+        text_security::SQUARE => Some(0x25a0),
+        _ => None,
+    };
+    if let Some(mark) = mark {
+        result = mask_graphemes(result, mark, source_length);
     }
     // Transform the full source before slicing so contextual casing sees the
     // same surrounding text for both ::first-letter and the remainder.
@@ -462,9 +465,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn password_masking_counts_code_points_and_preserves_dom_spans() {
-        let source = [0x61, 0xd83d, 0xde00, 0xd800, 0x62];
-        let masked = map_code_points(&source, |_| 0x2022);
+    fn password_masking_counts_grapheme_clusters_and_preserves_dom_spans() {
+        // CR LF is the one cluster of several code points that is found without the Unicode library.
+        let source = "a\r\n b".encode_utf16().collect::<Vec<_>>();
+        let length = source.len();
+        let masked = render_text(
+            source,
+            None,
+            TextRenderingOptions {
+                text_transform: text_transform::UPPERCASE,
+                text_security: text_security::SQUARE,
+                white_space_collapse: white_space_collapse::PRESERVE,
+                is_password_input: true,
+                dom_start_offset: 0,
+                dom_length_in_code_units: length,
+            },
+        );
         assert_eq!(masked.text, [0x2022; 4]);
         assert_eq!(
             masked.edits,
