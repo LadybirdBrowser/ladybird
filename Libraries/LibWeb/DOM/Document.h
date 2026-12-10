@@ -951,6 +951,10 @@ public:
 
     // NB: Callers outside LibWeb reach the focusing steps and the unfocusing steps through the document.
     void run_focusing_steps(Node& new_focus_target, HTML::FocusTrigger = HTML::FocusTrigger::Other);
+    // Sequential focus navigation that another process carries on into this document's navigable, or from a navigable
+    // container in this document.
+    void navigate_focus_sequentially_into(bool forward);
+    void navigate_focus_sequentially_from_container(Node& container, bool forward);
     void run_unfocusing_steps(Node& old_focus_target);
     bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
     Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);

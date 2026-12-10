@@ -1,0 +1,4 @@
+Tab 1: the frame has the focus
+Tab 2: the frame has the focus
+Tab 3: the frame has the focus
+A key after the Tabs reaches the frame

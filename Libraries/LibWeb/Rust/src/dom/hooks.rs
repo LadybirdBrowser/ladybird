@@ -2059,6 +2059,12 @@ pub enum FocusAction {
     /// Asks the process that hosts the content navigable of the node, a navigable container, to run the focusing
     /// steps for it. The value is the FocusTrigger of the focus.
     RequestFocusingStepsForRemoteNavigable,
+    /// Asks the process that hosts the content navigable of the node, a navigable container, to carry on sequential
+    /// focus navigation into that navigable. The value is 1 to move forward, and 0 to move backward.
+    RequestSequentialFocusNavigationInRemoteNavigable,
+    /// Asks the process that holds the container of the node navigable of the node, a document, to carry on sequential
+    /// focus navigation from that container. The value is 1 to move forward, and 0 to move backward.
+    RequestSequentialFocusNavigationInRemoteParent,
     /// Has the style engine hear that the node, an element, matches :focus where the value has bit 0 set, and not
     /// otherwise, along with the elements whose :focus its focus holds on, and :focus-visible where bit 1 is set too.
     PublishFocusState,

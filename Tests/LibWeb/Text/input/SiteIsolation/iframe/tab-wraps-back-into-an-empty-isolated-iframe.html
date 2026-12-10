@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    // Where an isolated iframe with nothing to focus is the page's only stop, Tab leaves it and wraps back to it, and
+    // the frame gets the focus again, so it still receives the keys that follow.
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/tab-wraps-back-into-an-empty-isolated-iframe", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><p>nothing to focus</p><script>
+                    addEventListener("keydown", event => parent.postMessage("keydown " + event.key, "*"));
+                    addEventListener("focus", event => { if (event.target === window) parent.postMessage("focus", "*"); });
+                    parent.postMessage("ready", "*");
+                <\/script>`,
+            })
+        );
+        url.hostname = uniqueLocalhostHostname("tab-wraps-back-into-an-empty-isolated-iframe");
+        const iframe = document.createElement("iframe");
+        iframe.src = url;
+        const message = data => new Promise(resolve => {
+            const listener = event => {
+                if (event.data !== data)
+                    return;
+                removeEventListener("message", listener);
+                resolve();
+            };
+            addEventListener("message", listener);
+        });
+        const ready = message("ready");
+        document.body.append(iframe);
+        await ready;
+
+        for (let i = 1; i <= 3; ++i) {
+            const focused = message("focus");
+            internals.sendKeyThroughUIProcess("Tab");
+            await focused;
+            println(`Tab ${i}: the frame has the focus`);
+        }
+        const typed = message("keydown a");
+        internals.sendKeyThroughUIProcess("A");
+        await typed;
+        println("A key after the Tabs reaches the frame");
+    });
+</script>

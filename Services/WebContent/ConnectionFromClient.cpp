@@ -420,6 +420,31 @@ void ConnectionFromClient::run_focusing_steps_for_navigable(Web::PageId page_id,
     }
 }
 
+void ConnectionFromClient::navigate_focus_sequentially_into_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, bool forward)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr())) {
+        if (auto document = navigable->active_document(); document && document->is_fully_active())
+            document->navigate_focus_sequentially_into(forward);
+    }
+}
+
+void ConnectionFromClient::navigate_focus_sequentially_from_container_of(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, bool forward)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto navigable = page->page().navigable_with_id(navigable_id);
+    if (!navigable)
+        return;
+    auto container = navigable->container();
+    if (!container || !container->document().is_fully_active())
+        return;
+    container->document().navigate_focus_sequentially_from_container(*container, forward);
+}
+
 void ConnectionFromClient::focus_window_of_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
 {
     auto page = this->page(page_id);

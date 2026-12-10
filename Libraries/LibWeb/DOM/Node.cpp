@@ -4199,6 +4199,16 @@ public:
             container.document().page().client().request_focusing_steps_for_remote_navigable(as<HTML::RemoteNavigable>(*container.content_navigable()), static_cast<HTML::FocusTrigger>(value));
             return;
         }
+        case RustFFI::FocusAction::RequestSequentialFocusNavigationInRemoteNavigable: {
+            auto& container = as<HTML::NavigableContainer>(*node);
+            container.document().page().client().request_sequential_focus_navigation_in_remote_navigable(as<HTML::RemoteNavigable>(*container.content_navigable()), value != 0);
+            return;
+        }
+        case RustFFI::FocusAction::RequestSequentialFocusNavigationInRemoteParent: {
+            auto& document = as<Document>(*node);
+            document.page().client().request_sequential_focus_navigation_in_remote_parent(as<HTML::LocalNavigable>(*document.navigable()), value != 0);
+            return;
+        }
         case RustFFI::FocusAction::PublishFocusState: {
             auto& element = as<Element>(*node);
             bool focused = value & 1;
