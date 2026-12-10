@@ -8,10 +8,12 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Trace, TypedArrayBase};
+use libjs_rust::api::{Gc, Object, Trace, TypedArrayBase, Value};
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable};
+use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::readable_byte_stream_controller::{
     ReadableByteStreamController, readable_byte_stream_controller_respond,
@@ -55,8 +57,27 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-view
-    pub(crate) fn view(&self, _: &mut CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
-        Ok(self.current_view())
+    pub(crate) fn view(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
+        // 1. Return this.[[view]].
+        // NB: Script of another world than that of the view gets a copy of it in its own realm, as load() clones it.
+        let Some(view) = self.current_view() else {
+            return Ok(None);
+        };
+        // NB: The array of a detached buffer cannot be cloned, and script of another world gets null for it. The view
+        //     is the current array, so this holds even if that script read a copy of the array before its buffer was
+        //     detached, which load() keeps for the array.
+        if view.viewed_array_buffer().is_detached()
+            && is_of_another_world(cx.vm(), cx.realm(), view.upcast::<Object>().shape().realm())
+        {
+            return Ok(None);
+        }
+        let view = StoredValue::from(Value::from_object(view.upcast::<Object>()));
+        let view = cx.with_brand(|cx| view.load(cx).raw());
+        Ok(view.is_object().then(|| {
+            view.as_object()
+                .downcast::<TypedArrayBase>()
+                .expect("a clone of a Uint8Array is a Uint8Array")
+        }))
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-respond

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The view of a ReadableStreamBYOBRequest is an array of the world of the reader. Script of another world gets a
+    // copy of it in its own realm, and script of the world of the reader gets the array itself.
+    asyncTest(async done => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.addEventListener("request", event => {
+                const view = event.detail.view;
+                lines.push("view of the main world: " + (view instanceof Uint8Array) + ", " + view.length);
+                event.detail.respond(1);
+            });
+            document.addEventListener("peek", event => {
+                const view = event.detail.view;
+                lines.push("peeked view of the main world: " + (view === null ? "null" : (view instanceof Uint8Array) + ", " + view.length));
+            });
+        `);
+        let controller;
+        const stream = new ReadableStream({ type: "bytes", start(c) { controller = c; } });
+        const read = stream.getReader({ mode: "byob" }).read(new Uint8Array(4));
+        const request = controller.byobRequest;
+        println("view of its own world is the same array: " + (request.view === request.view));
+        document.dispatchEvent(new CustomEvent("request", { detail: request }));
+        const result = await read;
+
+        // A copy that script of the other world read before the buffer of the view was detached does not outlive it.
+        let otherController;
+        new ReadableStream({ type: "bytes", start(c) { otherController = c; } }).getReader({ mode: "byob" }).read(new Uint8Array(4));
+        const otherRequest = otherController.byobRequest;
+        document.dispatchEvent(new CustomEvent("peek", { detail: otherRequest }));
+        structuredClone(otherRequest.view.buffer, { transfer: [otherRequest.view.buffer] });
+        document.dispatchEvent(new CustomEvent("peek", { detail: otherRequest }));
+        println("detached view of its own world: " + otherRequest.view.length);
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println("bytes read: " + result.value.length);
+        done();
+    });
+</script>
