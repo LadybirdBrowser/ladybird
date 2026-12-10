@@ -1,0 +1,2 @@
+curve of the main world: true, 1,2
+curve of its own world is the same array: true
