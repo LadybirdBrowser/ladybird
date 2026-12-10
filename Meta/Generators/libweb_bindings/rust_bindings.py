@@ -103,6 +103,7 @@ from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
+from Generators.libweb_bindings.rust_types import is_stored_sequence_type
 from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
@@ -487,9 +488,12 @@ def write_argument_count_check(out: TextIO, function_name: str, required_argumen
 
 
 def write_parameter_conversions(
-    out: TextIO, what: str, parameters: List[OperationParameter], context: GenerationContext
+    out: TextIO, what: str, parameters: List[OperationParameter], context: GenerationContext, branded: bool = False
 ) -> None:
+    """The conversions of the arguments to the IDL values of the parameters. Those of a member whose bindings brand its
+    script values convert a sequence or a variadic list of script values to StoredValues, see passes_stored_values()."""
     for index, parameter in enumerate(parameters):
+        stores_values = branded and passes_stored_values(parameter)
         parameter_what = f"the parameter {parameter.name} of {what}"
         # NB: A [FlyString] string that the implementation receives is a string like any other, see rust_type().
         unsupported = set(parameter.extended_attributes) - {
@@ -505,9 +509,10 @@ def write_parameter_conversions(
         name = rust_local_name(parameter.name)
         if parameter.variadic:
             # NB: A variadic parameter takes every remaining argument, so it is always the last parameter.
-            conversion = rust_to_idl_value(
-                parameter.type, parameter.extended_attributes, "argument", parameter.name, context, parameter_what
-            )
+            with stored_script_values(stores_values):
+                conversion = rust_to_idl_value(
+                    parameter.type, parameter.extended_attributes, "argument", parameter.name, context, parameter_what
+                )
             keeps_cells_alive = holds_cells(parameter.type, context)
             storage = (
                 "MarkedVec::new(vm)"
@@ -524,15 +529,16 @@ def write_parameter_conversions(
 """
             )
             continue
-        conversion = rust_to_idl_value(
-            parameter.type,
-            parameter.extended_attributes,
-            f"argument{index}",
-            parameter.name,
-            context,
-            parameter_what,
-            keeps_cells_alive=True,
-        )
+        with stored_script_values(stores_values):
+            conversion = rust_to_idl_value(
+                parameter.type,
+                parameter.extended_attributes,
+                f"argument{index}",
+                parameter.name,
+                context,
+                parameter_what,
+                keeps_cells_alive=True,
+            )
         out.write(f"        let argument{index} = vm.argument({index});\n")
         if parameter.optional and parameter.default_value is not None:
             out.write(
@@ -570,6 +576,9 @@ def branded_rust_type(idl_type: IDLType, context: GenerationContext, what: str, 
         return "Object<'w>"
     if is_promise_type(idl_type):
         return "Promise<'w>"
+    if is_stored_sequence_type(idl_type):
+        with stored_script_values():
+            return rust_type(idl_type, context, what, is_result)
     return rust_type(idl_type, context, what, is_result)
 
 
@@ -585,17 +594,18 @@ def implementation_method_signatures(
                 f", {rust_identifier(parameter.name)}: {rust_parameter_type(parameter, context, what)}"
                 for parameter in parameters
             )
-        return "".join(
-            f", {rust_identifier(parameter.name)}: "
-            + (
-                f"Option<{branded_rust_type(parameter.type, context, what)}>"
-                if parameter.optional and parameter.default_value is None and is_branded_type(parameter.type)
-                else branded_rust_type(parameter.type, context, what)
-                if is_branded_type(parameter.type)
-                else rust_parameter_type(parameter, context, what)
-            )
-            for parameter in parameters
-        )
+
+        def parameter_type(parameter: OperationParameter) -> str:
+            if passes_stored_values(parameter):
+                with stored_script_values():
+                    return rust_parameter_type(parameter, context, what)
+            if not is_branded_type(parameter.type):
+                return rust_parameter_type(parameter, context, what)
+            if parameter.optional and parameter.default_value is None:
+                return f"Option<{branded_rust_type(parameter.type, context, what)}>"
+            return branded_rust_type(parameter.type, context, what)
+
+        return "".join(f", {rust_identifier(parameter.name)}: {parameter_type(parameter)}" for parameter in parameters)
 
     def receiver(branded: bool) -> str:
         return "<'w>(&self, cx: &mut BrandedCallContext<'w>" if branded else "(&self, cx: &mut CallContext"
@@ -672,14 +682,20 @@ def implementation_method_signatures(
                 else rust_type(attribute.attribute.type, context, what, is_result=True)
             )
             if branded:
-                result_type = branded_rust_type(attribute.attribute.type, context, what, is_result=True)
+                result_type = (
+                    "Value<'w>"
+                    if attribute.returns_js_value
+                    else branded_rust_type(attribute.attribute.type, context, what, is_result=True)
+                )
             signatures.append(f"fn {attribute.getter_method}{receiver(branded)}) -> WebIdlResult<{result_type}>")
         if attribute.setter_method is not None:
-            attribute_type = rust_type(attribute.attribute.type, context, what)
-            if is_sequence_of_cells(attribute.attribute.type, context):
-                assert isinstance(attribute.attribute.type, IDLParameterizedType)
-                attribute_type = f"MarkedVec<'_, {rust_type(attribute.attribute.type.parameters[0], context, what)}>"
-            if branded:
+            with stored_script_values(branded and is_stored_sequence_type(attribute.attribute.type)):
+                attribute_type = rust_type(attribute.attribute.type, context, what)
+                if is_sequence_of_cells(attribute.attribute.type, context):
+                    assert isinstance(attribute.attribute.type, IDLParameterizedType)
+                    element_type = rust_type(attribute.attribute.type.parameters[0], context, what)
+                    attribute_type = f"MarkedVec<'_, {element_type}>"
+            if branded and not is_stored_sequence_type(attribute.attribute.type):
                 attribute_type = branded_rust_type(attribute.attribute.type, context, what)
             signatures.append(
                 f"fn {attribute.setter_method}{receiver(branded)}, value: {attribute_type}) -> WebIdlResult<()>"
@@ -1029,7 +1045,14 @@ def brands_member(interface: Interface, idl_types: List[IDLType], what: str, con
     if not brands_script_values(interface.name, idl_types):
         return False
     check_branded_types_are_supported(idl_types, what, context)
-    return any(is_branded_type(idl_type) for idl_type in idl_types)
+    return any(is_branded_type(idl_type) or is_stored_sequence_type(idl_type) for idl_type in idl_types)
+
+
+def passes_stored_values(parameter: OperationParameter) -> bool:
+    """Whether the bindings of a member that brands its script values pass the argument of the parameter as a list of
+    StoredValue, see stored_script_values(): a sequence of script values, see is_stored_sequence_type(), or the script
+    values of a variadic parameter."""
+    return is_stored_sequence_type(parameter.type) or (parameter.variadic and is_branded_type(parameter.type))
 
 
 # The promise that the bindings create for a [CreatesPromise] operation, as the implementation gets it: a stored promise,
@@ -1286,10 +1309,17 @@ def write_rust_attributes(
         ):
             receiver = receiver.replace("mut cx", "cx")
             caller_realm_context = caller_realm_context and BRANDED_CALLER_REALM_CONTEXT
+            if not attribute.returns_js_value and is_stored_sequence_type(attribute.attribute.type):
+                # NB: The stored values convert for the world of the call.
+                conversion = rust_to_js_value(
+                    attribute.attribute.type, "result", "cx", context, f"{interface.name}.{name}"
+                )
+            else:
+                conversion = "Ok(cx.return_value(result))"
             steps = with_branded_call_context(
                 f"""        let result = {call.replace("&mut cx", "cx")}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        Ok(cx.return_value(result))
+        {conversion}
 """,
                 [],
             )
@@ -2224,13 +2254,11 @@ def write_rust_static_operation_function(
     steps = StringIO()
     steps.write('        let realm = vm.current_realm().expect("a native function runs in a realm");\n')
     write_argument_count_check(steps, name, overload.length)
-    write_parameter_conversions(steps, what, operation.parameters, context)
+    write_parameter_conversions(steps, what, operation.parameters, context, branded)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     steps.write(f"        let {'' if cpp_steps or branded else 'mut '}cx = CallContext::new(vm, realm);\n")
     call_steps = steps
     if branded:
-        if any(parameter.variadic for parameter in operation.parameters):
-            raise UnsupportedByRustBindings(f"{what} takes script values that the Rust bindings do not brand yet")
         steps = StringIO()
     # NB: The C++ steps of a static operation do not create a promise, see cpp_steps_members().
     creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
@@ -2280,6 +2308,7 @@ def write_rust_static_operation_function(
         parameters = [
             (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
             for parameter in operation.parameters
+            if not parameter.variadic
         ]
         call_steps.write(with_branded_call_context(steps.getvalue(), branded_arguments(parameters, what)))
         steps = call_steps
@@ -2496,15 +2525,19 @@ def write_rust_attribute_setter_function(
     the this value is checked, and a missing value is undefined instead of an error."""
     name = attribute.attribute.name
     what = f"{interface.name}.{name}"
-    conversion = rust_to_idl_value(
-        attribute.attribute.type,
-        attribute.attribute.extended_attributes,
-        "value",
-        name,
-        context,
-        what,
-        keeps_cells_alive=is_sequence_of_cells(attribute.attribute.type, context),
+    branded = not has_cpp_steps(attribute.attribute) and brands_member(
+        interface, [attribute.attribute.type], what, context
     )
+    with stored_script_values(branded and is_stored_sequence_type(attribute.attribute.type)):
+        conversion = rust_to_idl_value(
+            attribute.attribute.type,
+            attribute.attribute.extended_attributes,
+            "value",
+            name,
+            context,
+            what,
+            keeps_cells_alive=is_sequence_of_cells(attribute.attribute.type, context),
+        )
     if context.enumeration(attribute.attribute.type) is not None:
         # NB: The setter of an attribute of an enumeration type ignores a value that is not one of the enumeration's,
         #     https://webidl.spec.whatwg.org/#dfn-attribute-setter, and, as the C++ bindings do, a value whose
@@ -2533,7 +2566,7 @@ def write_rust_attribute_setter_function(
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::UNDEFINED)
 """
-    if not has_cpp_steps(attribute.attribute) and brands_member(interface, [attribute.attribute.type], what, context):
+    if branded:
         receiver = receiver.replace("mut cx", "cx")
         caller_realm_context = caller_realm_context and BRANDED_CALLER_REALM_CONTEXT
         call = call.replace("&mut cx", "cx")
@@ -2672,11 +2705,9 @@ def write_rust_operation_function(
             f'        let {receiver} = {this_function(interface, operation.name, "method", bool(operation.parameters))}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
         )
     write_argument_count_check(steps, name, overload.length)
-    write_parameter_conversions(steps, what, operation.parameters, context)
+    write_parameter_conversions(steps, what, operation.parameters, context, branded)
     call_steps = steps
     if branded:
-        if any(parameter.variadic for parameter in operation.parameters):
-            raise UnsupportedByRustBindings(f"{what} takes script values that the Rust bindings do not brand yet")
         steps = StringIO()
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     returns_promise = is_promise_type(operation.return_type) and not operation.return_type.nullable
@@ -2754,6 +2785,7 @@ def write_rust_operation_function(
         parameters = [
             (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
             for parameter in operation.parameters
+            if not parameter.variadic
         ]
         call_steps.write(with_branded_call_context(steps.getvalue(), branded_arguments(parameters, what)))
         steps = call_steps
@@ -2794,9 +2826,9 @@ def write_rust_constructor(
     )
     what = constructor_description(interface)
     write_argument_count_check(out, interface.name, constructor.length)
-    write_parameter_conversions(out, what, parameters, context)
-    arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
     branded = brands_member(interface, [parameter.type for parameter in parameters], what, context)
+    write_parameter_conversions(out, what, parameters, context, branded)
+    arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
     steps = StringIO()
     steps.write(
         f"""        let implementation =

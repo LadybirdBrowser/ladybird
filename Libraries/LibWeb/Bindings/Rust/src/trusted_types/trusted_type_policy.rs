@@ -24,7 +24,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
 use crate::bindings::pending_exception::set_pending_exception;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
-use crate::bindings::world::Variadic;
+use crate::bindings::world::{BrandedCallContext, StoredValue, Variadic};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
@@ -165,9 +165,9 @@ impl TrustedTypePolicy {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-createhtml
     pub(crate) fn create_html(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'_>,
         input: Utf16String,
-        arguments: MarkedVec<'_, Value>,
+        arguments: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<Ref<TrustedHTML>> {
         // 1. Returns the result of executing the Create a Trusted Type algorithm, with the following arguments:
         //    policy
@@ -187,9 +187,9 @@ impl TrustedTypePolicy {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-createscript
     pub(crate) fn create_script(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'_>,
         input: Utf16String,
-        arguments: MarkedVec<'_, Value>,
+        arguments: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<Ref<TrustedScript>> {
         // 1. Returns the result of executing the Create a Trusted Type algorithm, with the following arguments:
         //    policy
@@ -209,9 +209,9 @@ impl TrustedTypePolicy {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-createscripturl
     pub(crate) fn create_script_url(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'_>,
         input: Utf16String,
-        arguments: MarkedVec<'_, Value>,
+        arguments: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<Ref<TrustedScriptURL>> {
         // 1. Returns the result of executing the Create a Trusted Type algorithm, with the following arguments:
         //    policy
@@ -231,9 +231,9 @@ impl TrustedTypePolicy {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicy-createparseroptions
     pub(crate) fn create_parser_options(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'_>,
         options: SetHTMLUnsafeOptions,
-        arguments: MarkedVec<'_, Value>,
+        arguments: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<Ref<TrustedHTMLParserOptions>> {
         let vm = cx.vm();
 
@@ -253,7 +253,7 @@ impl TrustedTypePolicy {
                 self.realm,
                 self.create_parser_options.as_ref(),
                 &options,
-                &arguments.values(),
+                StoredValue::raw_values(&arguments.values()),
                 true,
             )?,
         )?;
@@ -289,13 +289,18 @@ impl TrustedTypePolicy {
         vm: &Vm,
         trusted_type_name: TrustedTypeName,
         value: &Utf16String,
-        arguments: &MarkedVec<'_, Value>,
+        arguments: &MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<TrustedType> {
         // 1. Let policyValue be the result of executing Get Trusted Type policy value with the same arguments
         // as this algorithm and additionally true as throwIfMissing.
         // 2. If the algorithm threw an error, rethrow the error and abort the following steps.
-        let policy_value =
-            self.get_trusted_type_policy_value(vm, trusted_type_name, value, &arguments.values(), true)?;
+        let policy_value = self.get_trusted_type_policy_value(
+            vm,
+            trusted_type_name,
+            value,
+            StoredValue::raw_values(&arguments.values()),
+            true,
+        )?;
 
         // 3. Let dataString be the result of stringifying policyValue.
         // 4. If policyValue is null or undefined, set dataString to the empty string.

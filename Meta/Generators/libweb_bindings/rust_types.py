@@ -592,6 +592,19 @@ def is_branded_type(idl_type: IDLType) -> bool:
     return idl_type.name in ("any", "object") or is_promise_type(idl_type)
 
 
+def is_stored_sequence_type(idl_type: IDLType) -> bool:
+    """Whether the type is a sequence or a frozen array of the type any or object, whose elements the bindings of a
+    member that brands its script values pass as StoredValue, see stored_script_values(): a value of any world, which
+    loads for the world of a call."""
+    return (
+        isinstance(idl_type, IDLParameterizedType)
+        and idl_type.name in ("sequence", "FrozenArray")
+        and not idl_type.nullable
+        and not isinstance(idl_type.parameters[0], (IDLParameterizedType, IDLUnionType))
+        and idl_type.parameters[0].name in ("any", "object")
+    )
+
+
 def holds_branded_type(idl_type: IDLType) -> bool:
     """Whether a value of the type holds a script value of a branded type deeper than the bindings brand it so far: in a
     sequence, a record or a union."""
@@ -608,8 +621,9 @@ def holds_raw_script_value(
     brand it so far: see holds_branded_type(), or in a member of a dictionary on the list of
     RAW_SCRIPT_VALUE_DEFINITIONS_PATH, also through a sequence, a record, a union or a nullable type, and through the
     members and the inherited dictionaries of any dictionary. A dictionary that is not on the list holds its own members
-    of a branded type as StoredValue, see stored_script_values()."""
-    if holds_branded_type(idl_type):
+    of a branded type as StoredValue, see stored_script_values(), and so does a sequence of them, see
+    is_stored_sequence_type()."""
+    if holds_branded_type(idl_type) and not is_stored_sequence_type(idl_type):
         return True
     if context is None or is_promise_type(idl_type):
         return False

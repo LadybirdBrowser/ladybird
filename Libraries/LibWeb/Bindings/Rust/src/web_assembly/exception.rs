@@ -11,6 +11,7 @@ use libjs_rust::api::{CompactTraceback, Error, Gc, MarkedVec, Realm, Trace, Valu
 use libwasm_engine::runtime::{MarkedValues, TagInstance};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception as WebIdlException, WebIdlResult};
 use crate::web_assembly::tag::Tag;
 use crate::web_assembly::values::{to_js_value, to_webassembly_value};
@@ -38,9 +39,9 @@ impl Wrappable for Exception {}
 impl Exception {
     // https://webassembly.github.io/spec/js-api/#dom-exception-exception
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'_>,
         exception_tag: Ref<Tag>,
-        payload: MarkedVec<'_, Value>,
+        payload: MarkedVec<'_, StoredValue>,
         options: ExceptionOptions,
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
@@ -80,7 +81,7 @@ impl Exception {
             // NB: ToWebAssemblyValue throws the TypeError for v128 and exnref.
             let value = to_webassembly_value(
                 vm,
-                payload.get(index).expect("the payload has a value per type"),
+                payload.get(index).expect("the payload has a value per type").raw(),
                 result_type,
             )?;
             wasm_payload.push(value, agent.store().trace_of(result_type));
@@ -146,7 +147,12 @@ impl Exception {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-exception-getarg
-    pub(crate) fn get_arg(&self, cx: &mut CallContext, exception_tag: Ref<Tag>, index: u32) -> WebIdlResult<Value> {
+    pub(crate) fn get_arg<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        exception_tag: Ref<Tag>,
+        index: u32,
+    ) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
         let store = Agent::the(vm).store();
 
@@ -174,7 +180,7 @@ impl Exception {
         // 6. Return ToJSValue(payload[index]).
         // NB: ToJSValue throws the TypeError for v128 and exnref.
         let ty = store.tag(exception_tag.address()).ty.params[index as usize];
-        Ok(to_js_value(vm, value, ty)?)
+        Ok(to_js_value(vm, value, ty)?.to_world_value(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-exception-is

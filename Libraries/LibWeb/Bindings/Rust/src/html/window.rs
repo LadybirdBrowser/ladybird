@@ -46,7 +46,9 @@ use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
-use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+use crate::html::structured_serialize::{
+    TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
+};
 use crate::html::window_or_worker_global_scope::{
     GlobalScopeBoolean, GlobalScopeObject, GlobalScopeString, global_scope_boolean, global_scope_object,
     global_scope_string,
@@ -116,7 +118,7 @@ pub(crate) fn window_post_message_steps(
     remote: bool,
     message: Value,
     target_origin: &Utf16String,
-    transfer: &[Gc<Object>],
+    transfer: &[impl TransferListEntry],
 ) -> WebIdlResult<()> {
     // 1. Let targetRealm be targetWindow's realm.
     // NB: Taken from targetWindow when the queued task delivers the message.

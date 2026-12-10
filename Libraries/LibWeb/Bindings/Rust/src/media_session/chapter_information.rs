@@ -10,6 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::media_session::media_metadata::{MediaImage, WorldArrays, convert_artwork, frozen_array_of_images};
 
@@ -76,11 +77,11 @@ impl ChapterInformation {
     }
 
     // https://w3c.github.io/mediasession/#dom-chapterinformation-artwork
-    pub(crate) fn artwork(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn artwork<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // On getting, it MUST return the ChapterInformation's artwork images.
         let array = self
             .artwork_arrays
             .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images, false));
-        Ok(Value::from_object(array))
+        Ok(Value::from_object(array).to_world_value(cx))
     }
 }

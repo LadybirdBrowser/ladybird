@@ -6,7 +6,7 @@
 
 //! Miscellaneous abstract operations, https://streams.spec.whatwg.org/#misc-abstract-ops
 
-use libjs_rust::api::{ArrayBuffer, Gc, Must, Value, clone_array_buffer, construct, same_value};
+use libjs_rust::api::{ArrayBuffer, Gc, Must, Object, Value, clone_array_buffer, construct, same_value};
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -100,7 +100,7 @@ pub(crate) fn clone_as_uint8_array(cx: &CallContext, view: ArrayBufferView) -> W
 pub(crate) fn structured_clone(cx: &CallContext, value: Value) -> WebIdlResult<Value> {
     // 1. Let serialized be ? StructuredSerialize(v).
     // NB: StructuredSerializeWithTransfer with an empty transfer list is StructuredSerialize, in a record that Rust owns.
-    let serialized = structured_serialize_with_transfer(cx, value, &[])?;
+    let serialized = structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>])?;
 
     // 2. Return ? StructuredDeserialize(serialized, the current Realm).
     let result = structured_deserialize_with_transfer(cx, serialized);

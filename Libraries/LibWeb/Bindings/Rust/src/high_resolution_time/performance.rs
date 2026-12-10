@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Vm, utf16_formatted};
+use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Value, Vm, utf16_formatted};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -401,7 +401,11 @@ impl Performance {
         if let Some(options_detail) = options.and_then(|options| options.detail)
             && !options_detail.is_null()
         {
-            detail = structured_clone(&CallContext::new(vm, self.realm), options_detail.raw(), &[])?;
+            detail = structured_clone(
+                &CallContext::new(vm, self.realm),
+                options_detail.raw(),
+                &[] as &[Gc<Object>],
+            )?;
         }
         let entry = PerformanceMeasure::create(vm, measure_name, start_time, duration, detail);
 

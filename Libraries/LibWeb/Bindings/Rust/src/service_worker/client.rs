@@ -10,16 +10,17 @@ use core::ffi::c_void;
 use core::ops::Deref;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Realm, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::DocumentVisibilityState;
 use crate::html::message_port::StructuredSerializeOptions;
-use crate::html::structured_serialize::structured_serialize_with_transfer;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::structured_serialize::{TransferListEntry, structured_serialize_with_transfer};
 use crate::service_worker::clients::ClientType;
 use crate::service_worker::window_client::WindowClient;
 
@@ -177,28 +178,33 @@ impl Client {
     }
 
     // https://w3c.github.io/ServiceWorker/#client-postmessage
-    pub(crate) fn post_message(
+    pub(crate) fn post_message<'w>(
         &self,
-        cx: &mut CallContext,
-        message: Value,
-        transfer: libjs_rust::api::MarkedVec<'_, Gc<Object>>,
+        cx: &mut BrandedCallContext<'w>,
+        message: world::Value<'w>,
+        transfer: MarkedVec<'_, StoredValue>,
     ) -> WebIdlResult<()> {
         // 1. Let options be «[ "transfer" → transfer ]».
         // 2. Invoke postMessage(message, options) with message and options as the arguments.
-        self.post_message_steps(cx, message, &transfer.values())
+        self.post_message_steps(cx, message.raw(), &transfer.values())
     }
 
     // https://w3c.github.io/ServiceWorker/#client-postmessage-options
-    pub(crate) fn post_message_with_options(
+    pub(crate) fn post_message_with_options<'w>(
         &self,
-        cx: &mut CallContext,
-        message: Value,
+        cx: &mut BrandedCallContext<'w>,
+        message: world::Value<'w>,
         options: StructuredSerializeOptions<'_>,
     ) -> WebIdlResult<()> {
-        self.post_message_steps(cx, message, &options.transfer.values())
+        self.post_message_steps(cx, message.raw(), &options.transfer.values())
     }
 
-    fn post_message_steps(&self, cx: &CallContext, message: Value, transfer: &[Gc<Object>]) -> WebIdlResult<()> {
+    fn post_message_steps(
+        &self,
+        cx: &CallContext,
+        message: Value,
+        transfer: &[impl TransferListEntry],
+    ) -> WebIdlResult<()> {
         // 1. Let contextObject be this.
         // 2. Let sourceSettings be the contextObject's relevant settings object.
 

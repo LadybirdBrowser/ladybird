@@ -115,7 +115,13 @@ fn pack_and_post_message(cx: &CallContext, port: Ref<MessagePort>, r#type: &str,
 
     // 5. Let options be «[ "transfer" → « » ]».
     // 6. Run the message port post message steps providing targetPort, message, and options.
-    MessagePort::message_port_post_message_steps(port, cx, target_port, Value::from_object(message), &[])
+    MessagePort::message_port_post_message_steps(
+        port,
+        cx,
+        target_port,
+        Value::from_object(message),
+        &[] as &[Gc<Object>],
+    )
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-packandpostmessagehandlingerror

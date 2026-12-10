@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Value, utf16_formatted};
+use libjs_rust::api::{Gc, Object, Realm, Trace, Value, utf16_formatted};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::window_from_global_object;
@@ -119,9 +119,11 @@ pub(crate) fn run_the_performance_mark_constructor(
 
     // 2. Create a new PerformanceMark object (entry).
     let detail = match mark_options.detail {
-        Some(detail) if !detail.is_null() => {
-            structured_clone(&CallContext::new(vm, relevant_realm), detail.raw(), &[])?
-        }
+        Some(detail) if !detail.is_null() => structured_clone(
+            &CallContext::new(vm, relevant_realm),
+            detail.raw(),
+            &[] as &[Gc<Object>],
+        )?,
         _ => Value::NULL,
     };
 
