@@ -41,6 +41,7 @@ Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedIm
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
+Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
 DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx::DecodedImageFrame const*, size_t frame_count, i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, ByteBuffer* encoded_data, size_t encoded_data_size);
 DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, i64 session_id, u32 frame_count, u32 loop_count, Gfx::DecodedImageFrame* first_frame, Gfx::DecodedImageFrame* default_frame, u64 image_decoder_client_generation, AnimatedImageCompositorHost*);
 
@@ -112,6 +113,20 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize si
         return current_frame(size);
     }
     VERIFY_NOT_REACHED();
+}
+
+// A frame of an SVG image, rendered in the given color scheme instead of the painting color scheme.
+Optional<Gfx::DecodedImageFrame> DecodedImageData::vector_frame(Gfx::IntSize size, CSS::PreferredColorScheme color_scheme) const
+{
+    VERIFY(is_vector());
+    Painting::VectorImageKey key { size.to_type<CSSPixels>(), 1, color_scheme };
+    auto const* host = render_at_scale(key);
+    if (!host)
+        return {};
+    auto frame = adopt_own_if_nonnull(web_svg_image_rasterize(svg_root_element(), host, key.css_size.width().raw_value(), key.css_size.height().raw_value(), to_underlying(color_scheme), size.width(), size.height()));
+    if (!frame)
+        return {};
+    return *frame;
 }
 
 void DecodedImageData::restart_animation()

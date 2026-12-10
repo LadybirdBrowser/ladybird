@@ -1178,6 +1178,9 @@ public:
 
     bool has_active_favicon() const { return !!m_active_favicon; }
     void check_favicon_after_loading_link_resource();
+    void set_fallback_svg_favicon(HTML::DecodedImageData&, URL::URL icon_url, CSS::PreferredColorScheme);
+    void clear_fallback_svg_favicon() { m_fallback_svg_favicon.clear(); }
+    void update_svg_favicon_for_color_scheme();
 
     void increment_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>);
     void decrement_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>);
@@ -2023,6 +2026,12 @@ private:
     GC::Ptr<CSS::FontComputer> m_font_computer;
     GC::Ptr<CSS::StyleSheetList> m_style_sheets;
     GC::Ptr<Node> m_active_favicon;
+    struct FallbackSVGFavicon {
+        GC::Ref<HTML::DecodedImageData> image;
+        URL::URL url;
+        CSS::PreferredColorScheme color_scheme;
+    };
+    Optional<FallbackSVGFavicon> m_fallback_svg_favicon;
     GC::Ptr<HTML::BrowsingContext> m_browsing_context;
     URL::URL m_url;
     mutable Optional<String> m_serialized_url;

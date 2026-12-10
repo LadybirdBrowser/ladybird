@@ -21,6 +21,7 @@
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/PreloadEntry.h>
+#include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
@@ -50,6 +51,8 @@ public:
 
         NonnullRefPtr<Gfx::Bitmap const> bitmap;
         Optional<URL::URL> url;
+        GC::Ptr<DecodedImageData> svg_image;
+        CSS::PreferredColorScheme svg_color_scheme { CSS::PreferredColorScheme::Auto };
     };
     Optional<LoadedFavicon const&> associated_favicon() const
     {
@@ -57,6 +60,8 @@ public:
             return *m_loaded_icon;
         return {};
     }
+    bool update_svg_icon_for_color_scheme();
+    static RefPtr<Gfx::Bitmap const> rasterize_svg_favicon(DecodedImageData const&, CSS::PreferredColorScheme);
 
     static void load_fallback_favicon_if_needed(GC::Ref<DOM::Document>);
 
