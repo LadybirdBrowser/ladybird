@@ -2074,17 +2074,21 @@ bool Application::confirm_stop_active_downloads(QWidget* parent)
     auto& downloader = RemoteDownloads::the();
 
     if (downloader.has_unresumable_downloads()) {
-        QMessageBox dialog(parent ? parent : active_window_if_any());
-        dialog.setWindowTitle(BROWSER_NAME);
-        dialog.setIcon(QMessageBox::Warning);
-        dialog.setText("Downloads are still in progress.");
-        dialog.setInformativeText("Quitting will cancel downloads that cannot be resumed.");
-        auto* quit_button = dialog.addButton("Quit and Cancel Downloads", QMessageBox::DestructiveRole);
-        dialog.addButton(QMessageBox::Cancel);
-        dialog.setDefaultButton(QMessageBox::Cancel);
-        dialog.exec();
+        QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
+        dialog->setWindowTitle(BROWSER_NAME);
+        dialog->setIcon(QMessageBox::Warning);
+        dialog->setText("Downloads are still in progress.");
+        dialog->setInformativeText("Quitting will cancel downloads that cannot be resumed.");
+        auto* quit_button = dialog->addButton("Quit and Cancel Downloads", QMessageBox::DestructiveRole);
+        dialog->addButton(QMessageBox::Cancel);
+        dialog->setDefaultButton(QMessageBox::Cancel);
+        dialog->exec();
+        if (!dialog)
+            return false;
 
-        if (dialog.clickedButton() != quit_button)
+        auto wants_to_quit = dialog->clickedButton() == quit_button;
+        delete dialog;
+        if (!wants_to_quit)
             return false;
 
         downloader.cancel_unresumable_downloads();
