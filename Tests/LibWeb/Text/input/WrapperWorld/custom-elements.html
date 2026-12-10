@@ -2,11 +2,12 @@
 <script src="../include.js"></script>
 <body>
 <script>
-    // Custom elements are those of the main world. Script of another world does not get the constructors of the main
-    // world, which would give it the main world's global through constructor.constructor("return this")(), and it
-    // cannot define elements, whose constructors the main world would call and get. The elements that it creates and
-    // upgrades run the reactions of the main world, which see the elements in the main world, and script of the other
-    // world sees them in its own.
+    // Custom elements are those of the main world. Script of another world has no customElements of the Window, and
+    // does not get the constructors of the main world through the registry of the document either, which would give it
+    // the main world's global through constructor.constructor("return this")(). It cannot define elements, whose
+    // constructors the main world would call and get. The elements that it creates and upgrades run the reactions of
+    // the main world, which see the elements in the main world, and script of the other world sees them in its own,
+    // without the prototype of the definition.
     asyncTest(async done => {
         const inWorld = source => internals.evaluateInWorld("extension", source);
         window.marker = "main";
@@ -34,19 +35,22 @@
                     return "a function of this world";
                 return "a value of the world of " + value.constructor.constructor("return this")().marker;
             };
-            lines.push("get(): " + describe(customElements.get("x-main")));
-            lines.push("whenDefined(): " + describe(await customElements.whenDefined("x-main")));
+            lines.push("window.customElements: " + (window.customElements === null ? "null" : "a registry"));
+            const registry = document.customElementRegistry;
+            lines.push("get(): " + describe(registry.get("x-main")));
+            lines.push("whenDefined(): " + describe(await registry.whenDefined("x-main")));
             class Own extends HTMLElement {}
             try {
-                customElements.define("x-later", Own);
+                registry.define("x-later", Own);
                 lines.push("define(): defined");
             } catch (error) {
                 lines.push("define(): " + error.name + ", " + (error instanceof DOMException));
             }
-            lines.push("getName() of an own class: " + customElements.getName(Own));
-            globalThis.pending = customElements.whenDefined("x-pending").then(value => "whenDefined() before the main world defines: " + describe(value));
+            lines.push("getName() of an own class: " + registry.getName(Own));
+            globalThis.pending = registry.whenDefined("x-pending").then(value => "whenDefined() before the main world defines: " + describe(value));
             const element = document.createElement("x-main");
             lines.push("createElement(): an element of this world: " + (element instanceof HTMLElement));
+            lines.push("createElement(): with the prototype of the definition: " + ("connectedCallback" in element));
             document.body.appendChild(element);
             lines.push("appended: " + (document.body.lastChild === element));
             return lines.join("\\n");
@@ -66,7 +70,7 @@
             }
         });
         inWorld(`document.body.addEventListener("detached", event => {
-            customElements.upgrade(event.detail);
+            document.customElementRegistry.upgrade(event.detail);
             globalThis.upgraded = event.detail instanceof HTMLElement;
         }, { once: true });`);
         document.body.dispatchEvent(new CustomEvent("detached", { detail: detached }));

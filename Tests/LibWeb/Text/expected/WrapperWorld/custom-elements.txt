@@ -1,8 +1,10 @@
+window.customElements: a registry
 get(): undefined
 whenDefined(): undefined
 define(): NotSupportedError, true
 getName() of an own class: null
 createElement(): an element of this world: true
+createElement(): with the prototype of the definition: false
 appended: true
 main whenDefined("x-pending"): a promise of this world: true
 main whenDefined("x-pending") resolves with its constructor: true
