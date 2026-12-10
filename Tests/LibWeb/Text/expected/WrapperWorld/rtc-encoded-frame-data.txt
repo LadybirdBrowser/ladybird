@@ -1,0 +1,10 @@
+RTCEncodedAudioFrame data of its own world is the same buffer: true
+RTCEncodedAudioFrame detached data of its own world: true, 0
+RTCEncodedVideoFrame data of its own world is the same buffer: true
+RTCEncodedVideoFrame detached data of its own world: true, 0
+RTCEncodedAudioFrame data of the main world: true, 1,2
+RTCEncodedAudioFrame data of the main world: true, 
+RTCEncodedAudioFrame data of the main world: true, 
+RTCEncodedVideoFrame data of the main world: true, 1,2
+RTCEncodedVideoFrame data of the main world: true, 
+RTCEncodedVideoFrame data of the main world: true, 

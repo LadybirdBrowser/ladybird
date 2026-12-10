@@ -15,7 +15,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_rtc::rtc_encoded_video_frame::{
-    RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, override_present_field,
+    RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, frame_data_for_world_of_call, override_present_field,
 };
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
@@ -75,8 +75,8 @@ impl RTCEncodedAudioFrame {
         })
     }
 
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
-        Ok(self.data.get())
+    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+        Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
     pub(crate) fn set_data(&self, _: &mut CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
@@ -248,6 +248,16 @@ pub(crate) fn create_frame(
     allocate(vm, |_| RTCEncodedAudioFrame {
         data: Cell::new(data),
         metadata,
+    })
+}
+
+/// A new RTCEncodedAudioFrame whose data is a new ArrayBuffer of the bytes in the realm and whose metadata is empty, for
+/// tests.
+pub(crate) fn create_frame_of_bytes(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> Ref<RTCEncodedAudioFrame> {
+    let data = ArrayBuffer::create_from_bytes(vm, realm, bytes, ArrayBufferShared::No);
+    allocate(vm, |_| RTCEncodedAudioFrame {
+        data: Cell::new(data),
+        metadata: RTCEncodedAudioFrameMetadata::default(),
     })
 }
 

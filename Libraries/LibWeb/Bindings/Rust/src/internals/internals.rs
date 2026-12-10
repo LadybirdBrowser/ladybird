@@ -20,10 +20,13 @@ use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
+use crate::bindings::interface::Ref;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
+use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
+use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
 use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
     json_node_steps,
@@ -539,6 +542,32 @@ pub(crate) fn devtools_log_table(
         .logged_objects
         .serialize_console_table_arguments(vm, table_data);
     Ok(json_text(&Json::Array(arguments)))
+}
+
+/// A new RTCEncodedAudioFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
+pub(crate) fn create_encoded_audio_frame(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    bytes: Vec<u8>,
+) -> WebIdlResult<Ref<RTCEncodedAudioFrame>> {
+    Ok(rtc_encoded_audio_frame::create_frame_of_bytes(
+        cx.vm(),
+        cx.realm(),
+        &bytes,
+    ))
+}
+
+/// A new RTCEncodedVideoFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
+pub(crate) fn create_encoded_video_frame(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    bytes: Vec<u8>,
+) -> WebIdlResult<Ref<RTCEncodedVideoFrame>> {
+    Ok(rtc_encoded_video_frame::create_frame_of_bytes(
+        cx.vm(),
+        cx.realm(),
+        &bytes,
+    ))
 }
 
 /// Whether the object is a wrapper that is preserved, so that it lives as long as the object it wraps.

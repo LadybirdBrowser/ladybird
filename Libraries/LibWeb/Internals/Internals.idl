@@ -51,6 +51,10 @@ interface Internals {
     // This does not work for values stored only in optimized locals or registers.
     [ImplementedIn=Rust] undefined markAsGarbage(DOMString variableName);
     [ImplementedIn=Rust] boolean wrapperIsPreserved(object object);
+    // A new RTCEncodedAudioFrame or RTCEncodedVideoFrame whose data is a new ArrayBuffer of the bytes, without a
+    // connection that sends it.
+    [ImplementedIn=Rust] RTCEncodedAudioFrame createEncodedAudioFrame(sequence<octet> bytes);
+    [ImplementedIn=Rust] RTCEncodedVideoFrame createEncodedVideoFrame(sequence<octet> bytes);
     // Runs the script in the realm that the window of this document has in the world of the given name, which is a
     // world other than the main one, as that of a browser extension, made on first use. Returns the completion value
     // of the script as it is, or throws what the script throws, which are of that world.

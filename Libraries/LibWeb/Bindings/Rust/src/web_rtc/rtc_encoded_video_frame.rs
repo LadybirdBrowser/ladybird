@@ -9,9 +9,11 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Trace, clone_array_buffer};
+use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, Value, Vm, clone_array_buffer};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
@@ -87,6 +89,27 @@ pub(crate) fn clone_frame_data(cx: &CallContext, data: Gc<ArrayBuffer>) -> WebId
         )));
     }
     Ok(clone_array_buffer(cx.vm(), data, 0, data.byte_length())?)
+}
+
+/// The data of a frame as script of the world of the call sees it: the buffer itself if it is of a realm of that world,
+/// and else a copy of it in the realm of the call, as StoredValue::load() makes it.
+pub(crate) fn frame_data_for_world_of_call(cx: &CallContext, data: Gc<ArrayBuffer>) -> Gc<ArrayBuffer> {
+    let vm = cx.vm();
+    // NB: A detached buffer cannot be cloned, and script of another world gets an empty buffer for it. The data is the
+    //     current buffer, so this holds even if that script read a copy of the buffer before it was detached, which
+    //     load() keeps for the buffer.
+    let empty = || ArrayBuffer::create_from_bytes(vm, cx.realm(), &[], ArrayBufferShared::No);
+    if data.is_detached() && is_of_another_world(vm, cx.realm(), data.upcast::<Object>().shape().realm()) {
+        return empty();
+    }
+    let data = StoredValue::from(Value::from_object(data.upcast::<Object>()));
+    let data = cx.with_brand(|cx| data.load(cx).raw());
+    if !data.is_object() {
+        return empty();
+    }
+    data.as_object()
+        .downcast::<ArrayBuffer>()
+        .expect("a clone of an ArrayBuffer is an ArrayBuffer")
 }
 
 /// What a transform can't change about a frame, which WebRTC/RTCEncodedVideoFrame.cpp keeps as an
@@ -172,8 +195,8 @@ impl RTCEncodedVideoFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-data
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
-        Ok(self.data.get())
+    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+        Ok(frame_data_for_world_of_call(cx, self.data.get()))
     }
 
     pub(crate) fn set_data(&self, _: &mut CallContext, value: Gc<ArrayBuffer>) -> WebIdlResult<()> {
@@ -195,6 +218,23 @@ pub(crate) fn frame_data_bytes(data: Gc<ArrayBuffer>) -> ak::Span<'static, u8> {
     data.with_data_block(|block| {
         // SAFETY: The block holds `size` bytes, which the caller reads before script or the garbage collector runs.
         ak::Span::new(unsafe { ak::slice_from_raw_parts(block.data_at(0), block.size()) })
+    })
+}
+
+/// A new RTCEncodedVideoFrame whose data is a new ArrayBuffer of the bytes in the realm and whose metadata is empty, for
+/// tests.
+pub(crate) fn create_frame_of_bytes(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> Ref<RTCEncodedVideoFrame> {
+    let data = ArrayBuffer::create_from_bytes(vm, realm, bytes, ArrayBufferShared::No);
+    allocate(vm, |_| RTCEncodedVideoFrame {
+        data: Cell::new(data),
+        metadata: RTCEncodedVideoFrameMetadata::default(),
+        video: RTCEncodedVideoFrameVideo {
+            codec: 0,
+            is_key_frame: false,
+            frame_id: 0,
+            sender_pipeline: 0,
+            receiver_id: 0,
+        },
     })
 }
 
