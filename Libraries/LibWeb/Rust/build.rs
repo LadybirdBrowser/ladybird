@@ -3317,6 +3317,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/editing/formatting.rs"),
             manifest_dir.join("src/editing/history.rs"),
             manifest_dir.join("src/editing/clipboard.rs"),
+            manifest_dir.join("src/editing/document_editing.rs"),
+            manifest_dir.join("src/editing/spelling.rs"),
         ],
         &out_dir,
         Path::new("DOM/RustFFI.h"),

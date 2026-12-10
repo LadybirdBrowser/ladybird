@@ -30,8 +30,22 @@ struct RustEditingHooks {
     static void did_make_user_edit(DOM::Node* document);
     static bool perform_clipboard_action(DOM::Node* document, bool cut);
     static void edit_text_control(DOM::Node* control, DOM::RustFFI::EditingCommand, size_t value);
-    static void finish_editing_command(DOM::Node* document, DOM::Node* editing_host, bool is_user_edit, size_t input_type, size_t data);
+    static void finish_editing_command(DOM::Node* document, DOM::Node* editing_host, bool is_user_edit, u8 tasks, size_t input_type, size_t data);
+    static void request_spell_check(DOM::Node* document, u64 request_id, size_t text);
+    static bool is_accepted_spelling_word(DOM::Node* document, size_t word);
+    static void spelling_markers_changed(DOM::Node* document);
 };
+
+// What the spellchecker and the writing suggestions in Rust need to know of the page, the window and the input method,
+// as DOM::RustFFI::EDITING_SERVICE_* flags, see Rust/src/editing/document_editing.rs.
+u8 editing_services(DOM::Document&);
+
+// Queues the global tasks the spellchecker and the writing suggestions in Rust want, as DOM::RustFFI::EDITING_TASK_*
+// flags.
+void queue_editing_tasks(DOM::Document&, u8 tasks);
+
+// Tells the spellchecker and the writing suggestions in Rust that a user edit changed the value of a text control.
+void did_user_edit_text_control(DOM::Node& control);
 
 // Editing code must perform DOM mutations through the Editing proxy functions while a command is being recorded, or the
 // mutation silently escapes undo. C++ editing code that builds detached staging content itself brackets that with this

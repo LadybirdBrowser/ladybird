@@ -17,8 +17,8 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
@@ -218,13 +218,12 @@ void RustEditingHooks::edit_text_control(DOM::Node* element, DOM::RustFFI::Editi
     }
 }
 
-void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, bool is_user_edit, size_t input_type, size_t data)
+void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, bool is_user_edit, u8 tasks, size_t input_type, size_t data)
 {
     auto& document = as<DOM::Document>(*node);
-    if (is_user_edit) {
-        document.spell_check_controller().did_user_edit(*editing_host);
+    queue_editing_tasks(document, tasks);
+    if (is_user_edit)
         document.writing_suggestion_controller().did_user_edit(*editing_host);
-    }
 
     if (input_type) {
         UIEvents::InputEventOptions event_init;
@@ -243,6 +242,74 @@ void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editin
 
     if (auto selection = document.get_selection())
         selection->scroll_focus_into_view();
+}
+
+void RustEditingHooks::request_spell_check(DOM::Node* node, u64 request_id, size_t text)
+{
+    auto& document = as<DOM::Document>(*node);
+    document.page().request_spell_check(Utf16String::from_raw(text), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, request_id), [](auto& document, auto& request_id, Vector<SpellingError> errors) {
+        auto strong_document = document.ptr();
+        if (!strong_document)
+            return;
+        Vector<DOM::RustFFI::SpellingError> ranges;
+        ranges.ensure_capacity(errors.size());
+        for (auto const& error : errors)
+            ranges.unchecked_append({ .offset = error.offset, .length = error.length });
+        queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_did_check_spelling(strong_document.ptr(), request_id, ranges.span()));
+        strong_document->page().notify_spell_check_progress();
+    }));
+}
+
+bool RustEditingHooks::is_accepted_spelling_word(DOM::Node* document, size_t word)
+{
+    auto word_string = Utf16String::from_raw(word);
+    return document->document().page().is_accepted_spelling_word(word_string.utf16_view());
+}
+
+void RustEditingHooks::spelling_markers_changed(DOM::Node* document)
+{
+    as<DOM::Document>(*document).note_spelling_markers_changed();
+}
+
+u8 editing_services(DOM::Document& document)
+{
+    u8 services = 0;
+    if (document.page().spell_checking_available())
+        services |= DOM::RustFFI::EDITING_SERVICE_SPELL_CHECKING;
+    if (document.page().writing_suggestions_available())
+        services |= DOM::RustFFI::EDITING_SERVICE_WRITING_SUGGESTIONS;
+    if (auto window = document.window(); window && window->has_transient_activation())
+        services |= DOM::RustFFI::EDITING_SERVICE_TRANSIENT_ACTIVATION;
+    if (document.is_input_method_composing())
+        services |= DOM::RustFFI::EDITING_SERVICE_INPUT_METHOD_COMPOSING;
+    return services;
+}
+
+void did_user_edit_text_control(DOM::Node& control)
+{
+    auto& document = control.document();
+    // OPTIMIZATION: Neither does anything while the page can't check spelling.
+    if (!document.page().spell_checking_available())
+        return;
+    queue_editing_tasks(document, DOM::RustFFI::rust_editing_did_user_edit(&control, editing_services(document)));
+}
+
+void queue_editing_tasks(DOM::Document& document, u8 tasks)
+{
+    for (u8 task = 1; task && task <= tasks; task <<= 1) {
+        if (!(tasks & task))
+            continue;
+        HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(GC::Weak<DOM::Document> { document }, task), [](auto& document, auto& task) {
+            auto strong_document = document.ptr();
+            if (!strong_document)
+                return;
+            queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_run_task(strong_document.ptr(), task, editing_services(*strong_document)));
+            if (task & (DOM::RustFFI::EDITING_TASK_SPELL_TYPING_CHECK | DOM::RustFFI::EDITING_TASK_SPELL_EXEMPT_WORD_CHECK))
+                strong_document->page().notify_spell_check_progress();
+            else
+                strong_document->page().notify_writing_suggestion_progress();
+        }));
+    }
 }
 
 ProxyMutationScope::ProxyMutationScope(DOM::Node& node)

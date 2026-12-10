@@ -65,7 +65,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -4125,7 +4124,7 @@ WebIDL::ExceptionOr<void> Internals::add_spelling_error_for_testing(GC::Ref<DOM:
     auto text = spelling_test_text_node(node);
     if (!text || start >= end || end > text->length_in_utf16_code_units())
         return WebIDL::IndexSizeError::create("No text to flag in that range"_utf16);
-    text->document().spelling_markers().add(*text, start, end);
+    DOM::RustFFI::rust_editing_add_spelling_marker_for_testing(text.ptr(), start, end);
     return {};
 }
 
@@ -4134,13 +4133,7 @@ Utf16String Internals::spelling_error_ranges(GC::Ref<DOM::Node> node)
     auto text = spelling_test_text_node(node);
     if (!text)
         return {};
-    StringBuilder builder;
-    for (auto const& marker : text->document().spelling_markers().markers_for(*text)) {
-        if (!builder.is_empty())
-            builder.append(' ');
-        builder.appendff("{}-{}", marker.start, marker.end);
-    }
-    return Utf16String::from_utf8(builder.string_view());
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_spelling_marker_ranges_for_testing(text.ptr()));
 }
 
 GC::Ref<WebIDL::Promise> Internals::check_spelling_for_testing(Utf16String const& text)

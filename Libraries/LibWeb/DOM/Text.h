@@ -52,8 +52,6 @@ protected:
     explicit Text(VtableProbe);
     virtual ~Text() override = default;
 
-    virtual void adopted_from(Document&) override;
-
 private:
     struct RareData;
     virtual OwnPtr<Node::RareData> create_rare_data() const override;

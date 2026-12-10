@@ -4561,7 +4561,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Media, .target = media_element, .position = page_viewport_position, .media = menu });
         m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, page_viewport_position, "", modifiers, menu, move(navigation));
     } else {
-        Optional<Editing::ContextMenuMisspelling> misspelling;
+        Optional<ContextMenuMisspelling> misspelling;
         if (mouse_coordinates.has_value()) {
             misspelling = select_context_menu_misspelling(read, *document, *mouse_coordinates);
             if (!misspelling.has_value())
@@ -4839,7 +4839,7 @@ bool EventHandler::initiate_character_selection(DOM::Document& document, Paintin
 }
 
 // A right-click on a misspelled word selects exactly the misspelling, so the menu's guesses replace just that.
-Optional<Editing::ContextMenuMisspelling> EventHandler::select_context_menu_misspelling(Layout::BegunRead const& read, DOM::Document& document, MouseEventCoordinates const& coordinates)
+Optional<ContextMenuMisspelling> EventHandler::select_context_menu_misspelling(Layout::BegunRead const& read, DOM::Document& document, MouseEventCoordinates const& coordinates)
 {
     if (!document.has_spelling_markers())
         return {};
@@ -4849,8 +4849,11 @@ Optional<Editing::ContextMenuMisspelling> EventHandler::select_context_menu_miss
     auto* text = as_if<DOM::Text>(caret_position->boundary_node().ptr());
     if (!text)
         return {};
-    auto marker = document.spelling_markers().marker_containing(*text, caret_position->boundary.offset);
-    if (!marker.has_value() || !range_contains_viewport_position(DOM::Range::create(*text, marker->start, *text, marker->end), coordinates.viewport_position))
+    DOM::RustFFI::SpellingMarker found {};
+    if (!DOM::RustFFI::rust_editing_spelling_marker_containing(text, caret_position->boundary.offset, &found))
+        return {};
+    auto const* marker = &found;
+    if (!range_contains_viewport_position(DOM::Range::create(*text, marker->start, *text, marker->end), coordinates.viewport_position))
         return {};
 
     // A field that didn't take focus has nowhere for a guess to go.
@@ -4862,7 +4865,7 @@ Optional<Editing::ContextMenuMisspelling> EventHandler::select_context_menu_miss
     stop_updating_selection();
 
     auto word = Utf16String::from_utf16(text->data().utf16_view().substring_view(marker->start, marker->end - marker->start));
-    return Editing::ContextMenuMisspelling { *text, marker->start, marker->end, move(word) };
+    return ContextMenuMisspelling { *text, marker->start, marker->end, move(word) };
 }
 
 // The word at `offset` in `hit_node`, whose layout node is `layout_text_node`. A word runs on through inline elements

@@ -16,6 +16,7 @@ use core::ptr::NonNull;
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
+use super::hooks::CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
 use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
@@ -173,17 +174,17 @@ pub(crate) fn replace_data(
     // OPTIMIZATION: Data replaced with the same data leaves the rest as it is.
     if data_changed {
         steps |= CHARACTER_DATA_DATA_CHANGED;
+        // A spelling marker covers the text it was flagged on: Data replaced around it moves it, and data replaced
+        // inside it ends it.
+        // NB: The markers move before the children changed steps run, which C++ tells of the change after them.
+        if node.has_spelling_markers()
+            && crate::editing::spelling::did_replace_data(node.document(), node, offset, count, data_length)
+        {
+            steps |= CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
+        }
     }
     if steps != 0 {
-        hooks::character_data_replaced(
-            main_thread,
-            node,
-            old_data.raw_identity(),
-            offset,
-            count,
-            data_length,
-            steps,
-        );
+        hooks::character_data_replaced(main_thread, node, old_data.raw_identity(), steps);
     }
     // NB: The style engine hears of the new data of a text node once the steps above have run, which leaves it at the
     //     point of the change it heard of it at when C++ told it, after the children changed steps.

@@ -538,6 +538,36 @@ impl NodeRef {
         Some(&unsafe { prefix_of::<ShadowRootPrefix, _>(self.pinned_cell()) }.core)
     }
 
+    /// Whether the node is a shadow root that is user-agent internal, which DOM::ShadowRoot keeps right after the
+    /// ShadowRootPrefix it starts with.
+    #[inline(always)]
+    pub(crate) fn is_user_agent_internal_shadow_root(&self) -> bool {
+        if !self.is_shadow_root() {
+            return false;
+        }
+        // SAFETY: Every shadow root starts with a ShadowRootPrefix, right after which DOM::ShadowRoot keeps the bool
+        //         m_user_agent_internal, which ShadowRoot.cpp asserts.
+        unsafe {
+            self.pinned_cell()
+                .cast::<u8>()
+                .add(size_of::<ShadowRootPrefix>())
+                .cast::<bool>()
+                .read()
+        }
+    }
+
+    /// Whether the node is a Text node that holds spelling markers.
+    #[inline(always)]
+    pub(crate) fn has_spelling_markers(self) -> bool {
+        self.core().has_spelling_markers()
+    }
+
+    /// Notes whether the node is a Text node that holds spelling markers.
+    #[inline(always)]
+    pub(crate) fn set_has_spelling_markers(self, value: bool) {
+        self.core().set_has_spelling_markers(value);
+    }
+
     /// The host of a DocumentFragment node, which DOM::DocumentFragment keeps in its core, or none for any other node.
     /// https://dom.spec.whatwg.org/#concept-documentfragment-host
     #[inline(always)]

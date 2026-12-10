@@ -27,8 +27,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/SpellCheckController.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CheckUnloadingCanceledState.h>
@@ -1779,7 +1777,7 @@ static bool spell_checking_is_settled(Page& page)
         return false;
     for (auto const& navigable : page.hosted_navigables()) {
         if (auto document = navigable->active_document()) {
-            if (auto* controller = document->spell_check_controller_if_exists(); controller && !controller->is_settled())
+            if (!DOM::RustFFI::rust_editing_spell_checking_is_settled(document.ptr()))
                 return false;
         }
     }
@@ -1817,7 +1815,7 @@ void Page::accept_spelling_word(Utf16String const& word)
     m_accepted_spelling_words.set(word);
     for (auto const& navigable : hosted_navigables()) {
         if (auto document = navigable->active_document(); document && document->has_spelling_markers())
-            document->spelling_markers().remove_markers_for_word(word);
+            DOM::RustFFI::rust_editing_remove_spelling_markers_for_word(document.ptr(), word.raw_identity());
     }
 }
 

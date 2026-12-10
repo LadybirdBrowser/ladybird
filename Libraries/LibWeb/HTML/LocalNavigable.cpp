@@ -42,8 +42,8 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
-#include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
@@ -4790,7 +4790,7 @@ void LocalNavigable::end_input_method_composition(Optional<Utf16View> final_text
         return;
 
     if (auto document = active_document()) {
-        document->spell_check_controller().did_end_input_method_composition();
+        Editing::queue_editing_tasks(*document, DOM::RustFFI::rust_editing_did_end_input_method_composition(document.ptr(), Editing::editing_services(*document)));
         document->writing_suggestion_controller().did_end_input_method_composition();
     }
 

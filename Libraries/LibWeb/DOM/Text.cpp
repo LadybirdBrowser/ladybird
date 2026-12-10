@@ -10,7 +10,6 @@
 #include <LibUnicode/Segmenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/Layout/TextNode.h>
 
 namespace Web::DOM {
@@ -113,15 +112,6 @@ Text::Text(VtableProbe probe)
 GC::Ref<Text> Text::create(Document& document, Utf16String data)
 {
     return static_cast<Text&>(*RustFFI::rust_dom_create_text(&document, move(data).into_raw()));
-}
-
-// Spelling markers belong to the document whose spellchecker flagged the text, so they stay behind when the text moves
-// to another document.
-void Text::adopted_from(Document& old_document)
-{
-    Base::adopted_from(old_document);
-    if (has_spelling_markers())
-        old_document.spelling_markers().remove_all(*this);
 }
 
 // https://dom.spec.whatwg.org/#dom-text-splittext

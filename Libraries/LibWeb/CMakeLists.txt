@@ -213,10 +213,8 @@ set(SOURCES
     Editing/LegacyFontStyle.cpp
     Editing/Internal/Algorithms.cpp
     Editing/ReplacementStyleCleanup.cpp
-    Editing/SpellCheckController.cpp
     Editing/TextReplacement.cpp
     Editing/WritingSuggestionController.cpp
-    Editing/SpellingMarkers.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp

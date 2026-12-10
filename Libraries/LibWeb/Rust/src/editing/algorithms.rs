@@ -2949,36 +2949,6 @@ fn create_range(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: Bou
     hooks::create_range(main_thread, start.0, start.1, end.0, end.1)
 }
 
-/// The start and the end of a paragraph, as C++ receives them, only by pointer.
-#[repr(C)]
-pub struct ParagraphBounds {
-    pub start: EditingBoundaryPoint,
-    pub end: EditingBoundaryPoint,
-}
-
-/// The paragraph around (text, offset).
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_paragraph_bounds_containing(
-    text: &NodeCell,
-    offset: u32,
-    out: &mut ParagraphBounds,
-) {
-    // SAFETY: Guaranteed by the caller.
-    *out = unsafe {
-        with_node(text, |main_thread, text| {
-            let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
-            ParagraphBounds {
-                start: EditingBoundaryPoint::of(start),
-                end: EditingBoundaryPoint::of(end),
-            }
-        })
-    };
-}
-
 /// A new range of the paragraph around (text, offset).
 ///
 /// # Safety

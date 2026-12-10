@@ -19,7 +19,6 @@ struct CppNodeFlags {
     //               SlottableMixin::set_assigned_slot().
     bool has_assigned_slot : 1 { false };
     bool inside_blocking_wheel_event_handler : 1 { false };
-    bool has_spelling_markers : 1 { false };
     bool style_arrival_pending : 1 { false };
     bool descendant_style_arrival_pending : 1 { false };
     bool child_style_arrivals_wait : 1 { false };
