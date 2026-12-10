@@ -222,6 +222,11 @@ pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Rea
     if value_realm == realm {
         return false;
     }
+    // NB: The empty realm holds the WindowProxy objects of the main world for Windows of other processes and nothing
+    //     else, see Vm::empty_realm(), and it has no data to ask for its world.
+    if value_realm == vm.empty_realm() {
+        return wrapper_world_if_set_up(vm, realm).is_some_and(|world| !world.is_main_world());
+    }
     match (
         wrapper_world_if_set_up(vm, realm),
         wrapper_world_if_set_up(vm, value_realm),

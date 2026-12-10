@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one sees the opener of its window as the WindowProxy of its own world.
+    asyncTest(done => {
+        // NB: An iframe without a src attribute fires the load event of its initial about:blank document during the
+        //     insertion itself, so the listener, added after it, sees only the load of the navigation of window.open().
+        const frame = document.createElement("iframe");
+        frame.name = "testFrame";
+        document.body.append(frame);
+        frame.addEventListener("load", () => {
+            println(`opener in the main world is the parent: ${frame.contentWindow.opener === window}`);
+            internals.evaluateInWorld("extension", `globalThis.marker = "set by the world in the parent"`);
+            println(frame.contentWindow.internals.evaluateInWorld("extension", `
+                "opener in the world is the parent: " + (opener === parent) + ", a Window of its own realm: " + (opener instanceof opener.Window) + ", sees the globals of the world in the parent: " + opener.marker
+            `));
+            done();
+        }, { once: true });
+        window.open("about:blank", "testFrame");
+    });
+</script>

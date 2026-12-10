@@ -1,0 +1,2 @@
+opener in the main world is the parent: true
+opener in the world is the parent: true, a Window of its own realm: true, sees the globals of the world in the parent: set by the world in the parent

@@ -6,5 +6,3 @@
 # Blob stays on the list: its read reactions create their results in the realm of the call, a design decision.
 Blob
 Internals
-Window
-WorkerGlobalScope
