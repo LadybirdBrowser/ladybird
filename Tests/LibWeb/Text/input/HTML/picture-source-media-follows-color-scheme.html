@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    internals.setPreferredColorScheme("light");
+</script>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20width='20'%20height='20'/>">
+    <img id="image" src="data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='10'/>">
+</picture>
+<script>
+    asyncTest(async done => {
+        const switchTo = async colorScheme => {
+            const loaded = new Promise(resolve => image.addEventListener("load", resolve, { once: true }));
+            internals.setPreferredColorScheme(colorScheme);
+            await loaded;
+            println(`${colorScheme}: ${image.naturalWidth}`);
+        };
+
+        await image.decode();
+        println(`initial: ${image.naturalWidth}`);
+        await switchTo("dark");
+        await switchTo("light");
+        internals.setPreferredColorScheme("auto");
+        done();
+    });
+</script>

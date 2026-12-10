@@ -1889,6 +1889,8 @@ protected:
     }
 
 private:
+    void for_each_viewport_client(Function<void(ViewportClient&)> const&);
+
     void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
 
     void cancel_active_refresh();

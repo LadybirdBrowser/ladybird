@@ -14,6 +14,7 @@ class ViewportClient {
 public:
     virtual ~ViewportClient() = default;
     virtual void did_set_viewport_rect(CSSPixelRect const&) = 0;
+    virtual void did_evaluate_media_queries() = 0;
 };
 
 }
