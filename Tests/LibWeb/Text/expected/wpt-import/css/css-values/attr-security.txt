@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 43 tests
 
-36 Pass
-7 Fail
+38 Pass
+5 Fail
 Pass	'--x: image-set(attr(data-foo))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set(attr(data-foo))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set("https://does-not-exist.test/404.png")' with data-foo="https://does-not-exist.test/404.png"
@@ -20,7 +20,7 @@ Pass	'--x: image(attr(data-foo))' with data-foo="https://does-not-exist.test/404
 Pass	'background-image: image(attr(data-foo))' with data-foo="https://does-not-exist.test/404.png"
 Fail	'background-image: image("https://does-not-exist.test/404.png")' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: url(https://does-not-exist.test/404.png), attr(data-foo type(<image>))' with data-foo="linear-gradient(#000000, #ffffff)"
-Fail	'--x: image-set(var(--y, attr(data-foo)))' with data-foo="https://does-not-exist.test/404.png"
+Pass	'--x: image-set(var(--y, attr(data-foo)))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set(var(--y, attr(data-foo)))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'--x: image-set(var(--some-string))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set(var(--some-string))' with data-foo="https://does-not-exist.test/404.png"
@@ -33,7 +33,7 @@ Pass	'background-image: image-set(var(--some-other-url))' with data-foo="https:/
 Pass	'background-image: attr(data-foo type(*))' with data-foo="url(https://does-not-exist.test/404.png), linear-gradient(black, white)"
 Pass	'background-image: image-set(var(--image-set-valid))' with data-foo="image/jpeg"
 Pass	'background-image: image-set(var(--image-set-invalid))' with data-foo="https://does-not-exist.test/404.png"
-Fail	'--x: image-set(if(style(--true): attr(data-foo);))' with data-foo="https://does-not-exist.test/404.png"
+Pass	'--x: image-set(if(style(--true): attr(data-foo);))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set(if(style(--true): attr(data-foo);))' with data-foo="https://does-not-exist.test/404.png"
 Pass	'background-image: image-set(
                 if(style(--true): url(https://does-not-exist-2.test/404.png);
