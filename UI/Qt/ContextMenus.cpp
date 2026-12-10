@@ -239,7 +239,7 @@ static QMenu& create_page_context_menu(WebContentView& view, ContextMenuRequest 
     report_website_issue_action.setEnabled(view.can_report_website_issue());
     menu->addSeparator();
     if (is_about_page) {
-        add_menu_action(*menu, "Take Screenshot..."sv, on_view(view_id, [](RemoteView& view) {
+        add_menu_action(*menu, "Take Screenshot…"sv, on_view(view_id, [](RemoteView& view) {
             if (view.on_request_screenshot)
                 view.on_request_screenshot();
         }));
