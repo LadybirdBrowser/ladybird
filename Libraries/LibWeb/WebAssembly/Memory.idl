@@ -7,7 +7,8 @@ dictionary MemoryDescriptor {
 };
 
 // https://webassembly.github.io/spec/js-api/#memories
-[LegacyNamespace=WebAssembly, Exposed=*, ImplementedIn=Rust, Serializable]
+// AD-HOC: Script of another wrapper world gets a clone of the object, or null, never a wrapper of it.
+[LegacyNamespace=WebAssembly, Exposed=*, ImplementedIn=Rust, Serializable, NotSharedAcrossWorlds]
 interface Memory {
     constructor(MemoryDescriptor descriptor);
 

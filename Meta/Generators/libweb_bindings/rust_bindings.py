@@ -162,6 +162,9 @@ SUPPORTED_INTERFACE_EXTENDED_ATTRIBUTES = {
     "LegacyOverrideBuiltIns",
     "LegacyUnenumerableNamedProperties",
     "NavigatorCompatibilityMode",
+    # NB: Script of another wrapper world gets a structured clone of an object of such an interface, or null if it
+    #     cannot be cloned, never a wrapper of it, see write_rust_wrapper_in_realm().
+    "NotSharedAcrossWorlds",
     "SecureContext",
     # NB: The implementation implements structured_data::Serializable or structured_data::Transferable, whose steps
     #     crate::html::structured_serialize runs.
@@ -3730,7 +3733,8 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
 
 def write_rust_wrapper_in_realm(out: TextIO, context: GenerationContext) -> None:
     """Writes the function that finds the wrapper in the wrapper world of a realm of the object that a wrapper of an
-    interface implemented in Rust wraps, for the values that an object keeps once for every world."""
+    interface implemented in Rust wraps, for the values that an object keeps once for every world. An interface that
+    is [NotSharedAcrossWorlds] has none there, so script of another world gets a clone of its object, or null."""
     interfaces = sorted(
         (
             interface
@@ -3739,6 +3743,15 @@ def write_rust_wrapper_in_realm(out: TextIO, context: GenerationContext) -> None
         ),
         key=lambda interface: interface.name,
     )
+    not_shared = [interface for interface in interfaces if "NotSharedAcrossWorlds" in interface.extended_attributes]
+    for interface in interfaces:
+        if interface not in not_shared and any(
+            "NotSharedAcrossWorlds" in base.extended_attributes for base in context.inheritance_stack(interface)[1:]
+        ):
+            raise UnsupportedByRustBindings(
+                f"{interface.path}: {interface.name} inherits from a [NotSharedAcrossWorlds] interface, but is not"
+            )
+    interfaces = [interface for interface in interfaces if interface not in not_shared]
     out.write(
         """
 /// The wrapper in the wrapper world of the realm of the call of the object that the object wraps, if it is a wrapper of
@@ -3761,6 +3774,25 @@ pub(crate) fn wrapper_of_rust_interface_object_in_realm(
         )
     out.write(
         """    None
+}
+
+/// Whether the object is a wrapper of an interface that is [NotSharedAcrossWorlds].
+pub(crate) fn is_wrapper_of_interface_not_shared_across_worlds(
+    object: libjs_rust::api::Gc<libjs_rust::api::Object>,
+) -> bool {
+    use crate::bindings::interface::is_exact_wrapper;
+
+"""
+    )
+    for interface in not_shared:
+        out.write(
+            f"""    if is_exact_wrapper::<{rust_interface_path(interface)}>(object) {{
+        return true;
+    }}
+"""
+        )
+    out.write(
+        """    false
 }
 """
     )

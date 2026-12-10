@@ -47,8 +47,8 @@ use std::sync::Arc;
 
 use libgc_api::ForeignCellRoot;
 use libjs_rust::api::{
-    CellRoot, EmbedderCell, ErrorKind, ErrorType, Gc, GcWeak, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor,
-    Vm,
+    CellRoot, EmbedderCell, ErrorKind, ErrorType, Gc, GcWeak, Object, Realm, Throw, ThrowCompletionOr, Trace, Value,
+    Visitor, Vm,
 };
 use libwasm_engine::Module as CoreModule;
 use libwasm_engine::runtime::entity::{Entity, Handle};
@@ -62,6 +62,8 @@ use crate::content_security_policy::blocking_algorithms::{
 };
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::exception::Exception;
+use crate::web_assembly::exported_function::exported_function_address;
+use crate::web_assembly::gc_object::exported_gc_object_address;
 use crate::web_assembly::memory::{Memory, refresh_the_memory_buffer};
 use crate::web_assembly::promise_integration::PromisingCall;
 use crate::web_assembly::values::{EXTERNREF, ExternValueBox, to_js_value};
@@ -271,6 +273,17 @@ pub(crate) fn host_object<T>(cell: *mut u8) -> Option<Gc<T>> {
 pub(crate) fn set_host_object<T>(cell: *mut u8, object: Gc<T>) {
     // SAFETY: The cell is a live cell of the runtime, and the object a cell of the same heap.
     unsafe { libwasm_engine::runtime::heap::set_host_object(cell, object.as_ptr().cast()) };
+}
+
+/// Whether the object is an object of WebAssembly that script of another wrapper world must not get: an object of an
+/// interface of it, which is [NotSharedAcrossWorlds], an Exported Function or an Exported GC Object. Script of another
+/// world gets a clone of such an object, which only a WebAssembly.Module and a shared memory have, or null.
+pub(crate) fn is_object_of_webassembly(object: Gc<Object>) -> bool {
+    #[cfg(web_idl_bindings)]
+    if crate::bindings::generated::is_wrapper_of_interface_not_shared_across_worlds(object) {
+        return true;
+    }
+    exported_function_address(object).is_some() || exported_gc_object_address(object).is_some()
 }
 
 /// The object of the interface that the value is the wrapper of, if it is one.

@@ -1,0 +1,10 @@
+Main world to the extension:
+detail: Module: a Module of this world, whose instance returns 42, Instance: null, Table: null, Global: null, Memory: null, Tag: null, Exception: null, Exported Function: null
+promise: Module: a Module of this world, whose instance returns 42, Instance: null, Table: null, Global: null, Memory: null, Tag: null, Exception: null, Exported Function: null
+argument: a Module of this world, whose instance returns 42, null, null, null, null, null, null, null
+Extension to the main world:
+detail: Module: a Module of this world, whose instance returns 42, Instance: null, Table: null, Global: null, Memory: null, Tag: null, Exception: null, Exported Function: null
+promise: Module: a Module of this world, whose instance returns 42, Instance: null, Table: null, Global: null, Memory: null, Tag: null, Exception: null, Exported Function: null
+argument: a Module of this world, whose instance returns 42, null, null, null, null, null, null, null
+Value of a script of the extension: Module: a Module of this world, whose instance returns 42, Instance: null, Table: null, Global: null, Memory: null, Tag: null, Exception: null, Exported Function: null
+Main world: 42, true, 42

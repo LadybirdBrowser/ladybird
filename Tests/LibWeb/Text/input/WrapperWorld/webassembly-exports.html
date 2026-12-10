@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The objects of WebAssembly do not cross wrapper worlds. A WebAssembly.Module reaches script of another world as a
+    // clone of its own, which it can instantiate, and every other object of WebAssembly as null: the instances,
+    // tables, globals, memories, tags and exceptions, and the Exported Functions. That holds both ways, for the detail of
+    // an event, the value of a promise, the argument of a callback and the value of a script of another world.
+    const common = `
+        // (module (func (export "f") (result i32) i32.const 42))
+        var bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 6, 1, 4, 0, 65, 42, 11]);
+        var module = new WebAssembly.Module(bytes);
+        var instance = new WebAssembly.Instance(module);
+        var tag = new WebAssembly.Tag({ parameters: [] });
+        var objects = {
+            Module: module,
+            Instance: instance,
+            Table: new WebAssembly.Table({ element: "anyfunc", initial: 1 }),
+            Global: new WebAssembly.Global({ value: "i32" }, 1),
+            Memory: new WebAssembly.Memory({ initial: 1 }),
+            Tag: tag,
+            Exception: new WebAssembly.Exception(tag, []),
+            "Exported Function": instance.exports.f,
+        };
+        objects.Table.set(0, instance.exports.f);
+        var describe = value => {
+            if (value === null)
+                return "null";
+            if (value instanceof WebAssembly.Module)
+                return "a Module of this world, whose instance returns " + new WebAssembly.Instance(value).exports.f();
+            return "an object: " + Object.prototype.toString.call(value);
+        };
+        var received = { detail: [], promise: [], argument: [] };
+        var receivedLines = () => Object.entries(received).map(([channel, lines]) => channel + ": " + lines.join(", ")).join("\\n");
+        document.addEventListener("detail", event => {
+            if (document.documentElement.dataset.sender !== world)
+                received.detail.push(document.documentElement.dataset.name + ": " + describe(event.detail));
+        });
+        // NB: Each line has its place from the dispatch, and the promise of each listener settles once its line is in.
+        var settledPromises = [];
+        document.addEventListener("promise", event => {
+            if (document.documentElement.dataset.sender === world)
+                return;
+            const name = document.documentElement.dataset.name;
+            const index = received.promise.push(name + ": pending") - 1;
+            settledPromises.push(event.promise.then(value => {
+                received.promise[index] = name + ": " + describe(value);
+            }));
+        });
+        var allSettled = () => Promise.all(settledPromises);
+        // NB: The other world writes the objects to the stream of this world, whose sink gets them as the argument of a
+        //     callback.
+        var otherStream;
+        document.addEventListener("stream", event => {
+            if (document.documentElement.dataset.sender !== world)
+                otherStream = event.detail;
+        });
+        var offerStream = () => {
+            document.documentElement.dataset.sender = world;
+            document.dispatchEvent(new CustomEvent("stream", {
+                detail: new WritableStream({
+                    write(chunk) {
+                        received.argument.push(describe(chunk));
+                    },
+                }),
+            }));
+        };
+        var write = async () => {
+            const writer = otherStream.getWriter();
+            for (const object of Object.values(objects))
+                await writer.write(object);
+        };
+        var send = async () => {
+            const state = document.documentElement.dataset;
+            for (const [name, object] of Object.entries(objects)) {
+                state.sender = world;
+                state.name = name;
+                document.dispatchEvent(new CustomEvent("detail", { detail: object }));
+                // NB: Script of another world gets the promise of its own realm that mirrors the promise, which
+                //     settles with the value as that world may see it.
+                document.dispatchEvent(new PromiseRejectionEvent("promise", { promise: Promise.resolve(object) }));
+            }
+        };
+    `;
+
+    asyncTest(async done => {
+        (0, eval)(`var world = "main";` + common);
+        internals.evaluateInWorld("extension", `var world = "extension";` + common);
+
+        await send();
+        await internals.evaluateInWorld("extension", "send()");
+        await allSettled();
+        await internals.evaluateInWorld("extension", "allSettled()");
+
+        offerStream();
+        internals.evaluateInWorld("extension", "offerStream()");
+        await write();
+        await internals.evaluateInWorld("extension", "write()");
+
+        println("Main world to the extension:");
+        println(internals.evaluateInWorld("extension", "receivedLines()"));
+        println("Extension to the main world:");
+        println(receivedLines());
+
+        const values = Object.keys(objects).map(name => name + ": " + describe(internals.evaluateInWorld("extension", `objects[${JSON.stringify(name)}]`)));
+        println("Value of a script of the extension: " + values.join(", "));
+
+        // NB: The main world uses its own objects as before.
+        println(`Main world: ${instance.exports.f()}, ${objects.Table.get(0) === instance.exports.f}, ${objects.Table.get(0)()}`);
+        done();
+    });
+</script>
