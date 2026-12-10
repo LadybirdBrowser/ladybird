@@ -18,7 +18,6 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Selection/Selection.h>
 
@@ -134,7 +133,7 @@ WebIDL::ExceptionOr<void> CharacterData::replace_data(size_t offset, size_t coun
     return {};
 }
 
-void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_data, size_t offset, size_t count, size_t data_length, u8 steps)
+void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_data, u8 steps)
 {
     auto& character_data = static_cast<CharacterData&>(*node);
     auto old_data = Utf16String::from_raw(old_raw_data);
@@ -149,8 +148,12 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
         }
     }
 
+    // NB: libweb_rust moved the spelling markers of the node, see Rust/src/editing/spelling.rs.
+    if (steps & RustFFI::CHARACTER_DATA_SPELLING_MARKERS_CHANGED)
+        character_data.document().note_spelling_markers_changed();
+
     if (steps & RustFFI::CHARACTER_DATA_DATA_CHANGED)
-        character_data.did_replace_data(old_data, offset, count, data_length);
+        character_data.did_replace_data(old_data);
 }
 
 static Utf16String text_for_word_segmentation(CharacterData const& character_data)
@@ -162,15 +165,9 @@ static Utf16String text_for_word_segmentation(CharacterData const& character_dat
     return character_data.data();
 }
 
-// What replacing the data of the node does to its spelling markers, its style and its layout, where the new data is not
-// the old data.
-void CharacterData::did_replace_data(Utf16String const& old_data, size_t offset, size_t count, size_t data_length)
+// What replacing the data of the node does to its style and its layout, where the new data is not the old data.
+void CharacterData::did_replace_data(Utf16String const& old_data)
 {
-    // A spelling marker covers the text it was flagged on: Data replaced around it moves it, and data replaced inside
-    // it ends it.
-    if (has_spelling_markers())
-        document().spelling_markers().did_replace_data(as<Text>(*this), offset, count, data_length);
-
     if (auto* controller = document().writing_suggestion_controller_if_exists(); controller && is<Text>(*this))
         controller->did_change_text(as<Text>(*this));
 

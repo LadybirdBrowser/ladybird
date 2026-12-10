@@ -40,6 +40,7 @@ use crate::editing::commands::{
     restore_recorded_overrides,
 };
 use crate::editing::deletion::active_range_points;
+use crate::editing::document_editing;
 use crate::editing::history::{self, HistoryAction, UndoStepCategory};
 use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::focus::focused_area;
@@ -356,7 +357,7 @@ pub unsafe fn exec_command<E>(
     } else {
         find_command(command)
     };
-    let result = exec_command_internal(main_thread, document, found, &value, None, None, None);
+    let result = exec_command_internal(main_thread, document, found, &value, None, 0, None, None);
     // NB: A page that edits for the user in an editing host, such as from a keydown or paste handler or a toolbar
     //     button's click handler, makes the user's edit.
     // NB: A command can succeed without changing anything, such as a deletion at the start of the editing host.
@@ -418,12 +419,14 @@ fn is_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
 /// the command is not supported, with `value`, as the user's edit of `user_input_type` runs it, if any, deleting
 /// `deletion_range`, or inserting `pasted_fragment`, if given.
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()
+#[allow(clippy::too_many_arguments)]
 fn exec_command_internal(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     command: Option<EditingCommand>,
     value: &Utf16String,
     user_input_type: Option<&Utf16FlyString>,
+    services: u8,
     deletion_range: Option<NonNull<RangeCell>>,
     pasted_fragment: Option<NodeRef>,
 ) -> Result<bool, NotAnHtmlDocument> {
@@ -556,6 +559,7 @@ fn exec_command_internal(
             editing_command,
             value,
             user_input_type,
+            services,
             deletion_range,
             pasted_fragment,
             affected_editing_host,
@@ -576,6 +580,7 @@ fn run_command(
     editing_command: EditingCommand,
     value: &Utf16String,
     user_input_type: Option<&Utf16FlyString>,
+    services: u8,
     deletion_range: Option<NonNull<RangeCell>>,
     pasted_fragment: Option<NodeRef>,
     affected_editing_host: Option<NodeRef>,
@@ -772,6 +777,12 @@ fn run_command(
     // A command the user ran by editing, rather than one a script called, is a user edit for spellchecking and writing
     // suggestions.
     let is_user_edit = affected_editing_host.is_some() && user_input_type.is_some() && tree_was_modified;
+    let tasks = match affected_editing_host {
+        Some(editing_host) if is_user_edit => {
+            document_editing::did_user_edit(main_thread, document, editing_host, services)
+        }
+        _ => 0,
+    };
 
     // 7. If the action modified DOM tree, then fire an event named "input" at affected editing host using InputEvent,
     //    with its isTrusted and bubbles attributes initialized to true, inputType attribute initialized to the mapped
@@ -800,7 +811,7 @@ fn run_command(
     }
 
     // AD-HOC: Scroll the cursor into view after executing a command.
-    // NB: One hook tells of the user edit, fires the input event, and then scrolls. Replacing the data of a node with
+    // NB: One hook queues the tasks of the user edit, fires the input event, and then scrolls. Replacing the data of a node with
     //     the same data keeps the offsets of the selection while the input event fires, as only the event can do so.
     let core = document.document_core();
     let preserves_selection_offsets =
@@ -808,7 +819,14 @@ fn run_command(
     if preserves_selection_offsets {
         core.add_flags(DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT);
     }
-    hooks::finish_editing_command(main_thread, document, affected_editing_host, is_user_edit, input_event);
+    hooks::finish_editing_command(
+        main_thread,
+        document,
+        affected_editing_host,
+        is_user_edit,
+        tasks,
+        input_event,
+    );
     if preserves_selection_offsets {
         document
             .document_core()
@@ -1036,7 +1054,8 @@ pub unsafe fn query_command_value(
 
 /// Runs `command` with the value whose raw word is `raw_value`, as the user's edit whose input type is the fly string
 /// whose raw word is `raw_user_input_type`, if not zero, deleting `deletion_range` or inserting `pasted_fragment`, if
-/// given, as execCommand() does from the check whether the document is an HTML document on.
+/// given, as execCommand() does from the check whether the document is an HTML document on. `services` says what C++
+/// knows of the services that the spellchecker and the writing suggestions use, see EDITING_SERVICE_*.
 ///
 /// # Safety
 ///
@@ -1048,6 +1067,7 @@ pub unsafe extern "C" fn rust_editing_run_user_edit_command(
     command: EditingCommand,
     raw_value: usize,
     raw_user_input_type: usize,
+    services: u8,
     deletion_range: Option<NonNull<RangeCell>>,
     pasted_fragment: Option<&NodeCell>,
 ) -> EditingCommandResult {
@@ -1071,6 +1091,7 @@ pub unsafe extern "C" fn rust_editing_run_user_edit_command(
         Some(command),
         &value,
         user_input_type.as_ref(),
+        services,
         deletion_range,
         pasted_fragment,
     ) {

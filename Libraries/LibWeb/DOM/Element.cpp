@@ -81,7 +81,6 @@
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -1080,8 +1079,8 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
 
     if (value_changed == AttributeValueChanged::Yes
         && local_name.is_one_of(HTML::AttributeNames::spellcheck, HTML::AttributeNames::readonly, HTML::AttributeNames::disabled, HTML::AttributeNames::type, HTML::AttributeNames::contenteditable)) {
-        if (auto* controller = document().spell_check_controller_if_exists())
-            controller->did_change_checking_state(*this);
+        if (document().has_spelling_markers())
+            RustFFI::rust_editing_did_change_checking_state(this);
     }
 
     if (value_changed == AttributeValueChanged::Yes) {

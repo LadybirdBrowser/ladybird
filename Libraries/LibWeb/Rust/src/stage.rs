@@ -199,6 +199,8 @@ ffi_entry!(crate::editing::exec_command::MainThreadFfiEntry);
 ffi_entry!(crate::editing::commands::MainThreadFfiEntry);
 ffi_entry!(crate::editing::history::MainThreadFfiEntry);
 ffi_entry!(crate::editing::clipboard::MainThreadFfiEntry);
+ffi_entry!(crate::editing::document_editing::MainThreadFfiEntry);
+ffi_entry!(crate::editing::spelling::MainThreadFfiEntry);
 ffi_entry!(crate::html::input::MainThreadFfiEntry);
 ffi_entry!(crate::html::input_state::MainThreadFfiEntry);
 ffi_entry!(crate::html::marquee::MainThreadFfiEntry);

@@ -26,7 +26,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -215,12 +214,17 @@ static GC::RootVector<HighlightStyleInput, 2> spelling_error_style_inputs(Docume
     GC::RootVector<HighlightStyleInput, 2> inputs;
     if (!document.has_spelling_markers())
         return inputs;
-    GC::RootHashTable<Node*> roots;
-    document.spelling_markers().for_each_marked_text([&](Text& text, auto) {
-        auto* parent = text.parent();
-        if (parent && roots.set(parent) == HashSetResult::InsertedNewEntry)
-            inputs.append({ *parent, nullptr });
+    struct Context {
+        GC::RootVector<HighlightStyleInput, 2>& inputs;
+        GC::RootHashTable<Node*> roots;
+    } context { inputs, {} };
+    RustFFI::rust_editing_for_each_spelling_marked_text(&document, &context, [](void* raw_context, Node* text, ReadonlySpan<RustFFI::SpellingMarker>) {
+        auto& context = *static_cast<Context*>(raw_context);
+        auto* parent = text->parent();
+        if (parent && context.roots.set(parent) == HashSetResult::InsertedNewEntry)
+            context.inputs.append({ *parent, nullptr });
     });
+    auto& roots = context.roots;
     // A root inside another root's subtree adds nothing, since the outer root's walk visits all of it.
     inputs.remove_all_matching([&](auto const& input) {
         for (auto* ancestor = input.root->parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {

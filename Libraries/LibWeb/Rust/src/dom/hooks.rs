@@ -443,14 +443,7 @@ pub struct DomHooks {
     /// Runs what replacing `count` code units from `offset` of the data of a CharacterData node with data
     /// `data_length` code units long does beyond the data and the live ranges, which `steps` names (see
     /// CHARACTER_DATA_*). `old_data` is the raw word of the data before. Can run script.
-    pub character_data_replaced: unsafe extern "C" fn(
-        node: RawNodeRef,
-        old_data: usize,
-        offset: usize,
-        count: usize,
-        data_length: usize,
-        steps: u8,
-    ),
+    pub character_data_replaced: unsafe extern "C" fn(node: RawNodeRef, old_data: usize, steps: u8),
     /// See [`selection_range_changed`].
     pub selection_range_changed: unsafe extern "C" fn(
         document: RawNodeRef,
@@ -520,9 +513,16 @@ pub struct EditingHooks {
         document: RawNodeRef,
         editing_host: RawNullableNodeRef,
         is_user_edit: bool,
+        tasks: u8,
         input_type: usize,
         data: usize,
     ),
+    /// See [`request_spell_check`].
+    pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
+    /// See [`is_accepted_spelling_word`].
+    pub is_accepted_spelling_word: unsafe extern "C" fn(document: RawNodeRef, word: usize) -> bool,
+    /// See [`spelling_markers_changed`].
+    pub spelling_markers_changed: unsafe extern "C" fn(document: RawNodeRef),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -849,8 +849,10 @@ pub struct PresentationalHintHooks {
 
 /// Run the children changed steps for the node's parent.
 pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
-/// The data is not what it was, so its spelling markers, its style, its layout and its version move.
+/// The data is not what it was, so its style, its layout and its version move.
 pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
+/// The spelling markers of the document changed with the data, see editing/spelling.rs.
+pub const CHARACTER_DATA_SPELLING_MARKERS_CHANGED: u8 = 1 << 3;
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
 // the values it is given are.
@@ -4349,17 +4351,9 @@ pub(crate) fn trusted_types_compliant_attribute_value(
 /// Runs the C++ steps of replacing the data of a CharacterData node, see DomHooks::character_data_replaced. The
 /// callback can run script.
 #[inline]
-pub(crate) fn character_data_replaced(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    old_data: usize,
-    offset: usize,
-    count: usize,
-    data_length: usize,
-    steps: u8,
-) {
+pub(crate) fn character_data_replaced(main_thread: &mut MainThread<'_>, node: NodeRef, old_data: usize, steps: u8) {
     // SAFETY: The callback is called on the main thread with a live node, whose old data the caller holds.
-    unsafe { (hooks(main_thread).character_data_replaced)(node, old_data, offset, count, data_length, steps) }
+    unsafe { (hooks(main_thread).character_data_replaced)(node, old_data, steps) }
 }
 
 /// Has the style engine that tracks the tree of `document` request a frame, as the input the DOM algorithms just staged
@@ -4961,8 +4955,8 @@ pub(crate) struct CommandInputEvent<'a> {
     pub data: Option<&'a ak::Utf16String>,
 }
 
-/// Finishes an editing command that ran in `document`: Tells the spellchecker and the writing suggestions of the
-/// document that the user edited in `editing_host` where `is_user_edit` holds, fires `input_event`, if any, at
+/// Finishes an editing command that ran in `document`: Queues the global tasks `tasks` (see EDITING_TASK_*) that the
+/// spellchecker and the writing suggestions of the document want for the user's edit, fires `input_event`, if any, at
 /// `editing_host`, and then scrolls the focus of the selection of `document` into view.
 ///
 /// The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing attribute says
@@ -4976,6 +4970,7 @@ pub(crate) fn finish_editing_command(
     document: NodeRef,
     editing_host: Option<NodeRef>,
     is_user_edit: bool,
+    tasks: u8,
     input_event: Option<CommandInputEvent<'_>>,
 ) {
     let (input_type, data) = input_event.map_or((0, 0), |event| {
@@ -4990,10 +4985,49 @@ pub(crate) fn finish_editing_command(
             document,
             editing_host.into(),
             is_user_edit,
+            tasks,
             input_type,
             data,
         );
     }
+}
+
+/// Asks the user interface of the page of `document` to check the spelling of `text`, and to hand the misspellings it
+/// finds to rust_editing_did_check_spelling() with `request_id`, unless the document is gone by then.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn request_spell_check(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    request_id: u64,
+    text: &ak::Utf16String,
+) {
+    // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
+    unsafe { (hooks(main_thread).editing.request_spell_check)(document, request_id, text.raw_identity()) }
+}
+
+/// Whether the user told the spellchecker of the page of `document` to ignore or learn `word`.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn is_accepted_spelling_word(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    word: &ak::Utf16String,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document, and reads the string during the call.
+    unsafe { (hooks(main_thread).editing.is_accepted_spelling_word)(document, word.raw_identity()) }
+}
+
+/// Tells `document` that the spelling markers of its text changed, so that it updates the style of its ::spelling-error
+/// highlights and repaints them.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn spelling_markers_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.spelling_markers_changed)(document) }
 }
 
 /// Tells the user interface of the page of `document` whether undo and redo are available.

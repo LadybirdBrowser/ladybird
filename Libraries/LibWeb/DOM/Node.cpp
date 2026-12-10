@@ -5158,6 +5158,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .perform_clipboard_action = Editing::RustEditingHooks::perform_clipboard_action,
         .edit_text_control = Editing::RustEditingHooks::edit_text_control,
         .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
+        .request_spell_check = Editing::RustEditingHooks::request_spell_check,
+        .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,
+        .spelling_markers_changed = Editing::RustEditingHooks::spelling_markers_changed,
     },
 };
 

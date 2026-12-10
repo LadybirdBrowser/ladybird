@@ -35,6 +35,16 @@ pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: N
     //     C++'s keep for the subtree from oldDocument to document.
     if document != old_document {
         hooks::adopt_from_other_document(main_thread, node, old_document, document);
+        // Spelling markers belong to the document whose spellchecker flagged the text, so they stay behind when the
+        // text moves to another document.
+        if old_document
+            .document_core()
+            .has_style_flag(super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS)
+        {
+            super::tree::for_each_shadow_including_inclusive_descendant(node, &mut |descendant| {
+                crate::editing::spelling::did_adopt_text(main_thread, old_document, descendant);
+            });
+        }
         move_node_iterators(main_thread, node, old_document, document);
         // NB: A tree whose root is an element follows the version counters of its node document, see tree_version.rs.
         tree_joined_another_document(main_thread, node);

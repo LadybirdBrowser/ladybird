@@ -243,8 +243,7 @@ public:
     bool may_be_editable_or_editing_host() const;
     GC::Ptr<Node> editing_host();
 
-    bool has_spelling_markers() const { return m_core.cpp_flags.has_spelling_markers; }
-    void set_has_spelling_markers(Badge<Editing::SpellingMarkers>, bool value) { m_core.cpp_flags.has_spelling_markers = value; }
+    bool has_spelling_markers() const { return m_core.flags & RustFFI::NODE_HAS_SPELLING_MARKERS; }
     CSS::UserSelect user_select_used_value() const;
 
     bool in_editable_subtree() const { return m_core.flags & RustFFI::NODE_IN_EDITABLE_SUBTREE; }

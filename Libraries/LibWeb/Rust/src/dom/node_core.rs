@@ -24,7 +24,7 @@ use super::weak_cells::WeakCellRegistryField;
 use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
-use crate::editing::history::EditingHistoryField;
+use crate::editing::document_editing::DocumentEditingField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
@@ -472,6 +472,12 @@ pub const DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN: u8 = 1 << 4;
 /// Whether the boundary events of a pointer have targeted a node of the document, which C++ sets. The removal of a node
 /// of the document then runs the C++ steps that move such a target to its nearest connected ancestor.
 pub const DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET: u8 = 1 << 5;
+/// Whether a text node of the document holds spelling markers, whose ::spelling-error highlights its style then
+/// computes, which Rust keeps, see editing/spelling.rs.
+pub const DOCUMENT_STYLE_HAS_SPELLING_MARKERS: u8 = 1 << 6;
+/// Whether the spellchecker or the writing suggestions of the document follow the caret, so that C++ tells them of a
+/// selection change, which Rust keeps, see editing/document_editing.rs.
+pub const DOCUMENT_STYLE_EDITING_FOLLOWS_CARET: u8 = 1 << 7;
 
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
@@ -530,8 +536,8 @@ pub struct DocumentCore {
     /// in too, see node_objects.rs. Rust writes it as it makes the document, and it never changes.
     #[gc(untraced = "the heap is no cell")]
     heap: usize,
-    /// The document's editing history, see editing/history.rs.
-    editing_history: EditingHistoryField,
+    /// The document's editing history, spellchecker and writing suggestions, see editing/document_editing.rs.
+    editing: DocumentEditingField,
     /// The selection associated with the document, which C++ makes as it initializes the document, and which never
     /// changes after, see selection/core.rs.
     /// https://w3c.github.io/selection-api/#dfn-selection
@@ -574,7 +580,7 @@ impl DocumentCore {
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
-            editing_history: EditingHistoryField::null(),
+            editing: DocumentEditingField::null(),
             selection: SelectionMember(WrappableMember::null()),
         }
     }
@@ -594,8 +600,8 @@ impl DocumentCore {
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
         self.ids.release(main_thread);
         self.node_iterators.release();
-        // SAFETY: Nothing reads the history of a document that is being destroyed.
-        unsafe { self.editing_history.release() };
+        // SAFETY: Nothing reads the editing state of a document that is being destroyed.
+        unsafe { self.editing.release() };
     }
 
     /// The cell of the selection associated with the document, whatever its browsing context.
@@ -604,10 +610,23 @@ impl DocumentCore {
         self.selection.0.get()
     }
 
-    /// The field that owns the document's editing history.
+    /// The field that owns the document's editing history, spellchecker and writing suggestions.
     #[inline(always)]
-    pub(crate) fn editing_history(&self) -> &EditingHistoryField {
-        &self.editing_history
+    pub(crate) fn editing(&self) -> &DocumentEditingField {
+        &self.editing
+    }
+
+    /// Sets the DOCUMENT_STYLE_* flag `flag`, which Rust keeps, where `value` holds, and clears it otherwise.
+    #[inline(always)]
+    pub(crate) fn set_rust_style_flag(&self, flag: u8, value: bool) {
+        let flags = self.style_flags.get();
+        self.style_flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
+    /// Whether the DOCUMENT_STYLE_* flag `flag` is set.
+    #[inline(always)]
+    pub(crate) fn has_style_flag(&self, flag: u8) -> bool {
+        self.style_flags.get() & flag != 0
     }
 
     /// The DOCUMENT_* flags.
@@ -860,6 +879,8 @@ pub const NODE_IS_PASSWORD_INPUT_TEXT: u8 = 1 << 5;
 /// Whether the node is a source element that was inserted into its picture parent and hasn't been removed from it
 /// since, see source.rs.
 pub const NODE_IS_SOURCE_IN_PICTURE: u8 = 1 << 6;
+/// Whether the node is a Text node that holds spelling markers, which Rust keeps, see editing/spelling.rs.
+pub const NODE_HAS_SPELLING_MARKERS: u8 = 1 << 7;
 
 /// The type of a node, laid out as C++'s DOM::NodeType, which is what C++ sees it as.
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -991,6 +1012,23 @@ impl NodeCore {
         let flags = self.flags.get();
         self.flags.set(flags & !NODE_AWAITS_CONNECTION_STEPS);
         flags & NODE_AWAITS_CONNECTION_STEPS != 0
+    }
+
+    /// Whether the node holds spelling markers, see NODE_HAS_SPELLING_MARKERS.
+    #[inline(always)]
+    pub(crate) fn has_spelling_markers(&self) -> bool {
+        self.has_flag(NODE_HAS_SPELLING_MARKERS)
+    }
+
+    /// Sets or clears NODE_HAS_SPELLING_MARKERS.
+    #[inline(always)]
+    pub(crate) fn set_has_spelling_markers(&self, value: bool) {
+        let flags = self.flags.get();
+        self.flags.set(if value {
+            flags | NODE_HAS_SPELLING_MARKERS
+        } else {
+            flags & !NODE_HAS_SPELLING_MARKERS
+        });
     }
 
     /// Sets or clears NODE_IS_SOURCE_IN_PICTURE, and answers whether it was set.

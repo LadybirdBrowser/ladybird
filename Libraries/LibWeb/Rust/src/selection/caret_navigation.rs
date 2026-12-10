@@ -71,6 +71,7 @@ unsafe extern "C" {
         inclusive: bool,
         boundary: *mut usize,
     ) -> bool;
+    fn unicode_segmenter_is_current_boundary_word_like(segmenter: *const c_void) -> bool;
     safe fn unicode_code_point_has_punctuation_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_separator_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_symbol_general_category(code_point: u32) -> bool;
@@ -241,7 +242,7 @@ fn is_ascii_space(code_unit: u16) -> bool {
 
 /// A segmenter that a text node keeps of its data, see hooks::cached_text_segmenter(), which nothing can change while
 /// the main thread token is borrowed.
-struct CachedSegmenter<'a> {
+pub(crate) struct CachedSegmenter<'a> {
     segmenter: NonNull<c_void>,
     _main_thread: PhantomData<&'a MainThread<'a>>,
 }
@@ -250,7 +251,7 @@ impl<'a> CachedSegmenter<'a> {
     /// # Safety
     ///
     /// `segmenter` must be a segmenter that hooks::cached_text_segmenter() gave for a node that is live for `'a`.
-    unsafe fn new(segmenter: NonNull<c_void>, _main_thread: &'a MainThread<'_>) -> Self {
+    pub(crate) unsafe fn new(segmenter: NonNull<c_void>, _main_thread: &'a MainThread<'_>) -> Self {
         Self {
             segmenter,
             _main_thread: PhantomData,
@@ -259,17 +260,37 @@ impl<'a> CachedSegmenter<'a> {
 
     /// The boundary after `offset` (`forward`), or before it.
     fn boundary(&self, offset: usize, forward: bool) -> Option<usize> {
+        if forward {
+            self.next_boundary(offset, false)
+        } else {
+            self.previous_boundary(offset, false)
+        }
+    }
+
+    /// The boundary before `offset`, or at it where `inclusive` is set.
+    pub(crate) fn previous_boundary(&self, offset: usize, inclusive: bool) -> Option<usize> {
         let mut boundary = 0;
         // SAFETY: The node keeps the segmenter, and segments its data with it, while it lives. Nothing changes the node
         //         or its data while the main thread token is borrowed, and only the main thread uses the segmenter.
         let found = unsafe {
-            if forward {
-                unicode_segmenter_next_boundary(self.segmenter.as_ptr(), offset, false, &raw mut boundary)
-            } else {
-                unicode_segmenter_previous_boundary(self.segmenter.as_ptr(), offset, false, &raw mut boundary)
-            }
+            unicode_segmenter_previous_boundary(self.segmenter.as_ptr(), offset, inclusive, &raw mut boundary)
         };
         found.then_some(boundary)
+    }
+
+    /// The boundary after `offset`, or at it where `inclusive` is set.
+    pub(crate) fn next_boundary(&self, offset: usize, inclusive: bool) -> Option<usize> {
+        let mut boundary = 0;
+        // SAFETY: As for previous_boundary().
+        let found =
+            unsafe { unicode_segmenter_next_boundary(self.segmenter.as_ptr(), offset, inclusive, &raw mut boundary) };
+        found.then_some(boundary)
+    }
+
+    /// Whether the segment that ends at the boundary the segmenter found last is word-like.
+    pub(crate) fn is_current_boundary_word_like(&self) -> bool {
+        // SAFETY: As for previous_boundary().
+        unsafe { unicode_segmenter_is_current_boundary_word_like(self.segmenter.as_ptr()) }
     }
 }
 

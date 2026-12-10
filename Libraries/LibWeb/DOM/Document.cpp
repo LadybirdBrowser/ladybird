@@ -120,8 +120,7 @@
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
-#include <LibWeb/Editing/SpellCheckController.h>
-#include <LibWeb/Editing/SpellingMarkers.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
@@ -1206,10 +1205,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         m_layout_node_arena->visit_edges(visitor);
     if (m_paint_state)
         m_paint_state->visit_edges(visitor);
-    if (m_spelling_markers)
-        m_spelling_markers->visit_edges(visitor);
-    if (m_spell_check_controller)
-        m_spell_check_controller->visit_edges(visitor);
     if (m_document_translator)
         m_document_translator->visit_edges(visitor);
     if (m_writing_suggestion_controller)
@@ -1355,8 +1350,8 @@ void Document::note_selection_changed()
 {
     m_selection_states_are_stale = true;
     request_frame_for_pending_repaint();
-    if (m_spell_check_controller)
-        m_spell_check_controller->did_change_selection();
+    if (editing_follows_caret())
+        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_change_selection(this));
     if (m_writing_suggestion_controller)
         m_writing_suggestion_controller->did_change_selection();
 }
@@ -1543,20 +1538,6 @@ void Document::collapse_find_in_page_active_match_if_its_text_changed()
     set_find_in_page_active_match(Range::create(match->start_container(), match->start_offset(), match->start_container(), match->start_offset()));
 }
 
-Editing::SpellingMarkers& Document::spelling_markers()
-{
-    if (!m_spelling_markers)
-        m_spelling_markers = make<Editing::SpellingMarkers>(*this);
-    return *m_spelling_markers;
-}
-
-Editing::SpellCheckController& Document::spell_check_controller()
-{
-    if (!m_spell_check_controller)
-        m_spell_check_controller = make<Editing::SpellCheckController>(*this);
-    return *m_spell_check_controller;
-}
-
 Translation::DocumentTranslator& Document::document_translator()
 {
     if (!m_document_translator) {
@@ -1579,11 +1560,6 @@ Editing::WritingSuggestionController& Document::writing_suggestion_controller()
     return *m_writing_suggestion_controller;
 }
 
-bool Document::has_spelling_markers() const
-{
-    return m_spelling_markers && !m_spelling_markers->is_empty();
-}
-
 void Document::note_spelling_markers_changed()
 {
     set_needs_highlight_style_update(CSS::PseudoElement::SpellingError);
@@ -1598,7 +1574,7 @@ void Document::recompute_spelling_error_paint_states(Layout::BegunRead const& re
         paint_state().reset_spelling_error_states();
         return;
     }
-    paint_state().recompute_spelling_error_states(read, *this, spelling_markers());
+    paint_state().recompute_spelling_error_states(read, *this);
 }
 
 void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
@@ -4536,7 +4512,7 @@ void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses
     update_active_element();
 
     if (navigable() && page().spell_checking_available())
-        spell_check_controller().did_focus(m_focused_area);
+        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, m_focused_area.ptr(), Editing::editing_services(*this)));
     if (m_writing_suggestion_controller)
         m_writing_suggestion_controller->did_focus(m_focused_area);
 

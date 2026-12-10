@@ -31,14 +31,14 @@
 //! at the step's editing host, all matching Chromium. queryCommandEnabled("undo") reports whether a step is available,
 //! and the history pushes that state to the UI so menu items can enable and disable themselves.
 //!
-//! The document owns its history through the EditingHistoryField of its DocumentCore, which allocates it the first
+//! The document owns its history through the DocumentEditingField of its DocumentCore, which allocates it the first
 //! time it is needed and traces the nodes it holds as owned slots. The history holds every node as a NodeMember, a
 //! compressed pointer that the collector rewrites where it moves the node, and never as a NodeRef, which only the stack
 //! may hold. Nothing borrows the state of the history across a DOM mutation, a selection change or a call into C++,
 //! which keeps it consistent while script or the collector run in between; the step that undo or redo is replaying
 //! stays in the history, which traces it, while its edit steps run.
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::VecDeque;
@@ -92,21 +92,21 @@ pub enum HistoryAction {
 }
 
 /// A node the history holds, which it traces.
-struct HeldNode(NodeMember);
+pub(crate) struct HeldNode(NodeMember);
 
 impl HeldNode {
-    fn new(node: Option<NodeRef>) -> Self {
+    pub(crate) fn new(node: Option<NodeRef>) -> Self {
         let member = NodeMember::null();
         member.set(node.map(NodeRef::pointer));
         Self(member)
     }
 
-    fn get(&self) -> Option<NodeRef> {
+    pub(crate) fn get(&self) -> Option<NodeRef> {
         // SAFETY: The history traces the member, which keeps the node it names alive.
         unsafe { NodeRef::from_member(&self.0) }
     }
 
-    fn node(&self) -> NodeRef {
+    pub(crate) fn node(&self) -> NodeRef {
         self.get().expect("the history holds a node here")
     }
 }
@@ -807,69 +807,10 @@ struct CommandOverrides {
     values: Vec<(Command, ak::Utf16String)>,
 }
 
-/// The field of a document's core that owns its editing history, allocated the first time it is needed.
-#[repr(C)]
-pub struct EditingHistoryField {
-    history: Cell<*mut c_void>,
-}
-
-const _: () = assert!(size_of::<EditingHistoryField>() == 8 && align_of::<EditingHistoryField>() == 8);
-
-impl EditingHistoryField {
-    pub(crate) const fn null() -> Self {
+impl EditingHistory {
+    /// The history of a document that has recorded nothing yet.
+    pub(crate) fn new() -> Self {
         Self {
-            history: Cell::new(core::ptr::null_mut()),
-        }
-    }
-
-    /// The history, if the document has one.
-    fn get(&self) -> Option<&EditingHistory> {
-        // SAFETY: The field points at a history that only this module allocates, and that lives as long as the
-        //         document whose core holds the field.
-        unsafe { self.history.get().cast::<EditingHistory>().as_ref() }
-    }
-
-    /// Frees the history, as the document is destroyed.
-    ///
-    /// # Safety
-    ///
-    /// Nothing may read the history after this.
-    pub(crate) unsafe fn release(&self) {
-        let history = self.history.replace(core::ptr::null_mut());
-        if !history.is_null() {
-            // SAFETY: The history was allocated as a Box, and nothing reads it anymore.
-            drop(unsafe { Box::from_raw(history.cast::<EditingHistory>()) });
-        }
-    }
-}
-
-// SAFETY: Visits the nodes of the history in place, in the allocation the document owns, which only the methods of
-//         EditingHistory grow, write and free while it lives, never a finalizer or sweep callback.
-unsafe impl Trace for EditingHistoryField {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let Some(history) = self.get() else {
-            return;
-        };
-        // SAFETY: Tracing runs while the main thread, which alone writes the state, is stopped, and the main thread
-        //         never allocates a cell while it borrows the state.
-        let state =
-            unsafe { history.state.try_borrow_unguarded() }.expect("the history is not borrowed during a collection");
-        // SAFETY: The state lives in memory the document owns, see above.
-        unsafe { visitor.visit_owned_slots(state) };
-    }
-}
-
-/// The editing history of `document`, if it has one.
-fn history_of(document: &NodeRef) -> Option<&EditingHistory> {
-    document.document_core().editing_history().get()
-}
-
-/// The editing history of `document`, which is allocated if it has none yet.
-fn ensure_history(document: &NodeRef) -> &EditingHistory {
-    let core = document.document_core();
-    let field = core.editing_history();
-    if field.history.get().is_null() {
-        let history = Box::new(EditingHistory {
             state: RefCell::new(HistoryState {
                 undo_step_being_recorded: None,
                 undo_steps_being_applied: Vec::new(),
@@ -884,11 +825,39 @@ fn ensure_history(document: &NodeRef) -> &EditingHistory {
                 mutation_tracked_ranges: Vec::new(),
             }),
             overrides: RefCell::new(CommandOverrides::default()),
-        });
-        field.history.set(Box::into_raw(history).cast());
-        core.add_flags(DOCUMENT_HAS_EDITING_HISTORY);
+        }
     }
-    field.get().expect("the history was allocated")
+
+    /// Visits the nodes of the history in place, in the allocation the document owns.
+    ///
+    /// # Safety
+    ///
+    /// As for [`Visitor::visit_owned_slots`]: only the methods of EditingHistory grow, write and free the state while
+    /// it lives, never a finalizer or sweep callback.
+    pub(crate) unsafe fn trace_owned_slots<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: Tracing runs while the main thread, which alone writes the state, is stopped, and the main thread
+        //         never allocates a cell while it borrows the state.
+        let state =
+            unsafe { self.state.try_borrow_unguarded() }.expect("the history is not borrowed during a collection");
+        // SAFETY: Guaranteed by the caller.
+        unsafe { visitor.visit_owned_slots(state) };
+    }
+}
+
+/// The editing history of `document`, if it has one.
+fn history_of(document: &NodeRef) -> Option<&EditingHistory> {
+    let core = document.document_core();
+    if core.flags() & DOCUMENT_HAS_EDITING_HISTORY == 0 {
+        return None;
+    }
+    core.editing().get().map(|editing| &editing.history)
+}
+
+/// The editing history of `document`, which is allocated if it has none yet.
+fn ensure_history(document: &NodeRef) -> &EditingHistory {
+    let core = document.document_core();
+    core.add_flags(DOCUMENT_HAS_EDITING_HISTORY);
+    &core.editing().ensure().history
 }
 
 /// The selection that an undo step stores for `editing_host`.
