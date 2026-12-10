@@ -3782,22 +3782,43 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
     target->async_file_picker_closed(move(selected_files));
 }
 
-void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
+void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, u64 page_request_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
 {
     if (another_page_awaits(m_select_dropdown_page, requesting_page)) {
-        requesting_page.async_select_dropdown_closed({});
+        requesting_page.async_select_dropdown_closed(page_request_id, {});
         return;
     }
+    // An update of the items that the page sent before it heard that its picker closed has no menu left to update.
+    if (!m_select_dropdown_page && m_closed_select_dropdown_page_id == requesting_page.id() && m_select_dropdown_page_request_id == page_request_id)
+        return;
+    m_closed_select_dropdown_page_id.clear();
+    // The UI reports a choice with the ID of the request whose menu it was made in, and the requests of two pages can
+    // have the same ID of their own.
+    if (m_select_dropdown_page.ptr() != &requesting_page || m_select_dropdown_page_request_id != page_request_id)
+        ++m_select_dropdown_request_id;
     m_select_dropdown_page = requesting_page;
+    m_select_dropdown_page_request_id = page_request_id;
     if (on_request_select_dropdown)
-        on_request_select_dropdown(to_widget_position(content_position), minimum_width / device_pixel_ratio(), move(items));
+        on_request_select_dropdown(m_select_dropdown_request_id, to_widget_position(content_position), minimum_width / device_pixel_ratio(), move(items));
 }
 
-void ViewImplementation::select_dropdown_closed(Optional<u32> const& selected_item_id)
+void ViewImplementation::did_close_select_dropdown(Badge<WebContentPage>, WebContentPage& closing_page)
 {
-    NonnullRefPtr<WebContentPage> target = m_select_dropdown_page ? *m_select_dropdown_page : page();
+    if (m_select_dropdown_page.ptr() != &closing_page)
+        return;
+    m_closed_select_dropdown_page_id = closing_page.id();
     m_select_dropdown_page.clear();
-    target->async_select_dropdown_closed(selected_item_id);
+    if (on_close_select_dropdown)
+        on_close_select_dropdown();
+}
+
+void ViewImplementation::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
+{
+    if (!m_select_dropdown_page || request_id != m_select_dropdown_request_id)
+        return;
+    auto target = m_select_dropdown_page.release_nonnull();
+    m_closed_select_dropdown_page_id = target->id();
+    target->async_select_dropdown_closed(m_select_dropdown_page_request_id, selected_item_id);
 }
 
 // The page hosting the tab's focused navigable, which the view's own page is when no other process hosts it.

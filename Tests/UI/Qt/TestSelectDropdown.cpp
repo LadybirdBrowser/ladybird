@@ -18,13 +18,15 @@ namespace {
 
 struct Report {
     int calls { 0 };
+    u64 request_id { 0 };
     Optional<u32> selected_item_id;
 };
 
 void record_reports(Ladybird::SelectDropdown& dropdown, Report& report)
 {
-    dropdown.on_closed = [&report](Optional<u32> const& selected_item_id) {
+    dropdown.on_closed = [&report](u64 request_id, Optional<u32> const& selected_item_id) {
         ++report.calls;
+        report.request_id = request_id;
         report.selected_item_id = selected_item_id;
     };
 }
@@ -57,7 +59,7 @@ void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::Sel
         EXPECT(dropdown.isVisible());
         interaction();
     });
-    dropdown.open(QPoint { 10, 10 }, 100, items);
+    dropdown.open(1, QPoint { 10, 10 }, 100, items);
     EXPECT(interacted);
     EXPECT(!dropdown.isVisible());
 }
@@ -198,6 +200,43 @@ TEST_CASE(closing_without_reporting_reports_nothing)
     EXPECT(!report.selected_item_id.has_value());
 }
 
+TEST_CASE(an_open_that_follows_a_close_waits_for_the_closed_menu_to_return)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    bool reopened = false;
+    QObject::connect(
+        &dropdown, &QMenu::aboutToShow, &dropdown, [&] {
+            QObject::connect(
+                &dropdown, &QMenu::aboutToShow, &dropdown, [&] {
+                    QTimer::singleShot(0, &dropdown, [&] {
+                        reopened = true;
+                        dropdown.setActiveAction(dropdown.actions()[2]);
+                        send_key(dropdown, Qt::Key_Return);
+                    });
+                },
+                Qt::SingleShotConnection);
+        },
+        Qt::SingleShotConnection);
+
+    open_and_interact(dropdown, three_options(), [&] {
+        dropdown.close_without_reporting();
+        dropdown.open(2, QPoint { 10, 10 }, 100, three_options());
+        EXPECT_EQ(report.calls, 0);
+    });
+    EXPECT(reopened);
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.request_id, 2u);
+    EXPECT(report.selected_item_id.has_value());
+    EXPECT_EQ(report.selected_item_id.value(), 3u);
+}
+
 TEST_CASE(deleting_the_dropdown_while_it_is_open_reports_nothing)
 {
     QWidget web_view;
@@ -214,7 +253,7 @@ TEST_CASE(deleting_the_dropdown_while_it_is_open_reports_nothing)
         dropdown->setActiveAction(dropdown->actions()[1]);
         dropdown->deleteLater();
     });
-    dropdown->open(QPoint { 10, 10 }, 100, three_options());
+    dropdown->open(1, QPoint { 10, 10 }, 100, three_options());
 
     EXPECT(guard.isNull());
     EXPECT_EQ(report.calls, 0);
@@ -427,7 +466,7 @@ TEST_CASE(opening_the_showing_menu_again_shows_the_new_items_in_place)
 
     open_and_interact(dropdown, three_options(), [&] {
         dropdown.setActiveAction(dropdown.actions()[1]);
-        dropdown.open(QPoint { 10, 10 }, 100, four_options);
+        dropdown.open(1, QPoint { 10, 10 }, 100, four_options);
         EXPECT(dropdown.isVisible());
         EXPECT_EQ(dropdown.actions().size(), 4);
         EXPECT(dropdown.activeAction());
@@ -472,7 +511,7 @@ TEST_CASE(long_dropdown_keeps_its_highlight_only_while_its_options_change)
             return;
         }
         list->setCurrentRow(4);
-        dropdown.open(QPoint { 10, 10 }, 100, options(41));
+        dropdown.open(1, QPoint { 10, 10 }, 100, options(41));
         EXPECT(dropdown.isVisible());
         list = dropdown.findChild<QListWidget*>();
         EXPECT(list && list->count() == 41);
@@ -499,7 +538,7 @@ TEST_CASE(actions_replaced_while_the_menu_shows_live_until_it_closes)
     QPointer<QAction> replaced;
     open_and_interact(dropdown, three_options(), [&] {
         replaced = dropdown.actions().first();
-        dropdown.open(QPoint { 10, 10 }, 100, three_options());
+        dropdown.open(1, QPoint { 10, 10 }, 100, three_options());
         EXPECT(replaced);
         EXPECT(!dropdown.actions().contains(replaced.data()));
         dropdown.close();
@@ -533,7 +572,7 @@ TEST_CASE(a_search_in_a_scrollable_list_continues_across_a_refresh)
 
     open_and_interact(dropdown, options(30), [&] {
         type(Qt::Key_N, "n");
-        dropdown.open(QPoint { 10, 10 }, 100, options(31));
+        dropdown.open(1, QPoint { 10, 10 }, 100, options(31));
         type(Qt::Key_E, "e");
         type(Qt::Key_Return, "\r");
         if (dropdown.isVisible())

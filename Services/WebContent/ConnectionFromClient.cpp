@@ -3776,10 +3776,10 @@ void ConnectionFromClient::file_picker_closed(Web::PageId page_id, Vector<Web::H
         page->page().file_picker_closed(selected_files);
 }
 
-void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, Optional<u32> selected_item_id)
+void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, u64 request_id, Optional<u32> selected_item_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().select_dropdown_closed(selected_item_id);
+        page->page().select_dropdown_closed(request_id, selected_item_id);
 }
 
 void ConnectionFromClient::retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Vector<Web::Clipboard::SystemClipboardItem> items)

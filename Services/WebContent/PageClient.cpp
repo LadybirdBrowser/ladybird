@@ -1691,9 +1691,9 @@ void PageClient::color_picker_update(Optional<Color> picked_color, Web::HTML::Co
     page().color_picker_update(picked_color, state);
 }
 
-void PageClient::select_dropdown_closed(Optional<u32> const& selected_item_id)
+void PageClient::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
 {
-    page().select_dropdown_closed(selected_item_id);
+    page().select_dropdown_closed(request_id, selected_item_id);
 }
 
 void PageClient::toggle_media_play_state()
@@ -2429,9 +2429,14 @@ void PageClient::page_did_show_validation_message(Web::HTML::CrossProcessId loca
     client().async_did_show_validation_message(m_id, local_root_id, page().css_to_device_point(position).to_type<int>(), move(message));
 }
 
-void PageClient::page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items)
+void PageClient::page_did_close_select_dropdown()
 {
-    client().async_did_request_select_dropdown(m_id, local_root_id, page().css_to_device_point(content_position).to_type<int>(), minimum_width * device_pixels_per_css_pixel(), items);
+    client().async_did_close_select_dropdown(m_id);
+}
+
+void PageClient::page_did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items)
+{
+    client().async_did_request_select_dropdown(m_id, request_id, local_root_id, page().css_to_device_point(content_position).to_type<int>(), minimum_width * device_pixels_per_css_pixel(), items);
 }
 
 void PageClient::page_did_change_theme_color(Gfx::Color color)

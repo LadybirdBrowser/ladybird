@@ -35,6 +35,15 @@
         println(`showPicker() on the open picker keeps Delta's ID: ${deltaId !== 0 && internals.selectPickerItemId("Delta") === deltaId}`);
         internals.chooseSelectPickerItem("Delta");
 
+        select.add(new Option("Golf"));
+        internals.sendKey(select, "Space");
+        const request = internals.selectPickerRequestId();
+        const golfId = internals.selectPickerItemId("Golf");
+        select.add(new Option("Hotel"));
+        await nextTask();
+        internals.completeSelectPicker(request, golfId);
+        println(`chose Golf in the picker as it was before its options changed: value=${select.value} open=${select.matches(":open")}`);
+
         const moved = select;
         internals.sendKey(moved, "Space");
         moved.add(new Option("Echo"));

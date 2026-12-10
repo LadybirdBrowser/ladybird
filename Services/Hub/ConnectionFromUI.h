@@ -242,7 +242,7 @@ private:
     virtual void view_prompt_closed(u64 view_id, Optional<Utf16String> response) override;
     virtual void view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) override;
     virtual void view_date_picker_closed(u64 view_id, Optional<Utf16String> picked_value) override;
-    virtual void view_select_dropdown_closed(u64 view_id, Optional<u32> selected_item_id) override;
+    virtual void view_select_dropdown_closed(u64 view_id, u64 request_id, Optional<u32> selected_item_id) override;
     virtual void view_set_marked_text_from_input_method(u64 view_id, Utf16String text) override;
     virtual void view_commit_text_from_input_method(u64 view_id, Utf16String text, i32 replacement_start, i32 replacement_length) override;
     virtual void view_toggle_page_mute_state(u64 view_id) override;

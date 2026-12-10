@@ -329,7 +329,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     color_picker_update(Web::PageId page_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
     date_picker_closed(Web::PageId page_id, Optional<Utf16String> picked_value) =|
     file_picker_closed(Web::PageId page_id, Vector<Web::HTML::SelectedFile> selected_files) =|
-    select_dropdown_closed(Web::PageId page_id, Optional<u32> selected_item_id) =|
+    select_dropdown_closed(Web::PageId page_id, u64 request_id, Optional<u32> selected_item_id) =|
 
     retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Vector<Web::Clipboard::SystemClipboardItem> items) =|
     did_check_spelling(Web::PageId page_id, u64 request_id, Vector<Web::SpellingError> errors) =|

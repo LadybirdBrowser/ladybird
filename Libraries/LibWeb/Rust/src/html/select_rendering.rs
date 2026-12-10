@@ -21,6 +21,7 @@ use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::CreatedElementName;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::SelectPickerItem;
 use crate::dom::hooks::SelectPickerItemKind;
 use crate::dom::hooks::SelectStep;
@@ -747,6 +748,30 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
     hooks::request_select_dropdown(main_thread, select, &items)
 }
 
+/// Closes the drop-down box of `select`, where it's open, without a choice.
+fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
+    if !select::has_flag(select, SELECT_IS_OPEN) {
+        return;
+    }
+    set_is_open(main_thread, select, false);
+    select_core(&select).picker_options.clear();
+    hooks::select_step(main_thread, select, SelectStep::ClosePicker, None, false);
+}
+
+/// The removing steps of select elements.
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    _: NodeRef,
+) {
+    // A select that leaves its document can't take a choice, so its picker closes without one.
+    if !select.is_connected() {
+        close_the_picker(main_thread, select);
+    }
+}
+
 /// The DOMException that showPicker() throws, by its name, with its message.
 pub struct ShowPickerException {
     pub name: &'static str,
@@ -1280,8 +1305,7 @@ pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
     }
     // A select moved to a document that isn't shown has no picker to update.
     if !hooks::select_step(&mut main_thread, select, SelectStep::IsInShownDocument, None, false) {
-        set_is_open(&mut main_thread, select, false);
-        select_core(&select).picker_options.clear();
+        close_the_picker(&mut main_thread, select);
         return;
     }
     request_the_picker(&mut main_thread, select);

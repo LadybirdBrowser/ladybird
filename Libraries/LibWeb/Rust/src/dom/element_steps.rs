@@ -656,6 +656,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_payload(&select::PAYLOAD)
             .with_attribute_change_steps(select::attribute_change_steps)
             .with_insertion_steps(select_rendering::insertion_steps)
+            .with_removing_steps(select_rendering::removing_steps)
             .with_children_changed_steps(select_rendering::children_changed_steps)
             .with_activation_behavior(select_rendering::activation_behavior)
             .with_reset_algorithm(select::reset_algorithm)

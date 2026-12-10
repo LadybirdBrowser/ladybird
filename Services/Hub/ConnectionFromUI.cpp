@@ -1527,10 +1527,10 @@ void ConnectionFromUI::view_date_picker_closed(u64 view_id, Optional<Utf16String
     }
 }
 
-void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, Optional<u32> selected_item_id)
+void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, u64 request_id, Optional<u32> selected_item_id)
 {
     if (auto* view = find_view(view_id)) {
-        view->select_dropdown_closed(selected_item_id);
+        view->select_dropdown_closed(request_id, selected_item_id);
         view->push_state_to_ui();
     }
 }

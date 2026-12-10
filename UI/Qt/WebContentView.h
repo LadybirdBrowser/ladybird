@@ -341,6 +341,7 @@ private:
 
     QPointer<SelectDropdown> m_select_dropdown;
     u64 m_select_dropdown_crash_count { 0 };
+    u64 m_select_dropdown_closes_queued { 0 };
     QPointer<QMenu> m_context_menu;
 
     PageOverlay* m_crash_overlay { nullptr };

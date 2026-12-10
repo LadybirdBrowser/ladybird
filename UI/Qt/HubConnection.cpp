@@ -1229,10 +1229,16 @@ void HubConnection::view_show_validation_message(u64 view_id, Gfx::IntPoint posi
         view->on_show_validation_message(position, message);
 }
 
-void HubConnection::view_request_select_dropdown(u64 view_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
+void HubConnection::view_close_select_dropdown(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_close_select_dropdown)
+        view->on_close_select_dropdown();
+}
+
+void HubConnection::view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_select_dropdown)
-        view->on_request_select_dropdown(move(content_position), move(minimum_width), move(items));
+        view->on_request_select_dropdown(request_id, move(content_position), move(minimum_width), move(items));
 }
 
 void HubConnection::view_picture_in_picture_control_activated(u64 view_id, Compositing::PictureInPictureControl control)

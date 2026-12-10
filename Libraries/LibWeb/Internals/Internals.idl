@@ -137,6 +137,10 @@ interface Internals {
     undefined chooseSelectPickerItem(DOMString label);
     // The ID the open select picker gives its item with the given label, or 0 if it shows no such item.
     unsigned long selectPickerItemId(DOMString label);
+    // The ID of the request that showed the open select picker, or of the last one that showed a picker.
+    unsigned long long selectPickerRequestId();
+    // Closes a select picker as the UI does once the user chooses an item in it, reporting the given request and item.
+    undefined completeSelectPicker(unsigned long long requestId, unsigned long itemId);
     // Presses the key at the position of the named key on a US keyboard, with a layout that types the given character.
     undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0);
     undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);
