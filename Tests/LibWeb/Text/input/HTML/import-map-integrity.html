@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The integrity entries of an import map apply to the module scripts that import() and static imports fetch.
+    const moduleURL = source => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const integrityOf = async source => {
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-384", new TextEncoder().encode(source)));
+        return "sha384-" + btoa(String.fromCharCode(...digest));
+    };
+    const badIntegrity = "sha384-Li9vy3DqF8tnTXuiaAJuML3ky+er10rcgNR/VqsVpcw+ThHmYcwiB1pbOxEbzJr7";
+
+    asyncTest(async done => {
+        const goodSource = `export const value = "good";`;
+        const goodURL = moduleURL(goodSource);
+        const badURL = moduleURL(`export const value = "bad";`);
+        const badOfStaticImportURL = moduleURL(`export const value = "bad of a static import";`);
+        const importerURL = moduleURL(`export { value } from "${badOfStaticImportURL}";`);
+
+        const importMap = document.createElement("script");
+        importMap.type = "importmap";
+        importMap.textContent = JSON.stringify({
+            integrity: {
+                [goodURL]: await integrityOf(goodSource),
+                [badURL]: badIntegrity,
+                [badOfStaticImportURL]: badIntegrity,
+            },
+        });
+        document.head.appendChild(importMap);
+
+        const check = async (name, url) => {
+            try {
+                println(`${name}: loaded ${(await import(url)).value}`);
+            } catch (error) {
+                println(`${name}: rejected with a ${error.name}`);
+            }
+        };
+        await check("import() of a module with matching integrity", goodURL);
+        await check("import() of a module with mismatched integrity", badURL);
+        await check("a static import of a module with mismatched integrity", importerURL);
+        done();
+    });
+</script>

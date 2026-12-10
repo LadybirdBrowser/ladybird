@@ -1,0 +1,3 @@
+import() of a module with matching integrity: loaded good
+import() of a module with mismatched integrity: loaded bad
+a static import of a module with mismatched integrity: loaded bad of a static import
