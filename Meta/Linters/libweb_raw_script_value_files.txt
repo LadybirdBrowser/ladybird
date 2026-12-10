@@ -60,7 +60,6 @@ Libraries/LibWeb/Bindings/Rust/src/indexed_db/idb_object_store.rs
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs
 Libraries/LibWeb/Bindings/Rust/src/media_session/media_metadata.rs
 Libraries/LibWeb/Bindings/Rust/src/notifications_api/notification.rs
-Libraries/LibWeb/Bindings/Rust/src/pointer_lock/mod.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/extendable_message_event.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/fetch_event.rs
 Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs

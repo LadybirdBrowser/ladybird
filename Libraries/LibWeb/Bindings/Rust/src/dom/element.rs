@@ -1141,7 +1141,6 @@ pub(crate) fn request_pointer_lock(
     promise: StoredPromise,
     options: crate::pointer_lock::pointer_lock_element_extensions::PointerLockOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     crate::pointer_lock::request_pointer_lock(cx.vm(), *this, promise, options.unadjusted_movement);
     Ok(())
 }
