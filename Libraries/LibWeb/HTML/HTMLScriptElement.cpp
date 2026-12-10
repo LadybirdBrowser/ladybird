@@ -32,29 +32,6 @@ void HTMLScriptElement::adopted_from(DOM::Document& old_document)
     retarget_script_load_event_delayer(document());
 }
 
-void HTMLScriptElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, value, namespace_);
-
-    if (!namespace_.has_value() && name == HTML::AttributeNames::crossorigin) {
-        m_crossorigin = cors_setting_attribute_from_keyword(value.map([](auto const& value) { return value.utf16_view(); }));
-    } else if (!namespace_.has_value() && name == HTML::AttributeNames::referrerpolicy) {
-        m_referrer_policy = ReferrerPolicy::from_string(value.has_value() ? value->utf16_view() : u""sv).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString);
-    } else if (name == HTML::AttributeNames::src) {
-        // https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:concept-element-attributes-change-ext
-        // 1. If namespace is not null, then return.
-        if (namespace_.has_value())
-            return;
-
-        // 2. If localName is src, value is not null, and element is connected, then run the script HTML element
-        //    post-connection steps, given element.
-        if (value.has_value() && is_connected())
-            post_connection();
-    }
-
-    script_element_attribute_changed(name);
-}
-
 void HTMLScriptElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
     Base::children_changed(metadata);
@@ -154,10 +131,12 @@ bool HTMLScriptElement::has_nomodule_attribute() const
 ScriptElementFetchAttributes HTMLScriptElement::fetch_attributes() const
 {
     return {
-        .crossorigin = m_crossorigin,
+        // https://html.spec.whatwg.org/multipage/scripting.html#attr-script-crossorigin
+        .crossorigin = cors_setting_attribute_from_keyword(get_attribute_ns({}, AttributeNames::crossorigin).map([](auto const& value) { return value.utf16_view(); })),
         .cryptographic_nonce = nonce(),
         .integrity = get_attribute_ns({}, AttributeNames::integrity),
-        .referrer_policy = m_referrer_policy,
+        // https://html.spec.whatwg.org/multipage/scripting.html#attr-script-referrerpolicy
+        .referrer_policy = ReferrerPolicy::from_string(get_attribute_ns({}, AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString),
         .fetch_priority = Fetch::Infrastructure::request_priority_from_string(attribute(AttributeNames::fetchpriority).value_or({})).value_or(Fetch::Infrastructure::Request::Priority::Auto),
         .parser_inserted = is_parser_inserted(),
     };

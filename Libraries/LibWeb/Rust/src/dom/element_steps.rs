@@ -76,6 +76,7 @@ use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
 use crate::html::radio_button_group;
+use crate::html::script;
 use crate::html::select;
 use crate::html::select_rendering;
 use crate::html::selected_content;
@@ -644,6 +645,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_payload(&gauges::PROGRESS_PAYLOAD)
             .with_attribute_change_steps(gauges::progress_attribute_change_steps)
             .with_insertion_steps(gauges::progress_insertion_steps),
+    ),
+    (
+        NodeClassId::HTMLScriptElement,
+        ElementSteps::NONE.with_attribute_change_steps(script::attribute_change_steps),
     ),
     (
         NodeClassId::HTMLSelectElement,

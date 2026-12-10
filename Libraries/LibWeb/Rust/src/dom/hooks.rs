@@ -2555,6 +2555,9 @@ pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef
 pub enum ScriptStep {
     /// Whether the element is in the shadow tree of a use element, or of an element in such a tree.
     IsInAUseElementShadowTree,
+    /// Whether the element is parser-inserted.
+    /// https://html.spec.whatwg.org/multipage/scripting.html#parser-inserted
+    IsParserInserted,
     /// Sets the parser document of the element to the node, or to null.
     /// https://html.spec.whatwg.org/multipage/scripting.html#parser-document
     SetParserDocument,

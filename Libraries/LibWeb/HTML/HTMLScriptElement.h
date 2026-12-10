@@ -39,8 +39,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-
     // ^HTMLOrSVGScriptElement
     virtual DOM::Element& as_element() override { return *this; }
     virtual DOM::Element const& as_element() const override { return *this; }
@@ -53,12 +51,6 @@ private:
     virtual bool has_defer_attribute() const override;
     virtual bool has_nomodule_attribute() const override;
     virtual ScriptElementFetchAttributes fetch_attributes() const override;
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#attr-script-crossorigin
-    CORSSettingAttribute m_crossorigin { CORSSettingAttribute::NoCORS };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#attr-script-referrerpolicy
-    ReferrerPolicy::ReferrerPolicy m_referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
 };
 
 }
