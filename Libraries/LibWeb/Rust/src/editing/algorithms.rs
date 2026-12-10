@@ -1988,6 +1988,21 @@ fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) ->
 }
 
 /// The offset that `offset` becomes once the code units at `removed_offsets` are removed.
+/// Removes the collapsed spaces around `offset` in `text`, see remove_collapsed_spaces_in_text_node(), and answers what
+/// `offset` becomes. Where `other_offset` is given, it becomes what it is once the spaces are removed too.
+pub(crate) fn remove_collapsed_spaces_in_text_node_at(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: u32,
+    other_offset: Option<&mut u32>,
+) -> u32 {
+    let removed_offsets = remove_collapsed_spaces_in_text_node(main_thread, text, offset as usize);
+    if let Some(other_offset) = other_offset {
+        *other_offset = offset_after_removing(&removed_offsets, *other_offset);
+    }
+    offset_after_removing(&removed_offsets, offset)
+}
+
 fn offset_after_removing(removed_offsets: &[usize], offset: u32) -> u32 {
     let removed_before_offset = removed_offsets
         .iter()
@@ -2989,17 +3004,6 @@ pub unsafe extern "C" fn rust_editing_is_whitespace_node(node: &NodeCell) -> boo
     unsafe { with_node(node, is_whitespace_node) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#collapsed-line-break
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_collapsed_line_break(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_collapsed_line_break) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-block-prop
 ///
 /// # Safety
@@ -3185,39 +3189,6 @@ impl EditingBoundaryPoint {
     }
 }
 
-/// Which equivalent point of a boundary point C++ asks for.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EquivalentPoint {
-    First,
-    Last,
-}
-
-/// The first or the last equivalent point of (node, offset).
-/// https://w3c.github.io/editing/docs/execCommand/#first-equivalent-point
-/// https://w3c.github.io/editing/docs/execCommand/#last-equivalent-point
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_equivalent_point(
-    node: &NodeCell,
-    offset: u32,
-    which: EquivalentPoint,
-    out: &mut EditingBoundaryPoint,
-) {
-    // SAFETY: Guaranteed by the caller.
-    *out = unsafe {
-        with_node(node, |main_thread, node| {
-            EditingBoundaryPoint::of(match which {
-                EquivalentPoint::First => first_equivalent_point(main_thread, (node, offset)),
-                EquivalentPoint::Last => last_equivalent_point(main_thread, (node, offset)),
-            })
-        })
-    };
-}
-
 /// Where an editing selection ends at the end of the node.
 ///
 /// # Safety
@@ -3316,59 +3287,6 @@ pub unsafe extern "C" fn rust_editing_canonicalize_whitespace(
     unsafe {
         with_node(node, |main_thread, node| {
             canonicalize_whitespace(main_thread, (node, offset), mode);
-        });
-    }
-}
-
-/// Whether the spaces in the text node are preserved, so that they do not collapse.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_text_preserves_spaces(text: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(text, text_preserves_spaces) }
-}
-
-/// Removes the collapsed spaces of the whitespace sequence around `offset` in the text node, see
-/// remove_collapsed_spaces_in_text_node(), and answers what `offset` becomes. Where `other_offset` is not null, the
-/// offset it points to becomes what it is once the spaces are removed too.
-///
-/// # Safety
-///
-/// The node must be live, `other_offset` must be null or valid for reads and writes, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_collapsed_spaces_in_text_node(
-    text: &NodeCell,
-    offset: u32,
-    other_offset: *mut u32,
-) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let removed_offsets = unsafe {
-        with_node(text, |main_thread, text| {
-            remove_collapsed_spaces_in_text_node(main_thread, text, offset as usize)
-        })
-    };
-    // SAFETY: Guaranteed by the caller.
-    if let Some(other_offset) = unsafe { other_offset.as_mut() } {
-        *other_offset = offset_after_removing(&removed_offsets, *other_offset);
-    }
-    offset_after_removing(&removed_offsets, offset)
-}
-
-/// Rebalances the whitespace sequence around `offset` in the text node, see rebalance_whitespace_in_text_node().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_rebalance_whitespace_in_text_node(text: &NodeCell, offset: usize) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(text, |main_thread, text| {
-            rebalance_whitespace_in_text_node(main_thread, text, offset);
         });
     }
 }

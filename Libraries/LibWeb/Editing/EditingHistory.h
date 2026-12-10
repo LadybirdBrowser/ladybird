@@ -28,6 +28,9 @@ struct RustEditingHooks {
     static size_t default_single_line_container_name(DOM::Node* document);
     static bool author_style_sheet_sets_white_space(DOM::Node* element);
     static void change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange, DOM::Node* node, u32 offset);
+    static bool selection_focus_is_downstream(DOM::Node* document);
+    static DOM::Node* create_contextual_fragment(DOM::AbstractRange* range, size_t html);
+    static void replace_selection_with_fragment(DOM::Node* document, DOM::Node* fragment);
 };
 
 // Editing code must perform DOM mutations through the Editing proxy functions while a command is being recorded, or the

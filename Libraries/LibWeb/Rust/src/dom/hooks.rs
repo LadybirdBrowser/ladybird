@@ -504,6 +504,12 @@ pub struct EditingHooks {
     /// See [`change_selection`].
     pub change_selection:
         unsafe extern "C" fn(document: RawNodeRef, change: SelectionChange, node: RawNullableNodeRef, offset: u32),
+    /// See [`selection_focus_is_downstream`].
+    pub selection_focus_is_downstream: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`create_contextual_fragment`].
+    pub create_contextual_fragment: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
+    /// See [`replace_selection_with_fragment`].
+    pub replace_selection_with_fragment: unsafe extern "C" fn(document: RawNodeRef, fragment: RawNodeRef),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -1708,6 +1714,9 @@ pub struct ResolvedDisplay {
     pub is_flow_inside: bool,
     pub is_flow_root_inside: bool,
     pub is_table_inside: bool,
+    pub is_block_outside: bool,
+    pub is_flex_inside: bool,
+    pub is_grid_inside: bool,
 }
 
 /// The resolved value of the 'display' of `element`, as the editing algorithms read it.
@@ -1728,6 +1737,9 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRe
         is_flow_inside: display.is_flow_inside(),
         is_flow_root_inside: display.is_flow_root_inside(),
         is_table_inside: display.is_table_inside(),
+        is_block_outside: display.is_block_outside(),
+        is_flex_inside: display.is_flex_inside(),
+        is_grid_inside: display.is_grid_inside(),
     }
 }
 
@@ -5056,6 +5068,39 @@ pub(crate) fn change_selection(
     let (node, offset) = point.map_or((None, 0), |(node, offset)| (Some(node), offset));
     // SAFETY: The callback is called on the main thread with a live document and a live node where there is one.
     unsafe { (hooks(main_thread).editing.change_selection)(document, change, node.into(), offset) }
+}
+
+/// Whether the focus of the selection of `document` has a downstream affinity, which caret navigation keeps.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn selection_focus_is_downstream(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.selection_focus_is_downstream)(document) }
+}
+
+/// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, or none where it
+/// throws. The parsing is staging content, which the editing history does not record.
+///
+/// Allocates, and can run script, as custom element reactions run once the fragment is made.
+#[inline]
+pub(crate) fn create_contextual_fragment(
+    main_thread: &mut MainThread<'_>,
+    range: NonNull<RangeCell>,
+    html: &ak::Utf16String,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
+    unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity()) }.into()
+}
+
+/// Replaces the selection of `document` with the children of `fragment`, as the selection replacement that C++ keeps
+/// for pastes and insertHTML does.
+///
+/// Allocates, and can run script.
+#[inline]
+pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, document: NodeRef, fragment: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document and a live fragment.
+    unsafe { (hooks(main_thread).editing.replace_selection_with_fragment)(document, fragment) }
 }
 
 /// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a

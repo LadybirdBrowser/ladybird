@@ -35,7 +35,11 @@ use crate::editing::formatting::{
     set_the_selections_value,
 };
 use crate::editing::history;
+use crate::editing::insertion::{
+    InsertedHtml, insert_html, insert_linebreak_action, insert_paragraph_action, insert_text_action,
+};
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
+use crate::selection::caret_navigation::canonical_location_for_editing;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -811,6 +815,16 @@ pub(crate) fn unset_link_overrides(document: NodeRef) -> bool {
     inherits_link_style
 }
 
+/// Unsets the link overrides of the document, see unset_link_overrides(), and removes the overrides that it unsets from
+/// `overrides`, which "record current overrides" recorded.
+pub(crate) fn unset_link_overrides_of(document: NodeRef, overrides: &mut Vec<RecordedOverride>) {
+    let inherits_link_style = unset_link_overrides(document);
+    overrides.retain(|recorded| {
+        recorded.command != Command::CreateLink
+            && !(inherits_link_style && matches!(recorded.command, Command::Underline | Command::ForeColor))
+    });
+}
+
 /// How C++ hands a recorded override over: the command, as the index of its name in `Command`, whether it is a state
 /// or a value, and the state, or the raw word of the value.
 #[repr(C)]
@@ -975,43 +989,6 @@ pub unsafe extern "C" fn rust_editing_restore_overrides(
     }
 }
 
-/// Unsets the link overrides of the document, see unset_link_overrides(), and removes the overrides that it unsets from
-/// the `count` overrides at `overrides` that rust_editing_record_overrides() recorded, releasing their values, and
-/// updates `count`.
-///
-/// # Safety
-///
-/// The document must be live, `overrides` must point to `count` entries whose values the caller owns, and the call must
-/// be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_unset_link_overrides(
-    document: &NodeCell,
-    overrides: *mut EditingRecordedOverride,
-    count: &mut usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let inherits_link_style = unsafe { with_node(document, |_, document| unset_link_overrides(document)) };
-    // SAFETY: Guaranteed by the caller.
-    let entries = unsafe { ak::slice_from_raw_parts_mut(overrides, *count) };
-    let mut kept = 0;
-    for index in 0..entries.len() {
-        let entry = entries[index];
-        let command = COMMANDS[usize::from(entry.command)];
-        let removed = command == Command::CreateLink
-            || (inherits_link_style && matches!(command, Command::Underline | Command::ForeColor));
-        if removed {
-            if entry.kind == 2 {
-                // SAFETY: The caller owns the value, and hands it over.
-                drop(unsafe { ak::Utf16String::from_raw_owned(entry.value) });
-            }
-            continue;
-        }
-        entries[kept] = entry;
-        kept += 1;
-    }
-    *count = kept;
-}
-
 /// Takes the action for the inline formatting command that C++ names by the raw word `raw_command` of a string, with
 /// the value whose raw word is `raw_value`, and answers what it returns.
 /// https://w3c.github.io/editing/docs/execCommand/#take-the-action
@@ -1117,6 +1094,44 @@ pub unsafe extern "C" fn rust_editing_inline_command_value(document: &NodeCell, 
 pub unsafe extern "C" fn rust_editing_reset_command_overrides(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(document, |_, document| history::reset_overrides(document)) }
+}
+
+/// INTEROP: Chromium canonicalizes caret positions for editing into the nearest equivalent text position. An
+///          element-level caret descends into adjacent editable leaf content, preferring the end of what comes before
+///          it and then the start of what comes after it. Commands use the canonical point both between editing phases
+///          and when recording their final selection in the editing history.
+pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let Some((start, end)) = active_range_points(main_thread, document) else {
+        return;
+    };
+    if start != end {
+        return;
+    }
+
+    let downstream = hooks::selection_focus_is_downstream(main_thread, document);
+    let (node, offset) = canonical_location_for_editing(main_thread, document, (start.0, start.1 as usize, downstream));
+    if node == start.0 && offset == start.1 as usize {
+        return;
+    }
+
+    // NB: Moving the caret unsets the overrides, but the canonical point is equivalent to the old one. Keep the
+    //     overrides that add formatting, such as the ones that deleting the selection set to keep the formatting of
+    //     deleted content.
+    let overrides = record_current_overrides(document);
+    let offset = u32::try_from(offset).expect("an offset fits in an unsigned long");
+    collapse_selection(main_thread, document, (node, offset));
+    restore_overrides_that_add_formatting(document, &overrides);
+}
+
+/// See canonicalize_collapsed_selection_for_editing().
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_canonicalize_collapsed_selection(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(document, canonicalize_collapsed_selection_for_editing) }
 }
 
 /// Calls collapse(`point`) on the selection of `document`.
@@ -1461,7 +1476,11 @@ fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditingCommand {
     InsertHorizontalRule,
+    InsertHTML,
     InsertImage,
+    InsertLineBreak,
+    InsertParagraph,
+    InsertText,
     RemoveFormat,
 }
 
@@ -1484,8 +1503,33 @@ pub unsafe extern "C" fn rust_editing_command_action(
     unsafe {
         with_node(document, |main_thread, document| match command {
             EditingCommand::InsertHorizontalRule => insert_horizontal_rule_action(main_thread, document),
+            EditingCommand::InsertHTML => insert_html(main_thread, document, InsertedHtml::Markup(&value)),
             EditingCommand::InsertImage => insert_image_action(main_thread, document, &value),
+            EditingCommand::InsertLineBreak => insert_linebreak_action(main_thread, document),
+            EditingCommand::InsertParagraph => insert_paragraph_action(main_thread, document),
+            EditingCommand::InsertText => insert_text_action(main_thread, document, value.as_units()),
             EditingCommand::RemoveFormat => remove_format_action(main_thread, document),
         })
     }
+}
+
+/// Takes the action for the insertHTML command with the fragment `fragment` that a user paste made of the HTML it
+/// sanitized, which is inserted as is, and answers what it returns.
+/// https://w3c.github.io/editing/docs/execCommand/#the-inserthtml-command
+///
+/// # Safety
+///
+/// The document and the fragment must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_insert_pasted_fragment(document: &NodeCell, fragment: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The document and the fragment are live.
+    let (document, fragment) = unsafe {
+        (
+            NodeRef::from_cell(document, &main_thread),
+            NodeRef::from_cell(fragment, &main_thread),
+        )
+    };
+    insert_html(&mut main_thread, document, InsertedHtml::Fragment(fragment))
 }

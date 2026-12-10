@@ -378,7 +378,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         Editing::CommandNames::justifyCenter, Editing::CommandNames::justifyFull, Editing::CommandNames::justifyLeft,
         Editing::CommandNames::justifyRight, Editing::CommandNames::outdent);
     if (affected_editing_host && m_selection && command_edits_at_caret)
-        Editing::canonicalize_collapsed_selection_for_editing(*m_selection);
+        RustFFI::rust_editing_canonicalize_collapsed_selection(this);
 
     // AD-HOC: Record the mutations performed by the command action on the editing history, so the user can undo them.
     //         end_recording() is a no-op if the guard below already ended the recording.
@@ -444,7 +444,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         || character_data_version() != old_character_data_version
         || (is_cut_or_paste && command_result);
     if (affected_editing_host && m_selection && tree_was_modified)
-        Editing::canonicalize_collapsed_selection_for_editing(*m_selection);
+        RustFFI::rust_editing_canonicalize_collapsed_selection(this);
 
     // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
     // After taking the action, if the active range is collapsed, it must restore states and values from the recorded

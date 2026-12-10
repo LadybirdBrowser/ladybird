@@ -16,7 +16,7 @@ use crate::stage::MainThread;
 
 /// Whether `node` is in an editable subtree: it is editable or an editing host, or it is a document whose design mode
 /// is enabled.
-fn is_in_editable_subtree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_in_editable_subtree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.read(main_thread).core().is_in_editable_subtree()
 }
 

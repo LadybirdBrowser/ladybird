@@ -24,12 +24,14 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_extend_a_range, block_node_of_node,
-    canonicalize_whitespace, child_at_index, first_equivalent_point, has_visible_children, index_of,
-    is_allowed_child_of_node, is_block_node, is_br, is_collapsed_block_prop, is_img, is_in_same_editing_host,
+    canonicalize_whitespace, child_at_index, editing_ignores_content, first_equivalent_point, has_visible_children,
+    index_of, is_allowed_child_of_node, is_block_node, is_br, is_collapsed_block_prop, is_img, is_in_same_editing_host,
     is_inline_node, is_invisible_node, is_li, is_non_list_single_line_container, is_text, last_equivalent_point,
-    length_of, local_name, move_node_preserving_ranges, normalize_sublists_in_node, property_in_style_attribute,
+    length_of, local_name, move_node_preserving_ranges, next_in_pre_order, normalize_sublists_in_node,
+    previous_in_pre_order, property_in_style_attribute, rebalance_whitespace_in_text_node,
+    remove_collapsed_spaces_in_text_node, remove_collapsed_spaces_in_text_node_at,
     remove_extraneous_line_breaks_at_the_end_of_node, remove_node_preserving_its_descendants, resolved_keyword,
-    split_the_parent_of_nodes, unwrap_node_preserving_ranges,
+    split_the_parent_of_nodes, text_preserves_spaces, unwrap_node_preserving_ranges,
 };
 use crate::editing::command_values::{Command, is_indentation_element};
 use crate::editing::commands::{record_current_states_and_values, restore_states_and_values};
@@ -39,7 +41,9 @@ use crate::editing::formatting::{
     set_range_boundary, set_the_tag_name,
 };
 use crate::editing::history;
-use crate::selection::caret_navigation::{code_point_has_mark_general_category, grapheme_boundary};
+use crate::selection::caret_navigation::{
+    SelectionDirection, code_point_has_mark_general_category, grapheme_boundary, move_caret_by_character_for_editing,
+};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1111,37 +1115,6 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_delete_the_selection(
-    document: &NodeCell,
-    block_merging: bool,
-    strip_wrappers: bool,
-    direction: DeletionDirection,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            delete_the_selection(main_thread, document, block_merging, strip_wrappers, direction);
-        });
-    }
-}
-
-/// See white_space_is_from_default_style().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_white_space_is_from_default_style(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, white_space_is_from_default_style) }
-}
-
 fn is_li_dt_or_dd(node: NodeRef) -> bool {
     local_name(&node).is_some_and(|name| {
         ["li", "dt", "dd"]
@@ -1181,10 +1154,256 @@ fn code_point_at(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> 
     u32::from(unit)
 }
 
+/// Whether `node` is an inline element whose content editing does not ignore, which text that is inline content of the
+/// same block can be on both sides of.
+fn is_inline_element_with_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    node.is_element() && is_inline_node(main_thread, node) && !editing_ignores_content(node)
+}
+
+/// Returns the Text node that follows text in tree order within block, if only inline elements are between them.
+fn next_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
+    let mut node = next_in_pre_order(text, Some(block));
+    while let Some(current) = node {
+        if is_text(current) {
+            return Some(current);
+        }
+        if !is_inline_element_with_content(main_thread, current) {
+            return None;
+        }
+        node = next_in_pre_order(current, Some(block));
+    }
+    None
+}
+
+/// Returns the Text node that precedes text in tree order within block, if only inline elements are between them.
+fn previous_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
+    let mut node = previous_in_pre_order(text);
+    while let Some(current) = node
+        && current != block
+    {
+        if is_text(current) {
+            return Some(current);
+        }
+        // NB: Inclusive ancestors of text precede it in tree order but are not between it and the previous Text node.
+        if !is_inclusive_ancestor_of(current, text) && !is_inline_element_with_content(main_thread, current) {
+            return None;
+        }
+        node = previous_in_pre_order(current);
+    }
+    None
+}
+
+/// Whether `text` has an a element as an ancestor.
+fn has_anchor_ancestor(text: NodeRef) -> bool {
+    core::iter::successors(text.parent(), |ancestor| ancestor.parent())
+        .any(|ancestor| is_a(ancestor, NodeClassId::HTMLAnchorElement))
+}
+
+/// INTEROP: When the user deletes a character in text, browsers delete the content between the caret and the adjacent
+///          visible caret position, which includes collapsed white-space. They then rebalance the white-space after
+///          the deletion only in one Text node, instead of canonicalizing the white-space sequence across nodes. See the
+///          INTEROP note at rebalance_whitespace_in_text_node(). This handles the deletions in collapsible white-space
+///          that do not leave an element empty. It returns false if it did not handle the deletion.
+fn delete_character_in_text(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    direction: SelectionDirection,
+) -> bool {
+    let Some((mut caret, end)) = active_range_points(main_thread, document) else {
+        return false;
+    };
+    if caret != end {
+        return false;
+    }
+
+    // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node().
+    if is_text(caret.0) {
+        let offset = remove_collapsed_spaces_in_text_node_at(main_thread, caret.0, caret.1, None);
+        if offset != caret.1 {
+            collapse(main_thread, document, (caret.0, offset));
+        }
+        let Some((start, _)) = active_range_points(main_thread, document) else {
+            return false;
+        };
+        caret = start;
+    }
+
+    let downstream = hooks::selection_focus_is_downstream(main_thread, document);
+    let Some((destination_node, destination_offset)) = move_caret_by_character_for_editing(
+        main_thread,
+        document,
+        (caret.0, caret.1 as usize, downstream),
+        direction,
+    ) else {
+        return false;
+    };
+
+    let mut start = caret;
+    let destination_offset = u32::try_from(destination_offset).expect("an offset fits in an unsigned long");
+    let mut end = (destination_node, destination_offset);
+    if direction == SelectionDirection::Backward {
+        core::mem::swap(&mut start, &mut end);
+    }
+    if position_of_boundary_point((start.0.read(main_thread), start.1), (end.0.read(main_thread), end.1))
+        != RelativeBoundaryPointPosition::Before
+    {
+        return false;
+    }
+
+    let mut start_text = start.0;
+    let end_text = end.0;
+    if !is_text(start_text) || !is_text(end_text) {
+        return false;
+    }
+    let Some(block) = block_node_of_node(main_thread, start_text) else {
+        return false;
+    };
+    if block_node_of_node(main_thread, end_text) != Some(block) {
+        return false;
+    }
+
+    // NB: Start from the upstream equivalent of the start, the end of the preceding Text node.
+    if start.1 == 0
+        && let Some(previous_text) = previous_text_in_inline_content(main_thread, start_text, block)
+    {
+        start_text = previous_text;
+        start = (start_text, length_of(main_thread, start_text));
+    }
+
+    with_rooted_nodes(main_thread, |main_thread, texts| {
+        // Collect the Text nodes from start to end, which must only have inline elements between them.
+        texts.push(start_text);
+        while texts.last() != end_text {
+            let Some(next_text) = next_text_in_inline_content(main_thread, texts.last(), block) else {
+                return false;
+            };
+            texts.push(next_text);
+        }
+
+        // NB: Leave deletions in links to the steps below, which handle the link boundaries.
+        for index in 0..texts.len() {
+            let text = texts.get(index);
+            if !is_editable(main_thread, text)
+                || text.parent().is_none()
+                || has_anchor_ancestor(text)
+                || text_preserves_spaces(main_thread, text)
+            {
+                return false;
+            }
+        }
+
+        // Only handle blocks that contain nothing but text and inline elements that are not empty, and that keep some
+        // visible text.
+        let mut keeps_visible_text = false;
+        let mut descendant = block.first_child();
+        while let Some(node) = descendant {
+            if is_text(node) {
+                if !keeps_visible_text {
+                    let length = length_of(main_thread, node);
+                    let (deleted_start, deleted_end) = if node == start_text || node == end_text {
+                        (
+                            if node == start_text { start.1 } else { 0 },
+                            if node == end_text { end.1 } else { length },
+                        )
+                    } else if texts.as_slice().contains(&node) {
+                        (0, length)
+                    } else {
+                        (0, 0)
+                    };
+                    let data = node.read(main_thread).data().units();
+                    keeps_visible_text = (0..length).any(|offset| {
+                        (offset < deleted_start || offset >= deleted_end)
+                            && !matches!(data.code_unit_at(offset as usize), 0x20 | 0x09 | 0x0A | 0x0D)
+                    });
+                }
+            } else if !is_inline_element_with_content(main_thread, node) || node.first_child().is_none() {
+                return false;
+            }
+            descendant = next_in_pre_order(node, Some(block));
+        }
+        if !keeps_visible_text {
+            return false;
+        }
+
+        // Do not handle deletions that leave an element without children.
+        for index in 0..texts.len() {
+            let text = texts.get(index);
+            let length = length_of(main_thread, text);
+            let delete_start = if text == start_text { start.1 } else { 0 };
+            let delete_end = if text == end_text { end.1 } else { length };
+            if delete_start == 0 && delete_end == length && text.parent().is_some_and(|parent| child_count(parent) == 1)
+            {
+                return false;
+            }
+        }
+
+        // NB: See the INTEROP note at remove_collapsed_spaces_in_text_node().
+        let same_text = end_text == start_text;
+        start.1 =
+            remove_collapsed_spaces_in_text_node_at(main_thread, start_text, start.1, same_text.then_some(&mut end.1));
+        end.1 =
+            remove_collapsed_spaces_in_text_node_at(main_thread, end_text, end.1, same_text.then_some(&mut start.1));
+        if end.1 == length_of(main_thread, end_text)
+            && let Some(next_text) = next_text_in_inline_content(main_thread, end_text, block)
+        {
+            remove_collapsed_spaces_in_text_node(main_thread, next_text, 0);
+        }
+
+        for index in 0..texts.len() {
+            let text = texts.get(index);
+            let delete_start = if text == start_text { start.1 } else { 0 };
+            let delete_end = if text == end_text {
+                end.1
+            } else {
+                length_of(main_thread, text)
+            };
+            if delete_end > delete_start {
+                history::replace_data(
+                    main_thread,
+                    text,
+                    delete_start as usize,
+                    (delete_end - delete_start) as usize,
+                    empty(),
+                );
+            }
+            if text != start_text && length_of(main_thread, text) == 0 {
+                history::remove_node(main_thread, text);
+            }
+        }
+
+        // Rebalance the white-space at the downstream equivalent of the deletion point.
+        let mut rebalanced = (start_text, start.1 as usize);
+        if start.1 == length_of(main_thread, start_text) {
+            let mut next_text = next_text_in_inline_content(main_thread, start_text, block);
+            while let Some(text) = next_text {
+                if length_of(main_thread, text) != 0 {
+                    rebalanced = (text, 0);
+                    break;
+                }
+                next_text = next_text_in_inline_content(main_thread, text, block);
+            }
+        }
+        rebalance_whitespace_in_text_node(main_thread, rebalanced.0, rebalanced.1);
+
+        if length_of(main_thread, start_text) == 0
+            && let Some(parent) = start_text.parent()
+        {
+            let index = index_of(main_thread, start_text);
+            history::remove_node(main_thread, start_text);
+            collapse(main_thread, document, (parent, index));
+        } else {
+            collapse(main_thread, document, (start_text, start.1));
+        }
+        true
+    })
+}
+
 /// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
-/// NB: The C++ caller first tries to delete a character in text, see the INTEROP note at delete_character_in_text(),
-///     which reads layout. These are the steps from step 1 on, for when it did not.
 pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // NB: See the INTEROP note at delete_character_in_text(), which reads layout.
+    if delete_character_in_text(main_thread, document, SelectionDirection::Backward) {
+        return true;
+    }
     let Some(range) = active_range(main_thread, document) else {
         return false;
     };
@@ -1594,9 +1813,12 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
-/// NB: The C++ caller first tries to delete a character in text, see the INTEROP note at delete_character_in_text(),
-///     which reads layout. These are the steps from step 1 on, for when it did not.
 pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // NB: See the INTEROP note at delete_character_in_text(), which reads layout.
+    if delete_character_in_text(main_thread, document, SelectionDirection::Forward) {
+        return true;
+    }
+
     let Some((range_start, range_end)) = active_range_points(main_thread, document) else {
         return false;
     };

@@ -1467,7 +1467,7 @@ pub(crate) fn delete_data(main_thread: &mut MainThread<'_>, node: NodeRef, offse
 }
 
 /// A string with the code units `units`.
-fn string_of_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
+pub(crate) fn string_of_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
     match units {
         Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => ak::Utf16String::from_latin1(bytes),
         Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(units),
@@ -1549,6 +1549,14 @@ fn attribute_value(
     let qualified_name = unsafe { BorrowedString::from_raw(name.raw_identity()) };
     let index = crate::dom::attributes::get_an_attribute_by_name(main_thread, element, qualified_name)?;
     Some(crate::dom::attributes::attribute_value_at(element, index))
+}
+
+/// Removes the attribute `name` of `element`, a clone that is not in the tree yet, as staging content: the eventual
+/// insertion of the completed clone records its state whole.
+pub(crate) fn remove_staging_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
+    let document = element.document();
+    let _proxy_scope = ProxyMutationScope::new(&document);
+    set_or_remove_attribute(main_thread, element, name, None);
 }
 
 /// A shallow clone of `node`, as detached staging content. Its construction is no unrecorded edit: the eventual

@@ -10,13 +10,13 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/InlineInsertion.h>
 #include <LibWeb/Editing/InsertedContent.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/ParagraphIntegration.h>
 #include <LibWeb/Editing/ParagraphOperations.h>
 #include <LibWeb/Editing/ParagraphTransfer.h>
-#include <LibWeb/Editing/ReplaceSelection.h>
 #include <LibWeb/Editing/ReplacementFragment.h>
 #include <LibWeb/Editing/ReplacementRangeCleanup.h>
 #include <LibWeb/Editing/ReplacementStyleCleanup.h>
@@ -444,8 +444,10 @@ static void replace_selection_with_inline_fragment(Layout::BegunRead const& read
         DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(descendant.ptr());
 }
 
-void replace_selection_with_fragment(DOM::Document& document, DOM::DocumentFragment& fragment)
+void RustEditingHooks::replace_selection_with_fragment(DOM::Node* document_node, DOM::Node* fragment_node)
 {
+    auto& document = as<DOM::Document>(*document_node);
+    auto& fragment = as<DOM::DocumentFragment>(*fragment_node);
     Layout::ForcedReadScope read { document };
     auto range = active_range(document);
     VERIFY(range && range->collapsed());

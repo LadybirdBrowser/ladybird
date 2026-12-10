@@ -1787,6 +1787,97 @@ impl<'m> Navigator<'_, 'm> {
     }
 }
 
+/// Mints the forced read of an editing command that reads layout as it runs.
+pub(crate) struct EditingEntry {
+    _private: (),
+}
+
+/// Runs `steps` with a navigation over `document`, as an editing command that reads layout does: in the forced read of
+/// the call that runs the command. Answers none where no style engine tracks the document.
+fn navigate_for_editing<R>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    steps: impl FnOnce(&mut Navigator<'_, '_>) -> R,
+) -> Option<R> {
+    let host: *const DocumentHost = document.read(main_thread).document_core().style_engine_host()?;
+    // SAFETY: The host of the document's style engine lives as long as the document, which the caller keeps alive.
+    let host = unsafe { &*host };
+    let read = host.begun_read_of_script_call(crate::render_state::ScriptForcedRead::at_script_entry(&EditingEntry {
+        _private: (),
+    }));
+    let mut navigator = Navigator {
+        main_thread,
+        document,
+        host,
+        read,
+        layout_updated_for: None,
+    };
+    Some(steps(&mut navigator))
+}
+
+/// Where a caret at offset `offset` of `node` in `document`, with a downstream affinity where `downstream` holds, moves
+/// to by a character in `direction`, for an editing command, if it moves anywhere. Runs no script.
+pub(crate) fn move_caret_by_character_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    (node, offset, downstream): (NodeRef, usize, bool),
+    direction: SelectionDirection,
+) -> Option<(NodeRef, usize)> {
+    let location = Location {
+        node,
+        offset,
+        downstream,
+    };
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.move_caret(
+            location,
+            SelectionAlteration::Move,
+            direction,
+            SelectionGranularity::Character,
+            None,
+            0,
+        )
+    })
+    .flatten()
+    .map(|destination| (destination.node, destination.offset))
+}
+
+/// The caret location editing uses for a caret at offset `offset` of `node` in `document`, with a downstream affinity
+/// where `downstream` holds: the location in editable leaf content that is the same caret position. Runs no script.
+pub(crate) fn canonical_location_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    (node, offset, downstream): (NodeRef, usize, bool),
+) -> (NodeRef, usize) {
+    let location = Location {
+        node,
+        offset,
+        downstream,
+    };
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.canonical_location_for_editing(location)
+    })
+    .map_or((node, offset), |canonical| (canonical.node, canonical.offset))
+}
+
+/// The deep equivalent of a visible position at offset `offset` of `node` in `document`, with a downstream affinity:
+/// the most upstream of the locations that are the same caret position as the location editing uses for it. Runs no
+/// script.
+pub(crate) fn deep_equivalent_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    (node, offset): (NodeRef, usize),
+) -> (NodeRef, usize) {
+    let location = Location::downstream(node, offset);
+    navigate_for_editing(main_thread, document, |navigator| {
+        let canonical = navigator.canonical_location_for_editing(location);
+        navigator.upstream_equivalent_location(canonical)
+    })
+    .map_or((node, offset), |deep_equivalent| {
+        (deep_equivalent.node, deep_equivalent.offset)
+    })
+}
+
 /// Runs `steps` with a navigation over `document`, whose layout `host` holds, reading it in `read`.
 ///
 /// # Safety
