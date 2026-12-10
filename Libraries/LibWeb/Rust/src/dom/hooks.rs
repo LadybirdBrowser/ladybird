@@ -650,6 +650,14 @@ pub struct ElementStepHooks {
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
     pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
+    /// See [`format_date_time_parts`].
+    pub format_date_time_parts: unsafe extern "C" fn(
+        pattern: u8,
+        epoch_milliseconds: *const f64,
+        sample_count: usize,
+        context: *mut c_void,
+        on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
+    ),
     /// See [`text_area_step`].
     pub text_area_step: unsafe extern "C" fn(text_area: RawNodeRef, step: TextAreaStep),
     /// See [`text_control_step`].
@@ -1160,19 +1168,82 @@ pub enum InputStep {
     EnsureTextNode,
     /// Whether the value of the target parses as a URL.
     ValueParsesAsAURL,
-    /// Whether the target shows the fields of a date and time control.
-    HasDateTimeFields,
-    /// Whether the fields of the date and time control of the target describe input that the user agent cannot convert
-    /// to a valid value string.
-    DateTimeFieldsDescribeBadInput,
+    /// Updates the shadow tree of the target for its value.
+    UpdateShadowTree,
+    /// Fires an event named change at the target, with the bubbles attribute initialized to true. Runs script.
+    FireChangeEvent,
     /// Whether parsing the relevant value of the target as a CSS color value succeeds.
     RelevantValueParsesAsACSSColor,
 }
 
+/// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
+/// component of the date and time, or a literal between them.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DateTimePartKind {
+    Literal,
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Second,
+    DayPeriod,
+}
+
+/// The components of a date and time that [`format_date_time_parts`] formats: the year, numeric.
+pub const DATE_TIME_PATTERN_YEAR: u8 = 1 << 0;
+/// The month, two-digit.
+pub const DATE_TIME_PATTERN_MONTH: u8 = 1 << 1;
+/// The day, two-digit.
+pub const DATE_TIME_PATTERN_DAY: u8 = 1 << 2;
+/// The hour, two-digit.
+pub const DATE_TIME_PATTERN_HOUR: u8 = 1 << 3;
+/// The minute, two-digit.
+pub const DATE_TIME_PATTERN_MINUTE: u8 = 1 << 4;
+/// The second, two-digit.
+pub const DATE_TIME_PATTERN_SECOND: u8 = 1 << 5;
+
+/// The parts that the date and time formatter of the default locale writes for each moment of `samples`, in
+/// milliseconds since the epoch, in UTC, with the components that `pattern` names, of the DATE_TIME_PATTERN flags,
+/// leaving out the parts of other kinds than [`DateTimePartKind`] has. Each part comes with the index of its moment in
+/// `samples`. One formatter formats all of them.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn format_date_time_parts(
+    main_thread: &mut MainThread<'_>,
+    pattern: u8,
+    samples: &[f64],
+) -> Vec<(usize, DateTimePartKind, ak::Utf16String)> {
+    unsafe extern "C" fn on_part(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize) {
+        // SAFETY: The context is the list below, and C++ hands over the string.
+        unsafe {
+            (*context.cast::<Vec<(usize, DateTimePartKind, ak::Utf16String)>>()).push((
+                sample,
+                kind,
+                ak::Utf16String::from_raw_owned(value),
+            ));
+        }
+    }
+    let mut parts = Vec::new();
+    // SAFETY: The callback is called on the main thread, reads the samples only during the call, and calls on_part
+    //         before it returns.
+    unsafe {
+        (hooks(main_thread).element_steps.format_date_time_parts)(
+            pattern,
+            samples.as_ptr(),
+            samples.len(),
+            (&raw mut parts).cast(),
+            on_part,
+        );
+    }
+    parts
+}
+
 /// Runs `step` for `input`, with `flag` as `step` says.
 ///
-/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue, which runs
-/// script, so a caller must read the state of `input` again after it.
+/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue and
+/// FireChangeEvent, which run script, so a caller must read the state of `input` again after them.
 #[inline]
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
@@ -1920,9 +1991,6 @@ pub enum FocusAction {
     InvalidateFocusPseudoClasses,
     /// Unsets the sequential focus navigation starting point of the node, a document.
     UnsetSequentialFocusNavigationStartingPoint,
-    /// Activates the last field of the node, an input element showing date and time fields, so that moving the focus
-    /// backward into the element lands on its last field.
-    ActivateLastDateTimeField,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
@@ -3494,6 +3562,7 @@ pub enum CreatedElementName {
     /// A path element in the SVG namespace.
     SvgPath,
     Li,
+    Span,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,

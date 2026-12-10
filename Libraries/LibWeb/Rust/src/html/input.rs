@@ -34,6 +34,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::html::date_time_fields;
 use crate::html::dates;
 use crate::html::dates::MAX_TIME_VALUE;
 use crate::html::dates::MS_PER_DAY;
@@ -790,8 +791,8 @@ pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: 
         | INPUT_TYPE_STATE_WEEK
         | INPUT_TYPE_STATE_TIME
         | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME => {
-            if hooks::input_step(main_thread, input, InputStep::HasDateTimeFields, false) {
-                return hooks::input_step(main_thread, input, InputStep::DateTimeFieldsDescribeBadInput, false);
+            if date_time_fields::has_fields(input) {
+                return date_time_fields::describe_bad_input(input);
             }
             let relevant_value = text_control::relevant_value(main_thread, input);
             !relevant_value.is_empty() && !is_valid_value_string(type_state, &relevant_value.to_utf16())

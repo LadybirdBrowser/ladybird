@@ -31,6 +31,7 @@ use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
+use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
@@ -91,6 +92,8 @@ pub(crate) struct RarerExtras {
     /// The DOMTokenLists of the reflected IDL attributes of an element, and the objects of the reflecting IDL
     /// attributes of an SVG element.
     pub(crate) reflected_objects: ReflectedObjectsField,
+    /// The fields of a date and time input.
+    pub(crate) date_time_fields: DateTimeFieldsField,
 }
 
 impl RareExtras {
@@ -123,6 +126,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.pending_fullscreen_events.trace(visitor);
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
+                rarer.date_time_fields.trace(visitor);
             }
         }
     }

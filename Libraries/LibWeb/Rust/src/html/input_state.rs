@@ -36,6 +36,7 @@ use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
+use crate::html::date_time_fields;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
@@ -454,6 +455,14 @@ pub(crate) fn set_value(
         // NB: C++ moves the cursor as it shows the new value.
         let changed = core.value() != old_value;
         drop(old_value);
+        if !changed && date_time_fields::has_fields(input) {
+            // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
+            //     stays the same, as it does for fields that do not yet make a value.
+            date_time_fields::forget_shown_value(input);
+            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            hooks::invalidate_style_after_validity_change(main_thread, input);
+            return Ok(());
+        }
         hooks::input_step(main_thread, input, InputStep::ShowValueSetByScript, changed);
         return Ok(());
     }
@@ -599,17 +608,22 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
     let sanitized_value = sanitize_value(main_thread, input, core.value());
     core.replace_value(sanitized_value);
 
+    let changed = core.value() != old_value;
+    if !without_user_interface {
+        // NB: Resetting the value also forgets what the user typed into the date and time fields.
+        date_time_fields::forget_shown_value(input);
+        hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    } else if changed {
+        relevant_value_was_changed(main_thread, input);
+    }
+
     // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
+    // NB: This follows showing the value, as the date and time fields that it refreshes decide whether the element
+    //     suffers from bad input.
     // OPTIMIZATION: Only a connected element records a state for the style engine, so the invalidation does nothing
     //               for an element that is not connected and has no form owner, such as one the parser just made.
     if input.is_connected() || form_owner(input).is_some() {
         hooks::invalidate_style_after_validity_change(main_thread, input);
-    }
-    let changed = core.value() != old_value;
-    if !without_user_interface {
-        hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
-    } else if changed {
-        relevant_value_was_changed(main_thread, input);
     }
 }
 
@@ -640,6 +654,8 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     hooks::input_step(main_thread, input, InputStep::UserInteractionDidChangeValue, false);
 
     let changed = core.value() != old_value;
+    // NB: Clearing the value also forgets what the user typed into the date and time fields.
+    date_time_fields::forget_shown_value(input);
     hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
 }
 

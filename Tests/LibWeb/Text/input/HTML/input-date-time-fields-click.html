@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<style>
+    body {
+        margin: 0;
+    }
+    input, span {
+        font: 20px monospace;
+    }
+    input {
+        padding: 0;
+        border: 0;
+    }
+</style>
+<input id="date" type="date"><br>
+<span id="ruler">0000000000</span>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const date = document.getElementById("date");
+        const characterWidth = document.getElementById("ruler").getBoundingClientRect().width / 10;
+        const rect = date.getBoundingClientRect();
+
+        // NB: The fields read "mm/dd/yyyy", so the middle of the fifth character is in the day field.
+        internals.click(rect.x + characterWidth * 4.5, rect.y + rect.height / 2);
+        println(`focused: ${document.activeElement === date}`);
+        internals.sendText(date, "15");
+        internals.sendText(date, "2024");
+        internals.sendKey(date, "Home");
+        internals.sendText(date, "03");
+        println(`value: ${date.value}`);
+    });
+</script>

@@ -120,7 +120,6 @@ public:
     void did_pick_date(Optional<Utf16String> picked_value);
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
     void show_the_picker_if_applicable();
-    bool handle_date_time_field_key(UIEvents::KeyCode, u32 modifiers, u32 code_point);
     Optional<double> min() const;
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
@@ -128,24 +127,10 @@ public:
     bool handle_radio_button_key(UIEvents::KeyCode, u32 modifiers);
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
     void finish_slider_drag(Utf16String const& value_before_edit);
-    void activate_last_date_time_field();
-    void update_date_time_fields_for_step();
 
-    struct DateTimeField {
-        enum class Kind : u8 {
-            Year,
-            Month,
-            Day,
-            Week,
-            Hour,
-            Minute,
-            Second,
-            DayPeriod,
-        };
-        Kind kind;
-        Optional<i32> value;
-        GC::Ptr<DOM::Element> element;
-    };
+    // NB: libweb_rust formats the parts of a date and time for the fields of a date and time input with this, see
+    //     Rust/src/html/date_time_fields.rs.
+    static void format_date_time_parts(u8 pattern, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t));
 
     enum class MultipleHandling {
         Replace,
@@ -382,21 +367,6 @@ private:
 
     void update_text_input_shadow_tree();
 
-    void create_date_time_fields();
-    void update_date_time_fields();
-    void update_date_time_field_elements();
-    void set_active_date_time_field(size_t index);
-    void date_time_fields_did_change();
-    void commit_date_time_value(Utf16String new_value);
-    bool date_time_fields_want_seconds() const;
-    bool date_time_fields_use_12_hour_clock() const;
-    bool date_time_fields_describe_bad_input() const;
-    ReadonlySpan<DateTimeField> date_time_fields() const;
-    Optional<DateTimeField const&> date_time_field(DateTimeField::Kind) const;
-    Optional<i32> date_time_field_value(DateTimeField::Kind) const;
-    i32 date_time_field_minimum(DateTimeField::Kind) const;
-    i32 date_time_field_maximum(DateTimeField::Kind) const;
-
     // OPTIMIZATION: An image button provides the image of its image box through this object, which lives in the type
     //               specific state, so that no other input pays for a pointer to a table of virtual functions.
     class ImageButtonImageProvider final : public Layout::ImageProvider {
@@ -429,15 +399,6 @@ private:
             : image_button_image_provider(input)
         {
         }
-
-        // The fields of a date or time input.
-        GC::Ptr<DOM::Element> date_time_fields_container;
-        Vector<DateTimeField> date_time_fields;
-        Vector<Utf16String> day_period_names;
-        Optional<Utf16String> date_time_fields_value;
-        size_t active_date_time_field { 0 };
-        u8 date_time_field_typed_digits { 0 };
-        bool date_time_fields_show_seconds { false };
 
         // The parts of the shadow tree of a range input.
         GC::Ptr<DOM::Element> slider_runnable_track;
