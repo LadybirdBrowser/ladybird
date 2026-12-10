@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm, wrappable_of};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::realm_data::realm_data;
@@ -124,7 +124,7 @@ pub(crate) fn window_or_worker_global_scope_from_global_object(
     if window_from_global_object(global_object).is_some()
         || worker_global_scope_from_global_object(global_object).is_some()
     {
-        return Some(CppWindowOrWorkerGlobalScope(global_object));
+        return Some(CppWindowOrWorkerGlobalScope(relevant_settings_object(global_object)));
     }
     None
 }

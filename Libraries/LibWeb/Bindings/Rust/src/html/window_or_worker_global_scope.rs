@@ -29,8 +29,9 @@ use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world::StoredValue;
 use crate::bindings::wrapper::wrap_rust_interface_object;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::message_port::StructuredSerializeOptions;
@@ -75,8 +76,9 @@ pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyF
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
+// NB: It is held as its relevant settings object, which is all that its steps need of it.
 #[derive(Clone, Trace)]
-pub(crate) struct CppWindowOrWorkerGlobalScope(pub(crate) Gc<Object>);
+pub(crate) struct CppWindowOrWorkerGlobalScope(pub(crate) CppEnvironmentSettingsObject);
 
 impl CppWindowOrWorkerGlobalScope {
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout
@@ -88,7 +90,7 @@ impl CppWindowOrWorkerGlobalScope {
         steps: fn(&Vm, C),
     ) {
         let cell = pending_steps(vm, captures, steps);
-        let global_settings_object = relevant_settings_object(self.0);
+        let global_settings_object = &self.0;
         // SAFETY: The settings object is that of a live Window or WorkerGlobalScope, and LibWeb keeps the steps alive
         // until the timeout completes.
         unsafe {
@@ -390,7 +392,7 @@ pub(crate) fn atob(this: &DomEventTarget, cx: &mut CallContext, data: Utf16Strin
 /// invokes the handler, and pass again when they run for a repeating timer.
 #[derive(Trace)]
 struct TimerArguments {
-    values: Box<[Value]>,
+    values: Box<[StoredValue]>,
 }
 
 static TIMER_ARGUMENTS_CLASS: EmbedderClass<TimerArguments> = EmbedderClass::new("HTMLTimerArguments");
@@ -420,7 +422,11 @@ fn set_timer(
     let arguments = match &handler {
         TimerHandler::Function(_) if !arguments.is_empty() => TIMER_ARGUMENTS_CLASS
             .allocate(cx.vm(), |_| TimerArguments {
-                values: arguments.values().to_vec().into_boxed_slice(),
+                values: arguments
+                    .values()
+                    .iter()
+                    .map(|value| StoredValue::from(*value))
+                    .collect(),
             })
             .as_ptr()
             .cast(),
@@ -509,7 +515,7 @@ pub unsafe extern "C" fn web_html_invoke_timer_handler(
         unsafe { Gc::<EmbedderCell<TimerArguments>>::from_non_null(arguments.cast()) }
     });
     let values = arguments.as_ref().map_or(&[][..], |arguments| &arguments.values[..]);
-    callback.invoke_with_this_and_report_raw(vm, Value::from_object(this_value), values);
+    callback.invoke_and_report(vm, Value::from_object(this_value), values);
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
@@ -654,7 +660,7 @@ pub(crate) fn cancel_animation_frame(this: &DomEventTarget, cx: &mut CallContext
 pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
     let vm = Vm::of_this_thread();
     let callback = CallbackFunction::from_lent(callback);
-    if let Err(error) = callback.invoke_raw(vm, None, &[Value::from_f64(now)]) {
+    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (now,)) {
         crate::bindings::interface::report_an_exception(callback.callback_realm(), error.value());
     }
 }

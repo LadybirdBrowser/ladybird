@@ -31,7 +31,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
-use crate::bindings::interface::{cell_from_abi, report_an_exception, wrap};
+use crate::bindings::interface::{cell_from_abi, report_an_exception};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
@@ -1143,11 +1143,9 @@ pub unsafe extern "C" fn web_html_invoke_idle_request_callback(
 ) {
     let vm = Vm::of_this_thread();
     let callback = CallbackFunction::from_lent(callback);
-    let callback_realm = callback.callback_realm();
     // SAFETY: Guaranteed by the caller.
     let deadline = unsafe { cell_from_abi::<IdleDeadline>(deadline.as_ptr()) };
-    let deadline = wrap(&CallContext::new(vm, callback_realm), deadline);
-    if let Err(error) = callback.invoke_raw(vm, None, &[Value::from_object(deadline)]) {
+    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (deadline,)) {
         report_an_exception(CppWindow::from_lent(window).realm(), error.value());
     }
 }
