@@ -438,23 +438,6 @@ static bool parent_element_for_event_dispatch(Layout::Node& target_layout_node, 
     return node && layout_node;
 }
 
-// A click goes no further than the first disabled form control on its path, so it activates a link inside that control,
-// but not a link the control is in. The walk follows the flat tree, as the click's path and the link lookup do.
-static GC::Ptr<DOM::Element const> link_reached_by_click(DOM::Node const& click_target)
-{
-    auto const* link = click_target.enclosing_link_element();
-    if (!link)
-        return nullptr;
-    auto const& link_element = *link;
-    for (DOM::Node const* ancestor = &click_target; ancestor; ancestor = ancestor->flat_tree_parent()) {
-        if (ancestor == &link_element)
-            return link_element;
-        if (auto const* element = as_if<DOM::Element>(*ancestor); element && element->is_disabled_form_control())
-            return nullptr;
-    }
-    return nullptr;
-}
-
 static bool press_opens_context_menu(u32 button, [[maybe_unused]] u32 modifiers)
 {
     if (button == UIEvents::MouseButton::Secondary)
@@ -1155,7 +1138,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
             coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *click_layout_node);
 
         // NB: The link a click can activate is decided before its listeners run, as the click's path is.
-        auto const link = link_reached_by_click(*click_target);
+        GC::Ptr<DOM::Element const> const link = as_if<DOM::Element>(DOM::RustFFI::rust_html_link_reached_by_click(&*click_target));
 
         // https://www.w3.org/TR/pointerevents3/#event-dispatch
         // Dispatch event to target following the [UIEVENTS] spec.
@@ -3927,25 +3910,6 @@ GC::Ptr<DOM::Node> EventHandler::focus_candidate_for_position(Layout::BegunRead 
 
 static bool selection_contains_position(DOM::Document&, Painting::CaretPosition const&);
 
-static bool is_inside_button(GC::Ptr<DOM::Node const> node)
-{
-    for (; node; node = node->parent_or_shadow_host_node()) {
-        if (auto const* element = as_if<HTML::HTMLElement>(*node); element && element->uses_button_layout())
-            return true;
-    }
-    return false;
-}
-
-static bool is_inside_non_editable_draggable_element(GC::Ptr<DOM::Node> node)
-{
-    if (!node || node->is_editable_or_editing_host() || is<HTML::HTMLTextAreaElement>(*node))
-        return false;
-    if (auto const* input_element = as_if<HTML::HTMLInputElement>(*node); input_element && input_element->has_selectable_text())
-        return false;
-    auto const* draggable_element = DOM::RustFFI::rust_html_first_draggable_inclusive_ancestor(node.ptr());
-    return draggable_element && !draggable_element->is_editable_or_editing_host();
-}
-
 void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
 {
     // NB: A press that ends a middle button scroll has no default actions, whichever document gets it.
@@ -3968,12 +3932,8 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
         if (!hit.has_value())
             return;
 
-        for (GC::Ptr<DOM::Node const> node = hit->dom_node(); node; node = node->parent_or_shadow_host_node()) {
-            if (node->is_editable_or_editing_host() || is<HTML::FormAssociatedTextControlElement>(*node))
-                return;
-            if (auto const* element = as_if<DOM::Element>(*node); element && element->creates_a_hyperlink())
-                return;
-        }
+        if (auto hit_node = hit->dom_node(); hit_node && !DOM::RustFFI::rust_html_press_target_query(hit_node, DOM::RustFFI::PressTargetQuery::MiddlePressMayScroll))
+            return;
 
         if (auto* hit_layout_node = hit->layout_node(read)) {
             if (auto scrollers = MiddleButtonScrollHandler::find_scrollers(document, *hit_layout_node); scrollers.has_value()) {
@@ -3999,10 +3959,12 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
     // NB: Pressing a button activates it, so a drag that starts on one does not select its label or the page around
     //     it.
     auto hit = document.hit_test(read, visual_viewport_position);
-    if (hit.has_value() && is_inside_button(hit->dom_node()))
-        return;
-    if (hit.has_value() && !(modifiers & UIEvents::KeyModifier::Mod_Alt) && is_inside_non_editable_draggable_element(hit->dom_node()))
-        return;
+    if (auto hit_node = hit.has_value() ? hit->dom_node() : nullptr) {
+        if (DOM::RustFFI::rust_html_press_target_query(hit_node, DOM::RustFFI::PressTargetQuery::IsInsideButton))
+            return;
+        if (!(modifiers & UIEvents::KeyModifier::Mod_Alt) && DOM::RustFFI::rust_html_press_target_query(hit_node, DOM::RustFFI::PressTargetQuery::IsInsideNonEditableDraggableElement))
+            return;
+    }
 
     // https://drafts.csswg.org/css-ui/#valdef-user-select-none
     // Attempting to start a selection in an element where user-select is none, such as by clicking in it or starting a
@@ -4257,12 +4219,7 @@ bool EventHandler::select_word_for_dictionary_lookup(CSSPixelPoint visual_viewpo
         return *dispatch_result == EventResult::Handled;
     }
 
-    // NB: A button or file upload control has no words to look up, only labels.
-    for (GC::Ptr<DOM::Node const> node = result->dom_node(); node; node = node->parent_or_shadow_host_node()) {
-        if (auto const* input = as_if<HTML::HTMLInputElement>(*node); input && input->type_state() == HTML::HTMLInputElement::TypeAttributeState::FileUpload)
-            return false;
-    }
-    if (is_inside_button(result->dom_node()))
+    if (auto hit_node = result->dom_node(); hit_node && !DOM::RustFFI::rust_html_press_target_query(hit_node.ptr(), DOM::RustFFI::PressTargetQuery::HasWordsToLookUp))
         return false;
 
     return select_word_at_position(read, *document, visual_viewport_position);
@@ -4667,25 +4624,6 @@ void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned 
     show_context_menu(*element, position, modifiers);
 }
 
-static bool is_middle_click_paste_target(DOM::Node const& node)
-{
-    // NB: A disabled input or textarea takes no paste, not even into the editable text inside it.
-    auto const* text_control = node.find_in_shadow_including_ancestry([](DOM::Node const& node) {
-        return is<HTML::HTMLInputElement>(node) || is<HTML::HTMLTextAreaElement>(node);
-    });
-    if (text_control && as<DOM::Element>(*text_control).is_disabled_form_control())
-        return false;
-
-    if (node.is_editable_or_editing_host())
-        return true;
-
-    return node.find_in_shadow_including_ancestry([](DOM::Node const& node) {
-        if (auto const* input_element = as_if<HTML::HTMLInputElement>(node))
-            return input_element->has_selectable_text();
-        return is<HTML::HTMLTextAreaElement>(node);
-    }) != nullptr;
-}
-
 static Painting::BoundaryIdentity choose_caret_boundary_for_selection_focus(DOM::Document& document, Painting::CaretPosition const& caret_position, DOM::BoundaryPoint anchor)
 {
     // Atomic and replaced boxes expose both DOM edges as possible caret positions. When extending a selection,
@@ -4725,7 +4663,7 @@ bool EventHandler::maybe_request_paste_for_middle_click(Layout::BegunRead const&
         return false;
 
     auto hit_node = caret_position->boundary_node();
-    if (!hit_node || !is_middle_click_paste_target(*hit_node))
+    if (!hit_node || !DOM::RustFFI::rust_html_press_target_query(hit_node.ptr(), DOM::RustFFI::PressTargetQuery::IsMiddleClickPasteTarget))
         return false;
 
     if (auto focus_candidate = focus_candidate_for_position(read, visual_viewport_position))
@@ -6074,7 +6012,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                         touch_hover_ancestors.append(*ancestor);
                 }
                 // NB: The link a click can activate is decided before its listeners run, as the click's path is.
-                auto const link = link_reached_by_click(*click_target);
+                GC::Ptr<DOM::Element const> const link = as_if<DOM::Element>(DOM::RustFFI::rust_html_link_reached_by_click(&*click_target));
                 auto click = create_pointer_event(pointer, *click_target, UIEvents::EventNames::click, click_coordinates, screen_position, 0);
                 auto allowed = click_target->dispatch_event(click);
                 if (m_navigable->active_document() != document)

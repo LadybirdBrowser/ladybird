@@ -22,7 +22,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The first element, going up the ancestor chain, starting at `node`, that has the IDL attribute draggable set to true.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
-fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(Some(node), |node| node.parent())
         .find(|&node| node.class_id().is_a(NodeClassId::HTMLElement) && draggable(main_thread, node))
 }
