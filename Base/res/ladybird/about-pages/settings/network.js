@@ -11,6 +11,7 @@ const dnsPort = document.querySelector("#dns-port");
 const dnsPathRow = document.querySelector("#dns-path-row");
 const dnsPath = document.querySelector("#dns-path");
 const dnssecToggle = document.querySelector("#dnssec-toggle");
+const dnsExceptions = document.querySelector("#dns-exceptions");
 
 const DNS_DEFAULT_PORTS = { udp: 53, tls: 853, https: 443 };
 const DNS_DEFAULT_PATH = "/dns-query";
@@ -142,6 +143,7 @@ function loadDnsSettings() {
         showDnsServerStatus();
     }
     customDnsSettings.classList.toggle("hidden", dnsUpstream.value !== "custom");
+    dnsExceptions.value = (DNS_SETTINGS.exceptions || []).join(", ");
 
     dnsForciblyEnabled.classList.toggle("hidden", !DNS_SETTINGS.forciblyEnabled);
     for (const control of [dnsUpstream, dnsType, dnsServer, dnsPort, dnsPath, dnssecToggle]) {
@@ -312,6 +314,10 @@ dnsPath.addEventListener("input", forgetPendingDnsDetection);
 dnsServer.addEventListener("change", updateDnsSettings);
 dnsPort.addEventListener("change", updateDnsSettings);
 dnsPath.addEventListener("change", updateDnsSettings);
+
+dnsExceptions.addEventListener("change", () => {
+    ladybird.sendMessage("setDNSExceptions", dnsExceptions.value.split(/[\s,]+/));
+});
 
 dnssecToggle.addEventListener("change", () => {
     if (DNS_SETTINGS.mode === "custom" && !pendingDnsDetection) {

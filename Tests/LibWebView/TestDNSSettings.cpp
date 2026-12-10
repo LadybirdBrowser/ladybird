@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/StandardPaths.h>
@@ -63,6 +64,32 @@ TEST_CASE(a_server_asked_over_https_needs_a_path)
     // The path of a server that is asked another way is of no consequence.
     EXPECT(WebView::Settings::parse_dns_settings(custom_dns_settings("tls"sv, {})).has<WebView::DNSOverTLS>());
     EXPECT(WebView::Settings::parse_dns_settings(custom_dns_settings("udp"sv, "/dns-query"sv)).has<WebView::DNSOverUDP>());
+}
+
+TEST_CASE(exceptions_are_normalized_and_persistent)
+{
+    remove_settings_file();
+
+    JsonArray entered;
+    for (auto exception : { " Corp.Example "sv, "*.intranet.example"sv, ".home.arpa."sv, "corp.example"sv, "not a domain"sv, "a..b"sv, ""sv, "Büro.Example"sv, "xn--bro-hoa.example"sv })
+        entered.must_append(exception);
+    entered.must_append(42);
+
+    auto exceptions = WebView::Settings::parse_dns_exceptions(entered);
+    EXPECT_EQ(exceptions, (Vector<String> { "corp.example"_string, "intranet.example"_string, "home.arpa"_string, "xn--bro-hoa.example"_string }));
+    EXPECT(WebView::Settings::parse_dns_exceptions(JsonValue { "corp.example"sv }).is_empty());
+
+    {
+        auto settings = WebView::Settings::create(settings_path());
+        EXPECT(settings.dns_exceptions().is_empty());
+        settings.set_dns_exceptions(exceptions);
+    }
+
+    // They are kept with any server, and with none.
+    auto settings = WebView::Settings::create(settings_path());
+    EXPECT(settings.dns_settings().has<WebView::SystemDNS>());
+    EXPECT_EQ(settings.dns_exceptions(), exceptions);
+    remove_settings_file();
 }
 
 TEST_CASE(a_server_entered_under_auto_is_persistent_as_such)

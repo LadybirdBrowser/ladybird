@@ -361,3 +361,57 @@ fn detection_finds_nothing_at_a_host_that_does_not_answer() {
         assert_eq!(detect(&mut service, HOST, port).await, "");
     });
 }
+
+// NB: Only on Linux does the UI process look names up for the service, which is how the test answers for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn names_within_exceptions_are_looked_up_with_the_system_resolver() {
+    let (server, heads) = start_https_dns_server(Vec::new());
+    run_test_trusting(CA_CERTIFICATE, async move |mut service| {
+        service.post(request_server_control::messages::SetDnsExceptions {
+            domains: vec![ByteString(b"intranet.example".to_vec())],
+        });
+        service.post(request_server_control::messages::SetDnsOverHttpsServer {
+            host_or_address: ByteString(HOST.as_bytes().to_vec()),
+            port: server.port(),
+            path: ByteString(b"/dns-query".to_vec()),
+            validate_dnssec_locally: false,
+        });
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::ResolveHost {
+            lookup_id: 1,
+            host: ByteString(b"wiki.intranet.example".to_vec()),
+        });
+
+        let mut looked_up_names = Vec::new();
+        let addresses = service
+            .handle_messages_until(
+                client.wait_for(|message| match message {
+                    request_client::Message::HostResolved(resolved) if resolved.lookup_id == 1 => {
+                        Some(resolved.addresses)
+                    }
+                    _ => None,
+                }),
+                |service, message| {
+                    let request_server_control_client::Message::ResolveHostWithSystemResolver(resolve) = message else {
+                        return;
+                    };
+                    let addresses = if resolve.ipv6 {
+                        Vec::new()
+                    } else {
+                        vec![ByteString(b"10.1.2.3".to_vec())]
+                    };
+                    service.post(request_server_control::messages::ResolvedHostWithSystemResolver {
+                        resolution_id: resolve.resolution_id,
+                        addresses: Some(addresses),
+                    });
+                    looked_up_names.push(String::from_utf8_lossy(&resolve.host.0).into_owned());
+                },
+            )
+            .await;
+        assert_eq!(addresses.len(), 1);
+        assert_eq!(addresses[0].0, b"10.1.2.3");
+        assert!(looked_up_names.iter().all(|name| name == "wiki.intranet.example"));
+        assert!(heads.lock().unwrap().is_empty());
+    });
+}

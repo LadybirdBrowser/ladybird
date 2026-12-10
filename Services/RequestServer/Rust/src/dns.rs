@@ -67,6 +67,8 @@ pub struct DnsSettings {
     pub validate_dnssec_locally: bool,
     /// Names within these domains resolve to loopback, as names within "localhost" do.
     pub loopback_domains: Vec<String>,
+    /// Names within these domains go to the system resolver instead of the server.
+    pub system_resolver_domains: Vec<String>,
 }
 
 impl Default for DnsSettings {
@@ -78,6 +80,7 @@ impl Default for DnsSettings {
             https_path: String::new(),
             validate_dnssec_locally: false,
             loopback_domains: Vec::new(),
+            system_resolver_domains: Vec::new(),
         }
     }
 }
@@ -433,6 +436,7 @@ pub async fn detect_server(server: &Rc<Server>, host: &str, port: u16, loopback_
         https_path: https_path.to_owned(),
         validate_dnssec_locally: false,
         loopback_domains: loopback_domains.to_vec(),
+        system_resolver_domains: Vec::new(),
     };
 
     let over_tls = settings(ServerTransport::Tls, 853, "");
@@ -480,6 +484,7 @@ impl Resolver {
         );
         resolver.set_server(settings.server(), Instant::now());
         resolver.set_loopback_domains(settings.loopback_domains.clone());
+        resolver.set_system_resolver_domains(settings.system_resolver_domains.clone(), Instant::now());
 
         let resolver = Rc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -537,6 +542,7 @@ impl Resolver {
             // The resolver does not track the HTTPS path. Reset connections even if only the path changed.
             self.https_path.replace(settings.https_path.clone());
             resolver.set_server(settings.server(), now);
+            resolver.set_system_resolver_domains(settings.system_resolver_domains.clone(), now);
             resolver.reset_connection(now);
         }
         self.run_actions();

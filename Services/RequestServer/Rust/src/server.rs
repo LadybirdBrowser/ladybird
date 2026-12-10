@@ -655,6 +655,18 @@ impl Server {
                 *self.dns_settings.borrow_mut() = settings;
                 self.reset_resolvers();
             }
+            Message::SetDnsExceptions(message) => {
+                let domains: Vec<String> = message
+                    .domains
+                    .iter()
+                    .map(|domain| String::from_utf8_lossy(&domain.0).into_owned())
+                    .collect();
+                if domains == self.dns_settings.borrow().system_resolver_domains {
+                    return;
+                }
+                self.dns_settings.borrow_mut().system_resolver_domains = domains;
+                self.reset_resolvers();
+            }
             Message::DetectDnsServer(message) => {
                 let detection_id = message.detection_id;
                 let host = String::from_utf8_lossy(&message.host.0).into_owned();

@@ -800,6 +800,77 @@ fn local_names_go_to_the_system_resolver_even_with_a_server() {
 }
 
 #[test]
+fn names_within_system_resolver_domains_go_to_the_system_resolver_even_with_a_server() {
+    let mut harness = Harness::udp();
+    harness
+        .resolver
+        .set_system_resolver_domains(vec!["corp.example".to_owned()], harness.now);
+
+    harness.lookup("corp.example");
+    harness.lookup("Wiki.Corp.Example");
+    assert!(harness.connects.is_empty());
+    assert_eq!(harness.system.len(), 4);
+
+    // The user chose the system resolver for these, which cannot validate.
+    let options = LookupOptions {
+        validate_dnssec_locally: true,
+        ..LookupOptions::default()
+    };
+    harness.lookup_with("git.corp.example", &[ResourceType::A], options);
+    assert!(harness.connects.is_empty());
+    assert_eq!(harness.system.len(), 5);
+
+    // What it found is as good an answer the next time.
+    let request = harness.system[4].0;
+    harness.system_resolved(request, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    let cached = harness.lookup_with("git.corp.example", &[ResourceType::A], options);
+    assert_eq!(harness.addresses(cached), [IpAddr::V4(A_ADDRESS)]);
+    assert_eq!(harness.system.len(), 5);
+
+    harness.lookup("notcorp.example");
+    assert_eq!(harness.connects.len(), 1);
+    assert_eq!(harness.system.len(), 5);
+}
+
+#[test]
+fn changing_the_system_resolver_domains_forgets_what_the_server_answered() {
+    let mut harness = Harness::udp();
+    let lookup = harness.lookup("wiki.corp.example");
+    let connection = harness.connects[0].connection;
+    harness.connected(connection);
+    harness.answer_udp();
+    assert_eq!(harness.addresses(lookup).len(), 2);
+
+    harness
+        .resolver
+        .set_system_resolver_domains(vec!["corp.example".to_owned()], harness.now);
+    harness.lookup("wiki.corp.example");
+    assert!(harness.writes.is_empty());
+    assert_eq!(harness.system.len(), 2);
+}
+
+#[test]
+fn changing_the_system_resolver_domains_keeps_what_was_being_looked_up_out_of_the_cache() {
+    let mut harness = Harness::udp();
+    harness
+        .resolver
+        .set_system_resolver_domains(vec!["corp.example".to_owned()], harness.now);
+    let lookup = harness.lookup_with("wiki.corp.example", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.system.len(), 1);
+
+    harness.resolver.set_system_resolver_domains(Vec::new(), harness.now);
+    harness.drain();
+    let request = harness.system.remove(0).0;
+    harness.system_resolved(request, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    assert_eq!(harness.addresses(lookup), [IpAddr::V4(A_ADDRESS)]);
+
+    // The name goes to the server now, whatever the system resolver said of it.
+    harness.lookup_with("wiki.corp.example", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.connects.len(), 1);
+    assert!(harness.system.is_empty());
+}
+
+#[test]
 fn validating_without_a_server_fails() {
     let mut harness = Harness::new(None);
     let options = LookupOptions {
