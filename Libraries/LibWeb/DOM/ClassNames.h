@@ -13,10 +13,10 @@
 
 namespace Web::DOM {
 
-// The classes of an element, in order, in one word: 0 where there is none, the raw word of the class where there is
-// one, which is all most elements with a class have, and the tagged address of an outline list of all of them where
-// there are more. libweb_rust changes and frees them (see Rust/src/dom/element_core.rs), for C++ too, and mirrors this
-// layout, which ClassNames.cpp asserts.
+// The classes of an element, in order, in one word: 0 where there is none, the raw word of the class where the class
+// attribute value is one short class kept in place, and otherwise the tagged address of an outline list of them, which
+// the elements with one class attribute value share. libweb_rust changes and frees them (see
+// Rust/src/dom/element_core.rs), for C++ too, and mirrors this layout, which ClassNames.cpp asserts.
 class WEB_API ClassNames {
     AK_MAKE_NONCOPYABLE(ClassNames);
 
@@ -57,6 +57,10 @@ private:
     struct OutlineList {
         u32 size;
         u32 capacity;
+        // NB: What libweb_rust keeps to share the list between the elements with one class attribute value.
+        FlatPtr reference_count;
+        u64 filter_bits;
+        FlatPtr value;
     };
 
     FlatPtr m_value { 0 };

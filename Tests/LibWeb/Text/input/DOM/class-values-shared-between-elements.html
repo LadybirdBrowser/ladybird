@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .a.b { z-index: 1; }
+    .a.c { z-index: 2; }
+</style>
+<template id="template"><div class="a b"><span class="a  b"></span><i class="long-single-class-name"></i></div></template>
+<div id="host"></div>
+<script>
+    // Elements with the same class attribute value have the same classes, and a change to the value of one of them,
+    // or its removal, changes the classes of that element only.
+    test(() => {
+        const host = document.getElementById("host");
+        const template = document.getElementById("template");
+        const describe = element => `[${[...element.classList]}] ${getComputedStyle(element).zIndex}`;
+
+        const first = template.content.firstChild.cloneNode(true);
+        const second = document.importNode(template.content, true).firstChild;
+        host.append(first, second);
+        println(`clones: ${describe(first)} / ${describe(second)} / ${describe(first.firstChild)}`);
+
+        second.className = "a c";
+        println(`one changed: ${describe(first)} / ${describe(second)}`);
+        second.classList.add("b");
+        second.classList.remove("c");
+        println(`changed back by its list: ${describe(first)} / ${describe(second)} "${second.className}"`);
+        first.removeAttribute("class");
+        println(`one removed: ${describe(first)} / ${describe(second)}`);
+        first.remove();
+        second.remove();
+
+        // The last element with a value lets go of its classes, and the next one with that value gets them again.
+        for (let round = 0; round < 3; round++) {
+            const element = document.createElement("div");
+            element.setAttribute("class", "a\tc \n a");
+            host.append(element);
+            println(`round ${round}: ${describe(element)} ${host.getElementsByClassName("c a").length}`);
+            element.remove();
+        }
+
+        const many = Array.from({ length: 40 }, (_, index) => `k${index}`).join(" ");
+        const wide = [document.createElement("p"), document.createElement("p")];
+        for (const element of wide) element.className = many;
+        wide[0].classList.toggle("k39");
+        println(`many: ${wide[0].classList.length} ${wide[1].classList.length} ${wide[1].classList.contains("k39")}`);
+        println(`single: ${describe(first.lastChild)} ${first.querySelector(".long-single-class-name") === first.lastChild}`);
+    });
+</script>

@@ -34,7 +34,7 @@ void ClassNames::clear()
     // NB: libweb_rust keeps the classes, with a mirror of this layout (see Rust/src/dom/element_core.rs).
     static_assert(sizeof(ClassNames) == 8 && alignof(ClassNames) == 8);
     static_assert(sizeof(Utf16FlyString) == sizeof(FlatPtr));
-    static_assert(sizeof(OutlineList) == 8 && alignof(OutlineList) <= alignof(FlatPtr));
+    static_assert(sizeof(OutlineList) == 32 && alignof(OutlineList) <= alignof(FlatPtr));
     static_assert(tag_mask == RustFFI::CLASS_NAMES_TAG_MASK);
     static_assert(outline_tag == RustFFI::CLASS_NAMES_OUTLINE_TAG);
     // NB: The raw word of a class never holds the tag: a short string has the short string flag set, and a long one is
