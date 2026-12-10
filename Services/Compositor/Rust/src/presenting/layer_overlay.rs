@@ -157,6 +157,7 @@ pub enum PaintedLayerPresentation {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameWorkCounts {
     pub tiles_rastered: u64,
+    pub tile_surfaces_made: u64,
     pub shown_tiles_of_one_color: u64,
     pub tiles_covered_by_opaque_tiles_above: u64,
     pub cells_binned: u64,
@@ -449,8 +450,9 @@ impl LayerOverlayModel {
     fn summary_of_last_frame(&self) -> String {
         let counts = self.work_counts_of_frame;
         format!(
-            "last frame: {} rastered, {} of one color, {} covered, {} binned, {} placed, {}",
+            "last frame: {} rastered, {} made, {} of one color, {} covered, {} binned, {} placed, {}",
             count_with_noun(counts.tiles_rastered, "tile", "tiles"),
+            count_with_noun(counts.tile_surfaces_made, "surface", "surfaces"),
             counts.shown_tiles_of_one_color,
             counts.tiles_covered_by_opaque_tiles_above,
             count_with_noun(counts.cells_binned, "tile", "tiles"),
