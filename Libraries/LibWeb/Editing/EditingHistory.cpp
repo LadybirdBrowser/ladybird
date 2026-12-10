@@ -197,6 +197,22 @@ void RustEditingHooks::change_selection(DOM::Node* document, DOM::RustFFI::Selec
     VERIFY_NOT_REACHED();
 }
 
+bool RustEditingHooks::selection_focus_is_downstream(DOM::Node* document)
+{
+    auto selection = as<DOM::Document>(*document).get_selection();
+    return !selection || selection->focus_affinity() == TextAffinity::Downstream;
+}
+
+DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html)
+{
+    auto& live_range = static_cast<DOM::Range&>(*range);
+    ProxyMutationScope mutation_scope { *live_range.start_container() };
+    auto result = live_range.create_contextual_fragment(Utf16String::from_raw(html).to_utf8_but_should_be_ported_to_utf16());
+    if (result.is_exception())
+        return nullptr;
+    return result.release_value().ptr();
+}
+
 ProxyMutationScope::ProxyMutationScope(DOM::Node& node)
     : m_document(node.document())
     , m_entered(m_document->has_editing_history())

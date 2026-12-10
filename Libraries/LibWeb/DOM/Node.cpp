@@ -5153,6 +5153,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .default_single_line_container_name = Editing::RustEditingHooks::default_single_line_container_name,
         .author_style_sheet_sets_white_space = Editing::RustEditingHooks::author_style_sheet_sets_white_space,
         .change_selection = Editing::RustEditingHooks::change_selection,
+        .selection_focus_is_downstream = Editing::RustEditingHooks::selection_focus_is_downstream,
+        .create_contextual_fragment = Editing::RustEditingHooks::create_contextual_fragment,
+        .replace_selection_with_fragment = Editing::RustEditingHooks::replace_selection_with_fragment,
     },
 };
 

@@ -35,7 +35,6 @@ public:
 
     bool is_empty() const { return count == 0; }
     void restore(DOM::Document&, DOM::RustFFI::RestoreOverrides) const;
-    void unset_link_overrides(DOM::Document&);
 
 private:
     Array<DOM::RustFFI::EditingRecordedOverride, DOM::RustFFI::EDITING_MAXIMUM_RECORDED_OVERRIDES> entries;
@@ -43,13 +42,6 @@ private:
 };
 
 using Selection::Selection;
-
-inline DOM::BoundaryPoint equivalent_point(DOM::BoundaryPoint point, DOM::RustFFI::EquivalentPoint which)
-{
-    DOM::RustFFI::EditingBoundaryPoint result {};
-    DOM::RustFFI::rust_editing_equivalent_point(point.node.ptr(), point.offset, which, &result);
-    return { *result.node, result.offset };
-}
 
 inline DOM::BoundaryPoint end_boundary_of_node(DOM::Node& node)
 {
@@ -67,8 +59,6 @@ inline void canonicalize_whitespace(DOM::BoundaryPoint point, DOM::RustFFI::Cano
 // https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
 
 GC::Ptr<DOM::Range> active_range(DOM::Document const&);
-void autolink(DOM::BoundaryPoint);
-void canonicalize_collapsed_selection_for_editing(Selection&);
 struct CaretTextPosition {
     GC::Ref<DOM::Text> text;
     size_t offset { 0 };
@@ -85,6 +75,5 @@ void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range>, DOM::Rust
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
 Optional<CSS::Keyword> resolved_keyword(GC::Ref<DOM::Node>, CSS::PropertyID);
 RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node>, CSS::PropertyID);
-void take_the_action_for_command(DOM::Document&, Utf16FlyString const&, Utf16View);
 
 }

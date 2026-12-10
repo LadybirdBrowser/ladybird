@@ -15,8 +15,6 @@
 #include <LibWeb/Editing/Commands.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLAnchorElement.h>
-#include <LibWeb/Layout/Node.h>
 
 namespace Web::Editing {
 
@@ -29,91 +27,6 @@ GC::Ptr<DOM::Range> active_range(DOM::Document const& document)
     if (!selection)
         return {};
     return selection->range();
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#autolink
-void autolink(DOM::BoundaryPoint point)
-{
-    // 1. While (node, end offset)'s previous equivalent point is not null, set it to its previous equivalent point.
-    point = equivalent_point(point, DOM::RustFFI::EquivalentPoint::First);
-
-    // 2. If node is not a Text node, or has an a ancestor, do nothing and abort these steps.
-    if (!is<DOM::Text>(*point.node) || point.node->first_ancestor_of_type<HTML::HTMLAnchorElement>())
-        return;
-
-    // FIXME: 3. Let search be the largest substring of node's data whose end is end offset and that contains no space
-    //    characters.
-
-    // FIXME: 4. If some substring of search is an autolinkable URL:
-    Utf16String href;
-    if (false) {
-        // FIXME: 1. While there is no substring of node's data ending at end offset that is an autolinkable URL, decrement end
-        //    offset.
-
-        // FIXME: 2. Let start offset be the start index of the longest substring of node's data that is an autolinkable URL
-        //    ending at end offset.
-
-        // FIXME: 3. Let href be the substring of node's data starting at start offset and ending at end offset.
-    }
-
-    // FIXME: 5. Otherwise, if some substring of search is a valid e-mail address:
-    else if (false) {
-        // FIXME: 1. While there is no substring of node's data ending at end offset that is a valid e-mail address, decrement
-        //    end offset.
-
-        // FIXME: 2. Let start offset be the start index of the longest substring of node's data that is a valid e-mail address
-        //    ending at end offset.
-
-        // FIXME: 3. Let href be "mailto:" concatenated with the substring of node's data starting at start offset and ending
-        //    at end offset.
-    }
-
-    // 6. Otherwise, do nothing and abort these steps.
-    else {
-        return;
-    }
-
-    // 7. Let original range be the active range.
-    auto& document = point.node->document();
-    auto original_range = active_range(document);
-
-    // FIXME: 8. Create a new range with start (node, start offset) and end (node, end offset), and set the context object's
-    //    selection's range to it.
-
-    // 9. Take the action for "createLink", with value equal to href.
-    take_the_action_for_command(document, CommandNames::createLink, href);
-
-    // 10. Set the context object's selection's range to original range.
-    if (original_range)
-        document.get_selection()->add_range(*original_range);
-}
-
-// INTEROP: Chromium canonicalizes caret positions for editing into the nearest equivalent text position. An
-//          element-level caret descends into adjacent editable leaf content, preferring the end of what comes before
-//          it and then the start of what comes after it. Commands use the canonical point both between editing phases
-//          and when recording their final selection in the editing history.
-void canonicalize_collapsed_selection_for_editing(Selection& selection)
-{
-    auto range = selection.range();
-    if (!range || !selection.is_collapsed())
-        return;
-
-    auto& document = *selection.document();
-    DOM::RustFFI::CaretLocation canonical_location {};
-    {
-        Layout::ForcedReadScope read { document };
-        DOM::RustFFI::CaretLocation const location { range->start_container(), range->start_offset(), selection.focus_affinity() == TextAffinity::Downstream };
-        DOM::RustFFI::rust_selection_canonical_location_for_editing(&document, document.layout_node_arena().host(), read, &location, &canonical_location);
-    }
-    if (canonical_location.node == range->start_container() && canonical_location.offset == range->start_offset())
-        return;
-
-    // NB: Moving the caret unsets the overrides, but the canonical point is equivalent to the old one. Keep the
-    //     overrides that add formatting, such as the ones that deleting the selection set to keep the formatting of
-    //     deleted content.
-    RecordedOverrides overrides { document };
-    MUST(selection.collapse(canonical_location.node, canonical_location.offset));
-    overrides.restore(document, DOM::RustFFI::RestoreOverrides::ThoseThatAddFormatting);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
@@ -137,14 +50,6 @@ void RecordedOverrides::restore(DOM::Document& document, DOM::RustFFI::RestoreOv
     if (count == 0)
         return;
     DOM::RustFFI::rust_editing_restore_overrides(&document, restore, entries.data(), count);
-}
-
-void RecordedOverrides::unset_link_overrides(DOM::Document& document)
-{
-    // OPTIMIZATION: Without overrides, there are no link overrides to unset.
-    if (!document.has_command_overrides() && count == 0)
-        return;
-    DOM::RustFFI::rust_editing_unset_link_overrides(&document, entries.data(), &count);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
@@ -259,26 +164,6 @@ RefPtr<CSS::StyleValue const> resolved_value(GC::Ref<DOM::Node> node, CSS::Prope
     if (!optional_style_property.has_value())
         return {};
     return optional_style_property.value().value;
-}
-
-void take_the_action_for_command(DOM::Document& document, Utf16FlyString const& command, Utf16View value)
-{
-    auto const& command_definition = find_command_definition(command);
-
-    // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
-    // If a command preserves overrides, then before taking its action, the user agent must record current overrides.
-    Optional<RecordedOverrides> overrides;
-    if (command_definition->preserves_overrides)
-        overrides.emplace(document);
-
-    command_definition->action(document, value);
-
-    // After taking the action, if the active range is collapsed, it must restore states and values from the recorded
-    // list.
-    if (overrides.has_value() && !overrides->is_empty()) {
-        if (auto range = active_range(document); range && range->collapsed())
-            overrides->restore(document, DOM::RustFFI::RestoreOverrides::StatesAndValues);
-    }
 }
 
 // Where the user's caret is in text: The focused text control's selection end, or else the selection's focus.

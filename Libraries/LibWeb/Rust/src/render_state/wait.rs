@@ -216,6 +216,7 @@ macro_rules! script_entry {
 script_entry!(super::devtools::DevtoolsEntry);
 script_entry!(crate::layout::script_entries::ScriptEntry);
 script_entry!(crate::dom::cssom_view::ScriptEntry);
+script_entry!(crate::selection::caret_navigation::EditingEntry);
 
 macro_rules! lockstep_reason {
     ($marker:path) => {

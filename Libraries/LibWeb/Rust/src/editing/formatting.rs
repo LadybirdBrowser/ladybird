@@ -469,6 +469,27 @@ pub(crate) fn restore_the_values_of_nodes(
     }
 }
 
+/// Copies all attributes of the element `from` to the element `to`, in order.
+pub(crate) fn copy_attributes(main_thread: &mut MainThread<'_>, from: NodeRef, to: NodeRef) {
+    synchronize_attribute(main_thread, from, || true);
+    let mut index = 0;
+    while let Some((name, value)) = from
+        .element_core()
+        .expect("the copied element is an element")
+        .attributes()
+        .get(index)
+        .map(|attribute| {
+            (
+                attribute.name().as_string().to_fly_string(),
+                attribute.value().to_utf16_string(),
+            )
+        })
+    {
+        history::set_attribute_value(main_thread, to, &name, value);
+        index += 1;
+    }
+}
+
 /// https://w3c.github.io/editing/docs/execCommand/#set-the-tag-name
 pub(crate) fn set_the_tag_name(
     main_thread: &mut MainThread<'_>,
@@ -497,23 +518,7 @@ pub(crate) fn set_the_tag_name(
     history::insert_node_before(main_thread, replacement_element, parent, Some(element));
 
     // 5. Copy all attributes of element to replacement element, in order.
-    synchronize_attribute(main_thread, element, || true);
-    let mut index = 0;
-    while let Some((name, value)) = element
-        .element_core()
-        .expect("element is an element")
-        .attributes()
-        .get(index)
-        .map(|attribute| {
-            (
-                attribute.name().as_string().to_fly_string(),
-                attribute.value().to_utf16_string(),
-            )
-        })
-    {
-        history::set_attribute_value(main_thread, replacement_element, &name, value);
-        index += 1;
-    }
+    copy_attributes(main_thread, element, replacement_element);
 
     // 6. While element has children, append the first child of element as the last child of replacement element, preserving ranges.
     let active_range = active_range(main_thread, element.document());
@@ -2148,7 +2153,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
 }
 
 /// Whether `element` has an attribute whose qualified name is `name`.
-fn has_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) -> bool {
+pub(crate) fn has_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) -> bool {
     attribute_value(main_thread, element, name).is_some()
 }
 
@@ -2967,23 +2972,6 @@ unsafe fn nodes_of_raw<'a>(nodes: *const NodeRef, count: usize) -> &'a [NodeRef]
     unsafe { ak::slice_from_raw_parts(nodes, count) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#set-the-tag-name
-///
-/// # Safety
-///
-/// The element must be live, `new_name` the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_set_the_tag_name(element: &NodeCell, new_name: usize) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let new_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(new_name) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            NonNull::from(set_the_tag_name(main_thread, element, &new_name).cell())
-        })
-    }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
 ///
 /// # Safety
@@ -3100,17 +3088,6 @@ pub unsafe extern "C" fn rust_editing_wrap(
         preserve_preceding_line_break,
     );
     result.map_or(core::ptr::null_mut(), |node| NonNull::from(node.cell()).as_ptr())
-}
-
-/// Whether the element gives its children formatting that its parent does not, see element_changes_formatting().
-///
-/// # Safety
-///
-/// The element must be live and have a parent, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_element_changes_formatting(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(element, element_changes_formatting) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command

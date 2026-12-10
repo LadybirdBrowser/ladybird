@@ -13,3 +13,4 @@ pub mod commands;
 pub mod deletion;
 pub mod formatting;
 pub mod history;
+pub(crate) mod insertion;
