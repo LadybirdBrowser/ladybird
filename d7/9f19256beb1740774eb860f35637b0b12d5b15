@@ -1,0 +1,22 @@
+Ladybird now draws each text shadow from the glyphs, with a blur mask
+filter and a kSrcIn blend color filter, and no layer. Blink does the
+same: UpdateGraphicsContext() in text_painter.cc sets a cc::DrawLooper
+made by CreateDrawLooper(), and the looper gives the paint of each
+shadow SkMaskFilter::MakeBlur() and SkColorFilters::Blend(color,
+kSrcIn). (Blink’s ScopedTextShadowPainter, which draws through a
+DropShadowPaintFilter layer, has no callers.) WebKit’s Skia port blurs
+the run as one shape instead, with a DropShadowOnly image filter on the
+paint in GraphicsContextSkia::drawOutsetShadow(), and so does Gecko:
+nsTextFrame::PaintShadows() hands the run to WebRender’s push_shadow().
+
+Run in Chrome 158, Firefox 151, and Playwright’s WebKit, a dense white
+glow on black text comes out with mean brightness per line of 27.5,
+16.7, and 20.4 in Chrome, 26.0, 13.6, and 19.6 in Firefox, and 25.9,
+14.6, and 18.0 in WebKit; Ladybird now gives 27.2, 16.6, and 20.0. And
+its emoji shadows match Chrome’s: a silhouette in the shadow color.
+
+Chrome sets GrContextOptions::fReduceOpsTaskSplitting to kNo in its
+SharedContextState, which turns Skia’s render-task reordering off, but
+WebKit leaves the default on. Ladybird keeps it on too, since turning it
+off raised compositor CPU use on the case in #15491 from 16% to 25% at
+48 elements, and from 52% to 84% at 192 elements.
