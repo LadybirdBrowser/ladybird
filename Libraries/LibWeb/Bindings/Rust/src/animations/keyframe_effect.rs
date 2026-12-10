@@ -837,8 +837,8 @@ pub(super) fn pseudo_element_parsing(value: Option<&Utf16String>) -> WebIdlResul
 
 /// The keyframes argument of the KeyframeEffect(target, keyframes, options) constructor, or the keyframes
 /// Animatable.animate() processed from it before it constructs its effect.
-pub(crate) enum KeyframesArgument {
-    Unprocessed(Option<Gc<Object>>),
+pub(crate) enum KeyframesArgument<'w> {
+    Unprocessed(Option<world::Object<'w>>),
     Processed(Vec<ProcessedKeyframe>),
 }
 
@@ -968,7 +968,7 @@ impl KeyframeEffect {
         options: UnrestrictedDoubleOrKeyframeEffectOptions,
     ) -> WebIdlResult<Ref<Self>> {
         let target = target.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
-        let keyframes = KeyframesArgument::Unprocessed(keyframes.map(world::Object::raw));
+        let keyframes = KeyframesArgument::Unprocessed(keyframes);
         Self::construct_for_target(&mut CallContext::new(cx.vm(), cx.realm()), target, keyframes, options)
     }
 
@@ -977,7 +977,7 @@ impl KeyframeEffect {
     pub(crate) fn construct_for_target(
         cx: &mut CallContext,
         target: *mut c_void,
-        keyframes: KeyframesArgument,
+        keyframes: KeyframesArgument<'_>,
         options: UnrestrictedDoubleOrKeyframeEffectOptions,
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
@@ -1062,6 +1062,7 @@ impl KeyframeEffect {
         //    the input.
         match keyframes {
             KeyframesArgument::Unprocessed(keyframes) => {
+                let keyframes = keyframes.map(world::Object::raw);
                 effect.set_processed_keyframes(process_a_keyframes_argument(vm, keyframes)?);
             }
             KeyframesArgument::Processed(keyframes) => effect.set_processed_keyframes(keyframes),
