@@ -26,6 +26,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, deferred_invoke, pending_steps, promise_realm, queue_a_global_task,
     reject_promise_with_exception, resolve_promise, run_pending_steps,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::canvas_2d::canvas::CanvasImageSourceKind;
 use crate::html::canvas_draw_image::CanvasImageSource;
@@ -113,10 +114,11 @@ fn invalid_state_error(message: &str) -> Exception {
 pub(crate) fn create_image_bitmap(
     _: &DomEventTarget,
     cx: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     image: ImageBitmapSource,
     options: ImageBitmapOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     create_image_bitmap_steps(cx.vm(), promise, image, None, options);
     Ok(())
 }
@@ -126,7 +128,7 @@ pub(crate) fn create_image_bitmap(
 pub(crate) fn create_image_bitmap_with_source_rectangle(
     _: &DomEventTarget,
     cx: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     image: ImageBitmapSource,
     sx: i32,
     sy: i32,
@@ -134,6 +136,7 @@ pub(crate) fn create_image_bitmap_with_source_rectangle(
     sh: i32,
     options: ImageBitmapOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     create_image_bitmap_steps(cx.vm(), promise, image, Some((sx, sy, sw, sh)), options);
     Ok(())
 }

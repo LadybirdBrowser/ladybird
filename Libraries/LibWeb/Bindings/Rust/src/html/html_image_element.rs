@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     OnceSteps, TaskSource, WebIdlPromise, pending_steps, promise_realm, queue_a_global_task, queue_a_microtask,
     queue_an_element_task, reject_promise_with_exception, resolve_promise, run_pending_steps,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
@@ -241,7 +242,8 @@ fn reject_now(vm: &Vm, promise: WebIdlPromise, error: DecodeError) {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-pub(crate) fn decode(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+pub(crate) fn decode(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    let promise = promise.raw();
     // 1. Let promise be a new promise.
 
     // 2. Queue a microtask to perform the following steps:

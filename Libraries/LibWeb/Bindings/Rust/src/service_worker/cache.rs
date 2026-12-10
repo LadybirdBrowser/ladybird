@@ -26,6 +26,7 @@ use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, get_promise_for_wait_for_all,
     promise_realm, react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::headers::Guard;
@@ -228,10 +229,11 @@ impl Cache {
     pub(crate) fn r#match(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         Self::match_steps(cx.vm(), cx.realm(), *this, promise, request, options);
         Ok(())
     }
@@ -303,10 +305,11 @@ impl Cache {
     pub(crate) fn match_all(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         Self::match_all_steps(
             cx.vm(),
             cx.realm(),
@@ -378,9 +381,10 @@ impl Cache {
     pub(crate) fn add(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. Let requests be an array containing only request.
@@ -412,9 +416,10 @@ impl Cache {
     pub(crate) fn add_all(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         requests: MarkedVec<'_, RequestInfo>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         Self::add_all_steps(cx.vm(), cx.realm(), *this, promise, &requests);
         Ok(())
     }
@@ -602,10 +607,11 @@ impl Cache {
     pub(crate) fn put(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
         response: Ref<Response>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -735,10 +741,11 @@ impl Cache {
     pub(crate) fn delete(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -802,10 +809,11 @@ impl Cache {
     pub(crate) fn keys(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 

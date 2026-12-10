@@ -24,7 +24,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -227,7 +227,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replace
-    pub(crate) fn replace(&self, _: &mut CallContext, promise: WebIdlPromise, text: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn replace(&self, _: &mut CallContext, promise: StoredPromise, text: UsvString) -> WebIdlResult<()> {
         // 1. Let promise be a promise.
         // NB: The bindings create it in the realm of the call, which is that of the world of the caller.
         // 2. If the constructed flag is not set, or the disallow modification flag is set, reject promise with a

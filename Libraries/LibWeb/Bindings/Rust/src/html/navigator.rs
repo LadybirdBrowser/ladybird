@@ -25,7 +25,7 @@ use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{WebIdlPromise, deferred_invoke, promise_from_abi};
+use crate::bindings::promise::{deferred_invoke, promise_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
@@ -122,10 +122,11 @@ struct RequestMediaKeySystemAccessCaptures {
 pub(crate) fn request_media_key_system_access(
     this: &CppInterface,
     cx: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     key_system: Utf16String,
     supported_configurations: Vec<MediaKeySystemConfiguration>,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     let vm = cx.vm();
     let promise = StoredPromise::from(promise);
 

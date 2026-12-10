@@ -35,6 +35,7 @@ use crate::bindings::interface::{cell_from_abi, report_an_exception};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
@@ -769,9 +770,10 @@ fn scroll_with_coordinates(this: &DomEventTarget, kind: WindowScroll, x: f64, y:
 pub(crate) fn scroll(
     this: &DomEventTarget,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_options(this, WindowScroll::Scroll, &options, promise);
     Ok(())
 }
@@ -780,10 +782,11 @@ pub(crate) fn scroll(
 pub(crate) fn scroll_coordinates(
     this: &DomEventTarget,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_coordinates(this, WindowScroll::Scroll, x, y, promise);
     Ok(())
 }
@@ -792,9 +795,10 @@ pub(crate) fn scroll_coordinates(
 pub(crate) fn scroll_by(
     this: &DomEventTarget,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_options(this, WindowScroll::ScrollBy, &options, promise);
     Ok(())
 }
@@ -803,10 +807,11 @@ pub(crate) fn scroll_by(
 pub(crate) fn scroll_by_coordinates(
     this: &DomEventTarget,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_coordinates(this, WindowScroll::ScrollBy, x, y, promise);
     Ok(())
 }

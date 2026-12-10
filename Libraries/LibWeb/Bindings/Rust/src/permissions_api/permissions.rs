@@ -22,9 +22,8 @@ use crate::bindings::conversions::FromJs;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, exception_value, queue_a_global_task, reject_promise, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task, reject_promise, resolve_promise};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::{PermissionState, PermissionStatus};
@@ -183,9 +182,10 @@ impl Permissions {
     pub(crate) fn query(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         permission_desc: Gc<Object>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let relevant_realm = cx.realm();
         let relevant_global_object = relevant_realm.global_object();

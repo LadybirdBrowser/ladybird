@@ -1023,6 +1023,11 @@ def brands_member(interface: Interface, idl_types: List[IDLType], what: str, con
     return any(is_branded_type(idl_type) for idl_type in idl_types)
 
 
+# The promise that the bindings create for a [CreatesPromise] operation, as the implementation gets it: a stored promise,
+# which converts the values that settle it for the world of the call.
+STORED_PROMISE_ARGUMENT = "crate::bindings::world::StoredPromise::from(promise)"
+
+
 def operation_value_types(operation: Operation) -> List[IDLType]:
     """The types of the values that the implementation of the operation takes and returns. The promise of a
     [CreatesPromise] operation is not among them: the bindings create it in the realm of the call."""
@@ -2195,7 +2200,7 @@ def write_rust_static_operation_function(
     steps.write(f"        let {'' if cpp_steps else 'mut '}cx = CallContext::new(vm, realm);\n")
     # NB: The C++ steps of a static operation do not create a promise, see cpp_steps_members().
     creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
-    promise_argument = ", promise" if creates_promise else ""
+    promise_argument = f", {STORED_PROMISE_ARGUMENT}" if creates_promise else ""
     call = f"Implementation::{overload.method}(&mut cx{promise_argument}{arguments})"
     if cpp_steps:
         call = rust_cpp_steps_call(
@@ -2641,7 +2646,7 @@ def write_rust_operation_function(
             arguments += f", {argument}"
     cpp_steps = has_cpp_steps(operation)
     creates_promise = "CreatesPromise" in operation.extended_attributes
-    promise_argument = ", promise" if creates_promise else ""
+    promise_argument = f", {STORED_PROMISE_ARGUMENT}" if creates_promise and not cpp_steps else ""
     call = f"Implementation::{overload.method}(&implementation, {'cx' if branded else '&mut cx'}{promise_argument}{arguments})"
     promise_realm = "cx.realm()"
     if cpp_steps:
