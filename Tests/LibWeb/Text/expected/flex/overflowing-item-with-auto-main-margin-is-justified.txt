@@ -1,0 +1,7 @@
+column-reverse normal marginBottom: -200 -200
+column-reverse normal marginTop: -200 -200
+row-reverse normal marginLeft: -200 -200
+column center marginBottom: -100 -100
+column flex-end marginBottom: -200 -200
+row center marginRight: -100 -100
+row flex-end marginLeft: -200 -200
