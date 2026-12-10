@@ -39,6 +39,28 @@
         for (let i = 0; i < 100; i++) set(a, 0, "x");
         println(`indexed set changes nothing: ${a[0]} ${a[1]} ${a.length}`);
 
+        // Each accessor of a property reads and writes that property: the camel-cased one, the dashed one, and that
+        // of a legacy alias. None of them writes the result of getComputedStyle().
+        const d = document.createElement("div").style;
+        d.backgroundColor = "red";
+        d["margin-top"] = "1px";
+        d.webkitTransform = "scale(2)";
+        d.webkitBoxOrdinalGroup = "3";
+        println(`accessors: ${d["background-color"]} ${d.marginTop} ${d.transform} ${d["-webkit-transform"]} / ${d.cssText}`);
+        d.backgroundColor = "not a color";
+        d.marginTop = "";
+        println(`invalid kept, empty removed: ${d.cssText}`);
+        const computed = getComputedStyle(document.getElementById("a"));
+        for (const write of [() => (computed.display = "block"), () => (computed.display = ""), () => (computed["margin-top"] = "1px")]) {
+            try {
+                write();
+                println("computed write: no exception");
+            } catch (error) {
+                println(`computed write: ${error.name}`);
+            }
+        }
+        println(`computed read: ${computed.display} ${computed["margin-top"]} ${computed.webkitTransform}`);
+
         const c = document.createElement("div").style;
         const original = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "display")
             ?? Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "display");

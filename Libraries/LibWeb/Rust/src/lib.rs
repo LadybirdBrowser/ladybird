@@ -60,11 +60,10 @@ pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
 pub use css::style_sheet::NativeStyleSheetFlag;
 
-/// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties.
-pub fn css_property_names() -> impl Iterator<Item = &'static str> {
-    css::property_metadata::PROPERTY_NAME_LOOKUP
-        .iter()
-        .map(|(name, _)| *name)
+/// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties, each with
+/// the ID of its property, as a Web::CSS::PropertyID.
+pub fn css_property_names() -> impl Iterator<Item = (&'static str, u16)> {
+    css::property_metadata::PROPERTY_NAME_LOOKUP.iter().copied()
 }
 pub use css::canvas_values;
 pub use css::serialize::TextSink;

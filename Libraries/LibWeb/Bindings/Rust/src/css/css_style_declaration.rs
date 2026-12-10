@@ -21,6 +21,13 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 unsafe extern "C" {
     fn web_css_declaration_set_owner(declaration: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_css_declaration_get_by_name(declaration: *mut c_void, name: *const u8, name_length: usize) -> usize;
+    fn web_css_style_properties_get_by_id(declaration: *mut c_void, property_id: u16) -> usize;
+    fn web_css_style_properties_set_by_id(
+        declaration: *mut c_void,
+        property_id: u16,
+        value: usize,
+        error_message: *mut usize,
+    ) -> bool;
     fn web_css_declaration_set_by_name(
         declaration: *mut c_void,
         name: *const u8,
@@ -49,6 +56,10 @@ unsafe extern "C" {
     ) -> bool;
     fn web_css_declaration_parent_rule(declaration: *mut c_void) -> *mut c_void;
 }
+
+/// The ID that LibWeb gives a CSS property that is not a custom one, as a Web::CSS::PropertyID.
+#[derive(Clone, Copy)]
+pub(crate) struct CSSPropertyID(pub(crate) u16);
 
 /// What every interface that inherits from CSSStyleDeclaration has: the Web::CSS::CSSStyleDeclaration that holds the
 /// declarations.
@@ -106,6 +117,32 @@ impl CSSStyleDeclaration {
                 self.declaration.as_ptr(),
                 name.as_ptr(),
                 name.len(),
+                value.into_raw(),
+                &raw mut error_message,
+            )
+        };
+        result_of_step(succeeded, error_message)
+    }
+
+    /// The value of the CSS property `property`, of a declaration that is a CSSStyleProperties.
+    pub(crate) fn get_by_id(&self, property: CSSPropertyID) -> Utf16String {
+        // SAFETY: The cell is a live CSSStyleProperties, and LibWeb hands over the string.
+        unsafe {
+            Utf16String::from_raw_owned(web_css_style_properties_get_by_id(
+                self.declaration.as_ptr(),
+                property.0,
+            ))
+        }
+    }
+
+    /// Sets the CSS property `property`, of a declaration that is a CSSStyleProperties.
+    pub(crate) fn set_by_id(&self, property: CSSPropertyID, value: Utf16String) -> WebIdlResult<()> {
+        let mut error_message = 0;
+        // SAFETY: The cell is a live CSSStyleProperties, and the value is handed over.
+        let succeeded = unsafe {
+            web_css_style_properties_set_by_id(
+                self.declaration.as_ptr(),
+                property.0,
                 value.into_raw(),
                 &raw mut error_message,
             )

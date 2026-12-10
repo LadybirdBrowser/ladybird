@@ -48,6 +48,11 @@ public:
     virtual WebIDL::ExceptionOr<Utf16String> remove_property(Utf16FlyString const& property_name) override;
 
     virtual Utf16String get_property_value(Utf16FlyString const& property_name) const override;
+
+    // The steps of getPropertyValue() and of setProperty() with no priority, for a property that is not a custom one,
+    // as its accessors of the interface run them.
+    Utf16String get_property_value(PropertyID) const;
+    WebIDL::ExceptionOr<void> set_property_value(PropertyID, Utf16View css_text);
     virtual Utf16String get_property_priority(Utf16FlyString const& property_name) const override;
 
     Vector<StyleProperty> const& properties() const { return m_declarations.properties(); }
@@ -88,6 +93,8 @@ private:
     Optional<StyleProperty> get_property_internal(PropertyNameAndID const&) const;
     Optional<StyleProperty> get_direct_property(PropertyNameAndID const&) const;
     WebIDL::ExceptionOr<void> set_property_internal(PropertyNameAndID const&, Utf16View css_text, Utf16View priority);
+    WebIDL::ExceptionOr<void> set_supported_property(PropertyNameAndID const&, Utf16View css_text, Utf16View priority);
+    Utf16String get_supported_property_value(PropertyNameAndID const&) const;
     WebIDL::ExceptionOr<Utf16String> remove_property_internal(Optional<PropertyNameAndID> const&);
 
     void invalidate_owners();

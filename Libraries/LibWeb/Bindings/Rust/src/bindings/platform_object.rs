@@ -27,8 +27,8 @@ use libjs_rust::api::{
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSHostClass, JSHostObjectHooks, JSObject,
     JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString,
     PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm,
-    append_to_sink_of_hook, completion_into_abi, host_class_of, object_from_abi, property_descriptor_for_hook,
-    lookup_phase_lent_to_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
+    append_to_sink_of_hook, completion_into_abi, host_class_of, lookup_phase_lent_to_hook, object_from_abi,
+    property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
     set_cache_metadata_lent_to_hook, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
