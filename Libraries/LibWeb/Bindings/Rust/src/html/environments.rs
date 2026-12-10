@@ -26,6 +26,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
+use crate::bindings::world_realms::register_realm_of_world;
 use crate::bindings::wrapper::{create_wrapper, remember_global_object_wrapper};
 use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 use crate::html::window_proxy::ensure_window_proxy_object;
@@ -500,6 +501,7 @@ pub unsafe extern "C" fn web_html_set_host_defined_of_new_realm(
     // SAFETY: Guaranteed by the caller.
     unsafe { realm.set_host_defined(Some(host_defined)) };
     remember_global_object_wrapper(vm, realm);
+    register_realm_of_world(vm, realm, realm_execution_context);
 }
 
 /// The Bindings::Wrappable that the global object of the realm of the realm execution context, a RealmExecutionContext

@@ -34,7 +34,7 @@ use crate::webdriver::json::{
 
 unsafe extern "C" {
     /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
-    /// name, which the Internals object keeps alive.
+    /// name, which the window keeps alive.
     fn web_internals_world_realm_execution_context(internals: *mut c_void, world_name: usize) -> NonNull<c_void>;
 
     /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
@@ -761,7 +761,8 @@ pub(crate) fn evaluate_in_world(
     let vm = cx.vm();
     // SAFETY: The Internals object is live, and the name is lent for the call.
     let cell = unsafe { web_internals_world_realm_execution_context(this.cell().as_ptr(), world_name.raw_identity()) };
-    // SAFETY: LibWeb returns the RealmExecutionContext cell of the world, which the Internals object keeps alive.
+    // SAFETY: LibWeb returns the RealmExecutionContext cell of the world, which the window of the Internals object keeps
+    //         alive.
     let execution_context = unsafe { realm_execution_context_of_cell(cell) };
     // SAFETY: The Internals object keeps the context and its realm alive.
     let realm = unsafe { execution_context.as_ref() }

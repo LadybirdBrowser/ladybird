@@ -198,18 +198,15 @@ void Internals::visit_edges(GC::Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_gamepads);
     visitor.visit(m_devtools_objects);
-    visitor.visit(m_world_realm_execution_contexts);
+    visitor.visit(m_wrapper_worlds);
 }
 
 GC::Ref<GC::Cell> Internals::world_realm_execution_context(Utf16String const& world_name)
 {
-    if (auto it = m_world_realm_execution_contexts.find(world_name); it != m_world_realm_execution_contexts.end())
-        return it->value;
-
-    auto wrapper_world = heap().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension);
-    auto execution_context = Bindings::create_a_realm_of_wrapper_world_for_window(window(), wrapper_world);
-    m_world_realm_execution_contexts.set(world_name, execution_context);
-    return execution_context;
+    auto wrapper_world = m_wrapper_worlds.ensure(world_name, [&] {
+        return heap().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension);
+    });
+    return Bindings::realm_execution_context_of_wrapper_world_for_window(window(), wrapper_world);
 }
 
 void Internals::signal_test_is_done(Utf16String const& text)
