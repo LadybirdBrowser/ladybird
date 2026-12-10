@@ -2406,7 +2406,7 @@ void TabBar::drag_tab_loose(Tab& tab, QPixmap card)
 
     QPointer<TabBar> tab_bar = this;
     QPointer<Tab> dragged_tab = &tab;
-    auto* drag = new QDrag(this);
+    auto* drag = new QDrag(QApplication::instance());
     auto* mime_data = new QMimeData;
     mime_data->setData(LADYBIRD_TAB_MIME_TYPE, QByteArray {});
     drag->setMimeData(mime_data);
@@ -2604,7 +2604,7 @@ void TabBar::drag_tab_in_own_window(Tab& tab)
     QPixmap no_image(1, 1);
     no_image.fill(Qt::transparent);
 
-    auto* drag = new QDrag(dragged_window);
+    auto* drag = new QDrag(QApplication::instance());
     drag->setMimeData(mime_data);
     drag->setPixmap(no_image);
 
