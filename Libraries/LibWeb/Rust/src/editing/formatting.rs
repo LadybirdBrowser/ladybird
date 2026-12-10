@@ -10,6 +10,7 @@
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 //! https://w3c.github.io/editing/docs/execCommand/#block-formatting-commands
 
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
@@ -173,13 +174,11 @@ fn is_contained(main_thread: &MainThread<'_>, node: NodeRef, start: BoundaryPoin
         ) == RelativeBoundaryPointPosition::Before
 }
 
-/// Pushes to `list` each node contained in the range from `start` to `end`, in tree order, for which `filter` holds,
-/// which is given the list as it is so far.
-fn push_contained_nodes(
+/// Calls `callback` for each node contained in the range from `start` to `end`, in tree order, until it breaks.
+fn for_each_contained_node(
     main_thread: &mut MainThread<'_>,
     (start, end): (BoundaryPoint, BoundaryPoint),
-    list: &mut RootedNodes<'_>,
-    mut filter: impl FnMut(&mut MainThread<'_>, &RootedNodes<'_>, NodeRef) -> bool,
+    mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> ControlFlow<()>,
 ) {
     let mut past_end = Some(end.0);
     while let Some(current) = past_end
@@ -193,11 +192,27 @@ fn push_contained_nodes(
     while let Some(current) = node
         && Some(current) != past_end
     {
-        if is_contained(main_thread, current, start, end) && filter(main_thread, list, current) {
-            list.push(current);
+        if is_contained(main_thread, current, start, end) && callback(main_thread, current).is_break() {
+            return;
         }
         node = next_in_pre_order(current, None);
     }
+}
+
+/// Pushes to `list` each node contained in the range from `start` to `end`, in tree order, for which `filter` holds,
+/// which is given the list as it is so far.
+fn push_contained_nodes(
+    main_thread: &mut MainThread<'_>,
+    range: (BoundaryPoint, BoundaryPoint),
+    list: &mut RootedNodes<'_>,
+    mut filter: impl FnMut(&mut MainThread<'_>, &RootedNodes<'_>, NodeRef) -> bool,
+) {
+    for_each_contained_node(main_thread, range, |main_thread, node| {
+        if filter(main_thread, list, node) {
+            list.push(node);
+        }
+        ControlFlow::Continue(())
+    });
 }
 
 /// Whether `ancestor` is an ancestor of `node`.
@@ -2688,6 +2703,299 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
+/// Pushes to `items` each li that is an inclusive ancestor of `node` and is not in it yet.
+fn push_inclusive_ancestor_lis(items: &mut RootedNodes<'_>, node: NodeRef) {
+    for ancestor in core::iter::successors(Some(node), |ancestor| ancestor.parent()) {
+        if is_li(ancestor) && !items.as_slice().contains(&ancestor) {
+            items.push(ancestor);
+        }
+    }
+}
+
+/// The first two steps of the indent and the outdent commands.
+fn normalize_sublists_of_the_lis_around_the_active_range(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    with_rooted_nodes(main_thread, |main_thread, items| {
+        // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
+        let range = active_range(main_thread, document).expect("there is an active range");
+        let ((start_node, _), (end_node, _)) = boundary_points_of(main_thread, range);
+        push_inclusive_ancestor_lis(items, start_node);
+        push_inclusive_ancestor_lis(items, end_node);
+
+        // 2. For each item in items, normalize sublists of item.
+        for index in 0..items.len() {
+            let active_range = active_range(main_thread, document);
+            normalize_sublists_in_node(main_thread, active_range, items.get(index));
+        }
+    });
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-indent-command
+pub(crate) fn indent_command_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
+    // 2. For each item in items, normalize sublists of item.
+    normalize_sublists_of_the_lis_around_the_active_range(main_thread, document);
+
+    with_rooted_nodes(main_thread, |main_thread, node_list| {
+        // 3. Block-extend the active range, and let new range be the result.
+        let new_range = block_extend_the_active_range(main_thread, document);
+
+        // 4. Let node list be a list of nodes, initially empty.
+
+        // 5. For each node node contained in new range, if node is editable and is an allowed child of "div" or "ol"
+        //    and if the last member of node list (if any) is not an ancestor of node, append node to node list.
+        push_contained_nodes(main_thread, new_range, node_list, |main_thread, node_list, node| {
+            is_editable(main_thread, node)
+                && (is_allowed_child_of_name(main_thread, node, "div")
+                    || is_allowed_child_of_name(main_thread, node, "ol"))
+                && (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+        });
+
+        // 6. If the first visible member of node list is an li whose parent is an ol or ul:
+        let mut first_visible = None;
+        for index in 0..node_list.len() {
+            if is_visible_node(main_thread, node_list.get(index)) {
+                first_visible = Some(node_list.get(index));
+                break;
+            }
+        }
+        if let Some(first_visible) = first_visible
+            && is_li(first_visible)
+            && first_visible.parent().is_some_and(is_list)
+        {
+            // 1. Let sibling be node list's first visible member's previousSibling.
+            let mut sibling = first_visible.previous_sibling();
+
+            // 2. While sibling is invisible, set sibling to its previousSibling.
+            while let Some(current) = sibling
+                && is_invisible_node(main_thread, current)
+            {
+                sibling = current.previous_sibling();
+            }
+
+            // 3. If sibling is an li, normalize sublists of sibling.
+            if let Some(sibling) = sibling
+                && is_li(sibling)
+            {
+                let active_range = active_range(main_thread, document);
+                normalize_sublists_in_node(main_thread, active_range, sibling);
+            }
+        }
+
+        // 7. While node list is not empty:
+        let mut first = 0;
+        while first < node_list.len() {
+            // 1. Let sublist be a list of nodes, initially empty.
+            // 2. Remove the first member of node list and append it to sublist.
+            let mut end = first + 1;
+
+            // 3. While the first member of node list is the nextSibling of the last member of sublist, remove the first
+            //    member of node list and append it to sublist.
+            while end < node_list.len() && Some(node_list.get(end)) == node_list.get(end - 1).next_sibling() {
+                end += 1;
+            }
+
+            // 4. Indent sublist.
+            indent(main_thread, &node_list.as_slice()[first..end]);
+            first = end;
+        }
+    });
+
+    // AD-HOC: Return true.
+    true
+}
+
+/// Whether `node` has an editable descendant.
+fn has_editable_descendants(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    let mut descendant = next_in_pre_order(node, Some(node));
+    while let Some(current) = descendant {
+        if is_editable(main_thread, current) {
+            return true;
+        }
+        descendant = next_in_pre_order(current, Some(node));
+    }
+    false
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
+pub(crate) fn outdent_command_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
+    // 2. For each item in items, normalize sublists of item.
+    normalize_sublists_of_the_lis_around_the_active_range(main_thread, document);
+
+    with_rooted_nodes(main_thread, |main_thread, node_list| {
+        // 3. Block-extend the active range, and let new range be the result.
+        let new_range = block_extend_the_active_range(main_thread, document);
+
+        // 4. Let node list be a list of nodes, initially empty.
+
+        // 5. For each node node contained in new range, append node to node list if the last member of node list (if
+        //    any) is not an ancestor of node; node is editable; and either node has no editable descendants, or is an
+        //    ol or ul, or is an li whose parent is an ol or ul.
+        push_contained_nodes(main_thread, new_range, node_list, |main_thread, node_list, node| {
+            (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+                && is_editable(main_thread, node)
+                && (!has_editable_descendants(main_thread, node)
+                    || is_list(node)
+                    || (is_li(node) && node.parent().is_some_and(is_list)))
+        });
+
+        // 6. While node list is not empty:
+        let mut first = 0;
+        while first < node_list.len() {
+            // 1. While the first member of node list is an ol or ul or is not the child of an ol or ul, outdent it and
+            //    remove it from node list.
+            while first < node_list.len()
+                && (is_list(node_list.get(first)) || !node_list.get(first).parent().is_some_and(is_list))
+            {
+                outdent(main_thread, node_list.get(first));
+                first += 1;
+            }
+
+            // 2. If node list is empty, break from these substeps.
+            if first == node_list.len() {
+                break;
+            }
+
+            // 3. Let sublist be a list of nodes, initially empty.
+            // 4. Remove the first member of node list and append it to sublist.
+            let mut end = first + 1;
+
+            // 5. While the first member of node list is the nextSibling of the last member of sublist, and the first
+            //    member of node list is not an ol or ul, remove the first member of node list and append it to sublist.
+            while end < node_list.len()
+                && Some(node_list.get(end)) == node_list.get(end - 1).next_sibling()
+                && !is_list(node_list.get(end))
+            {
+                end += 1;
+            }
+            let sublist = &node_list.as_slice()[first..end];
+
+            // 6. Record the values of sublist, and let values be the result.
+            let values = record_the_values_of_nodes(main_thread, sublist);
+
+            // 7. Split the parent of sublist.
+            let active_range = active_range(main_thread, document);
+            split_the_parent_of_nodes(main_thread, active_range, sublist);
+
+            // 8. Fix disallowed ancestors of each member of sublist.
+            for &member in sublist {
+                fix_disallowed_ancestors_of_node(main_thread, member);
+            }
+
+            // 9. Restore the values from values.
+            restore_the_values_of_nodes(main_thread, sublist, &values);
+            first = end;
+        }
+    });
+
+    // 7. Return true.
+    true
+}
+
+/// Calls `callback` with the alignment value of each visible editable node that is contained in the result of
+/// block-extending the active range and has no children, until it breaks, or returns false where the active range is
+/// null, as the justify commands do.
+fn for_each_alignment_value_in_the_block_extended_active_range(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    mut callback: impl FnMut(JustifyAlignment) -> ControlFlow<()>,
+) -> bool {
+    let Some(range) = active_range(main_thread, document) else {
+        return false;
+    };
+    let (start, end) = boundary_points_of(main_thread, range);
+    let new_range = block_extend_a_range(main_thread, start, end);
+    for_each_contained_node(main_thread, new_range, |main_thread, node| {
+        if !is_visible_node(main_thread, node) || !is_editable(main_thread, node) || node.first_child().is_some() {
+            return ControlFlow::Continue(());
+        }
+        callback(alignment_value_of_node(main_thread, Some(node)))
+    });
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+pub(crate) fn justify_command_action(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    alignment: JustifyAlignment,
+) -> bool {
+    // NB: This definition is taken from the "justifyCenter" spec and was made generic.
+
+    // Justify the selection with alignment "[alignment]", then return true.
+    justify_the_selection(main_thread, document, alignment);
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+pub(crate) fn justify_indeterminate(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    alignment: JustifyAlignment,
+) -> bool {
+    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
+
+    // Return false if the active range is null. Otherwise, block-extend the active range.
+    // Return true if among visible editable nodes that are contained in the result and have no children, at least one
+    // has alignment value "[alignment]" and at least one does not. Otherwise return false.
+    let (mut has_alignment, mut has_other_alignment) = (false, false);
+    for_each_alignment_value_in_the_block_extended_active_range(main_thread, document, |value| {
+        if value == alignment {
+            has_alignment = true;
+        } else {
+            has_other_alignment = true;
+        }
+        if has_alignment && has_other_alignment {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    has_alignment && has_other_alignment
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+pub(crate) fn justify_state(main_thread: &mut MainThread<'_>, document: NodeRef, alignment: JustifyAlignment) -> bool {
+    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
+
+    // Return false if the active range is null. Otherwise, block-extend the active range.
+    // Return true if there is at least one visible editable node that is contained in the result and has no children,
+    // and all such nodes have alignment value "[alignment]". Otherwise return false.
+    let (mut has_node, mut all_have_alignment) = (false, true);
+    for_each_alignment_value_in_the_block_extended_active_range(main_thread, document, |value| {
+        has_node = true;
+        if value == alignment {
+            return ControlFlow::Continue(());
+        }
+        all_have_alignment = false;
+        ControlFlow::Break(())
+    });
+    has_node && all_have_alignment
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+pub(crate) fn justify_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> &'static str {
+    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
+
+    // Return the empty string if the active range is null. Otherwise, block-extend the active range, and return the
+    // alignment value of the first visible editable node that is contained in the result and has no children.
+    let mut first_value = None;
+    if !for_each_alignment_value_in_the_block_extended_active_range(main_thread, document, |value| {
+        first_value = Some(value);
+        ControlFlow::Break(())
+    }) {
+        return "";
+    }
+
+    // If there is no such node, return "left".
+    match first_value.unwrap_or(JustifyAlignment::Left) {
+        JustifyAlignment::Center => "center",
+        JustifyAlignment::Justify => "justify",
+        JustifyAlignment::Left => "left",
+        JustifyAlignment::Right => "right",
+    }
+}
+
 /// The command that C++ names by the raw word `raw_command` of a string, which must be one of those that `Command`
 /// names.
 ///
@@ -2938,19 +3246,6 @@ pub unsafe extern "C" fn rust_editing_values_are_loosely_equivalent(
     }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#indent
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, which C++ roots, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_indent(nodes: *const NodeRef, count: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    indent(&mut main_thread, unsafe { nodes_of_raw(nodes, count) });
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#outdent
 ///
 /// # Safety
@@ -2962,18 +3257,18 @@ pub unsafe extern "C" fn rust_editing_outdent(node: &NodeCell) {
     unsafe { with_node(node, outdent) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 ///
 /// # Safety
 ///
 /// The document must be live and have an active range, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_justify_the_selection(document: &NodeCell, alignment: JustifyAlignment) {
+pub unsafe extern "C" fn rust_editing_justify_command_action(document: &NodeCell, alignment: JustifyAlignment) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_node(document, |main_thread, document| {
-            justify_the_selection(main_thread, document, alignment);
-        });
+            justify_command_action(main_thread, document, alignment)
+        })
     }
 }
 
@@ -3004,4 +3299,70 @@ pub unsafe extern "C" fn rust_editing_toggle_lists(document: &NodeCell, tag_name
             toggle_lists(main_thread, document, &tag_name);
         });
     }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-indent-command
+///
+/// # Safety
+///
+/// The document must be live and have an active range, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_indent_command_action(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(document, indent_command_action) }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
+///
+/// # Safety
+///
+/// The document must be live and have an active range, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_outdent_command_action(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(document, outdent_command_action) }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_justify_indeterminate(document: &NodeCell, alignment: JustifyAlignment) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            justify_indeterminate(main_thread, document, alignment)
+        })
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_justify_state(document: &NodeCell, alignment: JustifyAlignment) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            justify_state(main_thread, document, alignment)
+        })
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
+///
+/// Returns the raw word of a new string, which C++ adopts.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_justify_value(document: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let value = unsafe { with_node(document, justify_value) };
+    ak::Utf16String::from_ascii(value.as_bytes()).into_raw()
 }

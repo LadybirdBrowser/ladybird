@@ -1317,81 +1317,6 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     return true;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-indent-command
-bool command_indent_action(DOM::Document& document, Utf16View)
-{
-    // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
-    GC::RootVector<GC::Ref<DOM::Node>> items;
-    auto add_all_lis = [&items](GC::Ref<DOM::Node> node) {
-        node->for_each_inclusive_ancestor([&items](GC::Ref<DOM::Node> ancestor) {
-            if (is<HTML::HTMLLIElement>(*ancestor) && !items.contains_slow(ancestor))
-                items.append(ancestor);
-            return IterationDecision::Continue;
-        });
-    };
-    auto range = active_range(document);
-    add_all_lis(range->start_container());
-    add_all_lis(range->end_container());
-
-    // 2. For each item in items, normalize sublists of item.
-    for (auto item : items)
-        DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*item);
-
-    // 3. Block-extend the active range, and let new range be the result.
-    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
-
-    // 4. Let node list be a list of nodes, initially empty.
-    GC::RootVector<GC::Ref<DOM::Node>> node_list;
-
-    // 5. For each node node contained in new range, if node is editable and is an allowed child of "div" or "ol" and if
-    //    the last member of node list (if any) is not an ancestor of node, append node to node list.
-    new_range->for_each_contained([&](GC::Ref<DOM::Node> node) {
-        if (node->is_editable()
-            && (DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::div.raw_identity()) || DOM::RustFFI::rust_editing_is_allowed_child_of_node(&*node, 0, nullptr, HTML::TagNames::ol.raw_identity()))
-            && (node_list.is_empty() || !node_list.last()->is_ancestor_of(node)))
-            node_list.append(node);
-        return IterationDecision::Continue;
-    });
-
-    // 6. If the first visible member of node list is an li whose parent is an ol or ul:
-    auto first_visible = node_list.first_matching([](GC::Ref<DOM::Node> node) { return DOM::RustFFI::rust_editing_is_visible_node(&*node); });
-    if (first_visible.has_value() && is<HTML::HTMLLIElement>(*first_visible.value()) && first_visible.value()->parent()) {
-        GC::Ref<DOM::Node> parent = *first_visible.value()->parent();
-        if (is<HTML::HTMLOListElement>(*parent) || is<HTML::HTMLUListElement>(*parent)) {
-            // 1. Let sibling be node list's first visible member's previousSibling.
-            GC::Ptr<DOM::Node> sibling = first_visible.value()->previous_sibling();
-
-            // 2. While sibling is invisible, set sibling to its previousSibling.
-            while (sibling && DOM::RustFFI::rust_editing_is_invisible_node(&*sibling))
-                sibling = sibling->previous_sibling();
-
-            // 3. If sibling is an li, normalize sublists of sibling.
-            if (sibling && is<HTML::HTMLLIElement>(*sibling))
-                DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*sibling);
-        }
-    }
-
-    // 7. While node list is not empty:
-    while (!node_list.is_empty()) {
-        // 1. Let sublist be a list of nodes, initially empty.
-        GC::RootVector<GC::Ref<DOM::Node>> sublist;
-
-        // 2. Remove the first member of node list and append it to sublist.
-        sublist.append(node_list.take_first());
-
-        // 3. While the first member of node list is the nextSibling of the last member of sublist, remove the first
-        //    member of node list and append it to sublist.
-        while (!node_list.is_empty() && node_list.first().ptr() == sublist.last()->next_sibling())
-            sublist.append(node_list.take_first());
-
-        // 4. Indent sublist.
-        DOM::RustFFI::rust_editing_indent(sublist.data(), sublist.size());
-    }
-
-    // AD-HOC: Return true.
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
 bool command_insert_horizontal_rule_action(DOM::Document& document, Utf16View)
 {
@@ -2643,279 +2568,6 @@ bool command_italic_action(DOM::Document& document, Utf16View)
     return true;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-static bool justify_indeterminate(DOM::Document const& document, DOM::RustFFI::JustifyAlignment alignment)
-{
-    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
-
-    // Return false if the active range is null. Otherwise, block-extend the active range.
-    auto range = active_range(document);
-    if (!range)
-        return false;
-    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
-
-    // Return true if among visible editable nodes that are contained in the result and have no children, at least one
-    // has alignment value "[alignment]" and at least one does not. Otherwise return false.
-    GC::RootVector<GC::Ref<DOM::Node>> matching_nodes;
-    range->for_each_contained([&matching_nodes](GC::Ref<DOM::Node> node) {
-        if (DOM::RustFFI::rust_editing_is_visible_node(&*node) && node->is_editable() && !node->has_children())
-            matching_nodes.append(node);
-        return IterationDecision::Continue;
-    });
-    return any_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) == alignment;
-    }) && any_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) != alignment;
-    });
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-static bool justify_state(DOM::Document const& document, DOM::RustFFI::JustifyAlignment alignment)
-{
-    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
-
-    // Return false if the active range is null. Otherwise, block-extend the active range.
-    auto range = active_range(document);
-    if (!range)
-        return false;
-    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
-
-    // Return true if there is at least one visible editable node that is contained in the result and has no children,
-    // and all such nodes have alignment value "[alignment]". Otherwise return false.
-    GC::RootVector<GC::Ref<DOM::Node>> matching_nodes;
-    range->for_each_contained([&matching_nodes](GC::Ref<DOM::Node> node) {
-        if (DOM::RustFFI::rust_editing_is_visible_node(&*node) && node->is_editable() && !node->has_children())
-            matching_nodes.append(node);
-        return IterationDecision::Continue;
-    });
-    return !matching_nodes.is_empty() && all_of(matching_nodes, [&](GC::Ref<DOM::Node> node) {
-        return DOM::RustFFI::rust_editing_alignment_value_of_node(node.ptr()) == alignment;
-    });
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-static Utf16String justify_value(DOM::Document const& document)
-{
-    // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
-
-    // Return the empty string if the active range is null. Otherwise, block-extend the active range,
-    auto range = active_range(document);
-    if (!range)
-        return {};
-    range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*range));
-
-    // and return the alignment value of the first visible editable node that is contained in the result and has no
-    // children.
-    GC::Ptr<DOM::Node> first_match;
-    range->for_each_contained([&first_match](GC::Ref<DOM::Node> node) {
-        if (DOM::RustFFI::rust_editing_is_visible_node(&*node) && node->is_editable() && !node->has_children()) {
-            first_match = node;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    if (first_match)
-        return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_alignment_to_string(DOM::RustFFI::rust_editing_alignment_value_of_node(first_match.ptr())));
-
-    // If there is no such node, return "left".
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_alignment_to_string(DOM::RustFFI::JustifyAlignment::Left));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-bool command_justify_center_action(DOM::Document& document, Utf16View)
-{
-    // Justify the selection with alignment "center", then return true.
-    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Center);
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-bool command_justify_center_indeterminate(DOM::Document const& document)
-{
-    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Center);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-bool command_justify_center_state(DOM::Document const& document)
-{
-    return justify_state(document, DOM::RustFFI::JustifyAlignment::Center);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-Utf16String command_justify_center_value(DOM::Document const& document)
-{
-    return justify_value(document);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
-bool command_justify_full_action(DOM::Document& document, Utf16View)
-{
-    // Justify the selection with alignment "justify", then return true.
-    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Justify);
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
-bool command_justify_full_indeterminate(DOM::Document const& document)
-{
-    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Justify);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
-bool command_justify_full_state(DOM::Document const& document)
-{
-    return justify_state(document, DOM::RustFFI::JustifyAlignment::Justify);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
-Utf16String command_justify_full_value(DOM::Document const& document)
-{
-    return justify_value(document);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
-bool command_justify_left_action(DOM::Document& document, Utf16View)
-{
-    // Justify the selection with alignment "left", then return true.
-    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Left);
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
-bool command_justify_left_indeterminate(DOM::Document const& document)
-{
-    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Left);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
-bool command_justify_left_state(DOM::Document const& document)
-{
-    return justify_state(document, DOM::RustFFI::JustifyAlignment::Left);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
-Utf16String command_justify_left_value(DOM::Document const& document)
-{
-    return justify_value(document);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
-bool command_justify_right_action(DOM::Document& document, Utf16View)
-{
-    // Justify the selection with alignment "right", then return true.
-    DOM::RustFFI::rust_editing_justify_the_selection(&document, DOM::RustFFI::JustifyAlignment::Right);
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
-bool command_justify_right_indeterminate(DOM::Document const& document)
-{
-    return justify_indeterminate(document, DOM::RustFFI::JustifyAlignment::Right);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
-bool command_justify_right_state(DOM::Document const& document)
-{
-    return justify_state(document, DOM::RustFFI::JustifyAlignment::Right);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
-Utf16String command_justify_right_value(DOM::Document const& document)
-{
-    return justify_value(document);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
-bool command_outdent_action(DOM::Document& document, Utf16View)
-{
-    // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
-    GC::RootVector<GC::Ref<DOM::Node>> items;
-    auto add_all_lis = [&items](GC::Ref<DOM::Node> node) {
-        node->for_each_inclusive_ancestor([&items](GC::Ref<DOM::Node> ancestor) {
-            if (is<HTML::HTMLLIElement>(*ancestor) && !items.contains_slow(ancestor))
-                items.append(ancestor);
-            return IterationDecision::Continue;
-        });
-    };
-    auto range = active_range(document);
-    add_all_lis(range->start_container());
-    add_all_lis(range->end_container());
-
-    // 2. For each item in items, normalize sublists of item.
-    for (auto item : items)
-        DOM::RustFFI::rust_editing_normalize_sublists_in_node(&*item);
-
-    // 3. Block-extend the active range, and let new range be the result.
-    GC::Ref<DOM::Range> new_range = as<DOM::Range>(*DOM::RustFFI::rust_editing_block_extend_a_range(&*active_range(document)));
-
-    // 4. Let node list be a list of nodes, initially empty.
-    GC::RootVector<GC::Ref<DOM::Node>> node_list;
-
-    // 5. For each node node contained in new range, append node to node list if the last member of node list (if any)
-    //    is not an ancestor of node; node is editable; and either node has no editable descendants, or is an ol or ul,
-    //    or is an li whose parent is an ol or ul.
-    auto is_ol_or_ul = [](GC::Ptr<DOM::Node> node) {
-        return is<HTML::HTMLOListElement>(node.ptr()) || is<HTML::HTMLUListElement>(node.ptr());
-    };
-    new_range->for_each_contained([&](GC::Ref<DOM::Node> node) {
-        bool has_editable_descendants = false;
-        node->for_each_in_subtree([&has_editable_descendants](GC::Ref<DOM::Node> descendant) {
-            if (descendant->is_editable()) {
-                has_editable_descendants = true;
-                return TraversalDecision::Break;
-            }
-            return TraversalDecision::Continue;
-        });
-
-        if ((node_list.is_empty() || !node_list.last()->is_ancestor_of(node))
-            && node->is_editable()
-            && (!has_editable_descendants || is_ol_or_ul(node)
-                || (is<HTML::HTMLLIElement>(*node) && is_ol_or_ul(node->parent()))))
-            node_list.append(node);
-
-        return IterationDecision::Continue;
-    });
-
-    // 6. While node list is not empty:
-    while (!node_list.is_empty()) {
-        // 1. While the first member of node list is an ol or ul or is not the child of an ol or ul, outdent it and
-        //    remove it from node list.
-        while (!node_list.is_empty() && (is_ol_or_ul(node_list.first()) || !is_ol_or_ul(node_list.first()->parent())))
-            DOM::RustFFI::rust_editing_outdent(node_list.take_first().ptr());
-
-        // 2. If node list is empty, break from these substeps.
-        if (node_list.is_empty())
-            break;
-
-        // 3. Let sublist be a list of nodes, initially empty.
-        GC::RootVector<GC::Ref<DOM::Node>> sublist;
-
-        // 4. Remove the first member of node list and append it to sublist.
-        sublist.append(node_list.take_first());
-
-        // 5. While the first member of node list is the nextSibling of the last member of sublist, and the first member
-        //    of node list is not an ol or ul, remove the first member of node list and append it to sublist.
-        while (!node_list.is_empty() && node_list.first().ptr() == sublist.last()->next_sibling() && !is_ol_or_ul(node_list.first()))
-            sublist.append(node_list.take_first());
-
-        // 6. Record the values of sublist, and let values be the result.
-        auto values = record_the_values_of_nodes(sublist);
-
-        // 7. Split the parent of sublist.
-        DOM::RustFFI::rust_editing_split_the_parent_of_nodes(sublist.data(), sublist.size());
-
-        // 8. Fix disallowed ancestors of each member of sublist.
-        for (auto member : sublist)
-            DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(member.ptr());
-
-        // 9. Restore the values from values.
-        restore_the_values_of_nodes(values);
-    }
-
-    // 7. Return true.
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#the-redo-command
 bool command_redo_action(DOM::Document& document, Utf16View)
 {
@@ -3282,7 +2934,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-indent-command
         CommandDefinition {
             .command = CommandNames::indent,
-            .action = command_indent_action,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_indent_command_action(&document); },
             .preserves_overrides = true,
             .mapped_value = "formatIndent"_utf16_fly_string,
         },
@@ -3353,47 +3005,47 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
         CommandDefinition {
             .command = CommandNames::justifyCenter,
-            .action = command_justify_center_action,
-            .indeterminate = command_justify_center_indeterminate,
-            .state = command_justify_center_state,
-            .value = command_justify_center_value,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_justify_command_action(&document, DOM::RustFFI::JustifyAlignment::Center); },
+            .indeterminate = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_indeterminate(&document, DOM::RustFFI::JustifyAlignment::Center); },
+            .state = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_state(&document, DOM::RustFFI::JustifyAlignment::Center); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_value(&document)); },
             .preserves_overrides = true,
             .mapped_value = "formatJustifyCenter"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-justifyfull-command
         CommandDefinition {
             .command = CommandNames::justifyFull,
-            .action = command_justify_full_action,
-            .indeterminate = command_justify_full_indeterminate,
-            .state = command_justify_full_state,
-            .value = command_justify_full_value,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_justify_command_action(&document, DOM::RustFFI::JustifyAlignment::Justify); },
+            .indeterminate = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_indeterminate(&document, DOM::RustFFI::JustifyAlignment::Justify); },
+            .state = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_state(&document, DOM::RustFFI::JustifyAlignment::Justify); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_value(&document)); },
             .preserves_overrides = true,
             .mapped_value = "formatJustifyFull"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-justifyleft-command
         CommandDefinition {
             .command = CommandNames::justifyLeft,
-            .action = command_justify_left_action,
-            .indeterminate = command_justify_left_indeterminate,
-            .state = command_justify_left_state,
-            .value = command_justify_left_value,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_justify_command_action(&document, DOM::RustFFI::JustifyAlignment::Left); },
+            .indeterminate = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_indeterminate(&document, DOM::RustFFI::JustifyAlignment::Left); },
+            .state = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_state(&document, DOM::RustFFI::JustifyAlignment::Left); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_value(&document)); },
             .preserves_overrides = true,
             .mapped_value = "formatJustifyLeft"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-justifyright-command
         CommandDefinition {
             .command = CommandNames::justifyRight,
-            .action = command_justify_right_action,
-            .indeterminate = command_justify_right_indeterminate,
-            .state = command_justify_right_state,
-            .value = command_justify_right_value,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_justify_command_action(&document, DOM::RustFFI::JustifyAlignment::Right); },
+            .indeterminate = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_indeterminate(&document, DOM::RustFFI::JustifyAlignment::Right); },
+            .state = [](DOM::Document const& document) { return DOM::RustFFI::rust_editing_justify_state(&document, DOM::RustFFI::JustifyAlignment::Right); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_justify_value(&document)); },
             .preserves_overrides = true,
             .mapped_value = "formatJustifyRight"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
         CommandDefinition {
             .command = CommandNames::outdent,
-            .action = command_outdent_action,
+            .action = [](DOM::Document& document, Utf16View) { return DOM::RustFFI::rust_editing_outdent_command_action(&document); },
             .preserves_overrides = true,
             .mapped_value = "formatOutdent"_utf16_fly_string,
         },
