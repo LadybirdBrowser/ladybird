@@ -2915,11 +2915,13 @@ bool Element::is_potentially_scrollable(TreatOverflowClipOnBodyParentAsOverflowH
 void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read, RustFFI::GeometryReadFacts* facts)
 {
     auto& document = node->document();
-    Layout::ForcedReadScope begun_read { document };
     facts->committed_box = Compositing::RustFFI::INVALID_NODE_SLOT_INDEX;
     // NB: Only the reads of a range are made for a node that may not be an element.
     auto element = [&]() -> Element& { return as<Element>(*node); };
+    // NB: A read is begun only where a committed box is looked up, as beginning one makes the render state of a
+    //     document that may never be laid out.
     auto answer_committed_box = [&](UpdateLayoutReason reason) {
+        Layout::ForcedReadScope begun_read { document };
         if (auto const* layout_node = document.box_whose_committed_size_answers_read(element(), reason, begun_read))
             facts->committed_box = Layout::Node::slot_id(layout_node).index;
     };
@@ -2990,6 +2992,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no
         //     visual context.
         CSSPixelPoint viewport_scroll_offset_to_take_off;
+        Layout::ForcedReadScope begun_read { document };
         if (auto const* layout_node = document.box_whose_committed_rect_answers_read(element(), begun_read, viewport_scroll_offset_to_take_off)) {
             facts->committed_box = Layout::Node::slot_id(layout_node).index;
             facts->committed_rect_scroll_offset_x = viewport_scroll_offset_to_take_off.x().raw_value();
