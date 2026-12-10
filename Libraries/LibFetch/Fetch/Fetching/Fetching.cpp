@@ -426,6 +426,14 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
         return scheme_fetch(fetch_params);
     }
 
+    // INTEROP: The Hub process serves the process only those files of a WebExtension that it may load, which for a
+    //          process of web pages are those that the extension exposes to web pages. Those files are for web pages to
+    //          read, so a CORS request for one is answered as if its response allowed any origin.
+    if (request->mode() == Infrastructure::Request::Mode::CORS && request->current_url().scheme() == URL::extension_scheme()) {
+        request->set_response_tainting(Infrastructure::Request::ResponseTainting::CORS);
+        return scheme_fetch(fetch_params);
+    }
+
     // -> request’s current URL’s scheme is not an HTTP(S) scheme
     // AD-HOC: Local files load bundled resources too.
     if (!Infrastructure::is_http_or_https_scheme(request->current_url().scheme())
