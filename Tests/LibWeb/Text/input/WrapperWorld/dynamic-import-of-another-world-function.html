@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A function of one world that script of another world creates has the script of the other world as its
+    // ScriptOrModule. Its import() imports into the module map of the world of its realm, whichever world imported the
+    // module first, and each world keeps its own namespace.
+    const moduleURL = source => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const newModuleURL = () => moduleURL(`export const object = {};`);
+
+    asyncTest(async done => {
+        const ExtensionFunction = internals.evaluateInWorld("extension", "Function");
+        const importWithExtensionFunction = url => ExtensionFunction("url", "return import(url)")(url);
+        const importInExtension = url => internals.evaluateInWorld("extension", `import("${url}")`);
+
+        const mainFirstURL = newModuleURL();
+        const mainFirst = await import(mainFirstURL);
+        const extensionAfterMain = await importWithExtensionFunction(mainFirstURL);
+        println(`main world first, then a function of the extension: different namespaces: ${extensionAfterMain !== mainFirst}`);
+        println(`  namespace of the extension: ${extensionAfterMain === await importInExtension(mainFirstURL)}`);
+        println(`  main world again: ${(await import(mainFirstURL)) === mainFirst}`);
+        println(`  object of the main realm: ${extensionAfterMain.object instanceof Object}`);
+
+        const extensionFirstURL = newModuleURL();
+        const extensionFirst = await importWithExtensionFunction(extensionFirstURL);
+        const mainAfterExtension = await import(extensionFirstURL);
+        println(`a function of the extension first, then the main world: different namespaces: ${extensionFirst !== mainAfterExtension}`);
+        println(`  namespace of the extension: ${extensionFirst === await importInExtension(extensionFirstURL)}`);
+        println(`  the function of the extension again: ${(await importWithExtensionFunction(extensionFirstURL)) === extensionFirst}`);
+
+        // Script of the extension calls the Function constructor of the main world that it was handed.
+        const reverseURL = newModuleURL();
+        const importWithMainFunction = internals.evaluateInWorld("extension", `(MainFunction, url) => MainFunction("url", "return import(url)")(url)`);
+        const extensionOwn = await importInExtension(reverseURL);
+        const mainOfExtension = await importWithMainFunction(Function, reverseURL);
+        println(`the extension calls a function of the main world: namespace of the main world: ${mainOfExtension === await import(reverseURL)}`);
+        println(`  not that of the extension: ${mainOfExtension !== extensionOwn}`);
+        println(`  object of the main realm: ${mainOfExtension.object instanceof Object}`);
+        done();
+    });
+</script>

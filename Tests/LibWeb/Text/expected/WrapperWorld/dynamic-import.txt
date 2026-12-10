@@ -1,0 +1,10 @@
+main world: count 2, alias: true
+extension: import(): threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a module that throws: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a module that is missing: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a specifier of the page's import map: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a module with a syntax error: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a module with an unsupported import attribute: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a module with a bad static import: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+extension: a JSON module that does not parse: threw TypeError of this realm: true, Dynamic import is not available to script of this wrapper world
+main world: count 2, expando of the extension: undefined

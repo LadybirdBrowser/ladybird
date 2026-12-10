@@ -3,8 +3,9 @@
 <iframe id="sandboxed" sandbox="allow-same-origin"></iframe>
 <script>
     // The string of a timer that script of a world other than the main one sets is a classic script of the window: it
-    // reports its errors to the error listeners of that world only, it may call import() without bringing down the
-    // process, and it does not run where scripting is disabled.
+    // reports its errors to the error listeners of that world only, and it may call import() without bringing down the
+    // process. Where scripting is disabled for the page, script of that world runs all the same, as does the string of
+    // its timer and what it imports.
     asyncTest(async done => {
         removeTestErrorHandler();
         const inWorld = source => internals.evaluateInWorld("extension", source);
@@ -35,6 +36,8 @@
         sandboxed.contentWindow.internals.evaluateInWorld("extension", `setTimeout("document.title = 'ran'");`);
         await new Promise(resolve => sandboxed.contentWindow.setTimeout(resolve, 0));
         println(`a string where scripting is disabled: ${sandboxed.contentDocument.title || "did not run"}`);
+        const sandboxedImport = sandboxed.contentWindow.internals.evaluateInWorld("extension", `import("data:text/javascript,export default 'imported'").then(namespace => namespace.default, error => error.name)`);
+        println(`import() where scripting is disabled: ${await sandboxedImport}`);
         done();
     });
 </script>
