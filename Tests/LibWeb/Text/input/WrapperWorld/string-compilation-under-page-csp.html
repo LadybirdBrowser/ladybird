@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-test'">
+<button id="target"></button>
+<script nonce="test">
+    // The Content Security Policy of the page governs the strings that script of the main world compiles, but not
+    // those of a world other than the main one. What such a world inserts into the page stays under the policy.
+    asyncTest(async done => {
+        const attempt = steps => {
+            try {
+                return `returned ${steps()}`;
+            } catch (error) {
+                return `${error.name}`;
+            }
+        };
+        const module = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+        println(`main eval(): ${attempt(() => eval("1 + 1"))}`);
+        println(`main new Function(): ${attempt(() => new Function("return 2")())}`);
+        println(`main setTimeout() of a string: ${attempt(() => setTimeout("window.ranInMain = true"))}`);
+        println(`main new WebAssembly.Module(): ${attempt(() => typeof new WebAssembly.Module(module))}`);
+        const settle = async promise => {
+            try {
+                return `resolved to ${typeof (await promise)}`;
+            } catch (error) {
+                return `rejected with ${error.name}`;
+            }
+        };
+        const wasmResponse = bytes => new Response(bytes, { headers: { "Content-Type": "application/wasm" } });
+        println(`main WebAssembly.compile(): ${await settle(WebAssembly.compile(module))}`);
+        println(`main WebAssembly.instantiate(): ${await settle(WebAssembly.instantiate(module))}`);
+        println(`main WebAssembly.compileStreaming(): ${await settle(WebAssembly.compileStreaming(wasmResponse(module)))}`);
+        println(`main WebAssembly.instantiateStreaming(): ${await settle(WebAssembly.instantiateStreaming(wasmResponse(module)))}`);
+
+        window.insertedScriptRan = false;
+        window.insertedHandlerRan = false;
+        const lines = await internals.evaluateInWorld("extension", `(async () => {
+            const attempt = ${attempt};
+            const lines = [];
+            lines.push("extension eval(): " + attempt(() => eval("1 + 1")));
+            lines.push("extension new Function(): " + attempt(() => new Function("return 2")()));
+            globalThis.ran = [];
+            lines.push("extension setTimeout() of a string: " + attempt(() => typeof setTimeout("ran.push('setTimeout')")));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            lines.push("extension string timer ran: " + (ran.length === 1));
+            const module = new Uint8Array([${module}]);
+            lines.push("extension new WebAssembly.Module(): " + attempt(() => typeof new WebAssembly.Module(module)));
+            const settle = ${settle};
+            const wasmResponse = ${wasmResponse};
+            lines.push("extension WebAssembly.compile(): " + await settle(WebAssembly.compile(module)));
+            lines.push("extension WebAssembly.instantiate(): " + await settle(WebAssembly.instantiate(module)));
+            lines.push("extension WebAssembly.compileStreaming(): " + await settle(WebAssembly.compileStreaming(wasmResponse(module))));
+            lines.push("extension WebAssembly.instantiateStreaming(): " + await settle(WebAssembly.instantiateStreaming(wasmResponse(module))));
+
+            const script = document.createElement("script");
+            script.textContent = "window.insertedScriptRan = true;";
+            document.body.append(script);
+            const target = document.getElementById("target");
+            target.setAttribute("onclick", "window.insertedHandlerRan = true;");
+            target.click();
+            return lines.join("\\n");
+        })()`);
+        println(lines);
+        println(`inline script that the extension inserted ran: ${window.insertedScriptRan}`);
+        println(`inline event handler that the extension set ran: ${window.insertedHandlerRan}`);
+        println(`main string timer ran: ${window.ranInMain === true}`);
+        done();
+    });
+</script>
