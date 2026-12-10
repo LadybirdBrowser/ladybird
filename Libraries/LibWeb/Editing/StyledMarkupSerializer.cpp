@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
-#include <LibWeb/Editing/InterchangeWhitespace.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/LegacyFontStyle.h>
 #include <LibWeb/Editing/StyledMarkupAccumulator.h>
@@ -38,6 +37,14 @@
 #include <LibWeb/Editing/StyledMarkupSerializer.h>
 
 namespace Web::Editing {
+
+static bool is_ascii_whitespace_text(DOM::Node const& node)
+{
+    auto const* text = as_if<DOM::Text>(node);
+    if (!text)
+        return false;
+    return all_of(text->data().utf16_view(), is_ascii_space);
+}
 
 static bool is_inter_block_formatting_whitespace(DOM::Node const& node)
 {
@@ -368,15 +375,21 @@ static void protect_collapsible_whitespace_for_interchange(DOM::DocumentFragment
             continue;
 
         auto parent = GC::Root { *text->parent() };
-        for (auto const& token : rebalance_whitespace_for_interchange(data.utf16_view())) {
-            if (token.type == InterchangeWhitespaceTokenType::Text) {
-                parent->insert_before(fragment.document().create_text_node(token.text), text);
-            } else {
-                auto span = MUST(DOM::create_element(fragment.document(), HTML::TagNames::span, Namespace::HTML));
-                MUST(span->append_child(fragment.document().create_text_node("\u00a0"_utf16)));
-                parent->insert_before(span, text);
+        struct TokenInsertion {
+            GC::Ref<DOM::Document> document;
+            GC::Ref<DOM::Node> parent;
+            GC::Ref<DOM::Text> text;
+        } insertion { fragment.document(), *parent, *text };
+        DOM::RustFFI::rust_editing_rebalance_whitespace_for_interchange(data.raw_identity(), &insertion, [](void* context, bool is_text, size_t raw_text) {
+            auto& [document, parent, text] = *static_cast<TokenInsertion*>(context);
+            if (is_text) {
+                parent->insert_before(document->create_text_node(Utf16String::from_raw(raw_text)), text);
+                return;
             }
-        }
+            auto span = MUST(DOM::create_element(*document, HTML::TagNames::span, Namespace::HTML));
+            MUST(span->append_child(document->create_text_node("\u00a0"_utf16)));
+            parent->insert_before(span, text);
+        });
         text->remove();
     }
 }

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"><p id="paragraph">hello</p></div>
+<script>
+    test(() => {
+        // A vertical tab counts as formatting whitespace between the inserted blocks, like a space or a line feed.
+        editor.focus();
+        getSelection().collapse(paragraph.firstChild, 2);
+        println(document.execCommand("insertHTML", false, "<p>one</p>&#11;<p>two</p>"));
+        println(JSON.stringify(editor.innerHTML));
+    });
+</script>

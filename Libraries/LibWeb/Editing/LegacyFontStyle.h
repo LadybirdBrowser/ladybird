@@ -10,10 +10,8 @@
 
 namespace Web::Editing {
 
-// Convert between a single legacy <font> run and the inline style form used while moving rendered editing content.
-// Styled serialization and paragraph transfer share this compatibility policy, independently of paste cleanup.
-void remove_single_run_legacy_font_style(DOM::Node&);
-void materialize_single_run_legacy_font_style(DOM::Node&);
+// Replace the single legacy <font> run of a node with inline style in the color the run renders with at
+// rendered_style_source. Paragraph transfer applies the same compatibility policy in Rust, see editing/replacement.rs.
 void materialize_single_run_legacy_font_style(DOM::Node&, DOM::Node& rendered_style_source);
 
 }

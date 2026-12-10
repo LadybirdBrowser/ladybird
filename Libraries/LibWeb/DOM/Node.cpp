@@ -5150,7 +5150,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .author_style_sheet_sets_white_space = Editing::RustEditingHooks::author_style_sheet_sets_white_space,
         .select_all_of_editing_host = Editing::RustEditingHooks::select_all_of_editing_host,
         .create_contextual_fragment = Editing::RustEditingHooks::create_contextual_fragment,
-        .replace_selection_with_fragment = Editing::RustEditingHooks::replace_selection_with_fragment,
+        .inline_style_without_redundant_declarations = Editing::RustEditingHooks::inline_style_without_redundant_declarations,
+        .materialized_legacy_font_color = Editing::RustEditingHooks::materialized_legacy_font_color,
     },
 };
 

@@ -499,8 +499,11 @@ pub struct EditingHooks {
     pub select_all_of_editing_host: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
-    /// See [`replace_selection_with_fragment`].
-    pub replace_selection_with_fragment: unsafe extern "C" fn(document: RawNodeRef, fragment: RawNodeRef),
+    /// See [`inline_style_without_redundant_declarations`].
+    pub inline_style_without_redundant_declarations:
+        unsafe extern "C" fn(element: RawNodeRef, serialized_style: &mut usize) -> InlineStyleRedundancyKind,
+    /// See [`materialized_legacy_font_color`].
+    pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -4998,14 +5001,67 @@ pub(crate) fn create_contextual_fragment(
     unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity()) }.into()
 }
 
-/// Replaces the selection of `document` with the children of `fragment`, as the selection replacement that C++ keeps
-/// for pastes and insertHTML does.
+/// Which declarations of the inline style of an element repeat what the element computes without them, as
+/// [`inline_style_without_redundant_declarations`] answers.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlineStyleRedundancyKind {
+    /// None of them, or the element has no inline style or computed style to compare.
+    NoneRedundant,
+    /// Some of them: the serialization of the rest is the out-param.
+    SomeRedundant,
+    /// All of them.
+    AllRedundant,
+}
+
+/// What is left of the inline style of an element once the declarations that repeat what the element computes without
+/// them are removed.
+pub(crate) enum InlineStyleRedundancy {
+    /// The style to set, where it changes.
+    Retained(Option<ak::Utf16String>),
+    /// Nothing: every declaration is redundant.
+    AllRedundant,
+}
+
+/// Compares what `element` computes with and without its inline style, as the selection replacement does to remove
+/// the declarations of pasted content that merely repeat its cascade context.
 ///
-/// Allocates, and can run script.
+/// Brings the style and the layout of `element` up to date. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, document: NodeRef, fragment: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live document and a live fragment.
-    unsafe { (hooks(main_thread).editing.replace_selection_with_fragment)(document, fragment) }
+pub(crate) fn inline_style_without_redundant_declarations(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> InlineStyleRedundancy {
+    let mut serialized_style = 0;
+    // SAFETY: The callback is called on the main thread with a live element, and passes the reference of the string it
+    //         writes to the caller.
+    match unsafe {
+        (hooks(main_thread).editing.inline_style_without_redundant_declarations)(element, &mut serialized_style)
+    } {
+        InlineStyleRedundancyKind::NoneRedundant => InlineStyleRedundancy::Retained(None),
+        // SAFETY: The callback wrote a string whose reference passes to the caller.
+        InlineStyleRedundancyKind::SomeRedundant => {
+            InlineStyleRedundancy::Retained(Some(unsafe { ak::Utf16String::from_raw_owned(serialized_style) }))
+        }
+        InlineStyleRedundancyKind::AllRedundant => InlineStyleRedundancy::AllRedundant,
+    }
+}
+
+/// The color with which the color attribute of the font element `font` is materialized as inline style when editing
+/// moves its run, if it has one that does.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn materialized_legacy_font_color(
+    main_thread: &mut MainThread<'_>,
+    font: NodeRef,
+) -> Option<ak::Utf16String> {
+    let mut color = 0;
+    // SAFETY: The callback is called on the main thread with a live element, and passes the reference of the string it
+    //         writes to the caller.
+    let materializes = unsafe { (hooks(main_thread).editing.materialized_legacy_font_color)(font, &mut color) };
+    // SAFETY: The callback wrote a string whose reference passes to the caller.
+    materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
 }
 
 /// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a

@@ -152,11 +152,4 @@ bool VisiblePosition::is_end_of_containing_block() const
     return content.has_value() && *content == DOM::RustFFI::AdjacentContent::BlockBoundary;
 }
 
-bool VisiblePosition::is_before_or_after_containing_block() const
-{
-    // NB: This reads whatever layout it finds, without updating it first.
-    Layout::ForcedReadScope read { *m_document };
-    return DOM::RustFFI::rust_selection_is_before_or_after_containing_block(m_document.ptr(), m_document->layout_node_arena().host(), read, &m_deep_equivalent);
-}
-
 }

@@ -1866,20 +1866,110 @@ pub(crate) fn canonical_location_for_editing(
 pub(crate) fn deep_equivalent_for_editing(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    (node, offset, downstream): (NodeRef, usize, bool),
+    location: EditingCaretLocation,
 ) -> (NodeRef, usize) {
-    let location = Location {
-        node,
-        offset,
-        downstream,
-    };
+    let (node, offset, _) = deep_equivalent_location_for_editing(main_thread, document, location);
+    (node, offset)
+}
+
+/// A caret location as the editing algorithms pass one: a node, an offset into it, and whether the location has a
+/// downstream affinity.
+pub(crate) type EditingCaretLocation = (NodeRef, usize, bool);
+
+impl From<EditingCaretLocation> for Location {
+    fn from((node, offset, downstream): EditingCaretLocation) -> Self {
+        Self {
+            node,
+            offset,
+            downstream,
+        }
+    }
+}
+
+impl From<Location> for EditingCaretLocation {
+    fn from(location: Location) -> Self {
+        (location.node, location.offset, location.downstream)
+    }
+}
+
+/// [`deep_equivalent_for_editing`], with the affinity of the deep equivalent. Runs no script.
+pub(crate) fn deep_equivalent_location_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+) -> EditingCaretLocation {
     navigate_for_editing(main_thread, document, |navigator| {
-        let canonical = navigator.canonical_location_for_editing(location);
-        navigator.upstream_equivalent_location(canonical)
+        let canonical = navigator.canonical_location_for_editing(location.into());
+        navigator.upstream_equivalent_location(canonical).into()
     })
-    .map_or((node, offset), |deep_equivalent| {
-        (deep_equivalent.node, deep_equivalent.offset)
+    .unwrap_or(location)
+}
+
+/// Where a caret at `location` in `document` moves to by a character in `direction`, with the affinity it has there,
+/// if it moves anywhere. Runs no script.
+pub(crate) fn move_caret_location_by_character_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+    direction: SelectionDirection,
+) -> Option<EditingCaretLocation> {
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.move_caret(
+            location.into(),
+            SelectionAlteration::Move,
+            direction,
+            SelectionGranularity::Character,
+            None,
+            0,
+        )
     })
+    .flatten()
+    .map(Into::into)
+}
+
+/// What comes first next to `location` in `document`, within the block that holds it, in the direction `forward` says,
+/// if a block holds it. Brings the layout up to date for the node of `location` first. Runs no script.
+pub(crate) fn adjacent_content_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+    forward: bool,
+) -> Option<AdjacentContent> {
+    navigate_for_editing(main_thread, document, |navigator| {
+        let location = Location::from(location);
+        navigator.update_layout_for(location.node);
+        let block = navigator.block_node_of_node(location.node)?;
+        Some(navigator.adjacent_content(location, block, forward))
+    })
+    .flatten()
+}
+
+/// Whether `location` in `document`, the deep equivalent of a visible position, is before or after the block that
+/// holds it, rather than inside it. Reads whatever layout there is. Runs no script.
+pub(crate) fn is_before_or_after_containing_block_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+) -> bool {
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.is_before_or_after_containing_block(location.into())
+    })
+    .unwrap_or(false)
+}
+
+/// The canonical location of `location` in `document` for extending a selection in `direction`, if there is one. Runs
+/// no script.
+pub(crate) fn canonical_location_for_extension_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+    direction: SelectionDirection,
+) -> Option<EditingCaretLocation> {
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.canonical_location_for_extension(location.into(), direction)
+    })
+    .flatten()
+    .map(Into::into)
 }
 
 /// Runs `steps` with a navigation over `document`, whose layout `host` holds, reading it in `read`.
@@ -1950,26 +2040,6 @@ pub unsafe extern "C" fn rust_selection_move_caret(
     // SAFETY: Guaranteed by the caller.
     let destination = unsafe { navigate(document, host, read, steps) };
     CaretLocation::write(destination, out)
-}
-
-/// The caret location editing uses for `location` in `document`: the location in editable leaf content that is the
-/// same caret position. Runs no script, and reads no layout.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_canonical_location_for_editing(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    out: &mut CaretLocation,
-) {
-    let steps = |navigator: &mut Navigator<'_, '_>| navigator.canonical_location_for_editing(location.location());
-    // SAFETY: Guaranteed by the caller.
-    let canonical = unsafe { navigate(document, host, read, steps) };
-    CaretLocation::write(Some(canonical), out);
 }
 
 /// The deep equivalent of a visible position at `location` in `document`: the most upstream of the locations that are
@@ -2045,24 +2115,6 @@ pub unsafe extern "C" fn rust_selection_adjacent_content(
     };
     *out = content;
     true
-}
-
-/// Whether `location` in `document`, the deep equivalent of a visible position, is before or after the block that
-/// holds it, rather than inside it. Reads whatever layout there is. Runs no script.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_is_before_or_after_containing_block(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-) -> bool {
-    let steps = |navigator: &mut Navigator<'_, '_>| navigator.is_before_or_after_containing_block(location.location());
-    // SAFETY: Guaranteed by the caller.
-    unsafe { navigate(document, host, read, steps) }
 }
 
 /// Writes the inline-axis coordinate of the caret at `location` in `document`, as a raw CSSPixels value, to `out`, and

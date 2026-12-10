@@ -2928,17 +2928,6 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#block-node
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_block_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_block_node) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#inline-node
 ///
 /// # Safety
@@ -2961,17 +2950,6 @@ pub unsafe extern "C" fn rust_editing_is_invisible_node(node: &NodeCell) -> bool
     unsafe { with_node(node, is_invisible_node) }
 }
 
-/// Whether some child of `node` is visible.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_has_visible_children(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, has_visible_children) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#whitespace-node
 ///
 /// # Safety
@@ -2981,28 +2959,6 @@ pub unsafe extern "C" fn rust_editing_has_visible_children(node: &NodeCell) -> b
 pub unsafe extern "C" fn rust_editing_is_whitespace_node(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, is_whitespace_node) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#collapsed-block-prop
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_collapsed_block_prop(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_collapsed_block_prop) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#modifiable-element
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_modifiable_element(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |main_thread, node| is_modifiable_element(main_thread, node)) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
@@ -3025,17 +2981,6 @@ pub unsafe extern "C" fn rust_editing_is_prohibited_paragraph_child(node: &NodeC
 pub unsafe extern "C" fn rust_editing_is_non_list_single_line_container(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, |_, node| is_non_list_single_line_container(node)) }
-}
-
-/// Whether `node` is atomic content, whose descendants take no part in editing.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_ignores_content(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |_, node| editing_ignores_content(node)) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
@@ -3069,21 +3014,6 @@ impl EditingBoundaryPoint {
             offset,
         }
     }
-}
-
-/// Where an editing selection ends at the end of the node.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_end_boundary_of_node(node: &NodeCell, out: &mut EditingBoundaryPoint) {
-    // SAFETY: Guaranteed by the caller.
-    *out = unsafe {
-        with_node(node, |main_thread, node| {
-            EditingBoundaryPoint::of(end_boundary_of_node(main_thread, node))
-        })
-    };
 }
 
 /// A new range of the boundary points `start` and `end`, which C++ allocates.
@@ -3137,26 +3067,6 @@ pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell
     }
 }
 
-/// Canonicalizes the whitespace around (node, offset) as `mode` has it.
-/// https://w3c.github.io/editing/docs/execCommand/#canonicalize-whitespace
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_canonicalize_whitespace(
-    node: &NodeCell,
-    offset: u32,
-    mode: CanonicalizeWhitespaceMode,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            canonicalize_whitespace(main_thread, (node, offset), mode);
-        });
-    }
-}
-
 /// Where the extraneous line breaks that C++ asks to remove are.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3183,51 +3093,6 @@ pub unsafe extern "C" fn rust_editing_remove_extraneous_line_breaks(node: &NodeC
     }
 }
 
-/// The node whose inclusive descendants hold the nodes effectively contained in the range, for
-/// rust_editing_next_node_effectively_contained().
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_effectively_contained_traversal_root(range: &RangeCell) -> *mut NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    core::ptr::from_ref(effectively_contained_traversal_root(&main_thread, range).cell()).cast_mut()
-}
-
-/// The first node after `after` in tree order, or from `root` on where `after` is null, of the inclusive descendants of
-/// `root` that is effectively contained in the range and matches `filter`, or null. Where `root` is null, it is the
-/// node rust_editing_effectively_contained_traversal_root() answers.
-/// https://w3c.github.io/editing/docs/execCommand/#effectively-contained
-///
-/// # Safety
-///
-/// The range must be live, `root` must be null or live, `after` must be null or a live inclusive descendant of the
-/// root, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
-    range: &RangeCell,
-    root: *const NodeCell,
-    after: *const NodeCell,
-    filter: EffectivelyContainedFilter,
-) -> *mut NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live where it is not null.
-    let root = match unsafe { root.as_ref() } {
-        // SAFETY: The node is live.
-        Some(root) => unsafe { NodeRef::from_cell(root, &main_thread) },
-        None => effectively_contained_traversal_root(&main_thread, range),
-    };
-    // SAFETY: The node is live where it is not null.
-    let after = unsafe { after.as_ref() }.map(|after| unsafe { NodeRef::from_cell(after, &main_thread) });
-    next_node_effectively_contained(&mut main_thread, range, root, after, filter)
-        .map_or(core::ptr::null_mut(), |node| {
-            core::ptr::from_ref(node.cell()).cast_mut()
-        })
-}
-
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
 /// font size at `node`, if there is one.
 pub(crate) fn legacy_font_size_index_of(
@@ -3239,42 +3104,4 @@ pub(crate) fn legacy_font_size_index_of(
     let pixel_size = font_size_to_pixel_size(quantity, medium_font_size).to_float();
     (1..=7u8)
         .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#preserving-ranges
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_move_node_preserving_ranges(
-    node: &NodeCell,
-    new_parent: &NodeCell,
-    new_index: u32,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            // SAFETY: The new parent is live.
-            let new_parent = NodeRef::from_cell(new_parent, main_thread);
-            let active_range = active_range(main_thread, node.document());
-            move_node_preserving_ranges(main_thread, active_range, node, new_parent, new_index);
-        });
-    }
-}
-
-/// Moves the children of the node into its parent before it, preserving ranges, then removes the node.
-///
-/// # Safety
-///
-/// The node must be live and have a parent, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_unwrap_node_preserving_ranges(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            let active_range = active_range(main_thread, node.document());
-            unwrap_node_preserving_ranges(main_thread, active_range, node);
-        });
-    }
 }

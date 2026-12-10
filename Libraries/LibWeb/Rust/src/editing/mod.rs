@@ -15,3 +15,4 @@ pub mod deletion;
 pub mod formatting;
 pub mod history;
 pub(crate) mod insertion;
+pub(crate) mod replacement;

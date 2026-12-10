@@ -50,18 +50,6 @@ void RecordedOverrides::restore(DOM::Document& document, DOM::RustFFI::RestoreOv
     DOM::RustFFI::rust_editing_restore_overrides(&document, restore, entries.data(), count);
 }
 
-void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM::RustFFI::EffectivelyContainedFilter filter, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)
-{
-    if (!range)
-        return;
-    GC::Ref<DOM::Node> root = *DOM::RustFFI::rust_editing_effectively_contained_traversal_root(range.ptr());
-    for (GC::Ptr<DOM::Node> node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), root.ptr(), nullptr, filter); node;
-        node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), root.ptr(), node.ptr(), filter)) {
-        if (callback(*node) == TraversalDecision::Break)
-            return;
-    }
-}
-
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node> node)
 {
     auto resolved_property = resolved_value(node, CSS::PropertyID::Display);
