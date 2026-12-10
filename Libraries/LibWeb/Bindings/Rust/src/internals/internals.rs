@@ -26,6 +26,7 @@ use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
+use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
 use crate::webdriver::json::{
@@ -805,7 +806,9 @@ pub(crate) unsafe fn define_internals_property(realm: Gc<Realm>, internals: NonN
 
 /// The completion value of the script, run in the realm of the window of the Internals object in the world of the name,
 /// which script of the world of the call gets as it is: tests reach into another world through it, see
-/// [ReturnsValuesOfOtherWorlds] in Meta/Generators/libweb_bindings/REALM_POLICY.md.
+/// [ReturnsValuesOfOtherWorlds] in Meta/Generators/libweb_bindings/REALM_POLICY.md. An object of WebAssembly is the
+/// exception: it reaches the world of the call as through any other way between worlds, as a clone or null, since the
+/// objects of WebAssembly of a world are not made for script of another (see is_object_of_webassembly()).
 pub(crate) fn evaluate_in_world(
     this: &CppInterface,
     cx: &mut BrandedCallContext<'_>,
@@ -833,5 +836,14 @@ pub(crate) fn evaluate_in_world(
     vm.push_execution_context(execution_context);
     let result = vm.run_script(script, None);
     assert_eq!(vm.pop_execution_context(), execution_context);
-    Ok(ValueOfOtherWorlds::new(result?))
+    let for_world_of_call = |value: Value| {
+        if value.is_object() && is_object_of_webassembly(value.as_object()) {
+            return value.to_world_value(cx).raw();
+        }
+        value
+    };
+    match result {
+        Ok(value) => Ok(ValueOfOtherWorlds::new(for_world_of_call(value))),
+        Err(throw) => Err(Throw::new(for_world_of_call(throw.value())).into()),
+    }
 }

@@ -2,22 +2,14 @@
 <script src="../include.js"></script>
 <body>
 <script>
-    // Script of a world other than the main one reads the references that a WebAssembly.Global, a WebAssembly.Table and
-    // a WebAssembly.Exception of the main world hold as its own world sees them.
+    // Script of a world other than the main one gets null for a WebAssembly.Global, a WebAssembly.Table, a
+    // WebAssembly.Tag and a WebAssembly.Exception of the main world, so it never reads the references they hold, and
+    // script of the main world reads them as before.
     test(() => {
         internals.evaluateInWorld("extension", `
             var lines = [];
-            var describe = value => (value instanceof Object) + ", " + (value.list instanceof Array);
-            document.body.addEventListener("global", event => {
-                lines.push("Global.value: " + describe(event.detail.value));
-                lines.push("Global.valueOf(): " + describe(event.detail.valueOf()));
-            });
-            document.body.addEventListener("table", event => lines.push("Table.get(): " + describe(event.detail.get(0))));
-            var tag;
-            document.body.addEventListener("tag", event => tag = event.detail);
-            document.body.addEventListener("exception", event => {
-                lines.push("Exception.getArg(): " + describe(event.detail.getArg(tag, 0)));
-            });
+            for (const name of ["global", "table", "tag", "exception"])
+                document.body.addEventListener(name, event => lines.push(name + ": " + event.detail));
         `);
         const global = new WebAssembly.Global({ value: "externref", mutable: true }, { list: [1] });
         document.body.dispatchEvent(new CustomEvent("global", { detail: global }));
@@ -28,6 +20,10 @@
         document.body.dispatchEvent(new CustomEvent("tag", { detail: tag }));
         document.body.dispatchEvent(new CustomEvent("exception", { detail: exception }));
         println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
-        println("Global.value of the main world: " + (global.value instanceof Object) + ", " + (global.value.list instanceof Array));
+        const describe = value => (value instanceof Object) + ", " + (value.list instanceof Array);
+        println("Global.value of the main world: " + describe(global.value));
+        println("Global.valueOf() of the main world: " + describe(global.valueOf()));
+        println("Table.get() of the main world: " + describe(table.get(0)));
+        println("Exception.getArg() of the main world: " + describe(exception.getArg(tag, 0)));
     });
 </script>

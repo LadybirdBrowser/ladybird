@@ -105,3 +105,12 @@ allows only `internals/internals.rs` to name the type. Current members:
 
 - `Internals.evaluateInWorld()`: the test hook returns the completion value of
   a script that runs in another world, and throws what that script throws.
+
+`[NotSharedAcrossWorlds]` marks an interface whose objects script of another
+world never gets a wrapper of: it gets a structured clone of the object, or
+null if the object cannot be cloned, as for any object that is not a platform
+object. The interfaces of WebAssembly are such, as their objects hold the
+functions and the values of the world that made them: a `WebAssembly.Module`
+and a shared `WebAssembly.Memory` reach another world as clones, and the other
+objects as null. `Internals.evaluateInWorld()` hands such an object over in
+the same way.

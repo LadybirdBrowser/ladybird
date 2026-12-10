@@ -4,7 +4,8 @@ dictionary TagType {
 };
 
 // https://webassembly.github.io/spec/js-api/#tag
-[LegacyNamespace=WebAssembly, Exposed=*, ImplementedIn=Rust]
+// AD-HOC: Script of another wrapper world gets a clone of the object, or null, never a wrapper of it.
+[LegacyNamespace=WebAssembly, Exposed=*, ImplementedIn=Rust, NotSharedAcrossWorlds]
 interface Tag {
     constructor(TagType type);
 };

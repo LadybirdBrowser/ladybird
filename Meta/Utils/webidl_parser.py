@@ -66,6 +66,8 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         # The C++ implementation of a member with C++ steps takes the settings object of the realm of the call.
         "NeedsSettingsObject",
         "NewObject",
+        # Script of another wrapper world gets a clone of an object of the interface, or null, never a wrapper of it.
+        "NotSharedAcrossWorlds",
         "PutForwards",
         "Reflect",
         "ReflectDefault",
