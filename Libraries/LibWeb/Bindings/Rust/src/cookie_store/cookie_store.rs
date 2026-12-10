@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_rejected_promise_from_exception, deferred_invoke, promise_realm,
     queue_a_global_task, reject_promise_with_exception, resolve_promise,
 };
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::cookie_store::cookie_change_event::{CookieChangeEvent, CookieChangeEventInit};
 use crate::dom::document::is_a_registrable_domain_suffix_of_or_is_equal_to;
@@ -865,31 +866,41 @@ impl CookieStore {
         promise
     }
 
-    pub(crate) fn get_with_name(&self, cx: &mut CallContext, name: UsvString) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn get_with_name<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        name: UsvString,
+    ) -> WebIdlResult<world::Promise<'w>> {
         let options = CookieStoreGetOptions {
             name: Some(name),
             url: None,
         };
-        Ok(self.request_cookie_list(
+        let promise = self.request_cookie_list(
             cx.vm(),
             &options,
             EmptyOptionsAllowed::No,
             FirstItemOnly::Yes,
             Self::get_in_parallel,
             cx.realm(),
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://cookiestore.spec.whatwg.org/#dom-cookiestore-get-options
-    pub(crate) fn get(&self, cx: &mut CallContext, options: CookieStoreGetOptions) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request_cookie_list(
+    pub(crate) fn get<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        options: CookieStoreGetOptions,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let promise = self.request_cookie_list(
             cx.vm(),
             &options,
             EmptyOptionsAllowed::No,
             FirstItemOnly::Yes,
             Self::get_in_parallel,
             cx.realm(),
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     fn get_in_parallel(vm: &Vm, request: CookieListRequest) {
@@ -901,31 +912,41 @@ impl CookieStore {
         });
     }
 
-    pub(crate) fn get_all_with_name(&self, cx: &mut CallContext, name: UsvString) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn get_all_with_name<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        name: UsvString,
+    ) -> WebIdlResult<world::Promise<'w>> {
         let options = CookieStoreGetOptions {
             name: Some(name),
             url: None,
         };
-        Ok(self.request_cookie_list(
+        let promise = self.request_cookie_list(
             cx.vm(),
             &options,
             EmptyOptionsAllowed::Yes,
             FirstItemOnly::No,
             Self::get_all_in_parallel,
             cx.realm(),
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://cookiestore.spec.whatwg.org/#dom-cookiestore-getall-options
-    pub(crate) fn get_all(&self, cx: &mut CallContext, options: CookieStoreGetOptions) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request_cookie_list(
+    pub(crate) fn get_all<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        options: CookieStoreGetOptions,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let promise = self.request_cookie_list(
             cx.vm(),
             &options,
             EmptyOptionsAllowed::Yes,
             FirstItemOnly::No,
             Self::get_all_in_parallel,
             cx.realm(),
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     fn get_all_in_parallel(vm: &Vm, request: CookieListRequest) {
@@ -987,12 +1008,12 @@ impl CookieStore {
         promise
     }
 
-    pub(crate) fn set_with_name_and_value(
+    pub(crate) fn set_with_name_and_value<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         name: UsvString,
         value: UsvString,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
         let options = CookieInit {
             name,
             value,
@@ -1003,17 +1024,23 @@ impl CookieStore {
             partitioned: false,
             max_age: None,
         };
-        Ok(self.request_cookie_mutation(cx.vm(), &options, "Name or value are malformed", cx.realm()))
+        let promise = self.request_cookie_mutation(cx.vm(), &options, "Name or value are malformed", cx.realm());
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://cookiestore.spec.whatwg.org/#dom-cookiestore-set-options
-    pub(crate) fn set(&self, cx: &mut CallContext, options: CookieInit) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request_cookie_mutation(
+    pub(crate) fn set<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        options: CookieInit,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let promise = self.request_cookie_mutation(
             cx.vm(),
             &options,
             "Name, value, domain or path are malformed",
             cx.realm(),
-        ))
+        );
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     fn request_cookie_deletion(
@@ -1057,23 +1084,29 @@ impl CookieStore {
         promise
     }
 
-    pub(crate) fn delete_with_name(&self, cx: &mut CallContext, name: UsvString) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn delete_with_name<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        name: UsvString,
+    ) -> WebIdlResult<world::Promise<'w>> {
         let options = CookieStoreDeleteOptions {
             name,
             domain: None,
             path: UsvString::from_ascii(b"/"),
             partitioned: true,
         };
-        Ok(self.request_cookie_deletion(cx.vm(), &options, cx.realm()))
+        let promise = self.request_cookie_deletion(cx.vm(), &options, cx.realm());
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://cookiestore.spec.whatwg.org/#dom-cookiestore-delete-options
-    pub(crate) fn delete(
+    pub(crate) fn delete<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         options: CookieStoreDeleteOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request_cookie_deletion(cx.vm(), &options, cx.realm()))
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let promise = self.request_cookie_deletion(cx.vm(), &options, cx.realm());
+        Ok(StoredPromise::from(promise).load(cx))
     }
 
     // https://cookiestore.spec.whatwg.org/#process-cookie-changes
