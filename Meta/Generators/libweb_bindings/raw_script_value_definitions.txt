@@ -3,6 +3,7 @@
 # definition pass such values as crate::bindings::world::Value, Object and Promise, and its dictionaries hold them as
 # StoredValue. The generator fails when a definition on this list no longer needs to be on it. Do not add
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
+# Blob stays on the list: its read reactions create their results in the realm of the call, a design decision.
 Blob
 Internals
 Window
