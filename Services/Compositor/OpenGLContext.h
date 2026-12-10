@@ -88,6 +88,7 @@ private:
 
     void free_surface_resources();
     void free_color_buffer(ColorBuffer&);
+    void wait_for_copy_out_of_upload_color_buffer();
     bool allocate_color_buffer(ColorBuffer&);
     size_t next_color_buffer_index_after(size_t presented_index) const;
     bool allocate_shared_color_buffer(ColorBuffer&, Gfx::IntSize, Gfx::PaintingSurface::Origin);

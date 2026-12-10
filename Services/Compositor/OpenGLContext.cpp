@@ -93,6 +93,7 @@ struct OpenGLContext::Impl {
     // What Skia draws for an upload into one of the page's textures, at the size of the latest upload.
     ColorBuffer upload_color_buffer {};
     Gfx::IntSize upload_color_buffer_size {};
+    EGLSync upload_copy_fence { EGL_NO_SYNC };
     size_t drawing_color_buffer_index { 0 };
     Optional<size_t> presented_color_buffer_index {};
 
@@ -148,6 +149,7 @@ void OpenGLContext::free_surface_resources()
 
     for (auto& color_buffer : m_impl->color_buffers)
         free_color_buffer(color_buffer);
+    wait_for_copy_out_of_upload_color_buffer();
     free_color_buffer(m_impl->upload_color_buffer);
     m_impl->upload_color_buffer_size = {};
     m_impl->drawing_color_buffer_index = 0;
@@ -977,6 +979,10 @@ bool OpenGLContext::copy_image_into_bound_texture([[maybe_unused]] SkImage const
     if (!destination_binding.has_value() || size.is_empty() || !can_copy_images_into_textures())
         return false;
 
+    // Skia waits for its own drawing to finish, but ANGLE runs the copy on its own queue, so the next upload must not
+    // draw into the upload buffer until the copy out of it has run.
+    wait_for_copy_out_of_upload_color_buffer();
+
     auto& upload_color_buffer = m_impl->upload_color_buffer;
     if (m_impl->upload_color_buffer_size != size) {
         free_color_buffer(upload_color_buffer);
@@ -995,9 +1001,22 @@ bool OpenGLContext::copy_image_into_bound_texture([[maybe_unused]] SkImage const
     GLint destination_texture = 0;
     glGetIntegerv(destination_binding.value(), &destination_texture);
     glCopySubTextureCHROMIUM(upload_color_buffer.texture, 0, target, destination_texture, level, xoffset, yoffset, 0, 0, size.width(), size.height(), flip_y, premultiply_alpha, GL_FALSE);
+    m_impl->upload_copy_fence = eglCreateSync(m_impl->display, EGL_SYNC_FENCE, nullptr);
+    glFlush();
     return true;
 #else
     return false;
+#endif
+}
+
+void OpenGLContext::wait_for_copy_out_of_upload_color_buffer()
+{
+#ifdef ENABLE_WEBGL
+    if (m_impl->upload_copy_fence == EGL_NO_SYNC)
+        return;
+    eglClientWaitSync(m_impl->display, m_impl->upload_copy_fence, 0, EGL_FOREVER);
+    eglDestroySync(m_impl->display, m_impl->upload_copy_fence);
+    m_impl->upload_copy_fence = EGL_NO_SYNC;
 #endif
 }
 
