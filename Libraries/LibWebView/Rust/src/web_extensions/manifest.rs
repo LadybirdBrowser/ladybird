@@ -369,12 +369,49 @@ pub fn parse_json(text: &str) -> Result<Map<String, Value>> {
     }
     // A UTF-8 byte order mark may start the file.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = strip_line_comments(text);
     let value: Value =
-        serde_json::from_str(text).map_err(|error| ManifestError::new("", format!("Invalid JSON: {error}")))?;
+        serde_json::from_str(&text).map_err(|error| ManifestError::new("", format!("Invalid JSON: {error}")))?;
     match value {
         Value::Object(object) => Ok(object),
         _ => Err(ManifestError::new("", "The manifest is not a JSON object")),
     }
+}
+
+/// The JSON text with each "//" comment outside of a string replaced by spaces, up to the end of its line.
+///
+/// INTEROP: Manifests and their messages may have "//" comments, though JSON has none. Block comments stay invalid
+///          JSON. Spaces keep the line and column of what follows, for the error messages of the JSON parser.
+fn strip_line_comments(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                in_string = false;
+            }
+        } else if character == '"' {
+            in_string = true;
+        } else if character == '/' && characters.peek() == Some(&'/') {
+            result.push(' ');
+            while let Some(&next) = characters.peek() {
+                if next == '\n' {
+                    break;
+                }
+                result.push(' ');
+                characters.next();
+            }
+            continue;
+        }
+        result.push(character);
+    }
+    result
 }
 
 /// The default_locale of a manifest's JSON object, which says where its messages are before it can be localized.
@@ -936,6 +973,29 @@ mod tests {
 
     fn error_of(text: &str) -> ManifestError {
         parse(text).expect_err("the manifest is not valid")
+    }
+
+    #[test]
+    fn line_comments_are_ignored() {
+        let manifest = parse(concat!(
+            "// A comment before the manifest.\n",
+            "{\n",
+            "  \"manifest_version\": 2, // A comment after a value.\n",
+            "  \"name\": \"Test // not a comment\",\n",
+            "  \"version\": \"1.0\",\n",
+            "  \"description\": \"\\\"// still a string\\\\\" // A comment after an escaped quote.\n",
+            "}\n",
+            "// No line break after this comment.",
+        ))
+        .unwrap();
+        assert_eq!(manifest.name, "Test // not a comment");
+        assert_eq!(manifest.description, Some("\"// still a string\\".to_string()));
+    }
+
+    #[test]
+    fn block_comments_are_invalid() {
+        assert_eq!(error_of(&format!("/* A comment. */ {MINIMAL}")).key, "");
+        assert!(parse_json("{ \"a\": 1 } /").is_err());
     }
 
     const MINIMAL: &str = r#"{ "manifest_version": 2, "name": "Test", "version": "1.0" }"#;
