@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one reads a Blob of the main world, and gets promises and results of its
+    // own world.
+    asyncTest(async done => {
+        internals.evaluateInWorld("extension", `
+            var reads;
+            document.addEventListener("blob", event => {
+                const blob = event.detail;
+                const promises = [blob.text(), blob.arrayBuffer(), blob.bytes()];
+                reads = Promise.all(promises).then(([text, buffer, bytes]) => [
+                    "Promises: " + promises.every(promise => promise instanceof Promise),
+                    "Blob.text(): " + text,
+                    "Blob.arrayBuffer(): " + (buffer instanceof ArrayBuffer) + ", " + buffer.byteLength,
+                    "Blob.bytes(): " + (bytes instanceof Uint8Array) + ", " + bytes[0],
+                ].join("\\n"));
+            });
+        `);
+        const blob = new Blob(["abc"]);
+        document.dispatchEvent(new CustomEvent("blob", { detail: blob }));
+        println(await internals.evaluateInWorld("extension", "reads"));
+        const bytes = await blob.bytes();
+        println(`Blob.bytes() of the main world: ${bytes instanceof Uint8Array}, ${bytes[0]}`);
+        done();
+    });
+</script>

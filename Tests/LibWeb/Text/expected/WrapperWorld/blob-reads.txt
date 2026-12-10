@@ -1,0 +1,5 @@
+Promises: true
+Blob.text(): abc
+Blob.arrayBuffer(): true, 3
+Blob.bytes(): true, 97
+Blob.bytes() of the main world: true, 97
