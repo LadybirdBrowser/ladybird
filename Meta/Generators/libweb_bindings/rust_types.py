@@ -611,6 +611,12 @@ def holds_branded_type(idl_type: IDLType) -> bool:
     # NB: The type of the value of a promise is not one of the values that the implementation takes or returns.
     if is_promise_type(idl_type):
         return False
+    if isinstance(idl_type, IDLUnionType):
+        # NB: The member object of a union holds the object as a StoredValue, see write_union_from_js().
+        return any(
+            (is_branded_type(member_type) and member_type.name != "object") or holds_branded_type(member_type)
+            for member_type in idl_type.flattened_member_types()
+        )
     return any(is_branded_type(child) or holds_branded_type(child) for child in idl_type.child_types())
 
 

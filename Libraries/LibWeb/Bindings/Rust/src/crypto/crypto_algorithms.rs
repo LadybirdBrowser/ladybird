@@ -53,7 +53,7 @@ fn hash_algorithm_identifier_from_value(
     let algorithm = if let Some(hash_string) = hash_string {
         AlgorithmIdentifier::DOMString(hash_string)
     } else if hash_value.is_object() {
-        AlgorithmIdentifier::Object(hash_value.to_object(vm)?)
+        AlgorithmIdentifier::Object(Value::from_object(hash_value.to_object(vm)?).into())
     } else if hash_value.is_undefined() {
         return vm
             .throw_completion(ErrorKind::TypeError, ErrorType::MissingRequiredProperty, &[&"hash"])
