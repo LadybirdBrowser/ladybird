@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A WindowProxy of a child navigable that script of a world other than the main one holds follows the navigation of
+    // the child to the global object that the new Window has in that world, as one of the main world does.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = "<title>first</title>";
+        let loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(iframe);
+        await loaded;
+
+        const setUp = `
+            var held = frames[0];
+            held.expando = "set on the first window";
+            var firstObject = held.Object;
+            var firstDocument = held.document;
+            held.document.title;
+        `;
+        const checks = `
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                check("the held WindowProxy is frames[0]", () => held === frames[0]);
+                check("the title of the new document", () => held.document.title);
+                check("the new document is another", () => held.document !== firstDocument);
+                check("the new window has an Object of its own", () => typeof held.Object === "function" && held.Object !== firstObject);
+                check("the expando of the first window is gone", () => !("expando" in held));
+                check("the parent of the new window", () => held.parent === window);
+                check("the first document keeps its title", () => firstDocument.title);
+                return lines.join("\\n");
+            })()
+        `;
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        println(`main world, before: ${eval(setUp)}`);
+        println(`extension, before: ${inWorld(setUp)}`);
+
+        loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        iframe.srcdoc = "<title>second</title>";
+        await loaded;
+
+        println("Main world:");
+        println(eval(checks));
+        println("Extension world:");
+        println(inWorld(checks));
+    });
+</script>

@@ -1,0 +1,18 @@
+Main world:
+frames[0].frames.length: 1
+the title of the grandchild: grandchild title
+the parent of the grandchild: true
+the parent of the parent of the grandchild: true
+the top of the grandchild: true
+the frameElement of the grandchild: true
+the defaultView of the document of the grandchild: true
+the grandchild has an Object of its own: true
+Extension world:
+frames[0].frames.length: 1
+the title of the grandchild: grandchild title
+the parent of the grandchild: true
+the parent of the parent of the grandchild: true
+the top of the grandchild: true
+the frameElement of the grandchild: true
+the defaultView of the document of the grandchild: true
+the grandchild has an Object of its own: true

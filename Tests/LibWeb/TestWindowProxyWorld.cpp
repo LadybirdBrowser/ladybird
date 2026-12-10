@@ -84,7 +84,9 @@ TEST_CASE(per_world_windowproxy)
     EXPECT(extension_proxy == browsing_context->window_proxy_for(*extension_world));
     EXPECT(extension_proxy->window().ptr() == window.ptr());
 
-    auto replacement_window = Web::HTML::Window::create();
+    // NB: A Window has its principal realm before it becomes the [[Window]] of a WindowProxy, as a WindowProxy of a
+    //     world other than the main one follows it into its realm in that world.
+    auto replacement_window = GC::Ref { Web::Bindings::create_a_window_for_testing() };
     extension_proxy->set_window(replacement_window);
     EXPECT(extension_proxy->window().ptr() == replacement_window.ptr());
     EXPECT(browsing_context->window_proxy_for(*extension_world) == extension_proxy);

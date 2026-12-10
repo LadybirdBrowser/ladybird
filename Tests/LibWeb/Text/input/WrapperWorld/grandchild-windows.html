@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one reaches a same-origin grandchild window through the child, and sees its
+    // parent and top as the main world does.
+    promiseTest(async () => {
+        const waitForLoad = iframe => new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        const child = document.createElement("iframe");
+        child.srcdoc = "<body></body>";
+        let loaded = waitForLoad(child);
+        document.body.appendChild(child);
+        await loaded;
+        const grandchild = child.contentDocument.createElement("iframe");
+        grandchild.srcdoc = "<title>grandchild title</title>";
+        loaded = waitForLoad(grandchild);
+        child.contentDocument.body.appendChild(grandchild);
+        await loaded;
+
+        const checks = `
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                const grandchild = frames[0].frames[0];
+                check("frames[0].frames.length", () => frames[0].frames.length);
+                check("the title of the grandchild", () => grandchild.document.title);
+                check("the parent of the grandchild", () => grandchild.parent === frames[0]);
+                check("the parent of the parent of the grandchild", () => grandchild.parent.parent === window);
+                check("the top of the grandchild", () => grandchild.top === window);
+                check("the frameElement of the grandchild", () => grandchild.frameElement === frames[0].document.querySelector("iframe"));
+                check("the defaultView of the document of the grandchild", () => grandchild.document.defaultView === grandchild);
+                check("the grandchild has an Object of its own", () => typeof grandchild.Object === "function" && grandchild.Object !== frames[0].Object && grandchild.Object !== Object);
+                return lines.join("\\n");
+            })()
+        `;
+        println("Main world:");
+        println(eval(checks));
+        println("Extension world:");
+        println(internals.evaluateInWorld("extension", checks));
+    });
+</script>

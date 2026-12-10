@@ -50,8 +50,8 @@ public:
     GC::Ptr<Navigable> navigable() const;
 
     // NB: Script of each wrapper world sees a WindowProxy of its own for a browsing context, whose exotic object is in
-    //     the realm of that world. The WindowProxy of the main world keeps those of the other worlds, which follow its
-    //     [[Window]], whether that is a Window of this process or one of another.
+    //     the realm that its [[Window]] has in that world. The WindowProxy of the main world keeps those of the other
+    //     worlds, which follow its [[Window]], whether that is a Window of this process or one of another.
     WindowProxy& window_proxy_for(Bindings::WrapperWorld&);
     WindowProxy& main_world_window_proxy() { return m_main_world_window_proxy ? *m_main_world_window_proxy : *this; }
 

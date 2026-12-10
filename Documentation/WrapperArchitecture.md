@@ -28,9 +28,27 @@ process currently share its `SimilarOriginWindowAgent`, so they also share this
 cell; proper agent-cluster separation is future work (including the same-process
 COOP/`noopener` popup case noted in `PageClient.cpp`).
 
-Non-main worlds are realm-local: a non-main world has one realm. The current
-concrete types are `Internal` and `Extension`; each has its own wrapper cache
-and must not share main-world slots.
+A world other than the main one (the current concrete types are `Internal` and
+`Extension`) has its own wrapper cache and must not share main-world slots. It
+spans Windows as the main world does, as the isolated world of a content script
+does in other browsers: each Window has one realm per such world, which the
+bindings create the first time script of the world needs it, as when the world
+reaches a same-origin child window or wraps an object whose relevant global is
+that Window (`Libraries/LibWeb/Bindings/Rust/src/bindings/world_realms.rs`).
+Creating it runs no script. Its global object is the wrapper of the Window in
+the world, its global this value is the world's WindowProxy for the browsing
+context, and the principal realm of the Window keeps it alive. A new Window
+after a navigation gets new realms on demand; those of the old Window die with
+it, or come back with it from the back/forward cache.
+
+An object is wrapped in the realm that its relevant global object has in the
+world, so that it has one wrapper per world whichever realm of the world asks
+first. The realms of one world are one world: objects pass between them as
+between same-origin frames in the main world, and the same-origin checks between
+Windows apply to them as in the main world. Creating the realm of a world for a
+Window hands that world no object of the main world, and the main world never
+sees the realm of another world: the global object, the expandos and the
+prototypes of a Window are those of a (Window, world) pair.
 
 The Rust bindings own the storage of wrappers
 (`Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs`). The wrapper of an
@@ -53,9 +71,11 @@ The detailed policy, including exception wrapping and current opt-out
 categories, lives in
 [REALM_POLICY.md](../Meta/Generators/libweb_bindings/REALM_POLICY.md).
 
-`WindowProxy` has one special receiver rule: for main-world proxies,
-`Bindings::this_value_realm()` resolves to the active `[[Window]]` realm; for
-non-main-world proxies, it stays in the proxy's own realm.
+A `WindowProxy` object follows its `[[Window]]` into the realm that Window has
+in the proxy's world, so the realm of a call on the proxy is that of its active
+Window in every world. A main-world proxy whose `[[Window]]` is of another
+process is in the empty realm; one of another world stays in the realm of the
+Window it followed last.
 
 ## Realms for DOM developers
 
@@ -283,7 +303,15 @@ different wrapper object.
   the caller's preferred realm. If its unpreserved wrapper dies, a replacement
   wrapper may therefore be allocated in a different realm in the same world.
   Wrapper-world identity remains unchanged; implementations with an override
-  derive stable placement from their owning global implementation.
+  derive stable placement from their owning global implementation. The same
+  holds in a world other than the main one.
+- A `WindowProxy` of a world other than the main one whose `[[Window]]` moved
+  to another process stays in the realm of the Window it followed last, which it
+  keeps alive while script of the world holds the proxy. The main world has the
+  empty realm for this; another world has no realm that holds nothing.
+- The clones of stored values and the mirrors of stored promises that script of
+  another world reads are per realm, not per world. A getter reads them in the
+  realm of its receiver, which is the same for one object in one world.
 - Cross-origin descriptor cache keys use raw environment-settings-object
   addresses. This is accepted because the key is only used inside a descriptor
   map owned by one live wrapper, and entries are not reused after the wrapper

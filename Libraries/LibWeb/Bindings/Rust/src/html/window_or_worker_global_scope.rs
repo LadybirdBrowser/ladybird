@@ -434,9 +434,8 @@ fn set_timer(
     };
     // NB: The string of a handler is a script of the realm of the call if that is of a wrapper world other than the
     //     main one, as the realm of such a world has the settings object of the principal realm, whose scripts are of
-    //     the main world. The realm of the call is the realm of the this value, which for a world other than the main
-    //     one is the one realm of that world, so it is the realm of the caller as well, even for the setTimeout() of
-    //     another Window.
+    //     the main world. The realm of the call is the realm of the this value: the realm that the global of the timer
+    //     has in the world of the caller, also for the setTimeout() of another Window, as in the main world.
     let world_realm = match &handler {
         TimerHandler::DOMString(_) | TimerHandler::TrustedScript(_)
             if !wrapper_world_of(cx.vm(), cx.realm()).is_main_world() =>
