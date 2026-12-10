@@ -4,14 +4,12 @@
 # StoredValue. The generator fails when a definition on this list no longer needs to be on it. Do not add
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 AbortController
-AbortSignal
 Blob
 BroadcastChannel
 ChapterInformation
 Client
 ClipboardItem
 CookieStore
-Credential
 CryptoKey
 CustomElementRegistry
 DedicatedWorkerGlobalScope
@@ -26,13 +24,10 @@ FileSystemDirectoryHandle
 FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
-Global
 HTMLMediaElement
 IDBGetAllOptions
 IDBIndex
-IDBKeyRange
 IDBObjectStore
-Instance
 InternalGamepad
 Internals
 KeyframeEffect
@@ -41,22 +36,12 @@ MediaMetadata
 MessagePort
 NavigationDestination
 NavigationHistoryEntry
-Notification
-NotificationOptions
 OffscreenCanvas
-Origin
-PerformanceObserver
-PublicKeyCredential
-ReadableStream
-Response
 ScreenOrientation
 ServiceWorker
 ShadowRoot
 StructuredSerializeOptions
 SubtleCrypto
-Table
-TableDescriptor
-TransformStream
 TrustedTypePolicy
 TrustedTypePolicyFactory
 WebGL2RenderingContext
@@ -65,5 +50,4 @@ WebUI
 Window
 Worker
 WorkerGlobalScope
-WritableStream
 XMLHttpRequest

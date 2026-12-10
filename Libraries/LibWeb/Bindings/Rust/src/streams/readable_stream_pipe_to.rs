@@ -145,7 +145,7 @@ impl PipeTo {
     fn abort_algorithm(this: PipeToRef, vm: &Vm, signal: &AbortSignal) {
         with_temporary_execution_context_and_callbacks(this.promise.realm(), || {
             // 1. Let error be signal’s abort reason.
-            let error = signal.reason();
+            let error = signal.reason().raw();
 
             // 5. Shutdown with an action consisting of getting a promise to wait for all of the actions in actions,
             //    and with error.

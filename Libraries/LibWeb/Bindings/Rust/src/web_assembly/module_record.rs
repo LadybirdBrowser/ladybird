@@ -569,11 +569,8 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
         // 2. Otherwise,
         else {
             // 1. Perform !record.[[Environment]].InitializeBinding(name, !Get(instance.[[Exports]], name)).
-            let exports = instance
-                .exports(&mut crate::bindings::CallContext::new(vm, realm))
-                .ok()
-                .expect("an instance has its exports");
-            let value = exports
+            let value = instance
+                .exports_object()
                 .get(vm, &libjs_rust::api::PropertyKey::from(name.clone()))
                 .must();
             environment

@@ -609,8 +609,6 @@ def implementation_method_signatures(
             )
         check_branded_types_are_supported(idl_types, what, context)
 
-    for constructor in members.constructors:
-        check_not_branded([parameter.type for parameter in constructor.constructor.parameters], interface.name)
     if members.indexed_property_getter is not None:
         indexed_getter = members.indexed_property_getter.operation.operation
         check_not_branded([indexed_getter.return_type], f"the indexed property getter of {interface.name}")
@@ -642,20 +640,19 @@ def implementation_method_signatures(
     if members.setlike is not None:
         # NB: The values of a maplike declaration are converted for the world of the call, see bindings/maplike.rs.
         check_not_branded([members.setlike.value_type], f"the setlike declaration of {interface.name}")
-    for attribute in members.static_attributes:
-        check_not_branded([attribute.attribute.type], f"{interface.name}.{attribute.attribute.name}")
-    for operation_set in members.static_operation_sets:
-        for overload in operation_set.overloads:
-            check_not_branded(
-                [overload.operation.return_type] + [parameter.type for parameter in overload.operation.parameters],
-                f"{interface.name}.{operation_set.name}()",
-            )
+
+    def static_receiver(branded: bool) -> str:
+        return "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &mut CallContext"
 
     signatures = []
     for constructor in members.constructors:
-        parameters = parameter_list(constructor_description(interface), constructor.constructor.parameters)
+        what = constructor_description(interface)
+        parameter_types = [parameter.type for parameter in constructor.constructor.parameters]
+        branded = brands_member(interface, parameter_types, what, context)
+        parameters = parameter_list(what, constructor.constructor.parameters, branded)
         signatures.append(
-            f"fn {constructor.method}(cx: &mut CallContext{parameters}) -> WebIdlResult<impl ConstructedObject<Self>>"
+            f"fn {constructor.method}{static_receiver(branded)}{parameters}) -> "
+            "WebIdlResult<impl ConstructedObject<Self>>"
         )
     for attribute in members.attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
@@ -711,7 +708,7 @@ def implementation_method_signatures(
                 parameters = parameter_list(what, overload.operation.parameters, branded)
             if "CreatesPromise" in overload.operation.extended_attributes:
                 signatures.append(
-                    f"fn {overload.method}(&self, cx: &mut CallContext, promise: WebIdlPromise{parameters}) -> WebIdlResult<()>"
+                    f"fn {overload.method}{receiver(branded)}, promise: StoredPromise{parameters}) -> WebIdlResult<()>"
                 )
             else:
                 result_type = (
@@ -792,24 +789,33 @@ def implementation_method_signatures(
         signatures.append("fn supported_property_names(&self, cx: &mut CallContext) -> Vec<Utf16String>")
     for attribute in members.static_attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
+        branded = brands_member(interface, [attribute.attribute.type], what, context)
         result_type = (
-            "Value"
+            branded_rust_type(attribute.attribute.type, context, what, is_result=True)
+            if branded
+            else "Value"
             if attribute.returns_js_value
             else rust_type(attribute.attribute.type, context, what, is_result=True)
         )
-        signatures.append(f"fn {attribute.getter_method}(cx: &mut CallContext) -> WebIdlResult<{result_type}>")
+        signatures.append(f"fn {attribute.getter_method}{static_receiver(branded)}) -> WebIdlResult<{result_type}>")
     for operation_set in members.static_operation_sets:
         for overload in operation_set.overloads:
             what = f"{interface.name}.{operation_set.name}()"
-            parameters = parameter_list(what, overload.operation.parameters)
+            branded = brands_member(interface, operation_value_types(overload.operation), what, context)
+            parameters = parameter_list(what, overload.operation.parameters, branded)
             if "CreatesPromise" in overload.operation.extended_attributes:
                 signatures.append(
-                    f"fn {overload.method}(cx: &mut CallContext, promise: WebIdlPromise{parameters}) -> WebIdlResult<()>"
+                    f"fn {overload.method}{static_receiver(branded)}, promise: StoredPromise{parameters}) -> "
+                    "WebIdlResult<()>"
                 )
             else:
+                result_type = (
+                    branded_rust_type(overload.operation.return_type, context, what, is_result=True)
+                    if branded
+                    else rust_type(overload.operation.return_type, context, what, is_result=True)
+                )
                 signatures.append(
-                    f"fn {overload.method}(cx: &mut CallContext{parameters}) -> "
-                    f"WebIdlResult<{rust_type(overload.operation.return_type, context, what, is_result=True)}>"
+                    f"fn {overload.method}{static_receiver(branded)}{parameters}) -> WebIdlResult<{result_type}>"
                 )
     return signatures
 
@@ -2168,14 +2174,25 @@ def write_rust_static_attribute_getter(
         if attribute.returns_js_value
         else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, what)
     )
+    steps = f"""        let result = Implementation::{attribute.getter_method}(&mut cx)
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        {conversion}
+"""
+    mutability = "mut "
+    if brands_member(interface, [attribute.attribute.type], what, context):
+        mutability = ""
+        steps = with_branded_call_context(
+            f"""        let result = Implementation::{attribute.getter_method}(cx)
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(cx.return_value(result))
+""",
+            [],
+        )
     out.write(
         f"""
     fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
-        let mut cx = CallContext::new(vm, vm.current_realm().expect("a native function runs in a realm"));
-        let result = Implementation::{attribute.getter_method}(&mut cx)
-            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        {conversion}
-    }}
+        let {mutability}cx = CallContext::new(vm, vm.current_realm().expect("a native function runs in a realm"));
+{steps}    }}
 """
     )
 
@@ -2197,17 +2214,28 @@ def write_rust_static_operation_function(
     the arguments are counted, then converted, https://webidl.spec.whatwg.org/#es-operations"""
     operation = overload.operation
     what = f"{interface.name}.{name}()"
+    cpp_steps = has_cpp_steps(operation)
+    # FIXME: Brand the script values of the operations of a namespace.
+    branded = (
+        not cpp_steps
+        and not interface.is_namespace
+        and brands_member(interface, operation_value_types(operation), what, context)
+    )
     steps = StringIO()
     steps.write('        let realm = vm.current_realm().expect("a native function runs in a realm");\n')
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
-    cpp_steps = has_cpp_steps(operation)
-    steps.write(f"        let {'' if cpp_steps else 'mut '}cx = CallContext::new(vm, realm);\n")
+    steps.write(f"        let {'' if cpp_steps or branded else 'mut '}cx = CallContext::new(vm, realm);\n")
+    call_steps = steps
+    if branded:
+        if any(parameter.variadic for parameter in operation.parameters):
+            raise UnsupportedByRustBindings(f"{what} takes script values that the Rust bindings do not brand yet")
+        steps = StringIO()
     # NB: The C++ steps of a static operation do not create a promise, see cpp_steps_members().
     creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
     promise_argument = f", {STORED_PROMISE_ARGUMENT}" if creates_promise else ""
-    call = f"Implementation::{overload.method}(&mut cx{promise_argument}{arguments})"
+    call = f"Implementation::{overload.method}({'cx' if branded else '&mut cx'}{promise_argument}{arguments})"
     if cpp_steps:
         call = rust_cpp_steps_call(
             context.interfaces[interface.name],
@@ -2217,7 +2245,7 @@ def write_rust_static_operation_function(
             what,
         )
     if creates_promise:
-        conversion = rust_to_js_value(operation.return_type, "promise", "&cx", context, what)
+        conversion = rust_to_js_value(operation.return_type, "promise", "cx" if branded else "&cx", context, what)
         steps.write(
             f"""        let promise = crate::bindings::promise::create_promise(cx.vm(), cx.realm());
         {call}
@@ -2236,8 +2264,10 @@ def write_rust_static_operation_function(
         conversion = (
             "Ok(result)"
             if "ReturnsJSValue" in operation.extended_attributes
-            else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
+            else rust_to_js_value(operation.return_type, "result", "cx" if branded else "&cx", context, what)
         )
+        if branded and ("ReturnsJSValue" in operation.extended_attributes or is_branded_type(operation.return_type)):
+            conversion = "Ok(cx.return_value(result))"
         if cpp_steps:
             conversion = rust_cpp_steps_result(operation.return_type, operation.extended_attributes, "result", context)
         steps.write(
@@ -2246,6 +2276,13 @@ def write_rust_static_operation_function(
         {conversion}
 """
         )
+    if branded:
+        parameters = [
+            (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
+            for parameter in operation.parameters
+        ]
+        call_steps.write(with_branded_call_context(steps.getvalue(), branded_arguments(parameters, what)))
+        steps = call_steps
     out.write(f"\n    fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{\n")
     if is_promise_type(operation.return_type) and not operation.return_type.nullable:
         out.write(
@@ -2755,17 +2792,19 @@ def write_rust_constructor(
         let prototype = prototype_from_new_target(vm, new_target, INTERFACE_NAME)?;
 """
     )
+    what = constructor_description(interface)
     write_argument_count_check(out, interface.name, constructor.length)
-    write_parameter_conversions(out, constructor_description(interface), parameters, context)
+    write_parameter_conversions(out, what, parameters, context)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
-    out.write(
-        f"""        let mut cx = CallContext::new(vm, realm);
-        let implementation =
-            Implementation::{constructor.method}(&mut cx{arguments}).map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+    branded = brands_member(interface, [parameter.type for parameter in parameters], what, context)
+    steps = StringIO()
+    steps.write(
+        f"""        let implementation =
+            Implementation::{constructor.method}({"cx" if branded else "&mut cx"}{arguments}).map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 """
     )
     if any(parent.name == "Event" for parent in context.inheritance_stack(interface)):
-        out.write(
+        steps.write(
             """        let implementation: crate::bindings::interface::Ref<Implementation> =
             crate::bindings::interface::ConstructedObject::into_object(implementation, vm);
         // https://dom.spec.whatwg.org/#dom-event-istrusted
@@ -2773,11 +2812,21 @@ def write_rust_constructor(
         implementation.event().set_is_trusted(false);
 """
         )
-    out.write(
+    steps.write(
         """        Ok(Value::from_object(construct_wrapper::<Implementation>(vm, realm, prototype, implementation)))
-    }
 """
     )
+    if branded:
+        branded_parameters = [
+            (parameter.type, rust_local_name(parameter.name), parameter.optional and parameter.default_value is None)
+            for parameter in parameters
+        ]
+        out.write("        let cx = CallContext::new(vm, realm);\n")
+        out.write(with_branded_call_context(steps.getvalue(), branded_arguments(branded_parameters, what)))
+    else:
+        out.write("        let mut cx = CallContext::new(vm, realm);\n")
+        out.write(steps.getvalue())
+    out.write("    }\n")
 
 
 def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interface: Interface) -> None:

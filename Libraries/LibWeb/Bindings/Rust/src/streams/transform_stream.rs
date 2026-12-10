@@ -9,12 +9,12 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Object, Realm, Throw, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::{self, StoredPromise, ToWorldValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::streams::algorithms::{
     AbortAlgorithm, CancelAlgorithm, CloseAlgorithm, FlushAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm,
@@ -137,16 +137,16 @@ impl TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ts-constructor
-    pub(crate) fn construct(
-        cx: &mut CallContext,
-        transformer: Option<Gc<Object>>,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        transformer: Option<world::Object<'w>>,
         writable_strategy: QueuingStrategy,
         readable_strategy: QueuingStrategy,
     ) -> WebIdlResult<Ref<Self>> {
         let this = allocate(cx.vm(), |_| Self::new(cx.realm()));
 
         // 1. If transformer is missing, set it to null.
-        let transformer = transformer.map_or(Value::NULL, Value::from_object);
+        let transformer = transformer.map_or(Value::NULL, |transformer| Value::from_object(transformer.raw()));
 
         // 2. Let transformerDict be transformer, converted to an IDL value of type Transformer.
         let transformer_dict = Transformer::from_js(cx.vm(), transformer)?;

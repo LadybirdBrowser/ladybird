@@ -8,13 +8,13 @@
 //! Credential, https://w3c.github.io/webappsec-credential-management/#credential
 
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, Gc, Trace, Value};
+use libjs_rust::api::{ArrayBuffer, Gc, Trace};
 
 use super::federated_credential::FederatedCredential;
 use super::password_credential::PasswordCredential;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::promise::{WebIdlPromise, create_resolved_promise};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_authentication::public_key_credential::{PublicKeyCredential, base64url_of_array_buffer};
 
@@ -88,9 +88,11 @@ impl Credential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-isconditionalmediationavailable
-    pub(crate) fn is_conditional_mediation_available(cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn is_conditional_mediation_available<'w>(
+        cx: &mut BrandedCallContext<'w>,
+    ) -> WebIdlResult<world::Promise<'w>> {
         // 1. Return a promise resolved with with false.
-        Ok(create_resolved_promise(cx.vm(), cx.realm(), Value::from_bool(false)))
+        Ok(StoredPromise::create_resolved(cx.vm(), cx.realm(), false).load(cx))
     }
 }
 

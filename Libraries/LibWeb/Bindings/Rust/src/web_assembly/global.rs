@@ -12,6 +12,7 @@ use libwasm_engine::runtime::{GlobalAddress, GlobalInstance};
 use libwasm_engine::types::{GlobalType, HeapType, RefType, ValType};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_assembly::values::{default_webassembly_value, to_js_value, to_webassembly_value};
 use crate::web_assembly::{Agent, EntityRef, host_object, implementation_of_value, set_host_object};
@@ -60,10 +61,10 @@ impl Wrappable for Global {}
 
 impl Global {
     // https://webassembly.github.io/spec/js-api/#dom-global-global
-    pub(crate) fn construct(
-        cx: &mut CallContext,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
         descriptor: GlobalDescriptor,
-        v: Option<Value>,
+        v: Option<world::Value<'w>>,
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
@@ -85,7 +86,7 @@ impl Global {
         //     1. Let value be ? ToWebAssemblyValue(v, valuetype).
         let value = match v {
             None => default_webassembly_value(vm, value_type).expect("ToValueType gives types with a default value"),
-            Some(v) => to_webassembly_value(vm, v, value_type)?,
+            Some(v) => to_webassembly_value(vm, v.raw(), value_type)?,
         };
 
         // 6. If mutable is true, let globaltype be var valuetype; otherwise, let globaltype be const valuetype.
@@ -149,12 +150,12 @@ impl Global {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-global-value
-    pub(crate) fn value(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        self.get_global_value(cx)
+    pub(crate) fn value<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_global_value(cx)?.to_world_value(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-global-value
-    pub(crate) fn set_value(&self, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
+    pub(crate) fn set_value<'w>(&self, cx: &mut BrandedCallContext<'w>, value: world::Value<'w>) -> WebIdlResult<()> {
         // 1. Let store be the current agent’s associated store.
         // 2. Let globaladdr be this.[[Global]].
         // 3. Let mut valuetype be global_type(store, globaladdr).
@@ -170,7 +171,7 @@ impl Global {
         }
 
         // 6. Let value be ? ToWebAssemblyValue(the given value, valuetype).
-        let value = to_webassembly_value(cx.vm(), value, ty.value)?;
+        let value = to_webassembly_value(cx.vm(), value.raw(), ty.value)?;
 
         // 7. Let store be global_write(store, globaladdr, value).
         // 8. If store is error, throw a RangeError exception.
@@ -181,7 +182,7 @@ impl Global {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-global-valueof
-    pub(crate) fn value_of(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
-        self.get_global_value(cx)
+    pub(crate) fn value_of<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
+        Ok(self.get_global_value(cx)?.to_world_value(cx))
     }
 }

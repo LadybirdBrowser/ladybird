@@ -1,0 +1,3 @@
+AbortSignal.abort(): true, true
+AbortController.abort(): true, true
+AbortSignal.abort() of the extension: true, true
