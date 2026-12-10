@@ -26,10 +26,13 @@ void RequestControlClient::die()
         promise->reject(Error::from_string_literal("RequestServer process died"));
     for (auto& [id, promise] : m_pending_cache_access_profile_requests)
         promise->reject(Error::from_string_literal("RequestServer process died"));
+    for (auto& [id, promise] : m_pending_dns_server_detections)
+        promise->reject(Error::from_string_literal("RequestServer process died"));
 
     m_pending_cache_size_estimations.clear();
     m_pending_clear_cache_requests.clear();
     m_pending_cache_access_profile_requests.clear();
+    m_pending_dns_server_detections.clear();
 
     if (!m_pending_adopter_designations.is_empty()) {
         Core::deferred_invoke([pending_adopter_designations = move(m_pending_adopter_designations)] {
@@ -226,6 +229,28 @@ void RequestControlClient::response_body_prefix_read(u64 read_id, Optional<ByteB
 {
     if (auto promise = m_pending_response_body_prefix_reads.take(read_id); promise.has_value())
         (*promise)->resolve({ move(prefix), timing_info });
+}
+
+NonnullRefPtr<Core::Promise<ByteString>> RequestControlClient::detect_dns_server(ByteString host, u16 port)
+{
+    auto promise = Core::Promise<ByteString>::construct();
+    if (!is_open()) {
+        promise->reject(Error::from_string_literal("RequestServer process died"));
+        return promise;
+    }
+
+    auto detection_id = m_next_dns_server_detection_id++;
+    m_pending_dns_server_detections.set(detection_id, promise);
+
+    async_detect_dns_server(detection_id, move(host), port);
+
+    return promise;
+}
+
+void RequestControlClient::detected_dns_server(u64 detection_id, ByteString server)
+{
+    if (auto promise = m_pending_dns_server_detections.take(detection_id); promise.has_value())
+        (*promise)->resolve(move(server));
 }
 
 }

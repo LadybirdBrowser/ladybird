@@ -15,12 +15,13 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use libdns_rust::ddr;
 use libdns_rust::message::{Class, ResourceType};
 use libdns_rust::resolver::{
-    Action, AddressFamily, ConnectKind, ConnectionId, LookupId, LookupOptions, LookupResult, ServerConfig,
-    ServerTransport, SystemRequestId,
+    Action, AddressFamily, ConnectKind, ConnectionId, LookupId, LookupOptions, LookupResult, SERVER_RETURNED_AN_ERROR,
+    ServerConfig, ServerTransport, SystemRequestId,
 };
 use tokio::io::Interest;
 use tokio::net::UdpSocket;
@@ -47,6 +48,12 @@ const HTTPS_REQUEST_TIMEOUT_IN_SECONDS: c_long = 10;
 
 /// RFC 8484, 6. Definition of the "application/dns-message" Media Type.
 const DNS_MESSAGE_MEDIA_TYPE: &str = "application/dns-message";
+
+/// How long one transport gets to answer before it counts as unreachable.
+const DNS_SERVER_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The conventional path for DNS over HTTPS.
+const DEFAULT_HTTPS_PATH: &str = "/dns-query";
 
 /// The DNS server that the user configured, if any, and how to use it.
 #[derive(Clone, PartialEq, Eq)]
@@ -82,6 +89,27 @@ impl DnsSettings {
             port: self.port,
             transport: self.transport,
         })
+    }
+
+    /// The server as "udp://HOST:PORT", "tls://HOST:PORT" or "https://HOST:PORT/PATH", if there is a server.
+    pub fn server_uri(&self) -> Option<String> {
+        let host = self.server_hostname.as_deref()?;
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let scheme = match self.transport {
+            ServerTransport::Udp => "udp",
+            ServerTransport::Tls => "tls",
+            ServerTransport::Https => "https",
+        };
+        let path = if self.transport == ServerTransport::Https {
+            self.https_path.as_str()
+        } else {
+            ""
+        };
+        Some(format!("{scheme}://{host}:{}{path}", self.port))
     }
 }
 
@@ -374,6 +402,72 @@ fn pin_server_name_to_address(server_name: &str, address: SocketAddr) -> Result<
     Ok((host, resolve_entry))
 }
 
+/// Returns what the server designates (RFC 9462), if it answers in time. Any answer means the server is reachable.
+async fn ask_for_designations(server: &Rc<Server>, settings: &DnsSettings) -> Option<Vec<ddr::Designation>> {
+    // NB: A resolver of its own keeps this apart from page lookups and their cache.
+    let resolver = Resolver::new(server, settings);
+    let lookup = resolver.lookup_records(ddr::DISCOVERY_NAME, &[ResourceType::SVCB], LookupOptions::default());
+    match tokio::time::timeout(DNS_SERVER_PROBE_TIMEOUT, lookup).await {
+        Ok(Ok(answer)) => Some(ddr::designations(&answer)),
+        // A server that turns the question down, such as with REFUSED, is there to be asked, and designates nothing.
+        Ok(Err(error)) if error == SERVER_RETURNED_AN_ERROR => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// Returns the preferred way to ask the DNS server at the host that works from here, as a URI like "tls://HOST:PORT" or
+/// "https://HOST:PORT/PATH". A port of 0 means each transport's default port.
+///
+/// Tries in order, and takes the first that answers:
+/// 1. TLS.
+/// 2. HTTPS, at the path the server designates when asked in the clear (RFC 9462), then at "/dns-query".
+/// 3. UDP.
+///
+/// Every connection is to the given host and must present a certificate for it, so a spoofed cleartext answer can
+/// at most hide HTTPS.
+pub async fn detect_server(server: &Rc<Server>, host: &str, port: u16, loopback_domains: &[String]) -> Option<String> {
+    let settings = |transport: ServerTransport, default_port: u16, https_path: &str| DnsSettings {
+        server_hostname: Some(host.to_owned()),
+        port: if port == 0 { default_port } else { port },
+        transport,
+        https_path: https_path.to_owned(),
+        validate_dnssec_locally: false,
+        loopback_domains: loopback_domains.to_vec(),
+    };
+
+    let over_tls = settings(ServerTransport::Tls, 853, "");
+    if ask_for_designations(server, &over_tls).await.is_some() {
+        return over_tls.server_uri();
+    }
+
+    let over_udp = settings(ServerTransport::Udp, 53, "");
+    let designations = ask_for_designations(server, &over_udp).await;
+
+    let mut over_https = Vec::new();
+    let designated = designations
+        .iter()
+        .flatten()
+        .find(|designation| designation.transport == ddr::Transport::Https);
+    if let Some(designated) = designated {
+        over_https.push(settings(ServerTransport::Https, designated.port, &designated.path));
+    }
+    // RFC 8484 fixes no path, but nearly every server uses the one from its examples.
+    let conventional = settings(ServerTransport::Https, 443, DEFAULT_HTTPS_PATH);
+    if !over_https.contains(&conventional) {
+        over_https.push(conventional);
+    }
+    for over_https in over_https {
+        if ask_for_designations(server, &over_https).await.is_some() {
+            return over_https.server_uri();
+        }
+    }
+
+    if designations.is_some() {
+        return over_udp.server_uri();
+    }
+    None
+}
+
 impl Resolver {
     /// Makes a resolver, which must be made and used inside a `tokio::task::LocalSet`.
     pub fn new(server: &Rc<Server>, settings: &DnsSettings) -> Rc<Self> {
@@ -450,15 +544,17 @@ impl Resolver {
 
     /// Looks up the addresses of a name.
     pub async fn lookup(&self, name: &str, options: LookupOptions) -> LookupOutcome {
+        self.lookup_records(name, &[ResourceType::A, ResourceType::AAAA], options)
+            .await
+    }
+
+    pub async fn lookup_records(&self, name: &str, types: &[ResourceType], options: LookupOptions) -> LookupOutcome {
         let (sender, receiver) = oneshot::channel();
         {
-            let lookup = self.resolver.borrow_mut().lookup(
-                name,
-                Class::IN,
-                &[ResourceType::A, ResourceType::AAAA],
-                options,
-                Instant::now(),
-            );
+            let lookup = self
+                .resolver
+                .borrow_mut()
+                .lookup(name, Class::IN, types, options, Instant::now());
             self.lookups.borrow_mut().insert(lookup, sender);
         }
         self.run_actions();

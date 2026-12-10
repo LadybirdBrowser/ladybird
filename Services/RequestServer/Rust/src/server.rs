@@ -35,7 +35,7 @@ use crate::client::{Client, PendingWebSocket, post};
 use crate::curl::Multi;
 use crate::curl_sys::CURL;
 use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
-use crate::dns::{DnsSettings, Resolver};
+use crate::dns::{self, DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
     IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
@@ -654,6 +654,24 @@ impl Server {
                 }
                 *self.dns_settings.borrow_mut() = settings;
                 self.reset_resolvers();
+            }
+            Message::DetectDnsServer(message) => {
+                let detection_id = message.detection_id;
+                let host = String::from_utf8_lossy(&message.host.0).into_owned();
+                let port = message.port;
+                // Preserve local name overrides during detection.
+                let loopback_domains = self.dns_settings.borrow().loopback_domains.clone();
+                let this = Rc::downgrade(self);
+                tokio::task::spawn_local(async move {
+                    let Some(this) = this.upgrade() else {
+                        return;
+                    };
+                    let server = dns::detect_server(&this, &host, port, &loopback_domains).await;
+                    this.post_to_control(request_server_control_client::messages::DetectedDnsServer {
+                        detection_id,
+                        server: ByteString(server.unwrap_or_default().into_bytes()),
+                    });
+                });
             }
             Message::SetUseSystemDns(_) => {
                 self.dns_settings.borrow_mut().server_hostname = None;
