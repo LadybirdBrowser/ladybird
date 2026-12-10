@@ -654,7 +654,7 @@ pub(crate) fn submit_form(
         //    2. Set result to the concatenation of x, ",", and y.
         // 5. Otherwise, if submitter is a submit button, then set result to submitter's optional value.
         let result = if is_image_button(submitter) {
-            hooks::form_string(main_thread, submitter, FormString::SelectedCoordinate)
+            Some(crate::html::input_extras::selected_coordinate_string(submitter))
         } else if is_submit_button(main_thread, submitter) {
             optional_value(main_thread, submitter)
         } else {
@@ -1295,24 +1295,6 @@ unsafe fn form_ref(form: &NodeCell, main_thread: &MainThread<'_>) -> NodeRef {
     form
 }
 
-/// Submits `form` from `submitter`, with userInvolvement set to `user_involvement`, as HTML::UserNavigationInvolvement
-/// numbers it, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-///
-/// # Safety
-///
-/// The form and the submitter must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_submit_form(form: &NodeCell, submitter: &NodeCell, user_involvement: u8) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    // SAFETY: The submitter is live.
-    let submitter = unsafe { NodeRef::from_cell(submitter, &main_thread) };
-    submit_form(&mut main_thread, form, submitter, false, user_involvement);
-}
-
 /// Submits `form` implicitly, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
 ///
@@ -1326,21 +1308,6 @@ pub unsafe extern "C" fn rust_html_implicitly_submit_form(form: &NodeCell) {
     // SAFETY: The form is live.
     let form = unsafe { form_ref(form, &main_thread) };
     implicitly_submit_form(&mut main_thread, form);
-}
-
-/// Resets `form`, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_reset_form(form: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    reset_form(&mut main_thread, form);
 }
 
 /// Restyles the old and the new default button of `form` and `element`, an input element whose :default state was

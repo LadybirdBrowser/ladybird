@@ -519,101 +519,6 @@ WebIDL::ExceptionOr<void> HTMLInputElement::show_picker()
     return {};
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#input-activation-behavior
-WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::Event const& event)
-{
-    if (type_state() == TypeAttributeState::Checkbox || type_state() == TypeAttributeState::RadioButton) {
-        // 1. If the element is not connected, then return.
-        if (!is_connected())
-            return {};
-
-        // INTEROP: Browsers do not fire input and change events at a radio button that was already checked before it
-        //          was activated.
-        if (type_state() == TypeAttributeState::RadioButton && has_text_control_flag(DOM::RustFFI::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR))
-            return {};
-
-        // INTEROP: The spec doesn't set user validity here, but other engines count a user's click on a checkbox or radio
-        //          button as interaction with it.
-        if (event.is_trusted())
-            set_user_validity(true);
-
-        // 2. Fire an event named input at the element with the bubbles and composed attributes initialized to true.
-        auto input_event = create_event_for_element(*this, HTML::EventNames::input);
-        input_event->set_bubbles(true);
-        input_event->set_composed(true);
-        dispatch_event(input_event);
-
-        // 3. Fire an event named change at the element with the bubbles attribute initialized to true.
-        auto change_event = create_event_for_element(*this, HTML::EventNames::change);
-        change_event->set_bubbles(true);
-        dispatch_event(*change_event);
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit)
-    else if (type_state() == TypeAttributeState::SubmitButton) {
-        GC::Ptr<HTMLFormElement> form;
-
-        // The input element represents a button that, when activated, submits the form.
-        if (is_actually_disabled())
-            return {};
-
-        // 1. If the element does not have a form owner, then return.
-        if (!(form = this->form()))
-            return {};
-
-        // 2. If the element's node document is not fully active, then return.
-        if (!document().is_fully_active())
-            return {};
-
-        // 3. Submit the element's form owner from the element with userInvolvement set to event's user navigation involvement.
-        submit_form(*form, *this, user_navigation_involvement(event));
-    } else if (type_state() == TypeAttributeState::FileUpload || type_state() == TypeAttributeState::Color) {
-        show_the_picker_if_applicable();
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):input-activation-behavior
-    else if (type_state() == TypeAttributeState::ImageButton) {
-        // 1. If the element does not have a form owner, then return.
-        auto* form = this->form();
-        if (!form)
-            return {};
-
-        // 2. If the element's node document is not fully active, then return.
-        if (!document().is_fully_active())
-            return {};
-
-        // 3. If the user activated the control while explicitly selecting a coordinate, then set the element's selected
-        //    coordinate to that coordinate.
-        if (auto mouse_event = UIEvents::mouse_event_attributes(event); mouse_event.has_value() && event.is_trusted()) {
-            CSSPixels x { mouse_event->offset_x };
-            CSSPixels y { mouse_event->offset_y };
-
-            ensure_type_specific_state().selected_coordinate = { x.to_int(), y.to_int() };
-        }
-
-        // 4. Submit the element's form owner from the element with userInvolvement set to event's user navigation involvement.
-        submit_form(*form, *this, user_navigation_involvement(event));
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type=reset)
-    else if (type_state() == TypeAttributeState::ResetButton) {
-        // The input element represents a button that, when activated, resets the form.
-        if (is_actually_disabled())
-            return {};
-
-        // 1. If the element does not have a form owner, then return.
-        auto* form = this->form();
-        if (!form)
-            return {};
-
-        // 2. If the element's node document is not fully active, then return.
-        if (!document().is_fully_active())
-            return {};
-
-        // 3. Reset the form owner from the element.
-        reset_form(*form);
-    }
-
-    return {};
-}
-
 void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state)
 {
     if (type_state() == TypeAttributeState::Color && picked_color.has_value()) {
@@ -834,6 +739,12 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         return false;
     case DOM::RustFFI::InputStep::EnsureTextNode:
         ensure_text_node();
+        return false;
+    case DOM::RustFFI::InputStep::FireInputEvent:
+        dispatch_event(create_event_for_element(*this, HTML::EventNames::input, { .bubbles = true, .composed = true }));
+        return false;
+    case DOM::RustFFI::InputStep::ShowThePickerIfApplicable:
+        show_the_picker_if_applicable();
         return false;
     }
     VERIFY_NOT_REACHED();
@@ -2620,22 +2531,6 @@ bool HTMLInputElement::blocks_implicit_submission() const
     }
 }
 
-// NB: libweb_rust runs the legacy activation behaviors, see Rust/src/html/radio_button_group.rs.
-void HTMLInputElement::legacy_pre_activation_behavior()
-{
-    DOM::RustFFI::rust_html_input_legacy_pre_activation_behavior(this);
-}
-
-void HTMLInputElement::legacy_cancelled_activation_behavior()
-{
-    DOM::RustFFI::rust_html_input_legacy_canceled_activation_behavior(this);
-}
-
-void HTMLInputElement::legacy_cancelled_activation_behavior_was_not_called()
-{
-    DOM::RustFFI::rust_html_input_legacy_canceled_activation_behavior_was_not_run(this);
-}
-
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
 {
     if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request)
@@ -2782,47 +2677,10 @@ void HTMLInputElement::step_for_user_interaction(StepDirection direction, Commit
         commit_pending_changes();
 }
 
+// NB: libweb_rust runs the activation behavior, see Rust/src/html/input_activation.rs.
 bool HTMLInputElement::has_activation_behavior() const
 {
-    // https://html.spec.whatwg.org/multipage/input.html#the-input-element:activation-behaviour
-    // Input activation runs this element's input activation behavior, if any,
-    // and then popover target activation.
-    // https://html.spec.whatwg.org/multipage/input.html#button-state-(type=button)
-    // Button-state inputs have no input activation behavior.
-    //
-    // NB: Per spec, input elements have activation behavior even when those
-    //     steps are a no-op. However, making a no-op input button the
-    //     activation target prevents activation behavior on ancestor anchors.
-    //     For compatibility with other browsers, let plain input buttons yield
-    //     to ancestors.
-    if (type_state() == TypeAttributeState::Button
-        && !DOM::RustFFI::rust_html_popover_target_element(this))
-        return false;
-
-    return true;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:activation-behaviour
-void HTMLInputElement::activation_behavior(DOM::Event const& event)
-{
-    // The activation behavior for input elements are these steps:
-
-    // 1. If element is not mutable, and element's type attribute is neither in the Checkbox nor in the Radio state, then return.
-    if (!is_mutable() && !first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton))
-        return;
-
-    // 2. Run element's input activation behavior, if any, and do nothing otherwise.
-    run_input_activation_behavior(event).release_value_but_fixme_should_propagate_errors();
-
-    // 3. If element has a form owner and element's type attribute is not in the Button state, then return.
-    if (form() != nullptr && type_state() != TypeAttributeState::Button)
-        return;
-
-    // 4. Run the popover target attribute activation behavior given element and event's target.
-    if (auto target = event.target()) {
-        if (auto* target_node = as_if<DOM::Node>(*target))
-            DOM::RustFFI::rust_html_run_popover_target_attribute_activation_behavior(this, target_node);
-    }
+    return DOM::RustFFI::rust_dom_has_activation_behavior(this);
 }
 
 bool HTMLInputElement::is_focusable() const

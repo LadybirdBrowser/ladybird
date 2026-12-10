@@ -367,14 +367,9 @@ fn append_entries_of_field(
         let name_y = concatenate(&name, "y");
 
         // 5. Let (x, y) be the selected coordinate.
-        let coordinate = hooks::form_string(main_thread, field, FormString::SelectedCoordinate).unwrap_or_default();
-        let coordinate = coordinate.to_utf16();
-        let comma = coordinate
-            .iter()
-            .position(|&unit| unit == u16::from(b','))
-            .unwrap_or(coordinate.len());
-        let x = Utf16String::from_utf16(&coordinate[..comma]);
-        let y = Utf16String::from_utf16(coordinate.get(comma + 1..).unwrap_or_default());
+        let (x, y) = crate::html::input_extras::selected_coordinate(field);
+        let x = Utf16String::from_ascii(x.to_string().as_bytes());
+        let y = Utf16String::from_ascii(y.to_string().as_bytes());
 
         // 6. Create an entry with namex and x, and append it to entry list.
         entry_list.append_string(&name_x, &x);

@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The state that only input elements of some types keep, in the rarer extras of the element, see dom/rare_extras.rs.
+//! An input that never needed any keeps none.
+
+use core::cell::Cell;
+use core::cell::OnceCell;
+
+use crate::dom::node_ref::NodeRef;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::rare_extras;
+use crate::stage::MainThread;
+
+/// The state of an input element that only inputs of some types keep.
+#[derive(Default)]
+pub(crate) struct InputExtras {
+    /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-image-coordinate
+    pub(crate) selected_coordinate: Cell<(i32, i32)>,
+}
+
+/// The state of an input element that only inputs of some types keep, which an input that never needed any keeps none
+/// of.
+#[derive(Default)]
+pub(crate) struct InputExtrasField(OnceCell<Box<InputExtras>>);
+
+/// The extras of `input`, an input element, if it ever needed any.
+pub(crate) fn input_extras<'a>(input: NodeRef) -> Option<&'a InputExtras> {
+    rare_extras(input)?
+        .rarer()?
+        .input_extras
+        .0
+        .get()
+        .map(|extras| &**extras)
+}
+
+/// The extras of `input`, an input element, which are allocated if it has none yet.
+pub(crate) fn ensure_input_extras<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a InputExtras {
+    ensure_rare_extras(main_thread, input)
+        .ensure_rarer()
+        .input_extras
+        .0
+        .get_or_init(Box::default)
+}
+
+/// The selected coordinate of `input`, an input element in the Image Button state.
+/// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-image-coordinate
+pub(crate) fn selected_coordinate(input: NodeRef) -> (i32, i32) {
+    input_extras(input).map_or((0, 0), |extras| extras.selected_coordinate.get())
+}
+
+/// The selected coordinate of `input`, an input element in the Image Button state, as the concatenation of x, ",", and
+/// y.
+pub(crate) fn selected_coordinate_string(input: NodeRef) -> ak::Utf16String {
+    let (x, y) = selected_coordinate(input);
+    ak::Utf16String::from_ascii(format!("{x},{y}").as_bytes())
+}

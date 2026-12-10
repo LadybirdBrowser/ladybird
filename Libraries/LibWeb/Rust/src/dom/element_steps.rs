@@ -62,6 +62,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::hyperlink;
+use crate::html::input_activation;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
@@ -71,6 +72,7 @@ use crate::html::meta;
 use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
+use crate::html::radio_button_group;
 use crate::html::select;
 use crate::html::select_rendering;
 use crate::html::selected_content;
@@ -140,6 +142,10 @@ pub enum ChildrenChangeKind {
 pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, bool);
 /// Whether an element of a class with activation behavior in Rust has it.
 pub(crate) type HasActivationBehaviorStep = fn(&MainThread<'_>, NodeRef) -> bool;
+/// The legacy-pre-activation behavior or the legacy-canceled-activation behavior of a class with activation behavior in
+/// Rust, with the element.
+/// https://dom.spec.whatwg.org/#eventtarget-legacy-pre-activation-behavior
+pub(crate) type LegacyActivationStep = fn(&mut MainThread<'_>, NodeRef);
 
 /// The creation steps of a class, which run for a new element of the class once Rust made it, before anything else can
 /// reach it.
@@ -202,6 +208,9 @@ pub(crate) struct ElementSteps {
     pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
     /// Which elements of a class with activation behavior in Rust have it, or none where all of them do.
     pub(crate) has_activation_behavior: Option<HasActivationBehaviorStep>,
+    /// The legacy-pre-activation behavior and the legacy-canceled-activation behavior of a class with activation
+    /// behavior in Rust, if it has them.
+    pub(crate) legacy_activation_behaviors: Option<(LegacyActivationStep, LegacyActivationStep)>,
     /// The adopting steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class that
     /// Rust has none for are those of its C++ class.
     pub(crate) adopting_steps: Option<AdoptingStep>,
@@ -241,6 +250,7 @@ impl ElementSteps {
         children_changed_steps: None,
         activation_behavior: None,
         has_activation_behavior: None,
+        legacy_activation_behaviors: None,
         adopting_steps: None,
         cloning_steps: None,
         creation_steps: None,
@@ -321,6 +331,19 @@ impl ElementSteps {
         Self {
             activation_behavior: Some(activation_behavior),
             has_activation_behavior: Some(has_activation_behavior),
+            ..self
+        }
+    }
+
+    /// These steps, with `legacy_pre_activation_behavior` and `legacy_canceled_activation_behavior` as the
+    /// legacy-pre-activation behavior and the legacy-canceled-activation behavior.
+    const fn with_legacy_activation_behaviors(
+        self,
+        legacy_pre_activation_behavior: LegacyActivationStep,
+        legacy_canceled_activation_behavior: LegacyActivationStep,
+    ) -> Self {
+        Self {
+            legacy_activation_behaviors: Some((legacy_pre_activation_behavior, legacy_canceled_activation_behavior)),
             ..self
         }
     }
@@ -497,6 +520,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLInputElement,
         html::INPUT
+            .with_activation_behavior_where(
+                input_activation::activation_behavior,
+                input_activation::has_activation_behavior,
+            )
+            .with_legacy_activation_behaviors(
+                radio_button_group::legacy_pre_activation_behavior,
+                radio_button_group::legacy_canceled_activation_behavior,
+            )
             .with_reset_algorithm(input_state::reset_algorithm)
             .with_clear_algorithm(input_state::clear_algorithm)
             .with_cloning_steps(input_state::cloning_steps)
@@ -867,6 +898,13 @@ pub(crate) fn form_value(class: NodeClassId) -> Option<FormValueStep> {
 #[inline(always)]
 pub(super) fn activation_behavior(class: NodeClassId) -> Option<ActivationBehaviorStep> {
     element_steps(class).activation_behavior
+}
+
+/// The legacy-pre-activation behavior and the legacy-canceled-activation behavior that Rust has for the class `class`,
+/// if any.
+#[inline(always)]
+pub(super) fn legacy_activation_behaviors(class: NodeClassId) -> Option<(LegacyActivationStep, LegacyActivationStep)> {
+    element_steps(class).legacy_activation_behaviors
 }
 
 /// The activation behavior that Rust has for `element`, if it has any: that of its class, where the class says the

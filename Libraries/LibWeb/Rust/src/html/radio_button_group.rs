@@ -543,7 +543,7 @@ pub(crate) fn set_indeterminateness(main_thread: &mut MainThread<'_>, input: Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
-fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let core = text_control_core(&input);
     core.set(
         INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR,
@@ -579,7 +579,7 @@ fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeR
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-canceled-activation-behavior
-fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // 1. If the element's type attribute is in the Checkbox state, then set the element's checkedness and the
     //    element's indeterminateness back to the values they had before the legacy-pre-activation behavior was run.
     if type_state(input) == INPUT_TYPE_STATE_CHECKBOX {
@@ -658,43 +658,6 @@ pub unsafe extern "C" fn rust_html_input_radio_button_required_state_changed(inp
     let (mut main_thread, input) = unsafe { input_entry(input) };
     let scope = registered_scope(input).expect("the radio button is registered with a group");
     required_state_changed(&mut main_thread, scope, input);
-}
-
-/// Runs the legacy-pre-activation behavior of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_legacy_pre_activation_behavior(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { input_entry(input) };
-    legacy_pre_activation_behavior(&mut main_thread, input);
-}
-
-/// Runs the legacy-canceled-activation behavior of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_legacy_canceled_activation_behavior(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { input_entry(input) };
-    legacy_canceled_activation_behavior(&mut main_thread, input);
-}
-
-/// Forgets the element that the legacy-pre-activation behavior of `input`, an input element, got a reference to, as
-/// its legacy-canceled-activation behavior was not run, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_legacy_canceled_activation_behavior_was_not_run(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { input_entry(input) };
-    forget_legacy_pre_activation_state(input);
 }
 
 /// Forgets what the legacy-pre-activation behavior of `input`, an input element, saved.

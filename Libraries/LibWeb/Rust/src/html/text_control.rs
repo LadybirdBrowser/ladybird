@@ -305,6 +305,20 @@ pub(crate) fn set_text_node_data(main_thread: &mut MainThread<'_>, text_node: No
     debug_assert!(replaced);
 }
 
+/// Sets the user validity of `text_control`, an input or textarea element, to `value`, and restyles it where that
+/// changes.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
+pub(crate) fn set_user_validity(main_thread: &mut MainThread<'_>, text_control: NodeRef, value: bool) {
+    // `:user-valid` and `:user-invalid` turn on the first time the user has interacted with the control, which no
+    // attribute and no value says. The style engine is told what the element now holds rather than asking.
+    let core = text_control_core(&text_control);
+    if core.has(TEXT_CONTROL_USER_VALIDITY) == value {
+        return;
+    }
+    core.set(TEXT_CONTROL_USER_VALIDITY, value);
+    hooks::invalidate_style_after_validity_change(main_thread, text_control);
+}
+
 /// What changing the relevant value of `text_control` does to its selection and its directionality.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_control: NodeRef) {

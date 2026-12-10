@@ -154,12 +154,6 @@ public:
 
     WebIDL::UnsignedLong width() const;
 
-    struct SelectedCoordinate {
-        int x { 0 };
-        int y { 0 };
-    };
-    SelectedCoordinate selected_coordinate() const { return m_type_specific_state ? m_type_specific_state->selected_coordinate : SelectedCoordinate {}; }
-
     Color value_as_color() const;
 
     enum class StepDirection : u8 {
@@ -234,7 +228,6 @@ public:
     GC::Ptr<Element const> placeholder_element() const { return m_text_input_parts ? m_text_input_parts->placeholder_element : nullptr; }
 
     virtual bool has_activation_behavior() const override;
-    virtual void activation_behavior(DOM::Event const&) override;
 
     // NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
     //     Rust/src/html/input_state.rs.
@@ -292,9 +285,6 @@ private:
     // ^DOM::EventTarget
     virtual void did_lose_focus() override;
     virtual void did_receive_focus() override;
-    virtual void legacy_pre_activation_behavior() override;
-    virtual void legacy_cancelled_activation_behavior() override;
-    virtual void legacy_cancelled_activation_behavior_was_not_called() override;
 
     // ^DOM::Element
     virtual i32 default_tab_index_value() const override;
@@ -327,7 +317,6 @@ private:
     void create_color_input_shadow_tree();
     void create_file_input_shadow_tree();
     void create_range_input_shadow_tree();
-    WebIDL::ExceptionOr<void> run_input_activation_behavior(DOM::Event const&);
 
     void handle_maxlength_attribute();
     WebIDL::ExceptionOr<void> handle_src_attribute(Utf16View value);
@@ -412,7 +401,6 @@ private:
         ImageButtonImageProvider image_button_image_provider;
         GC::Ptr<DOM::Text> image_button_alt_text_node;
         GC::Ptr<SharedResourceRequest> resource_request;
-        SelectedCoordinate selected_coordinate;
         Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
         Utf16String last_src_value;
 
