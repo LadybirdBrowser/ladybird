@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="select" contenteditable="true"><option>first</option><option>second</option></select>
+<script>
+    test(() => {
+        const select = document.getElementById("select");
+        getSelection().removeAllRanges();
+        select.focus();
+        const selection = getSelection();
+        println(`focused: ${document.activeElement === select}`);
+        println(`range count: ${selection.rangeCount}`);
+        println(`anchor node: ${selection.anchorNode ? selection.anchorNode.nodeName + " " + selection.anchorNode.data : "null"}`);
+        println(`anchor offset: ${selection.anchorOffset}`);
+    });
+</script>

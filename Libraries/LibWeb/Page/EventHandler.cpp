@@ -2353,10 +2353,33 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     GC::Ref<DOM::Document> document = *m_navigable->active_document();
 
     if (auto* select = as_if<HTML::HTMLSelectElement>(document->focused_area().ptr())) {
-        if (select->renders_as_list_box() && select->handle_list_box_key(key, modifiers & ~UIEvents::Mod_Keypad))
-            return EventResult::Handled;
-        auto types_a_character = code_point >= ' ' && !(code_point >= 0x7F && code_point <= 0x9F) && !is_unicode_surrogate(code_point);
-        if (types_a_character && !should_ignore_keydown_event(code_point, modifiers, should_insert_text) && select->type_ahead(code_point))
+        // NB: libweb_rust runs the default action of a key for the select element, see
+        //     Rust/src/html/select_rendering.rs. Only these keys, without a modifier key but Shift, move through the
+        //     options of a list box.
+        auto list_box_modifiers = modifiers & ~UIEvents::Mod_Keypad;
+        Optional<DOM::RustFFI::ListBoxKey> list_box_key;
+        if (list_box_modifiers == UIEvents::Mod_None || list_box_modifiers == UIEvents::Mod_Shift) {
+            switch (key) {
+            case UIEvents::KeyCode::Key_Down:
+                list_box_key = DOM::RustFFI::ListBoxKey::Down;
+                break;
+            case UIEvents::KeyCode::Key_Up:
+                list_box_key = DOM::RustFFI::ListBoxKey::Up;
+                break;
+            case UIEvents::KeyCode::Key_Home:
+                list_box_key = DOM::RustFFI::ListBoxKey::Home;
+                break;
+            case UIEvents::KeyCode::Key_End:
+                list_box_key = DOM::RustFFI::ListBoxKey::End;
+                break;
+            default:
+                break;
+            }
+        }
+        auto types_a_character = code_point >= ' ' && !(code_point >= 0x7F && code_point <= 0x9F) && !is_unicode_surrogate(code_point)
+            && !should_ignore_keydown_event(code_point, modifiers, should_insert_text);
+        if ((list_box_key.has_value() || types_a_character)
+            && DOM::RustFFI::rust_html_select_handle_key(select, list_box_key.has_value(), list_box_key.value_or(DOM::RustFFI::ListBoxKey::Down), list_box_modifiers == UIEvents::Mod_Shift, types_a_character, code_point))
             return EventResult::Handled;
     }
 

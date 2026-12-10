@@ -80,6 +80,7 @@ use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::select;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -575,7 +576,12 @@ pub(crate) fn submit_form(
             with_rooted_node_list(|fields| {
                 collect_submittable_elements(form, fields);
                 for index in 0..fields.len() {
-                    hooks::form_step(main_thread, fields.get(index), FormStep::SetUserValidity, None, true);
+                    let field = fields.get(index);
+                    if field.class_id() == NodeClassId::HTMLSelectElement {
+                        select::set_user_validity(main_thread, field, true);
+                    } else {
+                        hooks::form_step(main_thread, field, FormStep::SetUserValidity, None, true);
+                    }
                 }
             });
         }

@@ -19,6 +19,7 @@ use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::DetailsStep;
 use crate::dom::hooks::ToggleTaskTracker;
@@ -309,7 +310,12 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 }
 
 /// The children changed steps of details elements.
-pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, details: NodeRef, _: Option<NodeRef>) {
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    details: NodeRef,
+    _: ChildrenChangeKind,
+    _: Option<NodeRef>,
+) {
     update_shadow_tree_slots(main_thread, details);
 }
 

@@ -1636,7 +1636,7 @@ void Page::select_dropdown_closed(Optional<u32> const& selected_item_id)
 
         if (m_pending_non_blocking_dialog_target) {
             auto& select_element = as<HTML::HTMLSelectElement>(*m_pending_non_blocking_dialog_target);
-            select_element.did_select_item(selected_item_id);
+            DOM::RustFFI::rust_html_select_did_select_item(&select_element, selected_item_id.has_value(), selected_item_id.value_or(0));
             m_pending_non_blocking_dialog_target = nullptr;
         }
     }

@@ -120,6 +120,13 @@ pub(crate) fn set_length(this: &DomNode, _: &mut CallContext, value: u32) -> Web
     unsafe { dom_bindings::set_select_length(this.cell(), value) }.map_err(options_exception)
 }
 
+/// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
+pub(crate) fn show_picker(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The node is a live select element, and the bindings run on the main thread.
+    unsafe { dom_bindings::select_show_picker(this.cell()) }
+        .map_err(|exception| dom_exception(exception.name, exception.message))
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
 pub(crate) fn item(this: &DomNode, _: &mut CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live select element, and the bindings run on the main thread.

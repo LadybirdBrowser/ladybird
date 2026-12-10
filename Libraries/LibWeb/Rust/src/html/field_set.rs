@@ -8,6 +8,7 @@
 
 use super::form_controls::refresh_disabled_state_of_descendant_form_controls;
 use super::presentational_hints::has_attribute;
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -44,6 +45,7 @@ pub(crate) fn attribute_change_steps(
 pub(crate) fn children_changed_steps(
     main_thread: &mut MainThread<'_>,
     field_set: NodeRef,
+    _: ChildrenChangeKind,
     removed_child: Option<NodeRef>,
 ) {
     let removed_legend = removed_child.is_some_and(|child| child.class_id().is_a(NodeClassId::HTMLLegendElement));

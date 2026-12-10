@@ -106,7 +106,7 @@ static bool matches_open_state_pseudo_class(DOM::Element const& element)
         return element.has_attribute(HTML::AttributeNames::open);
     // - select elements that are a drop-down box and whose drop-down boxes are open
     if (auto const* select = as_if<HTML::HTMLSelectElement>(element))
-        return select->is_open();
+        return HTML::select_is_open(*select);
     // - input elements that support a picker and whose pickers are open
     if (auto const* input = as_if<HTML::HTMLInputElement>(element))
         return input->supports_a_picker() && input->is_open();
@@ -507,7 +507,7 @@ ValidityState element_user_validity_state(DOM::Element const& target)
     if (auto const* input_element = as_if<HTML::HTMLInputElement>(target))
         user_validity = input_element->user_validity();
     else if (auto const* select_element = as_if<HTML::HTMLSelectElement>(target))
-        user_validity = select_element->user_validity();
+        user_validity = HTML::select_user_validity(*select_element);
     else if (auto const* text_area_element = as_if<HTML::HTMLTextAreaElement>(target))
         user_validity = text_area_element->user_validity();
     else

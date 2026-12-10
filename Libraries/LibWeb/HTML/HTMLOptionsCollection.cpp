@@ -13,6 +13,12 @@ namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(HTMLOptionsCollection);
 
+// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
+void option_set_selected(HTMLOptionElement& option, bool selected)
+{
+    DOM::RustFFI::rust_html_option_set_selected(&option, selected);
+}
+
 GC::Ref<HTMLOptionsCollection> HTMLOptionsCollection::create(HTMLSelectElement& select)
 {
     return GC::Heap::the().allocate<HTMLOptionsCollection>(select);

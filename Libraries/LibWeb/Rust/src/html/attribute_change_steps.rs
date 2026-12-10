@@ -12,6 +12,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::select_rendering;
 use crate::stage::MainThread;
 
 /// The attribute change steps of an li element.
@@ -52,6 +53,6 @@ pub(crate) fn optgroup(
         .parent()
         .filter(|parent| parent.class_id().is_a(NodeClassId::HTMLSelectElement))
     {
-        hooks::list_box_options_changed(main_thread, select);
+        select_rendering::list_box_options_did_change(main_thread, select);
     }
 }

@@ -7,27 +7,27 @@
 //! The selectedness algorithms of the select element,
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
 //!
-//! A select element keeps the count of its selected options and its user validity in a SelectCore, which C++ embeds in
-//! HTMLSelectElement right after its bases. Its rendering, the button, the label sizer, the list box, and the picker,
-//! stays in C++, which the steps here reach through hooks::select_step() and hooks::list_box_options_changed() where
-//! a select element has a shadow tree to update.
+//! A select element keeps the count of its selected options, its user validity and the state of its rendering in its
+//! payload, a SelectCore. Its rendering, the button, the label sizer, the list box, and the picker, is in
+//! select_rendering.rs.
 
 use core::cell::Cell;
-use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
+use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::Element;
-use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_objects::PayloadClass;
+use crate::dom::element_objects::RustPayload;
+use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
-use crate::dom::hooks::SelectStep;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::prefix::HTMLElementPrefix;
 use crate::dom::qualified_name::QualifiedNameImpl;
-use crate::dom::rooted_nodes::RootedNodeListCore;
-use crate::dom::rooted_nodes::RootedNodes;
+use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_non_negative_integer;
@@ -35,37 +35,117 @@ use crate::html::option;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::select_rendering;
 use crate::html::selected_content::update_a_selects_selectedcontent;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
+pub const SELECT_USER_VALIDITY: u8 = 1 << 0;
+/// Whether the drop-down box of the select element is open.
+pub const SELECT_IS_OPEN: u8 = 1 << 1;
+/// Whether the chevron icon of the button of the select element is hidden, as its appearance is none.
+pub const SELECT_CHEVRON_ICON_HIDDEN: u8 = 1 << 2;
+/// Whether a task that builds the rows of the list box of the select element again is queued.
+pub(crate) const SELECT_LIST_BOX_UPDATE_QUEUED: u8 = 1 << 3;
 
-/// The state of a select element that libweb_rust keeps, which C++ embeds in HTMLSelectElement right after its bases.
+/// An index into the options of a list box that names none.
+pub(crate) const NO_LIST_BOX_INDEX: u32 = u32::MAX;
+
+/// The state of a select element, which C++ reads in place, see HTML/HTMLSelectElementInlines.h.
+#[derive(Trace)]
 #[repr(C)]
 pub struct SelectCore {
     /// The number of options whose cached nearest ancestor select element is the select element, and whose selectedness
     /// is true.
-    pub number_of_selected_options: Cell<usize>,
-    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-    pub user_validity: Cell<bool>,
+    #[gc(untraced = "a count holds no cells")]
+    pub(crate) number_of_selected_options: Cell<u32>,
+    /// The index in `list_box_options` of the option that a range of options chosen with Shift starts at, or
+    /// NO_LIST_BOX_INDEX.
+    #[gc(untraced = "an index holds no cells")]
+    pub(crate) list_box_anchor_index: Cell<u32>,
+    /// The index in `list_box_options` of the option that was chosen last, or NO_LIST_BOX_INDEX.
+    #[gc(untraced = "an index holds no cells")]
+    pub(crate) list_box_focus_index: Cell<u32>,
+    /// The SELECT_* flags.
+    #[gc(untraced = "flags hold no cells")]
+    pub flags: Cell<u8>,
+    /// The elements of the shadow tree of a drop-down box: the box that holds the label, the label of the selected
+    /// option, the label sizer, and the chevron icon.
+    pub(crate) inner_text_element: NodeMember,
+    pub(crate) selected_label_element: NodeMember,
+    pub(crate) label_sizer_element: NodeMember,
+    pub(crate) chevron_icon_element: NodeMember,
+    /// The elements of the shadow tree of a list box: the box, and the slot that takes the children of the element.
+    pub(crate) list_box_element: NodeMember,
+    pub(crate) list_box_slot: NodeMember,
+    /// The options of the items of the drop-down box that the page shows, by the id of each item less one.
+    pub(crate) picker_options: NodeListField,
+    /// The options that have a row in the list box, in tree order.
+    pub(crate) list_box_options: NodeListField,
 }
 
-/// Where the SelectCore of a select element starts: right after its HTMLElement base.
-const SELECT_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
+impl RustPayload for SelectCore {
+    const NAME: &'static str = "HTMLSelectElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            number_of_selected_options: Cell::new(0),
+            list_box_anchor_index: Cell::new(NO_LIST_BOX_INDEX),
+            list_box_focus_index: Cell::new(NO_LIST_BOX_INDEX),
+            flags: Cell::new(0),
+            inner_text_element: NodeMember::null(),
+            selected_label_element: NodeMember::null(),
+            label_sizer_element: NodeMember::null(),
+            chevron_icon_element: NodeMember::null(),
+            list_box_element: NodeMember::null(),
+            list_box_slot: NodeMember::null(),
+            picker_options: NodeListField::new(),
+            list_box_options: NodeListField::new(),
+        }
+    }
+
+    fn release(&self) {
+        self.picker_options.free();
+        self.list_box_options.free();
+    }
+}
+
+// NB: A select element is no bigger than it was as a C++ class.
+const _: () = assert!(size_of::<HTMLElementPrefix>() + size_of::<SelectCore>() <= 256);
+
+/// The class of the select elements, whose state is a SelectCore.
+pub(crate) static PAYLOAD: PayloadClass = payload_class::<SelectCore>();
 
 /// The core of `select`, a select element.
 #[inline(always)]
-fn select_core(select: &NodeRef) -> &SelectCore {
+pub(crate) fn select_core<'a>(select: &NodeRef) -> &'a SelectCore {
     assert!(select.class_id() == NodeClassId::HTMLSelectElement);
-    // SAFETY: HTMLSelectElement holds a SelectCore at SELECT_CORE_OFFSET, which HTML/HTMLSelectElement.cpp asserts, and
-    //         it lives for as long as the element does.
-    unsafe {
-        NonNull::from(select.cell())
-            .cast::<u8>()
-            .add(SELECT_CORE_OFFSET)
-            .cast::<SelectCore>()
-            .as_ref()
+    // SAFETY: The payload of a select element is a SelectCore, which lives as long as the element.
+    unsafe { &*core::ptr::from_ref(select.payload::<SelectCore>()) }
+}
+
+#[inline(always)]
+pub(crate) fn has_flag(select: NodeRef, flag: u8) -> bool {
+    select_core(&select).flags.get() & flag != 0
+}
+
+#[inline(always)]
+pub(crate) fn set_flag(select: NodeRef, flag: u8, value: bool) {
+    let flags = &select_core(&select).flags;
+    flags.set(if value { flags.get() | flag } else { flags.get() & !flag });
+}
+
+/// Sets the user validity of `select` to `flag`, and has the style engine hear of it where it changes.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
+pub(crate) fn set_user_validity(main_thread: &mut MainThread<'_>, select: NodeRef, flag: bool) {
+    // NB: :user-valid and :user-invalid turn on the first time the user has interacted with the control, which no
+    //     attribute and no value says. The style engine is told what the element now holds rather than asking.
+    if has_flag(select, SELECT_USER_VALIDITY) == flag {
+        return;
     }
+    set_flag(select, SELECT_USER_VALIDITY, flag);
+    hooks::invalidate_style_after_validity_change(main_thread, select);
 }
 
 /// Counts an option whose cached nearest ancestor select element is `select` as selected, or no longer as selected.
@@ -108,7 +188,7 @@ pub(crate) fn display_size(main_thread: &MainThread<'_>, select: NodeRef) -> u32
 
 /// Whether `select` renders as a list box, rather than as a drop-down box.
 /// https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
-fn renders_as_list_box(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
+pub(crate) fn renders_as_list_box(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
     // A select element whose multiple attribute is present, or whose display size is greater than 1, is expected to
     // render as a multi-select list box.
     has_multiple(main_thread, select) || display_size(main_thread, select) > 1
@@ -118,7 +198,7 @@ fn renders_as_list_box(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
 pub(crate) fn options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // NB: A select element that renders as a list box has a list box in its shadow tree, once it has one.
     if select.shadow_root().is_some() && renders_as_list_box(main_thread, select) {
-        hooks::list_box_options_changed(main_thread, select);
+        select_rendering::list_box_options_did_change(main_thread, select);
     }
 }
 
@@ -217,7 +297,7 @@ pub(crate) fn suffering_from_being_missing(main_thread: &MainThread<'_>, select:
 }
 
 /// The first option of the list of options of `select` whose selectedness is true, if any.
-fn first_selected_option(select: NodeRef) -> Option<NodeRef> {
+pub(crate) fn first_selected_option(select: NodeRef) -> Option<NodeRef> {
     let mut found = None;
     for_each_option(select, |option| {
         if option::selectedness(option) {
@@ -320,12 +400,19 @@ pub(crate) fn update_selectedness(main_thread: &mut MainThread<'_>, select: Node
     }
 
     // AD-HOC: The selectedness setting algorithm does not itself refresh the select's fallback button text, but the
-    //         set of selected options may have changed. C++ runs the spec's "clone selected option into select button"
-    //         algorithm so the button stays in sync. A change to the selected option can also change whether a required
-    //         select satisfies its constraints.
-    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
+    //         set of selected options may have changed. This runs the spec's "clone selected option into select
+    //         button" algorithm so the button stays in sync. A change to the selected option can also change whether
+    //         a required select satisfies its constraints.
+    selection_changed(main_thread, select);
 
     should_update_selectedcontent
+}
+
+/// Clones the selected option of `select` into its button, and restyles it, as whether it satisfies its constraints
+/// may have changed.
+fn selection_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
+    select_rendering::clone_selected_option_into_select_button(main_thread, select);
+    hooks::invalidate_style_after_validity_change(main_thread, select);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#reset-a-select%27s-selectedness
@@ -346,7 +433,7 @@ pub(crate) fn reset_selectedness(main_thread: &mut MainThread<'_>, select: NodeR
 }
 
 /// The options of the list of options of `select`, which the steps that change their selectedness hold on to.
-fn list_of_options(select: NodeRef) -> Vec<NodeRef> {
+pub(crate) fn list_of_options(select: NodeRef) -> Vec<NodeRef> {
     let mut options = Vec::new();
     for_each_option(select, |option| {
         options.push(option);
@@ -361,7 +448,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, select_element: 
     // The reset algorithm for a select element selectElement is:
 
     // 1. Set selectElement's user validity to false.
-    select_core(&select_element).user_validity.set(false);
+    set_flag(select_element, SELECT_USER_VALIDITY, false);
 
     // 2. For each optionElement of selectElement's list of options:
     for option_element in list_of_options(select_element) {
@@ -424,9 +511,9 @@ pub(crate) fn set_selected_index(main_thread: &mut MainThread<'_>, select: NodeR
     // 4. Run update a select's selectedcontent given this.
     update_a_selects_selectedcontent(main_thread, select);
 
-    // AD-HOC: C++ clones the selected option into the select button, and changing the selected option can change
+    // AD-HOC: The selected option is cloned into the select button, and changing the selected option can change
     //         whether a required select satisfies its constraints.
-    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
+    selection_changed(main_thread, select);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
@@ -477,9 +564,9 @@ pub(crate) fn set_value(main_thread: &mut MainThread<'_>, select: NodeRef, value
     // 4. Run update a select's selectedcontent given this.
     update_a_selects_selectedcontent(main_thread, select);
 
-    // AD-HOC: C++ clones the selected option into the select button, and changing the selected option can change
+    // AD-HOC: The selected option is cloned into the select button, and changing the selected option can change
     //         whether a required select satisfies its constraints.
-    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
+    selection_changed(main_thread, select);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type
@@ -567,81 +654,12 @@ pub(crate) fn attribute_change_steps(
 
     // NB: The size and multiple attributes decide whether the select renders as a drop-down box or a list box, and the
     //     size attribute how many rows a list box shows.
-    if select.shadow_root().is_some() {
-        match local_name {
-            b"size" => hooks::select_step(main_thread, select, SelectStep::SizeAttributeChanged),
-            b"multiple" => hooks::select_step(main_thread, select, SelectStep::MultipleAttributeChanged),
-            _ => {}
-        }
+    if select.shadow_root().is_some() && (local_name == b"size" || local_name == b"multiple") {
+        select_rendering::size_or_multiple_attribute_changed(main_thread, select, local_name == b"size");
     }
 
     // AD-HOC: Changing the required or multiple attribute can change whether the select satisfies its constraints.
     if local_name == b"required" || local_name == b"multiple" {
         hooks::invalidate_style_after_validity_change(main_thread, select);
     }
-}
-
-/// Runs the selectedness setting algorithm given `select`, for C++, which runs it once the user chose the options of
-/// a list box, and answers whether it changed the selectedness of any option.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_update_selectedness(select: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    update_selectedness(&mut main_thread, select)
-}
-
-/// The first option element in the list of options of `select` whose selectedness is true, or null, for C++.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_first_selected_option(select: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    first_selected_option(select).map_or(core::ptr::null(), |option| option.cell() as *const NodeCell)
-}
-
-/// The display size of `select`.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-select-size
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_display_size(select: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    display_size(&main_thread, select)
-}
-
-/// Appends the list of options of `select` to `result`.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-select-option-list
-///
-/// # Safety
-///
-/// The element must be a live select element, `result` a list that lives for the call, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_list_of_options(select: &NodeCell, result: &RootedNodeListCore) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    // SAFETY: The list lives for the call.
-    let mut result = unsafe { RootedNodes::from_core(result) };
-    for_each_option(select, |option| {
-        result.push(option);
-        true
-    });
 }

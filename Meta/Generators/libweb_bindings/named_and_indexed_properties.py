@@ -110,8 +110,8 @@ def indexed_property_getter_call(interface: Interface) -> Optional[str]:
     # NB: HTMLFormElement is a shell, whose indexed properties a free function in HTMLFormElementInlines.h finds.
     if interface.name == "HTMLFormElement":
         return f"HTML::form_item(impl, {index_argument})"
-    # NB: libweb_rust finds the indexed properties of a select element, which a free function in HTMLSelectElement.h
-    #     asks it for.
+    # NB: libweb_rust finds the indexed properties of a select element, which a free function in
+    #     HTMLSelectElementInlines.h asks it for.
     if interface.name == "HTMLSelectElement":
         return f"HTML::select_item(impl, {index_argument})"
     method_name = idl_implementation_cpp_name(operation) or "item"

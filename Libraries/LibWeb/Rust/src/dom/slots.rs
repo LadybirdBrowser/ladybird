@@ -182,6 +182,11 @@ impl NodeListField {
         self.size.set(self.size.get() - 1);
     }
 
+    /// Empties the list, which keeps its buffer.
+    pub(crate) fn clear(&self) {
+        self.size.set(0);
+    }
+
     /// Makes the list hold the nodes `pointers` names, in that order.
     pub(super) fn set_to(&self, pointers: &[NodePointer]) {
         self.size.set(0);
@@ -1216,20 +1221,6 @@ pub(crate) fn for_each_assigned_node(
             }
         });
     }
-}
-
-/// Runs the assign() method of `slot` with `nodes`, for the C++ elements that assign the slots of their shadow trees.
-///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_slot_assign(slot: &NodeCell, nodes: ak::Span<'_, NodeRef>) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The slot is live.
-    let slot = unsafe { NodeRef::from_cell(slot, &main_thread) };
-    assign(&mut main_thread, slot, nodes.as_slice());
 }
 
 #[cfg(test)]

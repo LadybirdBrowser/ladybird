@@ -10,6 +10,7 @@ use core::cell::UnsafeCell;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::CreatedElementName;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -81,7 +82,12 @@ pub(crate) fn removing_steps(
 }
 
 /// The children changed steps of a title element.
-pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef, _: Option<NodeRef>) {
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    _: ChildrenChangeKind,
+    _: Option<NodeRef>,
+) {
     // NB: A disconnected title element isn't the document's title element, so changing its text changes nothing.
     if title_text_replacement(main_thread) != Some(element) && element.is_connected() {
         report_title_change_to_page(main_thread, element);

@@ -1,0 +1,4 @@
+focused: true
+range count: 1
+anchor node: #text first
+anchor offset: 0
