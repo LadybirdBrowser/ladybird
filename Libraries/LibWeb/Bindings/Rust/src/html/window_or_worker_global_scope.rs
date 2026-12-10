@@ -185,6 +185,7 @@ unsafe extern "C" {
         exception: *mut HookException,
         global_scope: *mut c_void,
         is_window: bool,
+        wrapper_world: *mut c_void,
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
     ) -> bool;
@@ -272,9 +273,18 @@ pub(crate) fn global_scope_object(
         is_rust_interface_object: false,
         interface_name: 0,
     };
-    // SAFETY: The slot holds no exception, and the global scope is live.
-    let completed =
-        unsafe { web_html_global_scope_object(&raw mut exception, global_scope, is_window, which, &raw mut object) };
+    let wrapper_world = wrapper_world_of(cx.vm(), cx.realm()).as_ptr();
+    // SAFETY: The slot holds no exception, and the global scope and the world are live.
+    let completed = unsafe {
+        web_html_global_scope_object(
+            &raw mut exception,
+            global_scope,
+            is_window,
+            wrapper_world,
+            which,
+            &raw mut object,
+        )
+    };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
     }

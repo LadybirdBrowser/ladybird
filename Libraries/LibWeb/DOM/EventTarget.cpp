@@ -56,10 +56,16 @@ namespace Web::Bindings {
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
 extern "C" HTML::Window* web_bindings_callback_associated_window(WebIDL::CallbackType&);
+extern "C" WrapperWorld* web_bindings_callback_associated_wrapper_world(WebIDL::CallbackType&);
 
 HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
 {
     return web_bindings_callback_associated_window(callback);
+}
+
+WrapperWorld& wrapper_world_from_callback(WebIDL::CallbackType& callback)
+{
+    return *web_bindings_callback_associated_wrapper_world(callback);
 }
 
 }
