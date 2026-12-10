@@ -18,10 +18,8 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, create_dictionary_object, set_dictionary_member,
     with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, create_promise, create_rejected_promise_from_exception, create_resolved_promise,
-    in_parallel, promise_realm, queue_a_global_task, reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, in_parallel, queue_a_global_task};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_system::entry::{FileSystemHandleKind, FileSystemLocator};
 use crate::file_system::file_system_directory_handle::FileSystemDirectoryHandle;
@@ -65,12 +63,12 @@ impl StorageManager {
     }
 
     // https://storage.spec.whatwg.org/#dom-storagemanager-persisted
-    pub(crate) fn persisted(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn persisted<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
         // NB: In the realm of the call, which is that of the world of the caller.
-        let promise = create_promise(vm, cx.realm());
+        let promise = StoredPromise::create(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);
@@ -80,12 +78,8 @@ impl StorageManager {
 
         // 4. If shelf is failure, then reject promise with a TypeError.
         let Some(shelf) = shelf else {
-            reject_promise_with_exception(
-                vm,
-                promise,
-                Exception::type_error("Failed to obtain local storage shelf."),
-            );
-            return Ok(promise);
+            promise.reject_with_exception(vm, Exception::type_error("Failed to obtain local storage shelf."));
+            return Ok(promise.load(cx));
         };
 
         // 5. Otherwise, run these steps in parallel:
@@ -104,16 +98,16 @@ impl StorageManager {
         );
 
         // 6. Return promise.
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 
     // https://storage.spec.whatwg.org/#dom-storagemanager-persist
-    pub(crate) fn persist(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn persist<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
         // NB: In the realm of the call, which is that of the world of the caller.
-        let promise = create_promise(vm, cx.realm());
+        let promise = StoredPromise::create(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);
@@ -123,12 +117,8 @@ impl StorageManager {
 
         // 4. If shelf is failure, then reject promise with a TypeError.
         let Some(shelf) = shelf else {
-            reject_promise_with_exception(
-                vm,
-                promise,
-                Exception::type_error("Failed to obtain local storage shelf."),
-            );
-            return Ok(promise);
+            promise.reject_with_exception(vm, Exception::type_error("Failed to obtain local storage shelf."));
+            return Ok(promise.load(cx));
         };
 
         // 5. Otherwise, run these steps in parallel:
@@ -159,16 +149,16 @@ impl StorageManager {
         );
 
         // 6. Return promise.
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 
     // https://storage.spec.whatwg.org/#dom-storagemanager-estimate
-    pub(crate) fn estimate(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn estimate<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
         // NB: In the realm of the call, which is that of the world of the caller.
-        let promise = create_promise(vm, cx.realm());
+        let promise = StoredPromise::create(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);
@@ -178,12 +168,8 @@ impl StorageManager {
 
         // 4. If shelf is failure, then reject promise with a TypeError.
         let Some(shelf) = shelf else {
-            reject_promise_with_exception(
-                vm,
-                promise,
-                Exception::type_error("Failed to obtain local storage shelf."),
-            );
-            return Ok(promise);
+            promise.reject_with_exception(vm, Exception::type_error("Failed to obtain local storage shelf."));
+            return Ok(promise.load(cx));
         };
 
         // 5. Otherwise, run these steps in parallel:
@@ -203,28 +189,24 @@ impl StorageManager {
                 //    reject promise with a TypeError.
                 // 5. Otherwise, queue a storage task with global to resolve promise with dictionary.
                 queue_a_storage_task(vm, global, (promise, usage, quota), |vm, (promise, usage, quota)| {
-                    let realm = promise_realm(promise);
+                    let realm = promise.realm();
                     with_temporary_execution_context_and_callbacks(realm, || {
                         let dictionary = StorageEstimate {
                             usage: Some(usage),
                             quota: Some(quota),
                         };
-                        resolve_promise(
-                            vm,
-                            promise,
-                            storage_estimate_to_js(&CallContext::new(vm, realm), dictionary),
-                        );
+                        promise.resolve(vm, storage_estimate_to_js(&CallContext::new(vm, realm), dictionary));
                     });
                 });
             },
         );
 
         // 6. Return promise.
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 
     // https://fs.spec.whatwg.org/#dom-storagemanager-getdirectory
-    pub(crate) fn get_directory(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn get_directory<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -236,14 +218,15 @@ impl StorageManager {
         // NB: The entries of a bucket file system are kept next to the storage bottles, by the storage key that the
         //     bottle map would be obtained with.
         let Some(storage_key) = obtain_a_storage_key(&environment) else {
-            return Ok(create_rejected_promise_from_exception(
+            return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 realm,
                 Exception::Dom(
                     "SecurityError",
                     Utf16String::from_utf8("The origin private file system is not available to an opaque origin"),
                 ),
-            ));
+            )
+            .load(cx));
         };
 
         // 3. If map["root"] does not exist:
@@ -276,14 +259,14 @@ impl StorageManager {
 
         // 8. Return a promise resolved with handle.
         let handle = handle.to_js(&CallContext::new(vm, current_realm))?;
-        Ok(create_resolved_promise(vm, realm, handle))
+        Ok(StoredPromise::create_resolved(vm, realm, handle).load(cx))
     }
 }
 
-fn resolve_promise_with_persisted(vm: &Vm, (promise, persisted): (WebIdlPromise, bool)) {
-    let realm = promise_realm(promise);
+fn resolve_promise_with_persisted(vm: &Vm, (promise, persisted): (StoredPromise, bool)) {
+    let realm = promise.realm();
     with_temporary_execution_context_and_callbacks(realm, || {
-        resolve_promise(vm, promise, Value::from_bool(persisted));
+        promise.resolve(vm, Value::from_bool(persisted));
     });
 }
 

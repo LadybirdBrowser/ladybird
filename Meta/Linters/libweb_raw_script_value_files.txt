@@ -62,7 +62,6 @@ Libraries/LibWeb/Bindings/Rust/src/media_session/media_metadata.rs
 Libraries/LibWeb/Bindings/Rust/src/notifications_api/notification.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/extendable_message_event.rs
 Libraries/LibWeb/Bindings/Rust/src/service_worker/fetch_event.rs
-Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_manager.rs
 Libraries/LibWeb/Bindings/Rust/src/streams/algorithms.rs
 Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs
 Libraries/LibWeb/Bindings/Rust/src/streams/generic_transform_stream.rs

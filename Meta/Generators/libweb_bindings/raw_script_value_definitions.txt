@@ -61,7 +61,6 @@ RTCRtpScriptTransformer
 ScreenOrientation
 ServiceWorker
 ShadowRoot
-StorageManager
 StructuredSerializeOptions
 SubtleCrypto
 Table
