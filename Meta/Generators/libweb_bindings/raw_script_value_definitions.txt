@@ -9,7 +9,6 @@ Blob
 BroadcastChannel
 ChapterInformation
 Client
-Clients
 ClipboardItem
 CookieStore
 Credential
@@ -45,7 +44,6 @@ MediaMetadata
 MessagePort
 NavigationDestination
 NavigationHistoryEntry
-NavigationPreloadManager
 Notification
 NotificationOptions
 OffscreenCanvas
@@ -63,9 +61,6 @@ Response
 RTCRtpScriptTransformer
 ScreenOrientation
 ServiceWorker
-ServiceWorkerContainer
-ServiceWorkerGlobalScope
-ServiceWorkerRegistration
 ShadowRoot
 StorageManager
 StructuredSerializeOptions
@@ -82,7 +77,6 @@ WebGL2RenderingContext
 WebGLRenderingContext
 WebUI
 Window
-WindowClient
 Worker
 WorkerGlobalScope
 WritableStream

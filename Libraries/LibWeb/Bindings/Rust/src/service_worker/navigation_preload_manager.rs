@@ -17,10 +17,8 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, create_dictionary_object, set_dictionary_member,
     with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, create_promise, create_rejected_promise_from_exception, promise_realm,
-    queue_a_global_task, reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::service_worker::service_worker_container::{
     ServiceWorkerRequestKind, add_pending_request, take_pending_request,
@@ -78,9 +76,9 @@ impl NavigationPreloadManager {
         allocate(vm, |_| Self { realm, registration_id })
     }
 
-    fn request(&self, vm: &Vm, operation: NavigationPreloadOperation, header_value: &[u8]) -> WebIdlPromise {
+    fn request(&self, vm: &Vm, operation: NavigationPreloadOperation, header_value: &[u8]) -> StoredPromise {
         // 1. Let promise be a new promise.
-        let promise = create_promise(vm, self.realm);
+        let promise = StoredPromise::create(vm, self.realm);
 
         // 2. Run the following steps in parallel:
         // NB: The Hub holds the registration, and runs the steps.
@@ -106,17 +104,21 @@ impl NavigationPreloadManager {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-navigationpreloadmanager-enable
-    pub(crate) fn enable(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request(cx.vm(), NavigationPreloadOperation::Enable, &[]))
+    pub(crate) fn enable<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self.request(cx.vm(), NavigationPreloadOperation::Enable, &[]).load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-navigationpreloadmanager-disable
-    pub(crate) fn disable(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request(cx.vm(), NavigationPreloadOperation::Disable, &[]))
+    pub(crate) fn disable<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self.request(cx.vm(), NavigationPreloadOperation::Disable, &[]).load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-navigationpreloadmanager-setheadervalue
-    pub(crate) fn set_header_value(&self, cx: &mut CallContext, value: ByteString) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn set_header_value<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        value: ByteString,
+    ) -> WebIdlResult<world::Promise<'w>> {
         // AD-HOC: Step 2 runs before step 1, matching other engines. A value is then rejected for an HTTP newline byte
         //         that normalizing would remove.
         // 2. If value is not a header value, return a promise rejected with a TypeError.
@@ -127,11 +129,12 @@ impl NavigationPreloadManager {
         // NB: Step 1 removes the leading and trailing HTTP tab or space bytes.
         let bytes = value.as_bytes();
         if bytes.iter().any(|byte| matches!(byte, 0x00 | b'\n' | b'\r')) {
-            return Ok(create_rejected_promise_from_exception(
+            return Ok(StoredPromise::create_rejected_with_exception(
                 cx.vm(),
                 self.realm,
                 Exception::TypeError(Utf16String::from_utf8("The value is not a header value")),
-            ));
+            )
+            .load(cx));
         }
 
         // 1. Let value be the result of normalizing value.
@@ -145,18 +148,22 @@ impl NavigationPreloadManager {
             _ => &[],
         };
 
-        Ok(self.request(cx.vm(), NavigationPreloadOperation::SetHeaderValue, value))
+        Ok(self
+            .request(cx.vm(), NavigationPreloadOperation::SetHeaderValue, value)
+            .load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-navigationpreloadmanager-getstate
-    pub(crate) fn get_state(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        Ok(self.request(cx.vm(), NavigationPreloadOperation::GetState, &[]))
+    pub(crate) fn get_state<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self
+            .request(cx.vm(), NavigationPreloadOperation::GetState, &[])
+            .load(cx))
     }
 }
 
 #[derive(Trace)]
 struct NavigationPreloadAnswer {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     #[gc(untraced)]
     is_state_request: bool,
     #[gc(untraced)]
@@ -191,16 +198,15 @@ pub(crate) fn navigation_preload_settled(vm: &Vm, request_id: u64, state: Option
 
     queue_a_global_task(
         vm,
-        promise_realm(promise).global_object(),
+        promise.realm().global_object(),
         TaskSource::DOMManipulation,
         answer,
         |vm, answer: Gc<EmbedderCell<NavigationPreloadAnswer>>| {
-            let realm = promise_realm(answer.promise);
+            let realm = answer.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
                 let Some((enabled, header_value)) = answer.state.clone() else {
-                    reject_promise_with_exception(
+                    answer.promise.reject_with_exception(
                         vm,
-                        answer.promise,
                         Exception::Dom(
                             "InvalidStateError",
                             Utf16String::from_utf8("The registration has no active worker or was unregistered"),
@@ -209,7 +215,7 @@ pub(crate) fn navigation_preload_settled(vm: &Vm, request_id: u64, state: Option
                     return;
                 };
                 if !answer.is_state_request {
-                    resolve_promise(vm, answer.promise, Value::UNDEFINED);
+                    answer.promise.resolve(vm, world::Value::UNDEFINED);
                     return;
                 }
 
@@ -222,7 +228,7 @@ pub(crate) fn navigation_preload_settled(vm: &Vm, request_id: u64, state: Option
                 for (name, value) in members {
                     set_dictionary_member(&cx, state, &PropertyKey::from_utf8(name), value).must();
                 }
-                resolve_promise(vm, answer.promise, Value::from_object(state));
+                answer.promise.resolve(vm, Value::from_object(state));
             });
         },
     );

@@ -13,6 +13,7 @@ use libjs_rust::api::Value;
 
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 
@@ -43,12 +44,15 @@ pub(crate) fn service_worker(this: &DomEventTarget, cx: &mut CallContext) -> Web
 }
 
 /// https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
-pub(crate) fn skip_waiting(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn skip_waiting<'w>(
+    this: &DomEventTarget,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
     // SAFETY: The global scope is live, and LibWeb returns a live promise.
     let promise = unsafe {
         promise_from_abi(web_html_service_worker_global_scope_skip_waiting(global_scope_cell(
             this,
         )))
     };
-    Ok(Value::from_object(promise.promise()))
+    Ok(StoredPromise::from(promise).load(cx))
 }

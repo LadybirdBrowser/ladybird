@@ -22,11 +22,8 @@ use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, get_promise_for_wait_for_all,
-    promise_realm, react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
-};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::promise::{deferred_invoke, get_promise_for_wait_for_all};
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::headers::Guard;
@@ -137,7 +134,7 @@ fn body_stream(response: &CppResponseView) -> Option<Ref<ReadableStream>> {
 }
 
 /// Resolves the promise with an array of new Response objects for the responses, whose headers are immutable.
-fn resolve_cache_response_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, responses: &[CppResponseView]) {
+fn resolve_cache_response_list(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, responses: &[CppResponseView]) {
     let cx = CallContext::new(vm, realm);
     let response_list = MarkedVec::with_capacity(vm, responses.len());
     for response in responses {
@@ -147,11 +144,11 @@ fn resolve_cache_response_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise
     // AD-HOC: The arrays that matchAll() and keys() resolve with are not frozen, matching other engines.
     //         https://github.com/w3c/ServiceWorker/issues/1722
     let array = Array::create_from_list(vm, realm, &response_list);
-    resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
+    promise.resolve(vm, Value::from_object(array.upcast::<Object>()));
 }
 
 /// Resolves the promise with an array of new Request objects for the requests, whose headers are immutable.
-fn resolve_cache_request_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, requests: &[CppRequest]) {
+fn resolve_cache_request_list(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, requests: &[CppRequest]) {
     let cx = CallContext::new(vm, realm);
     let request_list = MarkedVec::with_capacity(vm, requests.len());
     for request in requests {
@@ -159,7 +156,7 @@ fn resolve_cache_request_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise,
         request_list.push(Value::from_object(wrap(&cx, request_object)));
     }
     let array = Array::create_from_list(vm, realm, &request_list);
-    resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
+    promise.resolve(vm, Value::from_object(array.upcast::<Object>()));
 }
 
 fn empty_array(vm: &Vm, realm: Gc<Realm>) -> Value {
@@ -189,7 +186,7 @@ struct CacheBatchOperation {
 struct CacheJob {
     cache: Ref<Cache>,
     realm: Gc<Realm>,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     operations: GcRefCell<Vec<CacheBatchOperation>>,
 }
 
@@ -233,7 +230,6 @@ impl Cache {
         request: RequestInfo,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         Self::match_steps(cx.vm(), cx.realm(), *this, promise, request, options);
         Ok(())
     }
@@ -242,7 +238,7 @@ impl Cache {
         vm: &Vm,
         realm: Gc<Realm>,
         cache: Ref<Self>,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
     ) {
@@ -256,7 +252,7 @@ impl Cache {
                     //    request and options.
                     // 2. Wait until p settles.
                     // OPTIMIZATION: Only the first of the responses is read below, so only that one is asked for.
-                    let match_all_promise = create_promise(vm, realm);
+                    let match_all_promise = StoredPromise::create(vm, realm);
                     Self::match_all_steps(
                         vm,
                         realm,
@@ -266,34 +262,33 @@ impl Cache {
                         options,
                         QueryKind::FirstMatch,
                     );
-                    react_to_promise(
+                    match_all_promise.react(
                         vm,
-                        match_all_promise,
                         promise,
                         // 4. Else if p resolves with an array, responses, then:
                         Some(|cx, promise, value| {
                             let vm = cx.vm();
-                            let responses = value.as_object();
+                            let responses = value.raw().as_object();
 
                             // 1. If responses is an empty array, then:
                             if responses.indexed_array_like_size() == 0 {
                                 // 1. Resolve promise with undefined.
-                                resolve_promise(vm, promise, Value::UNDEFINED);
+                                promise.resolve(vm, world::Value::UNDEFINED);
                             }
                             // 2. Else:
                             else {
                                 // 1. Resolve promise with the first element of responses.
                                 let first_element = responses.get(vm, &PropertyKey::from(0u32))?;
-                                resolve_promise(vm, promise, first_element);
+                                promise.resolve(vm, first_element);
                             }
 
-                            Ok(Value::UNDEFINED)
+                            Ok(world::Value::UNDEFINED)
                         }),
                         // 3. If p rejects with an exception, then:
                         Some(|cx, promise, exception| {
                             // 1. Reject promise with that exception.
-                            reject_promise(cx.vm(), promise, exception);
-                            Ok(Value::UNDEFINED)
+                            promise.reject(cx.vm(), exception);
+                            Ok(world::Value::UNDEFINED)
                         }),
                     );
                 });
@@ -309,7 +304,6 @@ impl Cache {
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         Self::match_all_steps(
             cx.vm(),
             cx.realm(),
@@ -326,7 +320,7 @@ impl Cache {
         vm: &Vm,
         realm: Gc<Realm>,
         cache: Ref<Self>,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
         query_kind: QueryKind,
@@ -343,7 +337,7 @@ impl Cache {
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
                 if !method_is_get(&inner_request) && !options.ignore_method {
-                    resolve_promise(vm, promise, empty_array(vm, realm));
+                    promise.resolve(vm, empty_array(vm, realm));
                     return;
                 }
 
@@ -357,7 +351,7 @@ impl Cache {
                 match construct_request(vm, realm, &request) {
                     Ok(inner_request) => Some(inner_request),
                     Err(exception) => {
-                        reject_promise_with_exception(vm, promise, exception);
+                        promise.reject_with_exception(vm, exception);
                         return;
                     }
                 }
@@ -384,29 +378,27 @@ impl Cache {
         promise: StoredPromise,
         request: RequestInfo,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. Let requests be an array containing only request.
         // 2. Let responseArrayPromise be the result of running the algorithm specified in addAll(requests) passing
         //    requests as the argument.
-        let add_all_promise = create_promise(vm, cx.realm());
+        let add_all_promise = StoredPromise::create(vm, cx.realm());
         let requests = MarkedVec::with_capacity(vm, 1);
         requests.push(request);
         Self::add_all_steps(vm, cx.realm(), *this, add_all_promise, &requests);
 
         // 3. Return the result of reacting to responseArrayPromise with a fulfillment handler that returns undefined.
-        react_to_promise(
+        add_all_promise.react(
             vm,
-            add_all_promise,
             promise,
             Some(|cx, promise, _| {
-                resolve_promise(cx.vm(), promise, Value::UNDEFINED);
-                Ok(Value::UNDEFINED)
+                promise.resolve(cx.vm(), world::Value::UNDEFINED);
+                Ok(world::Value::UNDEFINED)
             }),
             Some(|cx, promise, reason| {
-                reject_promise(cx.vm(), promise, reason);
-                Ok(Value::UNDEFINED)
+                promise.reject(cx.vm(), reason);
+                Ok(world::Value::UNDEFINED)
             }),
         );
         Ok(())
@@ -419,7 +411,6 @@ impl Cache {
         promise: StoredPromise,
         requests: MarkedVec<'_, RequestInfo>,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         Self::add_all_steps(cx.vm(), cx.realm(), *this, promise, &requests);
         Ok(())
     }
@@ -428,7 +419,7 @@ impl Cache {
         vm: &Vm,
         realm: Gc<Realm>,
         cache: Ref<Self>,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         requests: &MarkedVec<'_, RequestInfo>,
     ) {
         // 1. Let responsePromises be an empty list.
@@ -446,9 +437,8 @@ impl Cache {
                 // 2. If r’s url’s scheme is not one of "http" and "https", or r’s method is not `GET`, return a
                 //    promise rejected with a TypeError.
                 if !url_is_http_or_https(&inner_request) || !method_is_get(&inner_request) {
-                    reject_promise_with_exception(
+                    promise.reject_with_exception(
                         vm,
-                        promise,
                         Exception::type_error("Request must be a GET request with an HTTP(S) URL"),
                     );
                     return;
@@ -475,7 +465,7 @@ impl Cache {
             let inner_request = match construct_request(vm, realm, &request) {
                 Ok(inner_request) => inner_request,
                 Err(exception) => {
-                    reject_promise_with_exception(vm, promise, exception);
+                    promise.reject_with_exception(vm, exception);
                     return;
                 }
             };
@@ -486,7 +476,7 @@ impl Cache {
                 add_all.abort_fetches(realm);
 
                 // 2. Return a promise rejected with a TypeError.
-                reject_promise_with_exception(vm, promise, Exception::type_error("Request must have an HTTP(S) URL"));
+                promise.reject_with_exception(vm, Exception::type_error("Request must have an HTTP(S) URL"));
                 return;
             }
 
@@ -506,7 +496,7 @@ impl Cache {
             };
 
             // 5. Let responsePromise be a new promise.
-            let response_promise = create_promise(vm, realm);
+            let response_promise = StoredPromise::create(vm, realm);
 
             // 6. Run the following substeps in parallel:
             let fetch = ADD_ALL_FETCH_CLASS.allocate(vm, |_| AddAllFetch {
@@ -543,13 +533,17 @@ impl Cache {
         }
 
         // 6. Let p be the result of getting a promise to wait for all of responsePromises.
-        let wait_for_responses_promise = get_promise_for_wait_for_all(vm, realm, &response_promises.values());
+        let raw_response_promises = MarkedVec::with_capacity(vm, response_promises.len());
+        for promise in response_promises.values().iter() {
+            raw_response_promises.push(promise.raw());
+        }
+        let wait_for_responses_promise =
+            StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &raw_response_promises.values()));
 
         // 7. Return the result of reacting to p with a fulfillment handler that, when called with argument responses,
         //    performs the following substeps:
-        react_to_promise(
+        wait_for_responses_promise.react(
             vm,
-            wait_for_responses_promise,
             add_all,
             Some(|cx, add_all, _| {
                 let vm = cx.vm();
@@ -594,11 +588,11 @@ impl Cache {
                 // 6. Run the following substeps in parallel:
                 run_cache_job(vm, job, CacheJobResult::Undefined);
 
-                Ok(Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
             }),
             Some(|cx, add_all, reason| {
-                reject_promise(cx.vm(), add_all.promise, reason);
-                Ok(Value::UNDEFINED)
+                add_all.promise.reject(cx.vm(), reason);
+                Ok(world::Value::UNDEFINED)
             }),
         );
     }
@@ -611,7 +605,6 @@ impl Cache {
         request: RequestInfo,
         response: Ref<Response>,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -626,7 +619,7 @@ impl Cache {
                 match construct_request(vm, realm, &request) {
                     Ok(inner_request) => inner_request,
                     Err(exception) => {
-                        reject_promise_with_exception(vm, promise, exception);
+                        promise.reject_with_exception(vm, exception);
                         return Ok(());
                     }
                 }
@@ -636,9 +629,8 @@ impl Cache {
         // 4. If innerRequest’s url’s scheme is not one of "http" and "https", or innerRequest’s method is not `GET`,
         //    return a promise rejected with a TypeError.
         if !url_is_http_or_https(&inner_request) || !method_is_get(&inner_request) {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 vm,
-                promise,
                 Exception::type_error("Request must be a GET request with an HTTP(S) URL"),
             );
             return Ok(());
@@ -649,11 +641,7 @@ impl Cache {
 
         // 6. If innerResponse’s status is 206, return a promise rejected with a TypeError.
         if inner_response.status() == 206 {
-            reject_promise_with_exception(
-                vm,
-                promise,
-                Exception::type_error("Partial responses are not supported"),
-            );
+            promise.reject_with_exception(vm, Exception::type_error("Partial responses are not supported"));
             return Ok(());
         }
 
@@ -662,7 +650,7 @@ impl Cache {
         //     2. For each fieldValue in fieldValues:
         //         1. If fieldValue matches "*", return a promise rejected with a TypeError.
         if !for_each_vary_header(&inner_response, |field_value| field_value != b"*") {
-            reject_promise_with_exception(vm, promise, Exception::type_error("Vary '*' is not supported"));
+            promise.reject_with_exception(vm, Exception::type_error("Vary '*' is not supported"));
             return Ok(());
         }
 
@@ -670,9 +658,8 @@ impl Cache {
         if let Some(stream) = body_stream(&inner_response)
             && (stream.disturbed() || is_readable_stream_locked(stream))
         {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 vm,
-                promise,
                 Exception::type_error("Response's body stream is disturbed or locked"),
             );
             return Ok(());
@@ -685,14 +672,14 @@ impl Cache {
         // 11. If innerResponse’s body is non-null, run these substeps:
         // NB: Cloning tees the body, so this is the stream of innerResponse’s body after the clone.
         let body_read_promise = match body_stream(&inner_response) {
-            None => create_resolved_promise(vm, realm, Value::UNDEFINED),
+            None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
             // 1. Let stream be innerResponse’s body’s stream.
             Some(stream) => {
                 // 2. Let reader be the result of getting a reader for stream.
                 let reader = ReadableStream::get_a_reader(stream, vm).must();
 
                 // 3. Set bodyReadPromise to the result of reading all bytes from reader.
-                ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader)
+                StoredPromise::from(ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader))
             }
         };
 
@@ -720,18 +707,17 @@ impl Cache {
         });
 
         // 19. Return the result of the fulfillment of bodyReadPromise:
-        react_to_promise(
+        body_read_promise.react(
             vm,
-            body_read_promise,
             job,
             Some(|cx, job, _| {
                 // 2. Return cacheJobPromise and run these steps in parallel:
                 run_cache_job(cx.vm(), job, CacheJobResult::Undefined);
-                Ok(Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
             }),
             Some(|cx, job, reason| {
-                reject_promise(cx.vm(), job.promise, reason);
-                Ok(Value::UNDEFINED)
+                job.promise.reject(cx.vm(), reason);
+                Ok(world::Value::UNDEFINED)
             }),
         );
         Ok(())
@@ -745,7 +731,6 @@ impl Cache {
         request: RequestInfo,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -759,7 +744,7 @@ impl Cache {
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with
                 //    false.
                 if !method_is_get(&inner_request) && !options.ignore_method {
-                    resolve_promise(vm, promise, Value::from_bool(false));
+                    promise.resolve(vm, Value::from_bool(false));
                     return Ok(());
                 }
 
@@ -773,7 +758,7 @@ impl Cache {
                 match construct_request(vm, realm, &request) {
                     Ok(inner_request) => inner_request,
                     Err(exception) => {
-                        reject_promise_with_exception(vm, promise, exception);
+                        promise.reject_with_exception(vm, exception);
                         return Ok(());
                     }
                 }
@@ -813,7 +798,6 @@ impl Cache {
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
     ) -> WebIdlResult<()> {
-        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -829,7 +813,7 @@ impl Cache {
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
                 if !method_is_get(&inner_request) && !options.ignore_method {
-                    resolve_promise(vm, promise, empty_array(vm, realm));
+                    promise.resolve(vm, empty_array(vm, realm));
                     return Ok(());
                 }
 
@@ -843,7 +827,7 @@ impl Cache {
                 match construct_request(vm, realm, &request) {
                     Ok(inner_request) => Some(inner_request),
                     Err(exception) => {
-                        reject_promise_with_exception(vm, promise, exception);
+                        promise.reject_with_exception(vm, exception);
                         return Ok(());
                     }
                 }
@@ -879,7 +863,7 @@ fn query(
     vm: &Vm,
     realm: Gc<Realm>,
     cache_id: u64,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     query_kind: QueryKind,
     request: Option<&CppRequest>,
     options: CacheQueryOptions,
@@ -959,7 +943,7 @@ fn run_cache_job(vm: &Vm, job: CacheJobRef, result: CacheJobResult) {
 struct AddAll {
     cache: Ref<Cache>,
     realm: Gc<Realm>,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     fetch_controllers: GcRefCell<Vec<CppFetchController>>,
     #[gc(untraced)]
     fetches_were_aborted: Cell<bool>,
@@ -996,7 +980,7 @@ struct AddAllFetch {
     request: CppRequest,
     #[gc(untraced)]
     index: usize,
-    response_promise: WebIdlPromise,
+    response_promise: StoredPromise,
 }
 
 static ADD_ALL_FETCH_CLASS: EmbedderClass<AddAllFetch> = EmbedderClass::new("CacheAddAllFetch");
@@ -1044,7 +1028,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         //    with a TypeError.
         let status = response.status();
         if response.is_network_error() || !(200..=299).contains(&status) || status == 206 {
-            reject_promise_with_exception(vm, response_promise, Exception::type_error("Fetch request failed"));
+            response_promise.reject_with_exception(vm, Exception::type_error("Fetch request failed"));
             return;
         }
 
@@ -1055,7 +1039,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         //         1. If fieldValue matches "*", then:
         if !for_each_vary_header(&response, |field_value| field_value != b"*") {
             // 1. Reject responsePromise with a TypeError.
-            reject_promise_with_exception(vm, response_promise, Exception::type_error("Vary '*' is not supported"));
+            response_promise.reject_with_exception(vm, Exception::type_error("Vary '*' is not supported"));
 
             // 2. For each fetchController of fetchControllers, abort fetchController.
             add_all.abort_fetches(realm);
@@ -1072,9 +1056,8 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         // 1. If response’s aborted flag is set, reject responsePromise with an "AbortError" DOMException and abort
         //    these steps.
         if response.aborted() {
-            reject_promise_with_exception(
+            response_promise.reject_with_exception(
                 vm,
-                response_promise,
                 Exception::Dom("AbortError", Utf16String::from_utf8("Fetch request was aborted")),
             );
             return;
@@ -1086,7 +1069,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         if let Some(slot) = add_all.responses.borrow_mut(vm).get_mut(fetch.index) {
             *slot = Some(response);
         }
-        resolve_promise(vm, response_promise, Value::UNDEFINED);
+        response_promise.resolve(vm, world::Value::UNDEFINED);
     });
 }
 
@@ -1130,13 +1113,13 @@ pub extern "C" fn web_rust_service_worker_cache_operation_failed(request_id: u64
                 requested: None,
             };
             Exception::Thrown(Throw::new(Value::from_object(quota_exceeded_error::create(
-                promise_realm(request.promise),
+                request.promise.realm(),
                 &fields,
             ))))
         }
     };
-    with_temporary_execution_context_and_callbacks(promise_realm(request.promise), || {
-        reject_promise_with_exception(vm, request.promise, exception);
+    with_temporary_execution_context_and_callbacks(request.promise.realm(), || {
+        request.promise.reject_with_exception(vm, exception);
     });
 }
 
@@ -1152,8 +1135,8 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(
     } else {
         Value::from_bool(boolean)
     };
-    with_temporary_execution_context_and_callbacks(promise_realm(request.promise), || {
-        resolve_promise(vm, request.promise, value);
+    with_temporary_execution_context_and_callbacks(request.promise.realm(), || {
+        request.promise.resolve(vm, value);
     });
 }
 
@@ -1170,13 +1153,13 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
         web_service_worker_cache_object_was_collected(object_id);
         return;
     };
-    let realm = promise_realm(request.promise);
+    let realm = request.promise.realm();
     with_temporary_execution_context_and_callbacks(realm, || {
         // https://w3c.github.io/ServiceWorker/#cache-storage-open
         // 2.4. Resolve promise with a new Cache object that represents cache.
         let cache_object = allocate(vm, |_| Cache::new(cache_id, object_id));
         let cx = CallContext::new(vm, realm);
-        resolve_promise(vm, request.promise, Value::from_object(wrap(&cx, cache_object)));
+        request.promise.resolve(vm, Value::from_object(wrap(&cx, cache_object)));
     });
 }
 
@@ -1190,7 +1173,7 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
         return;
     };
-    let realm = promise_realm(request.promise);
+    let realm = request.promise.realm();
     with_temporary_execution_context_and_callbacks(realm, || {
         // https://w3c.github.io/ServiceWorker/#cache-storage-keys
         // 2.2. Resolve promise with cacheKeys.
@@ -1200,7 +1183,9 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
             values.push(Value::from_string(PrimitiveString::create(vm, name)));
         }
         let array = Array::create_from_list(vm, realm, &values);
-        resolve_promise(vm, request.promise, Value::from_object(array.upcast::<Object>()));
+        request
+            .promise
+            .resolve(vm, Value::from_object(array.upcast::<Object>()));
     });
 }
 
@@ -1234,7 +1219,7 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
         return;
     };
     let promise = request.promise;
-    let realm = promise_realm(promise);
+    let realm = promise.realm();
 
     // https://w3c.github.io/ServiceWorker/#cache-matchall
     // 5.4. For each response of responses:
@@ -1250,9 +1235,8 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
             }
         });
         if is_blocked {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 vm,
-                promise,
                 Exception::type_error("Response was blocked by Cross-Origin-Resource-Policy"),
             );
             return;
@@ -1268,9 +1252,9 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
             Some(response) => {
                 let cx = CallContext::new(vm, realm);
                 let response_object = Response::create(vm, response.clone(), Guard::Immutable);
-                resolve_promise(vm, promise, Value::from_object(wrap(&cx, response_object)));
+                promise.resolve(vm, Value::from_object(wrap(&cx, response_object)));
             }
-            None => resolve_promise(vm, promise, Value::UNDEFINED),
+            None => promise.resolve(vm, world::Value::UNDEFINED),
         },
         // https://w3c.github.io/ServiceWorker/#cache-matchall
         // 5.5. Queue a task, on promise's relevant settings object's responsible event loop using the DOM manipulation

@@ -18,8 +18,8 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{WebIdlPromise, create_promise, create_rejected_promise_from_exception};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::worker::WorkerType;
 use crate::service_worker::navigation_preload_manager::NavigationPreloadManager;
@@ -164,7 +164,7 @@ impl ServiceWorkerRegistration {
     }
 
     // https://w3c.github.io/ServiceWorker/#service-worker-registration-update
-    pub(crate) fn update(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn update<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
 
         // 1. Let registration be the service worker registration.
@@ -176,14 +176,15 @@ impl ServiceWorkerRegistration {
         // 3. If newestWorker is null, return a promise rejected with an "InvalidStateError" DOMException and abort
         //    these steps.
         let Some(newest_worker) = newest_worker else {
-            return Ok(create_rejected_promise_from_exception(
+            return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_utf8("The registration has no service worker to update"),
                 ),
-            ));
+            )
+            .load(cx));
         };
 
         // 4. If this's relevant global object globalObject is a ServiceWorkerGlobalScope object, and globalObject's
@@ -195,18 +196,19 @@ impl ServiceWorkerRegistration {
                 settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
             )
         } {
-            return Ok(create_rejected_promise_from_exception(
+            return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_utf8("An installing service worker cannot update its registration"),
                 ),
-            ));
+            )
+            .load(cx));
         }
 
         // 5. Let promise be a promise.
-        let promise = create_promise(vm, self.realm);
+        let promise = StoredPromise::create(vm, self.realm);
 
         // 6. Let job be the result of running Create Job with update, registration's storage key, registration's scope
         //    url, newestWorker's script url, promise, and this's relevant settings object.
@@ -226,11 +228,11 @@ impl ServiceWorkerRegistration {
         );
 
         // 9. Return promise.
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-unregister
-    pub(crate) fn unregister(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn unregister<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         // NOTE: The unregister() method unregisters the service worker registration. It is important to note that the
         //       currently controlled service worker client's active service worker's containing service worker
         //       registration is effective until all the service worker clients (including itself) using this service
@@ -238,7 +240,7 @@ impl ServiceWorkerRegistration {
 
         // 1. Let registration be the service worker registration.
         // 2. Let promise be a new promise.
-        let promise = create_promise(cx.vm(), self.realm);
+        let promise = StoredPromise::create(cx.vm(), self.realm);
 
         // 3. Let job be the result of running Create Job with unregister, registration's storage key, registration's
         //    scope url, null, promise, and this's relevant settings object.
@@ -256,7 +258,7 @@ impl ServiceWorkerRegistration {
         );
 
         // 5. Return promise.
-        Ok(promise)
+        Ok(promise.load(cx))
     }
 }
 

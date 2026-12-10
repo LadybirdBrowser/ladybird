@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, Gc, GcRefCell, Realm, Trace, Value, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, Gc, GcRefCell, Realm, Trace, Vm};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
@@ -20,10 +20,9 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper,
     with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_resolved_promise, promise_from_abi, promise_realm, react_to_promise,
-    reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::fetch::request::Request;
@@ -72,14 +71,14 @@ pub(crate) struct FetchEventInit {
 pub(crate) struct FetchEvent {
     extendable_event: ExtendableEvent,
     request: Ref<Request>,
-    preload_response: WebIdlPromise,
+    preload_response: StoredPromise,
     #[gc(untraced)]
     client_id: Utf16String,
     #[gc(untraced)]
     resulting_client_id: Utf16String,
     #[gc(untraced)]
     replaces_client_id: Utf16String,
-    handled: WebIdlPromise,
+    handled: StoredPromise,
 
     // Each event using FetchEvent interface has an associated potential response (a response), initially set to null,
     // and the following associated flags that are initially unset:
@@ -138,10 +137,13 @@ impl FetchEvent {
         // When an event is created the attribute must be initialized to a promise resolved with undefined.
         let preload_response = event_init
             .preload_response
-            .unwrap_or_else(|| create_resolved_promise(vm, realm, Value::UNDEFINED));
+            .map(StoredPromise::from)
+            .unwrap_or_else(|| StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED));
 
         // When an event is created the attribute must be initialized to a pending promise.
-        let handled = event_init.handled.unwrap_or_else(|| create_promise(vm, realm));
+        let handled = event_init
+            .handled
+            .map_or_else(|| StoredPromise::create(vm, realm), StoredPromise::from);
 
         let object = allocate(vm, |_| Self {
             extendable_event: ExtendableEvent::new(vm, event),
@@ -182,7 +184,7 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-preloadresponse
-    pub(crate) fn preload_response(&self, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn preload_response(&self, _: &mut CallContext) -> WebIdlResult<StoredPromise> {
         // preloadResponse attribute must return the value it was initialized to.
         Ok(self.preload_response)
     }
@@ -206,7 +208,7 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-handled
-    pub(crate) fn handled(&self, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn handled(&self, _: &mut CallContext) -> WebIdlResult<StoredPromise> {
         // handled attribute must return the value it was initialized to.
         Ok(self.handled)
     }
@@ -214,6 +216,7 @@ impl FetchEvent {
     // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
     pub(crate) fn respond_with(this: &Ref<Self>, cx: &mut CallContext, r: WebIdlPromise) -> WebIdlResult<()> {
         let vm = cx.vm();
+        let r = StoredPromise::from(r);
 
         // 1. Let event be this.
         let event = this.extendable_event.event();
@@ -251,17 +254,26 @@ impl FetchEvent {
         // NB: The worker's process reads the response's body in it.
 
         // 9. Upon rejection of r:
-        fn on_rejected(cx: &CallContext, event: Ref<FetchEvent>, _: Value) -> WebIdlResult<Value> {
+        fn on_rejected<'p>(
+            cx: &BrandedCallContext<'p>,
+            event: Ref<FetchEvent>,
+            _: world::Value<'p>,
+        ) -> WebIdlResult<world::Value<'p>> {
             // 1. Set event's respond-with error flag.
             event.respond_with_error_flag.set(true);
 
             // 2. Unset event's wait to respond flag.
             event.unset_wait_to_respond_flag(cx.vm());
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }
 
         // 10. Upon fulfillment of r with response:
-        fn on_fulfilled(cx: &CallContext, event: Ref<FetchEvent>, response: Value) -> WebIdlResult<Value> {
+        fn on_fulfilled<'p>(
+            cx: &BrandedCallContext<'p>,
+            event: Ref<FetchEvent>,
+            response: world::Value<'p>,
+        ) -> WebIdlResult<world::Value<'p>> {
+            let response = response.raw();
             // 1. If response is not a Response object, then set the respond-with error flag.
             // NOTE: If the respond-with error flag is set, a network error is returned to Fetch through Handle Fetch
             //       algorithm. (See the step 21.1.) Otherwise, the value response is returned to Fetch through Handle
@@ -273,7 +285,7 @@ impl FetchEvent {
             let Some(response_object) = response_object else {
                 event.respond_with_error_flag.set(true);
                 event.unset_wait_to_respond_flag(cx.vm());
-                return Ok(Value::UNDEFINED);
+                return Ok(world::Value::UNDEFINED);
             };
 
             // NB: An opaque filtered response has no body, and the body of its internal response is the one to read.
@@ -304,10 +316,10 @@ impl FetchEvent {
 
             // 3. Unset event's wait to respond flag.
             event.unset_wait_to_respond_flag(cx.vm());
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }
 
-        react_to_promise(vm, r, *this, Some(on_fulfilled), Some(on_rejected));
+        r.react(vm, *this, Some(on_fulfilled), Some(on_rejected));
         Ok(())
     }
 
@@ -362,7 +374,7 @@ impl FetchEvent {
             if dispatched.event_canceled {
                 // 1. If eventHandled is not null, then reject eventHandled with a "NetworkError" DOMException in
                 //    workerRealm.
-                reject_promise_with_exception(vm, self.handled, network_error());
+                self.handled.reject_with_exception(vm, network_error());
 
                 // 2. Return networkError.
                 settle(FetchEventOutcome::NetworkError, None);
@@ -370,7 +382,7 @@ impl FetchEvent {
             }
 
             // 2. If eventHandled is not null, then resolve eventHandled.
-            resolve_promise(vm, self.handled, Value::UNDEFINED);
+            self.handled.resolve(vm, world::Value::UNDEFINED);
 
             // FIXME: 3. If raceResponse is not null, and raceResponse's value is not null, then:
 
@@ -383,7 +395,7 @@ impl FetchEvent {
         if handle_fetch_failed {
             // 1. If eventHandled is not null, then reject eventHandled with a "NetworkError" DOMException in
             //    workerRealm.
-            reject_promise_with_exception(vm, self.handled, network_error());
+            self.handled.reject_with_exception(vm, network_error());
 
             // 2. Return networkError.
             settle(FetchEventOutcome::NetworkError, None);
@@ -391,7 +403,7 @@ impl FetchEvent {
         }
 
         // 23. If eventHandled is not null, then resolve eventHandled.
-        resolve_promise(vm, self.handled, Value::UNDEFINED);
+        self.handled.resolve(vm, world::Value::UNDEFINED);
 
         // 24. Return response.
         settle(FetchEventOutcome::Response, response);
@@ -399,7 +411,7 @@ impl FetchEvent {
 }
 
 pub(crate) struct FetchEventFields {
-    pub(crate) preload_response: Option<WebIdlPromise>,
+    pub(crate) preload_response: Option<StoredPromise>,
     pub(crate) client_id: Utf16String,
     pub(crate) resulting_client_id: Utf16String,
     pub(crate) replaces_client_id: Utf16String,
@@ -419,7 +431,7 @@ fn dispatch_fetch_event(
 ) -> Option<u64> {
     let event = with_temporary_execution_context(realm, || {
         // 17.2. Set eventHandled to a new promise in workerRealm.
-        let event_handled = create_promise(vm, realm);
+        let event_handled = StoredPromise::create(vm, realm);
 
         // 17.4.1. Let e be the result of creating an event with FetchEvent.
         // 17.4.4. Initialize e's type attribute to fetch.
@@ -442,11 +454,11 @@ fn dispatch_fetch_event(
                 },
             },
             request,
-            preload_response: fields.preload_response,
+            preload_response: fields.preload_response.map(StoredPromise::raw),
             client_id: fields.client_id,
             resulting_client_id: fields.resulting_client_id,
             replaces_client_id: fields.replaces_client_id,
-            handled: Some(event_handled),
+            handled: Some(event_handled.raw()),
         };
         FetchEvent::create(vm, realm, &Utf16String::from_ascii(b"fetch"), event_init)
     });
@@ -518,7 +530,7 @@ pub(crate) fn time_out_fetch_event(vm: &Vm, extended_event_id: u64) {
     // - Detects abnormal operation: such as infinite loops and tasks exceeding imposed time limits (if any) while
     //   handling the events.
     // NB: The event ends as if its task were discarded, and the worker keeps handling its other events.
-    with_temporary_execution_context_and_callbacks(promise_realm(event.handled), || {
+    with_temporary_execution_context_and_callbacks(event.handled.realm(), || {
         event.finish_create_fetch_event_and_dispatch(vm, dispatched, true);
     });
 }
@@ -562,7 +574,8 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
     let string = |span: ak::Span<'_, u8>| Utf16String::from_utf8(&String::from_utf8_lossy(span.as_slice()));
     let fields = FetchEventFields {
         // SAFETY: The caller passes a live promise of the realm, or null.
-        preload_response: (!preload_response.is_null()).then(|| unsafe { promise_from_abi(preload_response) }),
+        preload_response: (!preload_response.is_null())
+            .then(|| StoredPromise::from(unsafe { promise_from_abi(preload_response) })),
         client_id: string(client_id),
         resulting_client_id: string(resulting_client_id),
         replaces_client_id: string(replaces_client_id),
