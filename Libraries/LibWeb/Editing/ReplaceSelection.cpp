@@ -441,7 +441,7 @@ static void replace_selection_with_inline_fragment(Layout::BegunRead const& read
 
     MUST(selection.collapse(caret.node, caret.offset));
     for (auto& descendant : descendants)
-        fix_disallowed_ancestors_of_node(descendant);
+        DOM::RustFFI::rust_editing_fix_disallowed_ancestors_of_node(descendant.ptr());
 }
 
 void replace_selection_with_fragment(DOM::Document& document, DOM::DocumentFragment& fragment)

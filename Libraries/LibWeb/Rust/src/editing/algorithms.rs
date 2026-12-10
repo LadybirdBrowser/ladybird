@@ -33,8 +33,7 @@ use crate::dom::range::{
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::command_values::{
-    Command, effective_command_value, is_indentation_element, is_simple_indentation_element,
-    is_simple_modifiable_element, specified_command_value, standard_inline_indeterminate, standard_inline_value,
+    Command, effective_command_value, is_indentation_element, standard_inline_indeterminate, standard_inline_value,
     subscript_or_superscript_indeterminate,
 };
 use crate::editing::history;
@@ -60,7 +59,7 @@ fn is_li(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLLIElement)
 }
 
-fn is_html_element(node: NodeRef) -> bool {
+pub(crate) fn is_html_element(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLElement)
 }
 
@@ -107,7 +106,7 @@ fn is_inclusive_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
 }
 
 /// The local name of `node`, if it is an element.
-fn local_name(node: &NodeRef) -> Option<Utf16StringUnits<'_>> {
+pub(crate) fn local_name(node: &NodeRef) -> Option<Utf16StringUnits<'_>> {
     node.element_core()
         .map(|element| element.qualified_name().parts().local_name().units())
 }
@@ -1078,12 +1077,12 @@ pub(crate) fn is_allowed_child_of_node(
 pub(crate) type BoundaryPoint = (NodeRef, u32);
 
 /// The index of `node`, as a boundary point's offset.
-fn index_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
+pub(crate) fn index_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
     u32::try_from(node.read(main_thread).index()).expect("an index fits in an unsigned long")
 }
 
 /// The length of `node`, as a boundary point's offset.
-fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
+pub(crate) fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
     u32::try_from(node.read(main_thread).length()).expect("a length fits in an unsigned long")
 }
 
@@ -2304,10 +2303,20 @@ fn next_node_effectively_contained(
 pub(crate) fn for_each_formattable_node_effectively_contained(
     main_thread: &mut MainThread<'_>,
     range: &RangeCell,
+    callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
+) {
+    for_each_node_effectively_contained(main_thread, range, EffectivelyContainedFilter::Formattable, callback);
+}
+
+/// Runs `callback` on each node that is effectively contained in `range` and matches `filter`, in tree order, until it
+/// returns false.
+pub(crate) fn for_each_node_effectively_contained(
+    main_thread: &mut MainThread<'_>,
+    range: &RangeCell,
+    filter: EffectivelyContainedFilter,
     mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
 ) {
     let root = effectively_contained_traversal_root(main_thread, range);
-    let filter = EffectivelyContainedFilter::Formattable;
     let mut node = next_node_effectively_contained(main_thread, range, root, None, filter);
     while let Some(current) = node {
         if !callback(main_thread, current) {
@@ -2815,7 +2824,7 @@ pub(crate) fn split_the_parent_of_nodes(
     }
 }
 
-fn is_list(node: NodeRef) -> bool {
+pub(crate) fn is_list(node: NodeRef) -> bool {
     let class_id = node.class_id();
     class_id.is_a(NodeClassId::HTMLOListElement) || class_id.is_a(NodeClassId::HTMLUListElement)
 }
@@ -3472,23 +3481,17 @@ pub unsafe extern "C" fn rust_editing_legacy_font_size(font_size: usize, node: *
     ak::Utf16String::from_ascii(&[b'0' + size]).into_raw()
 }
 
-/// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, a raw
-/// AK::Utf16String that C++ hands over, for the medium font size at `node`, or -1 where there is none.
-///
-/// # Safety
-///
-/// `quantity` must be the raw word of a string whose reference passes to this call, the node must be live, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_legacy_font_size_index_of(quantity: usize, node: &NodeCell) -> i8 {
-    // SAFETY: Guaranteed by the caller.
-    let quantity = unsafe { ak::Utf16String::from_raw_owned(quantity) };
-    // SAFETY: Guaranteed by the caller.
-    let medium_font_size = unsafe { with_node(node, medium_font_size_at) };
-    let pixel_size = font_size_to_pixel_size(&quantity.to_utf16(), medium_font_size).to_float();
+/// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
+/// font size at `node`, if there is one.
+pub(crate) fn legacy_font_size_index_of(
+    main_thread: &mut MainThread<'_>,
+    quantity: &[u16],
+    node: NodeRef,
+) -> Option<usize> {
+    let medium_font_size = medium_font_size_at(main_thread, node);
+    let pixel_size = font_size_to_pixel_size(quantity, medium_font_size).to_float();
     (1..=7u8)
         .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
-        .map_or(-1, |index| index as i8)
 }
 
 /// The medium font size at `node`, or the default one where it is null.
@@ -3516,28 +3519,6 @@ pub unsafe extern "C" fn rust_editing_is_indentation_element(node: &NodeCell) ->
     unsafe { with_node(node, is_indentation_element) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#simple-indentation-element
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_simple_indentation_element(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_simple_indentation_element) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#simple-modifiable-element
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_simple_modifiable_element(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_simple_modifiable_element) }
-}
-
 /// Whether the style attribute of the element sets the property numbered `property`.
 ///
 /// # Safety
@@ -3561,29 +3542,6 @@ pub unsafe extern "C" fn rust_editing_style_attribute_sets(element: &NodeCell, p
 unsafe fn command_of_raw(raw_command: usize) -> Option<Command> {
     // SAFETY: Guaranteed by the caller.
     Command::from_name(unsafe { name_of_raw(raw_command) }.as_units())
-}
-
-/// The specified command value of the element for the command that C++ names by the raw word `raw_command` of a
-/// string, as the raw word of a new string, which C++ adopts, or 0 where it is null.
-/// https://w3c.github.io/editing/docs/execCommand/#specified-command-value
-///
-/// # Safety
-///
-/// The element must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_specified_command_value(element: &NodeCell, raw_command: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
-        return 0;
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            specified_command_value(main_thread, element, command)
-        })
-    }
-    .map_or(0, ak::Utf16String::into_raw)
 }
 
 /// The effective command value of the node for the command that C++ names by the raw word `raw_command` of a string,
