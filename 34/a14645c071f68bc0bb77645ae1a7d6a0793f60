@@ -1,0 +1,14 @@
+When a layout clamps a box’s scroll offset, Ladybird now asks the
+compositor where it keeps the box, and the box ends up there: back at
+its offset before the layout, if a later layout in the same task gave
+the range back. Chrome 158 ends up there too: Blink’s
+PaintLayerScrollableArea::ClampScrollOffsetAfterOverflowChange() clamps
+scrollY to 439 inside the handler, and scrollY reads 479 again once
+the frame is committed. Firefox 151 and WebKit 26.5 keep the clamped
+offset (440 and 437) and move their compositors there instead: Gecko’s
+ScrollContainerFrame::ScrollToImpl() hands APZ a relative scroll for
+ScrollOrigin::Clamp, and WebKit’s ScrollView::updateScrollbars() jumps
+the scrolling tree with scrollToPositionWithoutAnimation(). The numbers
+were measured on the issue’s page; the functions come from reading the
+sources. Matching Chrome keeps a scroll the user made since the layout
+in place, which the compositor’s design here already relies on.
