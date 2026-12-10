@@ -799,6 +799,17 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
+/// Whether `element` creates a hyperlink: an a, area or MathML a element with an href attribute.
+/// https://html.spec.whatwg.org/multipage/links.html#hyperlink
+pub(crate) fn creates_a_hyperlink(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    // NB: The href attribute on a and area elements is not required; when those elements do not have href attributes
+    //     they do not create hyperlinks.
+    matches!(
+        element.class_id(),
+        NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement | NodeClassId::MathMLAnchorElement
+    ) && has_href_attribute(main_thread, element)
+}
+
 /// Whether `element`, an element that creates hyperlinks, has activation behavior: an a, area or MathML a element has
 /// it where it creates a hyperlink, and an SVG a element always has it.
 pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, element: NodeRef) -> bool {

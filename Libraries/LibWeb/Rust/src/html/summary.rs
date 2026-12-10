@@ -46,7 +46,7 @@ fn associated_details_element(summary: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#summary-for-its-parent-details
-fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
+pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
     // A summary element is a summary for its parent details if the following algorithm returns true:
 
     // 1. If this summary element has no parent, then return false.
