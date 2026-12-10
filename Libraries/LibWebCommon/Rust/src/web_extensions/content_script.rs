@@ -63,7 +63,8 @@ pub struct DocumentInfo<'a> {
     /// The URL of the document.
     pub url: UrlRef<'a>,
     /// For an about:blank or about:srcdoc document, the URL of the document it inherits its origin from, if that origin
-    /// is not opaque.
+    /// is not opaque. The caller passes the URL of the document's principal, the origin it inherited, never an about:
+    /// URL, also for a frame nested in another about:blank frame.
     pub principal_url: Option<UrlRef<'a>>,
     /// Whether the document is in a top-level traversable.
     pub is_top_level: bool,
@@ -281,6 +282,18 @@ mod tests {
         assert!(top_level(&script, "HTTPS://EXAMPLE.COM"));
         assert!(top_level(&script, "https://example.com:8080/"));
         assert!(!top_level(&script, "https://example.org/"));
+
+        // A "%" that starts no escape never forms one with the escape after it, and a domain that looks like an IPv4
+        // address without its trailing dots is not that address.
+        let script = matcher(ContentScriptMatcherInit {
+            matches: vec!["<all_urls>"],
+            exclude_globs: Some(vec!["*/%2F*", "http://192.168.1.1/*"]),
+            ..Default::default()
+        });
+        assert!(!top_level(&script, "https://example.com/%2F"));
+        assert!(top_level(&script, "https://example.com/%2%46"));
+        assert!(!top_level(&script, "http://192.168.1.1/"));
+        assert!(top_level(&script, "http://192.168.1.1../"));
 
         // Escapes in globs are compared as in URLs.
         let script = matcher(ContentScriptMatcherInit {

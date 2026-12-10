@@ -13,7 +13,7 @@ use std::fmt::Write;
 use liburl_rust::url::{HostKind, UrlRef, parse_host};
 
 use super::glob::{Glob, QuestionMark};
-use super::matching_url::{MatchingUrl, normalize_percent_encoding, without_trailing_dots};
+use super::matching_url::{MatchingUrl, domain_name, normalize_percent_encoding};
 
 /// The longest match pattern, in bytes, that an extension can give.
 pub const MAX_MATCH_PATTERN_LENGTH: usize = super::glob::MAX_GLOB_LENGTH;
@@ -191,10 +191,10 @@ impl HostPattern {
         if is_file_localhost && !match_subdomains {
             return Ok(Self::Exact(String::new()));
         }
-        let domain = without_trailing_dots(&parsed.serialization);
-        if domain.is_empty() {
+        if parsed.serialization.bytes().all(|byte| byte == b'.') {
             return Err(MatchPatternError::InvalidHost);
         }
+        let domain = domain_name(&parsed.serialization);
         Ok(if match_subdomains {
             Self::DomainAndSubdomains {
                 domain: domain.to_owned(),
@@ -228,9 +228,10 @@ fn parse_port(port: &str) -> Result<Option<u16>, MatchPatternError> {
     if port == "*" {
         return Ok(None);
     }
-    if port.is_empty() || port.len() > 5 || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+    if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(MatchPatternError::InvalidPort);
     }
+    // NB: As in URLs, a port may have leading zeros. Parsing fails for a port above 65535.
     port.parse().map(Some).map_err(|_| MatchPatternError::InvalidPort)
 }
 
@@ -587,6 +588,7 @@ mod tests {
         assert!(matches("https://*:*/*", "https://mozilla.org:1234/"));
         assert!(matches("https://*.mozilla.org:8080/*", "https://a.mozilla.org:8080/"));
         assert!(matches("https://mozilla.org/", "https://mozilla.org:1234/"));
+        assert!(matches("http://mozilla.org:000080/", "http://mozilla.org/"));
         assert!(MatchPattern::parse("<all_urls>").unwrap().port.is_none());
         assert!(
             !MatchPattern::parse("https://*:1/*")
@@ -664,6 +666,15 @@ mod tests {
         assert!(matches("https://a.org/<*>", "https://a.org/<x>"));
         // Percent-encoded characters are not decoded, so "%2F" is not "/".
         assert!(!matches("https://a.org/a/b", "https://a.org/a%2Fb"));
+        // A "%" that starts no escape never forms one with the escape after it.
+        assert!(!matches("https://a.org/%2F*", "https://a.org/%2%46"));
+
+        // A URL whose path was set to no segments has the path "/" to matching.
+        let mut no_path = url("https://example.com/x");
+        no_path.set_path([]);
+        assert!(MatchPattern::parse("https://example.com/*").unwrap().matches(&no_path));
+        assert!(!MatchPattern::parse("https://example.com/x*").unwrap().matches(&no_path));
+
         // Escapes are compared with uppercase hexadecimal digits, and escaped unreserved characters as themselves.
         assert!(matches("https://a.org/caf%c3%a9", "https://a.org/café"));
         assert!(matches("https://a.org/login*", "https://a.org/%6Cogin"));
@@ -702,6 +713,9 @@ mod tests {
         assert!(!matches("http://*.localhost/*", "http://example.com/"));
         assert!(matches("http://LOCALHOST/*", "http://localhost/"));
         assert!(!matches("file:///*", "file://server/share"));
+        // A domain that looks like an IPv4 address without its trailing dots is not that address.
+        assert!(!matches("http://192.168.1.1/*", "http://192.168.1.1../"));
+        assert!(matches("http://192.168.1.1../*", "http://192.168.1.1../"));
         // A host of only dots is not the empty host.
         assert!(!matches("file:///*", "file://./share/page.html"));
         assert!(!matches("file:///*", "file://../share/page.html"));
@@ -748,6 +762,7 @@ mod tests {
             ("https://1.2.3.256/", MatchPatternError::InvalidHost),
             ("https://mozilla.org:/", MatchPatternError::InvalidPort),
             ("https://mozilla.org:65536/", MatchPatternError::InvalidPort),
+            ("https://mozilla.org:0065536/", MatchPatternError::InvalidPort),
             ("https://mozilla.org:-1/", MatchPatternError::InvalidPort),
             ("https://mozilla.org:+1/", MatchPatternError::InvalidPort),
             ("https://mozilla.org:1:2/", MatchPatternError::InvalidPort),
