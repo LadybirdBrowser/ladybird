@@ -382,7 +382,7 @@ pub fn parse_json(text: &str) -> Result<Map<String, Value>> {
 ///
 /// INTEROP: Manifests and their messages may have "//" comments, though JSON has none. Block comments stay invalid
 ///          JSON. Spaces keep the line and column of what follows, for the error messages of the JSON parser.
-fn strip_line_comments(text: &str) -> String {
+pub(crate) fn strip_line_comments(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut in_string = false;
     let mut escaped = false;
