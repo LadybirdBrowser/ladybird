@@ -156,6 +156,28 @@ pub fn default_framebuffer_is_bound_for_drawing(gl: &GlFunctions, webgl2: bool, 
     framebuffer as u32 == defaults.framebuffer
 }
 
+/// GL binds its own default framebuffer, which has no surface, in place of a bound framebuffer that's deleted. WebGL binds
+/// the drawing buffer instead.
+pub fn bind_drawing_buffer_in_place_of_a_deleted_framebuffer(gl: &GlFunctions, webgl2: bool, defaults: DefaultBuffers) {
+    let targets: &[(u32, u32)] = if webgl2 {
+        &[
+            (GL_DRAW_FRAMEBUFFER, GL_DRAW_FRAMEBUFFER_BINDING),
+            (GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING),
+        ]
+    } else {
+        &[(GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING)]
+    };
+    for &(target, binding) in targets {
+        let mut framebuffer = 0;
+        // SAFETY: A context is current, and the pointer is room for what GL writes.
+        unsafe { (gl.get_integerv)(binding, &raw mut framebuffer) };
+        if framebuffer == 0 {
+            // SAFETY: A context is current, and the framebuffer belongs to it.
+            unsafe { (gl.bind_framebuffer)(target, defaults.framebuffer) };
+        }
+    }
+}
+
 /// Clears the bound draw framebuffer with the given color mask, whatever the scissor test and rasterizer discard of the
 /// page, and restores the state of the page that it changed.
 fn clear_whole_framebuffer(gl: &GlFunctions, webgl2: bool, color_mask: [u8; 4], clear_bits: u32) {

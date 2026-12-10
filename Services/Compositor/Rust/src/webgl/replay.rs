@@ -16,7 +16,10 @@ use libcompositing_rust::webgl::wire::{
     DataSpan, WireStruct, decode_sync_request, encode_reply, records, reply_data_spans,
 };
 
-use super::custom::{clear_alpha_of_drawing_buffer_to_one, default_framebuffer_is_bound_for_drawing};
+use super::custom::{
+    bind_drawing_buffer_in_place_of_a_deleted_framebuffer, clear_alpha_of_drawing_buffer_to_one,
+    default_framebuffer_is_bound_for_drawing,
+};
 use super::gl::GlFunctions;
 use super::gl_constants::{GL_COLOR, GL_COLOR_WRITEMASK, GL_NO_ERROR};
 use super::host::{DefaultBuffers, WebGLHost};
@@ -75,6 +78,9 @@ impl<H: WebGLHost> Replayer<'_, H> {
         for record in records(commands) {
             let (command_type, payload) = record.map_err(ReplayError)?;
             self.replay_record(command_type, payload)?;
+            if matches!(command_type, CommandType::DeleteFramebuffers) {
+                bind_drawing_buffer_in_place_of_a_deleted_framebuffer(self.gl, self.webgl2, self.defaults);
+            }
             // NB: The records that replay_records_in_shared_memory() replays in place only upload pixels, so this
             //     sees every command that can change what keeps an opaque drawing buffer opaque.
             if !self.alpha {
