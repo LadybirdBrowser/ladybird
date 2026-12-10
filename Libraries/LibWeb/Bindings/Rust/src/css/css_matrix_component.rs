@@ -12,7 +12,8 @@ use libweb_rust::typed_om::{NumericValue, RetainedStyleValue, TransformFunction,
 
 use super::css_transform_component::{AnyCSSTransformComponent, CSSTransformComponent, Is2D, create_dom_matrix};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::{AnyDOMMatrixReadOnly, DOMMatrixReadOnly};
 use crate::geometry::matrix::{ColumnMajor, Matrix4};
@@ -49,7 +50,7 @@ impl CSSMatrixComponent {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmatrixcomponent-cssmatrixcomponent
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         matrix: AnyDOMMatrixReadOnly,
         options: CSSMatrixComponentOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -81,11 +82,11 @@ impl CSSMatrixComponent {
             .to_column_major()
     }
 
-    pub(crate) fn matrix(&self, _: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn matrix(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMMatrix>> {
         Ok(*self.matrix.borrow())
     }
 
-    pub(crate) fn set_matrix(&self, cx: &CallContext, matrix: Ref<DOMMatrix>) -> WebIdlResult<()> {
+    pub(crate) fn set_matrix(&self, cx: &BrandedCallContext<'_>, matrix: Ref<DOMMatrix>) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         // FIXME: Should this modify is_2d? Or should we modify the matrix's is_2d?
         *self.matrix.borrow_mut(cx.vm()) = matrix;

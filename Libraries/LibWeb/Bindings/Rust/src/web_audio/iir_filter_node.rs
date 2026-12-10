@@ -19,6 +19,7 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#IIRFilterNode
@@ -68,7 +69,7 @@ const MAX_COEFFICIENT_COUNT: usize = 20;
 
 impl IIRFilterNode {
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &IIRFilterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -149,7 +150,7 @@ impl IIRFilterNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-iirfilternode-iirfilternode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: IIRFilterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -159,7 +160,7 @@ impl IIRFilterNode {
     // https://webaudio.github.io/web-audio-api/#dom-iirfilternode-getfrequencyresponse
     pub(crate) fn get_frequency_response(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         frequency_hz: Gc<TypedArrayBase>,
         mag_response: Gc<TypedArrayBase>,
         phase_response: Gc<TypedArrayBase>,

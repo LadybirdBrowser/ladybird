@@ -9,8 +9,9 @@
 use super::css_rule::CSSRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_style_properties::CSSStyleProperties;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -41,7 +42,7 @@ impl CSSNestedDeclarations {
     }
 
     // https://drafts.csswg.org/css-nesting-1/#dom-cssnesteddeclarations-style
-    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
+    pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSStyleProperties>> {
         Ok(self.rule.declarations_object(cx))
     }
 

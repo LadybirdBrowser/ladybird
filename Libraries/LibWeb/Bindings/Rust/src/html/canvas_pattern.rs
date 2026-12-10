@@ -19,7 +19,8 @@ use libjs_rust::api::{Trace, Vm};
 use super::canvas_draw_image::CanvasImageSource;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::{CanvasImageSourceKind, capture_video_frame, video_transport};
 use crate::geometry::dictionaries::{DOMMatrix2DInit, validate_and_fixup_2d};
 
@@ -177,7 +178,7 @@ impl CanvasPattern {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvaspattern-settransform
-    pub(crate) fn set_transform(&self, _: &CallContext, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
+    pub(crate) fn set_transform(&self, _: &BrandedCallContext<'_>, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
         // 1. Let matrix be the result of creating a DOMMatrix from the 2D dictionary transform.
         let matrix = validate_and_fixup_2d(&transform)?;
 

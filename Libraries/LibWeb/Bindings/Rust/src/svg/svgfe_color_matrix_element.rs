@@ -9,6 +9,7 @@
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_number_list::SVGAnimatedNumberList;
@@ -25,7 +26,7 @@ static TYPE_KEYWORDS: [Keyword; 4] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecolormatrixelement-in1
-pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
@@ -35,6 +36,6 @@ pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecolormatrixelement-values
-pub(crate) fn values(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
+pub(crate) fn values(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
     Ok(SVGAnimatedNumberList::reflect(this, "values"))
 }

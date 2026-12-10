@@ -19,7 +19,7 @@ use crate::bindings::global_object::window_or_worker_global_scope_from_global_ob
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::promise::{OnceSteps, TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_dom_run_abort_algorithm(algorithm: *mut c_void);
@@ -223,7 +223,7 @@ impl AbortSignal {
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-throwifaborted
-    pub(crate) fn throw_if_aborted(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn throw_if_aborted(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The throwIfAborted() method steps are to throw this’s abort reason, if this is aborted.
         if self.aborted() {
             return Err(Exception::from(Throw::new(self.abort_reason.get().raw())));
@@ -256,7 +256,7 @@ impl AbortSignal {
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-timeout
-    pub(crate) fn timeout(cx: &CallContext, milliseconds: u64) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn timeout(cx: &BrandedCallContext<'_>, milliseconds: u64) -> WebIdlResult<Ref<Self>> {
         // 1. Let signal be a new AbortSignal object.
         let signal = Self::create(cx.vm());
 
@@ -290,13 +290,13 @@ impl AbortSignal {
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-any
-    pub(crate) fn any(cx: &CallContext, signals: MarkedVec<'_, Ref<Self>>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn any(cx: &BrandedCallContext<'_>, signals: MarkedVec<'_, Ref<Self>>) -> WebIdlResult<Ref<Self>> {
         // The static any(signals) method steps are to return the result of creating a dependent abort signal from signals using AbortSignal and the current realm.
         Ok(Self::create_dependent_abort_signal(cx.vm(), &signals.values()))
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-aborted
-    pub(crate) fn get_aborted(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn get_aborted(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The aborted getter steps are to return true if this is aborted; otherwise false.
         Ok(self.aborted())
     }

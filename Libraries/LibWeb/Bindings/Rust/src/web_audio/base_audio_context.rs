@@ -406,7 +406,7 @@ impl BaseAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-audioworklet
-    pub(crate) fn audio_worklet(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn audio_worklet(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let worklet = self.audio_worklet_cell(cx.vm());
         Ok(wrap_cpp_cell(cx, &worklet))
     }
@@ -426,31 +426,31 @@ impl BaseAudioContext {
         }
     }
 
-    pub(crate) fn destination(&self, _: &CallContext) -> WebIdlResult<Ref<AudioDestinationNode>> {
+    pub(crate) fn destination(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioDestinationNode>> {
         Ok(self.destination_value())
     }
 
-    pub(crate) fn sample_rate(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn sample_rate(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.sample_rate_value())
     }
 
-    pub(crate) fn listener(&self, _: &CallContext) -> WebIdlResult<Ref<AudioListener>> {
+    pub(crate) fn listener(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioListener>> {
         Ok(self.listener_value())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-state
-    pub(crate) fn state(&self, _: &CallContext) -> WebIdlResult<AudioContextState> {
+    pub(crate) fn state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AudioContextState> {
         // Getting this attribute returns the contents of the [[control thread state]] slot.
         // AD-HOC: The tasks queued by resume(), suspend() and close() set the state attribute after the
         //         [[control thread state]] has changed, so the attribute has its own slot.
         Ok(self.state_value())
     }
 
-    pub(crate) fn render_quantum_size(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn render_quantum_size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(Self::RENDER_QUANTUM_SIZE)
     }
 
-    pub(crate) fn current_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn current_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.current_time_value())
     }
 
@@ -503,7 +503,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createbuffer
     pub(crate) fn create_buffer(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         number_of_channels: u32,
         length: u32,
         sample_rate: f32,
@@ -530,64 +530,67 @@ impl BaseAudioContext {
 #[cfg(web_idl_bindings)]
 impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createanalyser
-    pub(crate) fn create_analyser(&self, cx: &CallContext) -> WebIdlResult<Ref<AnalyserNode>> {
+    pub(crate) fn create_analyser(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AnalyserNode>> {
         AnalyserNode::create(cx, self.this(), &AnalyserOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createbiquadfilter
-    pub(crate) fn create_biquad_filter(&self, cx: &CallContext) -> WebIdlResult<Ref<BiquadFilterNode>> {
+    pub(crate) fn create_biquad_filter(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<BiquadFilterNode>> {
         // Factory method for a BiquadFilterNode representing a second order filter which can be configured as one of several common filter types.
         BiquadFilterNode::create(cx, self.this(), &BiquadFilterOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createbuffersource
-    pub(crate) fn create_buffer_source(&self, cx: &CallContext) -> WebIdlResult<Ref<AudioBufferSourceNode>> {
+    pub(crate) fn create_buffer_source(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioBufferSourceNode>> {
         // Factory method for a AudioBufferSourceNode.
         AudioBufferSourceNode::create(cx, self.this(), &AudioBufferSourceOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createconstantsource
-    pub(crate) fn create_constant_source(&self, cx: &CallContext) -> WebIdlResult<Ref<ConstantSourceNode>> {
+    pub(crate) fn create_constant_source(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ConstantSourceNode>> {
         ConstantSourceNode::create(cx, self.this(), &ConstantSourceOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createconvolver
-    pub(crate) fn create_convolver(&self, cx: &CallContext) -> WebIdlResult<Ref<ConvolverNode>> {
+    pub(crate) fn create_convolver(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ConvolverNode>> {
         ConvolverNode::create(cx, self.this(), &ConvolverOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createoscillator
-    pub(crate) fn create_oscillator(&self, cx: &CallContext) -> WebIdlResult<Ref<OscillatorNode>> {
+    pub(crate) fn create_oscillator(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<OscillatorNode>> {
         // Factory method for an OscillatorNode.
         OscillatorNode::create(cx, self.this(), &OscillatorOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createdynamicscompressor
-    pub(crate) fn create_dynamics_compressor(&self, cx: &CallContext) -> WebIdlResult<Ref<DynamicsCompressorNode>> {
+    pub(crate) fn create_dynamics_compressor(
+        &self,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Ref<DynamicsCompressorNode>> {
         // Factory method for a DynamicsCompressorNode.
         DynamicsCompressorNode::create(cx, self.this(), &DynamicsCompressorOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-creategain
-    pub(crate) fn create_gain(&self, cx: &CallContext) -> WebIdlResult<Ref<GainNode>> {
+    pub(crate) fn create_gain(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<GainNode>> {
         // Factory method for GainNode.
         GainNode::create(cx, self.this(), &GainOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createpanner
-    pub(crate) fn create_panner(&self, cx: &CallContext) -> WebIdlResult<Ref<PannerNode>> {
+    pub(crate) fn create_panner(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<PannerNode>> {
         // Factory method for a PannerNode.
         PannerNode::create(cx, self.this(), &PannerOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createstereopanner
-    pub(crate) fn create_stereo_panner(&self, cx: &CallContext) -> WebIdlResult<Ref<StereoPannerNode>> {
+    pub(crate) fn create_stereo_panner(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<StereoPannerNode>> {
         // Factory method for a StereoPannerNode.
         StereoPannerNode::create(cx, self.this(), &StereoPannerOptions::empty())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createwaveshaper
-    pub(crate) fn create_wave_shaper(&self, cx: &CallContext) -> WebIdlResult<Ref<WaveShaperNode>> {
+    pub(crate) fn create_wave_shaper(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<WaveShaperNode>> {
         // Factory method for a WaveShaperNode representing a non-linear distortion.
         WaveShaperNode::create(cx, self.this(), &WaveShaperOptions::empty())
     }
@@ -595,7 +598,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createchannelmerger
     pub(crate) fn create_channel_merger(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         number_of_inputs: u32,
     ) -> WebIdlResult<Ref<ChannelMergerNode>> {
         let mut options = ChannelMergerOptions::empty();
@@ -607,7 +610,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createchannelsplitter
     pub(crate) fn create_channel_splitter(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         number_of_outputs: u32,
     ) -> WebIdlResult<Ref<ChannelSplitterNode>> {
         let mut options = ChannelSplitterOptions::empty();
@@ -617,7 +620,11 @@ impl BaseAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createdelay
-    pub(crate) fn create_delay(&self, cx: &CallContext, max_delay_time: f64) -> WebIdlResult<Ref<DelayNode>> {
+    pub(crate) fn create_delay(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        max_delay_time: f64,
+    ) -> WebIdlResult<Ref<DelayNode>> {
         let mut options = DelayOptions::empty();
         options.max_delay_time = max_delay_time;
         DelayNode::validate_options(&options)?;
@@ -629,7 +636,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createiirfilter
     pub(crate) fn create_iir_filter(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         feedforward: Vec<f64>,
         feedback: Vec<f64>,
     ) -> WebIdlResult<Ref<IIRFilterNode>> {
@@ -644,7 +651,7 @@ impl BaseAudioContext {
 
     pub(crate) fn create_periodic_wave(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         real: Vec<f32>,
         imag: Vec<f32>,
         constraints: PeriodicWaveConstraints,
@@ -668,7 +675,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createscriptprocessor
     pub(crate) fn create_script_processor(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         mut buffer_size: u32,
         number_of_input_channels: u32,
         number_of_output_channels: u32,

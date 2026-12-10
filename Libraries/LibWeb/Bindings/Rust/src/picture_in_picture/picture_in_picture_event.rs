@@ -12,10 +12,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::picture_in_picture::picture_in_picture_window::PictureInPictureWindow;
 
@@ -62,7 +63,7 @@ impl PictureInPictureEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: PictureInPictureEventInit,
     ) -> WebIdlResult<Ref<PictureInPictureEvent>> {
@@ -79,7 +80,10 @@ impl PictureInPictureEvent {
         &self.event
     }
 
-    pub(crate) fn picture_in_picture_window(&self, _: &CallContext) -> WebIdlResult<Ref<PictureInPictureWindow>> {
+    pub(crate) fn picture_in_picture_window(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Ref<PictureInPictureWindow>> {
         Ok(self.picture_in_picture_window)
     }
 }

@@ -16,12 +16,12 @@ use core::cell::Cell;
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
 /// The dictionary ErrorEventInit of HTML/ErrorEvent.idl.
@@ -81,7 +81,7 @@ impl ErrorEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: ErrorEventInit,
     ) -> WebIdlResult<Ref<ErrorEvent>> {
@@ -110,7 +110,7 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-message
-    pub(crate) fn message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn message(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.message.clone())
     }
 
@@ -126,17 +126,17 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-filename
-    pub(crate) fn filename(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn filename(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.filename.clone())
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-lineno
-    pub(crate) fn lineno(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn lineno(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.lineno)
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-colno
-    pub(crate) fn colno(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn colno(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.colno)
     }
 

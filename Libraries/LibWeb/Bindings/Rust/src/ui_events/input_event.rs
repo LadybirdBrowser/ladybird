@@ -22,6 +22,7 @@ use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::data_transfer::DataTransfer;
 
@@ -83,7 +84,7 @@ impl InputEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: InputEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -131,21 +132,21 @@ impl InputEvent {
     }
 
     // https://w3c.github.io/uievents/#dom-inputevent-data
-    pub(crate) fn data(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn data(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.data.clone())
     }
 
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-    pub(crate) fn is_composing(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_composing(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.is_composing)
     }
 
     // https://w3c.github.io/uievents/#dom-inputevent-inputtype
-    pub(crate) fn input_type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn input_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from(&self.input_type))
     }
 
-    pub(crate) fn data_transfer(&self, _: &CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
+    pub(crate) fn data_transfer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DataTransfer>>> {
         Ok(self.data_transfer)
     }
 

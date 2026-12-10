@@ -34,6 +34,7 @@ mod evaluation {
     use super::XPathNSResolver;
     use super::x_path_result::XPathResult;
     use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
+    use crate::bindings::world::BrandedCallContext;
     use crate::bindings::{CallContext, Exception, WebIdlResult};
 
     /// The namespace the resolver gives the prefix, or none where it gives none, or there is no resolver.
@@ -78,7 +79,7 @@ mod evaluation {
     /// Evaluates `expression` with `context_node` as the context node for the result type `result_type`, into `result`
     /// or a new XPathResult.
     pub(crate) fn evaluate(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         expression: &Expression,
         context_node: &NodeCell,
         result_type: u16,

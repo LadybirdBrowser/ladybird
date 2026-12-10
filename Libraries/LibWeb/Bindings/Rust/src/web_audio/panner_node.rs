@@ -22,7 +22,8 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::node_message::{DistanceModelType, PanningModelType};
 
@@ -138,7 +139,7 @@ impl PannerNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &PannerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -293,7 +294,7 @@ impl PannerNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-pannernode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: PannerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -301,58 +302,58 @@ impl PannerNode {
         Self::create(cx, context, &options)
     }
 
-    pub(crate) fn position_x(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_x)
     }
 
-    pub(crate) fn position_y(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_y)
     }
 
-    pub(crate) fn position_z(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_z(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_z)
     }
 
-    pub(crate) fn orientation_x(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn orientation_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.orientation_x)
     }
 
-    pub(crate) fn orientation_y(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn orientation_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.orientation_y)
     }
 
-    pub(crate) fn orientation_z(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn orientation_z(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.orientation_z)
     }
 
-    pub(crate) fn panning_model(&self, _: &CallContext) -> WebIdlResult<PanningModelType> {
+    pub(crate) fn panning_model(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<PanningModelType> {
         Ok(self.panning_model.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-panningmodel
-    pub(crate) fn set_panning_model(&self, _: &CallContext, value: PanningModelType) -> WebIdlResult<()> {
+    pub(crate) fn set_panning_model(&self, _: &BrandedCallContext<'_>, value: PanningModelType) -> WebIdlResult<()> {
         self.panning_model.set(value);
         self.queue_panner_parameters_update();
         Ok(())
     }
 
-    pub(crate) fn distance_model(&self, _: &CallContext) -> WebIdlResult<DistanceModelType> {
+    pub(crate) fn distance_model(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<DistanceModelType> {
         Ok(self.distance_model.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-distancemodel
-    pub(crate) fn set_distance_model(&self, _: &CallContext, value: DistanceModelType) -> WebIdlResult<()> {
+    pub(crate) fn set_distance_model(&self, _: &BrandedCallContext<'_>, value: DistanceModelType) -> WebIdlResult<()> {
         self.distance_model.set(value);
         self.queue_panner_parameters_update();
         Ok(())
     }
 
-    pub(crate) fn ref_distance(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn ref_distance(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.ref_distance.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-refdistance
-    pub(crate) fn set_ref_distance(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_ref_distance(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // A RangeError exception MUST be thrown if this is set to a negative value.
         if value < 0. {
             return Err(Exception::range_error("refDistance cannot be negative"));
@@ -362,12 +363,12 @@ impl PannerNode {
         Ok(())
     }
 
-    pub(crate) fn max_distance(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn max_distance(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.max_distance.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-maxdistance
-    pub(crate) fn set_max_distance(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_max_distance(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // A RangeError exception MUST be thrown if this is set to a non-positive value.
         if value <= 0. {
             return Err(Exception::range_error("maxDistance must be positive"));
@@ -377,12 +378,12 @@ impl PannerNode {
         Ok(())
     }
 
-    pub(crate) fn rolloff_factor(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn rolloff_factor(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.rolloff_factor.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-rollofffactor
-    pub(crate) fn set_rolloff_factor(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_rolloff_factor(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // A RangeError exception MUST be thrown if this is set to a negative value.
         if value < 0. {
             return Err(Exception::range_error("rolloffFactor cannot be negative"));
@@ -392,32 +393,32 @@ impl PannerNode {
         Ok(())
     }
 
-    pub(crate) fn cone_inner_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn cone_inner_angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.cone_inner_angle.get())
     }
 
-    pub(crate) fn set_cone_inner_angle(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_cone_inner_angle(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         self.cone_inner_angle.set(value);
         self.queue_panner_parameters_update();
         Ok(())
     }
 
-    pub(crate) fn cone_outer_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn cone_outer_angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.cone_outer_angle.get())
     }
 
-    pub(crate) fn set_cone_outer_angle(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_cone_outer_angle(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         self.cone_outer_angle.set(value);
         self.queue_panner_parameters_update();
         Ok(())
     }
 
-    pub(crate) fn cone_outer_gain(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn cone_outer_gain(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.cone_outer_gain.get())
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-coneoutergain
-    pub(crate) fn set_cone_outer_gain(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_cone_outer_gain(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // It is a linear value (not dB) in the range [0, 1]. An InvalidStateError MUST be thrown if the parameter is outside this range.
         if value < 0. || value > 1. {
             return Err(Exception::Dom(
@@ -431,7 +432,7 @@ impl PannerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-setposition
-    pub(crate) fn set_position(&self, cx: &CallContext, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_position(&self, cx: &BrandedCallContext<'_>, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
         // This method is DEPRECATED. It is equivalent to setting positionX.value, positionY.value, and positionZ.value
         // attribute directly with the x, y and z parameters, respectively.
         // Consequently, if any of the positionX, positionY, and positionZ AudioParams have an automation curve set using
@@ -443,7 +444,7 @@ impl PannerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-pannernode-setorientation
-    pub(crate) fn set_orientation(&self, cx: &CallContext, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_orientation(&self, cx: &BrandedCallContext<'_>, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
         // This method is DEPRECATED. It is equivalent to setting orientationX.value, orientationY.value, and
         // orientationZ.value attribute directly, with the x, y and z parameters, respectively.
         // Consequently, if any of the orientationX, orientationY, and orientationZ AudioParams have an automation curve set
@@ -455,7 +456,11 @@ impl PannerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        channel_count: u32,
+    ) -> WebIdlResult<()> {
         if channel_count > 2 {
             return Err(Exception::Dom(
                 "NotSupportedError",
@@ -467,7 +472,11 @@ impl PannerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn set_channel_count_mode_override(&self, _: &CallContext, mode: ChannelCountMode) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_mode_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        mode: ChannelCountMode,
+    ) -> WebIdlResult<()> {
         if mode == ChannelCountMode::Max {
             return Err(Exception::Dom(
                 "NotSupportedError",

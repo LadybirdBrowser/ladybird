@@ -9,8 +9,9 @@
 use super::css_rule::CSSRule;
 use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -41,7 +42,7 @@ impl CSSLayerStatementRule {
     }
 
     // https://drafts.csswg.org/css-cascade-5/#dom-csslayerstatementrule-namelist
-    pub(crate) fn name_list(&self, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    pub(crate) fn name_list(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
         Ok(self.rule.native_rule().layer_names())
     }
 

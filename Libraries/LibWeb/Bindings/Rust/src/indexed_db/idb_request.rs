@@ -211,7 +211,7 @@ impl IDBRequest {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-error
-    pub(crate) fn error(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn error(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done.get() {
             return Err(Exception::Dom(
@@ -224,7 +224,10 @@ impl IDBRequest {
         Ok(self.error_object().map(|error| error.wrapper(cx)))
     }
 
-    pub(crate) fn source(&self, _: &CallContext) -> WebIdlResult<Option<IDBObjectStoreOrIDBIndexOrIDBCursor>> {
+    pub(crate) fn source(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Option<IDBObjectStoreOrIDBIndexOrIDBCursor>> {
         Ok(match self.source.get() {
             IDBRequestSource::Empty => None,
             IDBRequestSource::ObjectStore(object_store) => {
@@ -235,11 +238,11 @@ impl IDBRequest {
         })
     }
 
-    pub(crate) fn transaction(&self, _: &CallContext) -> WebIdlResult<Option<Ref<IDBTransaction>>> {
+    pub(crate) fn transaction(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<IDBTransaction>>> {
         Ok(self.transaction.get())
     }
 
-    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<IDBRequestReadyState> {
+    pub(crate) fn ready_state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<IDBRequestReadyState> {
         // The readyState getter steps are to return "pending" if this's done flag is false, and "done" otherwise.
         Ok(if self.done() {
             IDBRequestReadyState::Done

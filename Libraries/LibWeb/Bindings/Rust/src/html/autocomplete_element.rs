@@ -12,8 +12,9 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use ak::{Utf16FlyString, Utf16String};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The raw word of the interned local name of the autocomplete content attribute, which is not a short string, and so
 /// is interned on first use and never released.
@@ -33,13 +34,13 @@ fn autocomplete_attribute() -> ReflectedAttribute {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-pub(crate) fn autocomplete(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn autocomplete(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live input, select or textarea element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::autocomplete(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-pub(crate) fn set_autocomplete(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_autocomplete(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // The autocomplete IDL attribute [...] on setting, must reflect the content attribute of the same name.
     // SAFETY: The node is a live element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_reflected_attribute(this.cell(), autocomplete_attribute(), value) };

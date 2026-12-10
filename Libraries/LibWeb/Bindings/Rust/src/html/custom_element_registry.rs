@@ -36,7 +36,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -336,7 +336,7 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry
-    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         // The new CustomElementRegistry() constructor steps are to set this's is scoped to true.
         Ok(Self::create(cx.vm(), None, true))
     }
@@ -363,7 +363,7 @@ impl CustomElementRegistry {
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-define
     pub(crate) fn define(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         name: Utf16String,
         constructor: CallbackFunction,
         options: ElementDefinitionOptions,
@@ -567,7 +567,7 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-get
-    pub(crate) fn get(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<Option<CallbackFunction>> {
+    pub(crate) fn get(&self, cx: &BrandedCallContext<'_>, name: Utf16String) -> WebIdlResult<Option<CallbackFunction>> {
         // 1. If this's custom element definition set contains an item with name name, then return that item's
         //    constructor.
         // 2. Return undefined.
@@ -582,7 +582,11 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-getname
-    pub(crate) fn get_name(&self, _: &CallContext, constructor: CallbackFunction) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn get_name(
+        &self,
+        _: &BrandedCallContext<'_>,
+        constructor: CallbackFunction,
+    ) -> WebIdlResult<Option<Utf16String>> {
         // 1. If this's custom element definition set contains an item with constructor constructor, then return that
         //    item's name.
         // 2. Return null.
@@ -600,7 +604,7 @@ impl CustomElementRegistry {
         Ok(StoredPromise::from(self.when_defined_steps(cx, name)?).load(cx))
     }
 
-    fn when_defined_steps(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<WebIdlPromise> {
+    fn when_defined_steps(&self, cx: &BrandedCallContext<'_>, name: Utf16String) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
 
         // 1. If name is not a valid custom element name, then return a promise rejected with a "SyntaxError"
@@ -653,7 +657,7 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-upgrade
-    pub(crate) fn upgrade(this: &Ref<Self>, _: &CallContext, root: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn upgrade(this: &Ref<Self>, _: &BrandedCallContext<'_>, root: CppInterface) -> WebIdlResult<()> {
         // 1. For each shadow-including inclusive descendant candidate of root, in shadow-including tree order:
         // SAFETY: The registry and the root are live.
         unsafe {
@@ -668,7 +672,7 @@ impl CustomElementRegistry {
     }
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-initialize
-    pub(crate) fn initialize(this: &Ref<Self>, _: &CallContext, root: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn initialize(this: &Ref<Self>, _: &BrandedCallContext<'_>, root: CppInterface) -> WebIdlResult<()> {
         // 1. If this's is scoped is false and either root is a Document node or root's node document's custom element
         //    registry is not this, then throw a "NotSupportedError" DOMException.
         // SAFETY: The registry and the root are live.

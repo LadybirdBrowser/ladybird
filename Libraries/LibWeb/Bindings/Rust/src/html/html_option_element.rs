@@ -10,16 +10,17 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, OptionMember};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{
     DomNode, LegacyFactoryFunctionElement, check_validity, create_element_for_legacy_factory_function,
     current_global_object_associated_document, set_an_attribute_value,
 };
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option
 pub(crate) fn option(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     text: Utf16String,
     value: Option<Utf16String>,
     default_selected: bool,
@@ -59,65 +60,65 @@ pub(crate) fn option(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-form
-pub(crate) fn form(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn form(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_form(this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
-pub(crate) fn label(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn label(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_member(this.cell(), OptionMember::Label) })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
-pub(crate) fn set_label(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_label(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_option_member(this.cell(), OptionMember::Label, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-pub(crate) fn selected(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn selected(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_selected(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-pub(crate) fn set_selected(this: &DomNode, _: &CallContext, value: bool) -> WebIdlResult<()> {
+pub(crate) fn set_selected(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_option_selected(this.cell(), value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-value
-pub(crate) fn value(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_member(this.cell(), OptionMember::Value) })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-value
-pub(crate) fn set_value(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_value(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_option_member(this.cell(), OptionMember::Value, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-pub(crate) fn text(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn text(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_member(this.cell(), OptionMember::Text) })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-pub(crate) fn set_text(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_text(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_option_member(this.cell(), OptionMember::Text, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-index
-pub(crate) fn index(this: &DomNode, _: &CallContext) -> WebIdlResult<i32> {
+pub(crate) fn index(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     // SAFETY: The node is a live option element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::option_index(this.cell()) })
 }

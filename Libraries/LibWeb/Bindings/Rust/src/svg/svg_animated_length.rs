@@ -9,9 +9,10 @@
 use ak::Utf16FlyString;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 use crate::svg::svg_length::{Directionality, LengthValue, SVGLength};
@@ -68,11 +69,11 @@ impl SVGAnimatedLength {
 }
 
 impl SVGAnimatedLength {
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGLength>> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGLength>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGLength>> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGLength>> {
         Ok(self.anim_val)
     }
 }

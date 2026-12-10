@@ -15,6 +15,7 @@ use super::blob::{Blob, BlobPart, BlobPropertyBag, process_blob_parts, type_from
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Wrappable};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// The dictionary FilePropertyBag of FileAPI/File.idl, whose members the bindings convert.
@@ -55,7 +56,7 @@ impl Inherits<Blob> for File {
 impl File {
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file
     pub(crate) fn construct(
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         file_bits: MarkedVec<'_, BlobPart>,
         file_name: UsvString,
         options: FilePropertyBag,
@@ -109,12 +110,12 @@ impl File {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-lastModified
-    pub(crate) fn last_modified(&self, _: &CallContext) -> WebIdlResult<i64> {
+    pub(crate) fn last_modified(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i64> {
         Ok(self.last_modified)
     }
 }

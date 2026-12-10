@@ -13,13 +13,13 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{TransferListEntry, structured_serialize_with_transfer};
@@ -109,13 +109,13 @@ impl ServiceWorker {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworker-scripturl
-    pub(crate) fn script_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn script_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The scriptURL getter steps are to return the service worker's serialized script url.
         Ok(self.script_url.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworker-state
-    pub(crate) fn state(&self, _: &CallContext) -> WebIdlResult<ServiceWorkerState> {
+    pub(crate) fn state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ServiceWorkerState> {
         // The state attribute must return the value (in ServiceWorkerState enumeration) to which it was last set.
         Ok(self.state.get())
     }
@@ -145,7 +145,7 @@ impl ServiceWorker {
     // https://w3c.github.io/ServiceWorker/#service-worker-postmessage-options
     fn post_message_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         message: Value,
         transfer: &[impl TransferListEntry],
     ) -> WebIdlResult<()> {

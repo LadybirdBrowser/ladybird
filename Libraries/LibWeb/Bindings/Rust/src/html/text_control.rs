@@ -12,7 +12,8 @@ use libweb_rust::dom::bindings::{self as dom_bindings, InputException};
 
 use super::html_form_element::SelectionMode;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The exception that `exception` describes.
 pub(crate) fn input_exception(exception: InputException) -> Exception {
@@ -24,7 +25,7 @@ pub(crate) fn input_exception(exception: InputException) -> Exception {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
-pub(crate) fn select(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn select(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The node is a live input or textarea element, and the bindings run on the main thread.
     unsafe { dom_bindings::text_control_select(this.cell()) };
     Ok(())
@@ -67,7 +68,7 @@ pub(crate) fn set_selection_direction_or_null(this: &DomNode, direction: Option<
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-pub(crate) fn set_range_text(this: &DomNode, _: &CallContext, replacement: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_range_text(this: &DomNode, _: &BrandedCallContext<'_>, replacement: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live input or textarea element, and the bindings run on the main thread.
     unsafe { dom_bindings::text_control_set_range_text(this.cell(), &replacement, None) }.map_err(input_exception)
 }
@@ -75,7 +76,7 @@ pub(crate) fn set_range_text(this: &DomNode, _: &CallContext, replacement: Utf16
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
 pub(crate) fn set_range_text_in_range(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     replacement: Utf16String,
     start: u32,
     end: u32,
@@ -89,7 +90,7 @@ pub(crate) fn set_range_text_in_range(
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
 pub(crate) fn set_selection_range(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     start: u32,
     end: u32,
     direction: Option<Utf16String>,

@@ -215,11 +215,11 @@ impl RTCRtpScriptTransformer {
         Ok(())
     }
 
-    pub(crate) fn readable(&self, _: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn readable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         Ok(self.readable)
     }
 
-    pub(crate) fn writable(&self, _: &CallContext) -> WebIdlResult<Ref<WritableStream>> {
+    pub(crate) fn writable(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<WritableStream>> {
         Ok(self.writable)
     }
 

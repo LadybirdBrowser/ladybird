@@ -27,6 +27,7 @@ use libjs_rust::api::{is_typed_array_out_of_bounds, typed_array_byte_length};
 use libweb_rust::web_audio::rendering::audio_data::AudioBufferContents;
 
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 pub(crate) struct AudioBufferOptions {
@@ -121,7 +122,7 @@ fn prune_live_channel_views(views: &mut Vec<AudioBufferChannelView>) {
 }
 
 impl AudioBuffer {
-    pub(crate) fn construct(cx: &CallContext, options: AudioBufferOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: AudioBufferOptions) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
         // 1. If any of the values in options lie outside its nominal range, throw a NotSupportedError exception and abort the following steps.
@@ -283,26 +284,26 @@ impl AudioBuffer {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-samplerate
-    pub(crate) fn sample_rate(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn sample_rate(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         // The sample-rate for the PCM audio data in samples per second. This MUST return the value of [[sample rate]].
         Ok(self.sample_rate)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // Length of the PCM audio data in sample-frames. This MUST return the value of [[length]].
         Ok(self.length)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-duration
-    pub(crate) fn duration(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn duration(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // Duration of the PCM audio data in seconds.
         // This is computed from the [[sample rate]] and the [[length]] of the AudioBuffer by performing a division between the [[length]] and the [[sample rate]].
         Ok(f64::from(self.length) / f64::from(self.sample_rate))
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-numberofchannels
-    pub(crate) fn number_of_channels(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn number_of_channels(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The number of discrete audio channels. This MUST return the value of [[number of channels]].
         Ok(self.channels.borrow().len() as u32)
     }
@@ -383,7 +384,7 @@ impl AudioBuffer {
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-copyfromchannel
     pub(crate) fn copy_from_channel(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         destination: Gc<TypedArrayBase>,
         channel_number: u32,
         buffer_offset: u32,
@@ -440,7 +441,7 @@ impl AudioBuffer {
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-copytochannel
     pub(crate) fn copy_to_channel(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         source: Gc<TypedArrayBase>,
         channel_number: u32,
         buffer_offset: u32,

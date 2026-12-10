@@ -12,8 +12,9 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::trusted_types::trusted_type_policy::{TrustedType, TrustedTypeOrString};
 
 /// (TrustedHTML or DOMString), which the IDL of several interfaces names without a typedef.
@@ -60,13 +61,13 @@ impl TrustedHTML {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedhtml-stringification-behavior
-    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         Ok(self.data.clone())
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedhtml-tojson
-    pub(crate) fn to_json(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_json(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         self.to_string(cx)
     }

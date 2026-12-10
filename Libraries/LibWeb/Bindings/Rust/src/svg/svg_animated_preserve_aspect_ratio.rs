@@ -9,9 +9,10 @@
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::reflection::reflected_object;
 use crate::svg::svg_preserve_aspect_ratio::SVGPreserveAspectRatio;
 
@@ -25,11 +26,11 @@ pub(crate) struct SVGAnimatedPreserveAspectRatio {
 impl Wrappable for SVGAnimatedPreserveAspectRatio {}
 
 impl SVGAnimatedPreserveAspectRatio {
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGPreserveAspectRatio>> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGPreserveAspectRatio>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGPreserveAspectRatio>> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGPreserveAspectRatio>> {
         Ok(self.anim_val)
     }
 }

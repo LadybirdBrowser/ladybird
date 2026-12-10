@@ -10,8 +10,9 @@
 use libjs_rust::api::Trace;
 
 use super::speech_recognition_result::SpeechRecognitionResult;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechRecognitionResultList {
@@ -26,12 +27,16 @@ impl Wrappable for SpeechRecognitionResultList {}
 )]
 impl SpeechRecognitionResultList {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionresultlist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.results.len()).expect("a list has fewer than 2^32 results"))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionresultlist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<SpeechRecognitionResult>>> {
+    pub(crate) fn item(
+        &self,
+        _: &BrandedCallContext<'_>,
+        index: u32,
+    ) -> WebIdlResult<Option<Ref<SpeechRecognitionResult>>> {
         Ok(self.results.get(index as usize).copied())
     }
 }

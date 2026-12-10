@@ -16,9 +16,10 @@ use libweb_rust::NativeRuleList;
 
 use super::css_rule::AnyCSSRule;
 use super::exports::rule_from_abi;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_style_sheet_import_rule(sheet: *mut c_void, identity: u64) -> *mut c_void;
@@ -186,7 +187,7 @@ impl CSSRuleList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrulelist-item
-    pub(crate) fn item(&self, cx: &CallContext, index: u32) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn item(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<AnyCSSRule>> {
         let vm = cx.vm();
         let index = index as usize;
         if index >= self.native_length() {
@@ -196,7 +197,7 @@ impl CSSRuleList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrulelist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.native_length()).expect("a list has fewer than 2^32 rules"))
     }
 }

@@ -15,9 +15,10 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use super::speech_synthesis_voice::SpeechSynthesisVoice;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechSynthesisUtterance {
@@ -49,7 +50,7 @@ impl GetTheParent for SpeechSynthesisUtterance {
     reason = "the bindings call every method of an implementation for its WebIDL result, whether or not it can fail"
 )]
 impl SpeechSynthesisUtterance {
-    pub(crate) fn construct(cx: &CallContext, text: Utf16String) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<Ref<Self>> {
         let utterance = allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),
             text: RefCell::new(text),
@@ -64,61 +65,65 @@ impl SpeechSynthesisUtterance {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-text
-    pub(crate) fn text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.text.borrow().clone())
     }
 
-    pub(crate) fn set_text(&self, _: &CallContext, text: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_text(&self, _: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<()> {
         *self.text.borrow_mut() = text;
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-lang
-    pub(crate) fn lang(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn lang(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.lang.borrow().clone())
     }
 
-    pub(crate) fn set_lang(&self, _: &CallContext, lang: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_lang(&self, _: &BrandedCallContext<'_>, lang: Utf16String) -> WebIdlResult<()> {
         *self.lang.borrow_mut() = lang;
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-voice
-    pub(crate) fn voice(&self, _: &CallContext) -> WebIdlResult<Option<Ref<SpeechSynthesisVoice>>> {
+    pub(crate) fn voice(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<SpeechSynthesisVoice>>> {
         Ok(self.voice.get())
     }
 
-    pub(crate) fn set_voice(&self, _: &CallContext, voice: Option<Ref<SpeechSynthesisVoice>>) -> WebIdlResult<()> {
+    pub(crate) fn set_voice(
+        &self,
+        _: &BrandedCallContext<'_>,
+        voice: Option<Ref<SpeechSynthesisVoice>>,
+    ) -> WebIdlResult<()> {
         self.voice.set(voice);
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-volume
-    pub(crate) fn volume(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn volume(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.volume.get())
     }
 
-    pub(crate) fn set_volume(&self, _: &CallContext, volume: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_volume(&self, _: &BrandedCallContext<'_>, volume: f32) -> WebIdlResult<()> {
         self.volume.set(volume);
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-rate
-    pub(crate) fn rate(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn rate(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.rate.get())
     }
 
-    pub(crate) fn set_rate(&self, _: &CallContext, rate: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_rate(&self, _: &BrandedCallContext<'_>, rate: f32) -> WebIdlResult<()> {
         self.rate.set(rate);
         Ok(())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-pitch
-    pub(crate) fn pitch(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn pitch(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.pitch.get())
     }
 
-    pub(crate) fn set_pitch(&self, _: &CallContext, pitch: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_pitch(&self, _: &BrandedCallContext<'_>, pitch: f32) -> WebIdlResult<()> {
         self.pitch.set(pitch);
         Ok(())
     }

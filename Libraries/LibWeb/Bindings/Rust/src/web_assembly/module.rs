@@ -20,6 +20,7 @@ use crate::bindings::conversions::{BufferSource, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_assembly::builtins::{import_refers_to_a_builtin, validate_builtins_and_imported_strings};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
@@ -179,7 +180,7 @@ impl Module {
 
     // https://webassembly.github.io/spec/js-api/#dom-module-module
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         bytes: BufferSource,
         options: WebAssemblyCompileOptions,
     ) -> WebIdlResult<Self> {
@@ -242,7 +243,10 @@ impl Module {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-module-exports
-    pub(crate) fn exports(_: &CallContext, module_object: Ref<Self>) -> WebIdlResult<Vec<ModuleExportDescriptor>> {
+    pub(crate) fn exports(
+        _: &BrandedCallContext<'_>,
+        module_object: Ref<Self>,
+    ) -> WebIdlResult<Vec<ModuleExportDescriptor>> {
         // 1. Let module be moduleObject.[[Module]].
         // 2. Let exports be « ».
         // 3. For each (name, type) of module_exports(module),
@@ -269,7 +273,10 @@ impl Module {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-module-imports
-    pub(crate) fn imports(_: &CallContext, module_object: Ref<Self>) -> WebIdlResult<Vec<ModuleImportDescriptor>> {
+    pub(crate) fn imports(
+        _: &BrandedCallContext<'_>,
+        module_object: Ref<Self>,
+    ) -> WebIdlResult<Vec<ModuleImportDescriptor>> {
         // 1. Let module be moduleObject.[[Module]].
         let module = &module_object.shared.module;
 

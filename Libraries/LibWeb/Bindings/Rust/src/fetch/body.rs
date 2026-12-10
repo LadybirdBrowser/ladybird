@@ -26,6 +26,7 @@ use crate::bindings::interface::{
     Ref, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
@@ -329,7 +330,7 @@ fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps
 }
 
 /// https://fetch.spec.whatwg.org/#dom-body-textstream
-pub(crate) fn text_stream(cx: &CallContext, body: Option<&CppBody>) -> WebIdlResult<Ref<ReadableStream>> {
+pub(crate) fn text_stream(cx: &BrandedCallContext<'_>, body: Option<&CppBody>) -> WebIdlResult<Ref<ReadableStream>> {
     let vm = cx.vm();
 
     // 1. If this is unusable, then throw a TypeError.

@@ -7,9 +7,10 @@
 //! The members of SVGFilterElement that are implemented in Rust,
 //! https://drafts.fxtf.org/filter-effects/#InterfaceSVGFilterElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_animated_string::SVGAnimatedString;
@@ -20,7 +21,7 @@ use crate::svg::svg_unit_types::{
 use crate::svg::svg_uri_reference::{SupportsXLinkHref, href_of};
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-filterunits
-pub(crate) fn filter_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn filter_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "filterUnits",
@@ -30,7 +31,7 @@ pub(crate) fn filter_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-primitiveunits
-pub(crate) fn primitive_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn primitive_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "primitiveUnits",
@@ -40,7 +41,7 @@ pub(crate) fn primitive_units(this: &DomNode, _: &CallContext) -> WebIdlResult<R
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-x
-pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -50,7 +51,7 @@ pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-y
-pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -60,7 +61,7 @@ pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-width
-pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -70,7 +71,7 @@ pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-height
-pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",
@@ -80,7 +81,7 @@ pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGURIReference__href
-pub(crate) fn href(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn href(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     // NB: The filter element does not support the deprecated ‘xlink:href’ attribute.
     href_of(this, SupportsXLinkHref::No)
 }

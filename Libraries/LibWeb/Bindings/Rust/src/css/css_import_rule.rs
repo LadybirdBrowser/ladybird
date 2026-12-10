@@ -17,9 +17,10 @@ use libweb_rust::NativeRule;
 use super::css_rule::{AnyCSSRule, CSSRule, RuleText, impl_rule_wrappable, selector_list_text};
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_list::MediaList;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_import_create(rule: *const c_void, document: *mut c_void) -> *mut c_void;
@@ -89,7 +90,7 @@ impl CSSImportRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-href
-    pub(crate) fn href(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // SAFETY: The cell is live.
         let href = unsafe { web_css_import_href(self.import.as_ptr()) };
         // SAFETY: LibWeb hands over the string.
@@ -97,7 +98,7 @@ impl CSSImportRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-media
-    pub(crate) fn media(&self, _: &CallContext) -> WebIdlResult<Ref<MediaList>> {
+    pub(crate) fn media(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
         // SAFETY: The cell is live.
         let media = unsafe { web_css_import_media(self.import.as_ptr()) };
         // SAFETY: LibWeb returns the live cell of a MediaList.
@@ -105,7 +106,7 @@ impl CSSImportRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-stylesheet
-    pub(crate) fn style_sheet(&self, _: &CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn style_sheet(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         // SAFETY: The cell is live.
         let sheet = unsafe { web_css_import_style_sheet(self.import.as_ptr()) };
         // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
@@ -113,14 +114,14 @@ impl CSSImportRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-layername
-    pub(crate) fn layer_name(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn layer_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The layerName attribute must return the layer name declared in the at-rule itself, or an empty string if the
         // layer is anonymous, or null if the at-rule does not declare a layer.
         Ok(self.rule.native_rule().import_layer())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-supportstext
-    pub(crate) fn supports_text(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn supports_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The supportsText attribute must return the <supports-condition> declared in the at-rule itself, or null if
         // the at-rule does not declare a supports condition.
         Ok(self.rule.native_rule().import_supports_text())

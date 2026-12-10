@@ -271,7 +271,7 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-locked
-    pub(crate) fn locked(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn locked(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // 1. Return ! IsWritableStreamLocked(this).
         Ok(is_writable_stream_locked(self.this()))
     }
@@ -316,7 +316,7 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-get-writer
-    pub(crate) fn get_writer(&self, cx: &CallContext) -> WebIdlResult<Ref<WritableStreamDefaultWriter>> {
+    pub(crate) fn get_writer(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<WritableStreamDefaultWriter>> {
         // 1. Return ? AcquireWritableStreamDefaultWriter(this).
         acquire_writable_stream_default_writer(cx, self.this())
     }
@@ -806,7 +806,7 @@ pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<Writ
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-in-flight-close
-pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: Ref<WritableStream>) {
+pub(crate) fn writable_stream_finish_in_flight_close(cx: &BrandedCallContext<'_>, stream: Ref<WritableStream>) {
     let vm = cx.vm();
 
     // 1. Assert: stream.[[inFlightCloseRequest]] is not undefined.
@@ -858,7 +858,7 @@ pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: R
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-in-flight-close-with-error
 pub(crate) fn writable_stream_finish_in_flight_close_with_error(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
     error: Value,
 ) {
@@ -891,7 +891,7 @@ pub(crate) fn writable_stream_finish_in_flight_close_with_error(
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-in-flight-write
-pub(crate) fn writable_stream_finish_in_flight_write(cx: &CallContext, stream: Ref<WritableStream>) {
+pub(crate) fn writable_stream_finish_in_flight_write(cx: &BrandedCallContext<'_>, stream: Ref<WritableStream>) {
     // 1. Assert: stream.[[inFlightWriteRequest]] is not undefined.
     // 2. Resolve stream.[[inFlightWriteRequest]] with undefined.
     // 3. Set stream.[[inFlightWriteRequest]] to undefined.
@@ -904,7 +904,7 @@ pub(crate) fn writable_stream_finish_in_flight_write(cx: &CallContext, stream: R
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-in-flight-write-with-error
 pub(crate) fn writable_stream_finish_in_flight_write_with_error(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
     error: Value,
 ) {

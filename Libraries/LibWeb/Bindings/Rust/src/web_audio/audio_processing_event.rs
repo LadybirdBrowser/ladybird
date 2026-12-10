@@ -12,9 +12,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use super::audio_buffer::AudioBuffer;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 pub(crate) struct AudioProcessingEventInit {
@@ -58,7 +59,7 @@ impl AudioProcessingEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: AudioProcessingEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -82,15 +83,15 @@ impl AudioProcessingEvent {
         &self.event
     }
 
-    pub(crate) fn playback_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn playback_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.playback_time)
     }
 
-    pub(crate) fn input_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn input_buffer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self.input_buffer)
     }
 
-    pub(crate) fn output_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn output_buffer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self.output_buffer)
     }
 }

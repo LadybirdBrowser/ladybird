@@ -31,6 +31,7 @@ use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
@@ -183,20 +184,20 @@ impl CSSTransformComponent {
         self.is_2d.get()
     }
 
-    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         self.object().serialize()
     }
 
-    pub(crate) fn is_2d(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_2d(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.is_2d.get())
     }
 
-    pub(crate) fn set_is_2d(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_is_2d(&self, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         self.object().set_is_2d_steps(value);
         Ok(())
     }
 
-    pub(crate) fn to_matrix(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn to_matrix(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMMatrix>> {
         self.object().to_matrix(cx.vm())
     }
 }

@@ -8,8 +8,9 @@
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct VideoPlaybackQuality {
@@ -30,22 +31,22 @@ impl VideoPlaybackQuality {
     }
 
     // https://w3c.github.io/media-playback-quality/#dom-videoplaybackquality-creationtime
-    pub(crate) fn creation_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn creation_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.creation_time)
     }
 
     // https://w3c.github.io/media-playback-quality/#dom-videoplaybackquality-droppedvideoframes
-    pub(crate) fn dropped_video_frames(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn dropped_video_frames(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.dropped_video_frames)
     }
 
     // https://w3c.github.io/media-playback-quality/#dom-videoplaybackquality-totalvideoframes
-    pub(crate) fn total_video_frames(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn total_video_frames(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.total_video_frames)
     }
 
     // https://w3c.github.io/media-playback-quality/#dom-videoplaybackquality-corruptedvideoframes
-    pub(crate) fn corrupted_video_frames(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn corrupted_video_frames(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(0)
     }
 }

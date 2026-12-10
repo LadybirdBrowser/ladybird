@@ -23,7 +23,8 @@ use super::document_timeline::document_of_realm;
 use super::scroll_timeline::{ScrollAxis, ScrollTimeline};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_keyword_value::CSSKeywordValue;
 use crate::css::css_numeric_value::AnyCSSNumericValue;
 use crate::css::css_unit_value::CSSUnitValue;
@@ -151,7 +152,7 @@ impl ViewTimeline {
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-viewtimeline-viewtimeline
-    pub(crate) fn construct(cx: &CallContext, options: ViewTimelineOptions<'_>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: ViewTimelineOptions<'_>) -> WebIdlResult<Ref<Self>> {
         let document = document_of_realm(cx.realm());
 
         // 1. Let timeline be the new ViewTimeline object.
@@ -208,13 +209,13 @@ impl ViewTimeline {
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-viewtimeline-subject
-    pub(crate) fn subject(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn subject(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let subject = self.record().subject().expect("a view timeline has a subject");
         Ok(element_wrapper(cx, subject))
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-viewtimeline-startoffset
-    pub(crate) fn start_offset(&self, cx: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn start_offset(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // Represents the starting (0% progress) scroll position of the view progress timeline as a length offset (in
         // px) from the scroll origin.
         // Null when the timeline is inactive.
@@ -228,7 +229,7 @@ impl ViewTimeline {
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-viewtimeline-endoffset
-    pub(crate) fn end_offset(&self, cx: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn end_offset(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // Represents the ending (100% progress) scroll position of the view progress timeline as a length offset (in
         // px) from the scroll origin.
         // Null when the timeline is inactive.

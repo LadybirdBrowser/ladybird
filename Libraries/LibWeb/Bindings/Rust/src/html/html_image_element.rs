@@ -27,8 +27,9 @@ use crate::bindings::promise::{
     OnceSteps, TaskSource, pending_steps, queue_a_global_task, queue_a_microtask, queue_an_element_task,
     run_pending_steps,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
 use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
@@ -108,7 +109,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-image
-pub(crate) fn image(cx: &CallContext, width: Option<u32>, height: Option<u32>) -> WebIdlResult<DomNode> {
+pub(crate) fn image(cx: &BrandedCallContext<'_>, width: Option<u32>, height: Option<u32>) -> WebIdlResult<DomNode> {
     // 1. Let document be the current global object's associated Document.
     let document = current_global_object_associated_document(cx);
 
@@ -242,7 +243,7 @@ fn reject_now(vm: &Vm, promise: StoredPromise, error: DecodeError) {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-pub(crate) fn decode(this: &DomNode, _: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
     // 1. Let promise be a new promise.
 
     // 2. Queue a microtask to perform the following steps:

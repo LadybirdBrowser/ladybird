@@ -19,7 +19,8 @@ use super::url_input;
 use super::url_search_params::{URLSearchParams, parse_query};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::media_source_extensions::media_source::AnyMediaSource;
 
@@ -103,7 +104,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-url
-    pub(crate) fn construct(_: &CallContext, url: UsvString, base: Option<UsvString>) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, url: UsvString, base: Option<UsvString>) -> WebIdlResult<Self> {
         // 1. Let parsedURL be the result of running the API URL parser on url with base, if given.
         // 2. If parsedURL is failure, then throw a TypeError.
         let parsed_url = parse_api_url(&url, base.as_ref())
@@ -114,7 +115,11 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-parse
-    pub(crate) fn parse(cx: &CallContext, url: UsvString, base: Option<UsvString>) -> WebIdlResult<Option<Ref<Self>>> {
+    pub(crate) fn parse(
+        cx: &BrandedCallContext<'_>,
+        url: UsvString,
+        base: Option<UsvString>,
+    ) -> WebIdlResult<Option<Ref<Self>>> {
         // 1. Let parsedURL be the result of running the API URL parser on url with base, if given.
         // 2. If parsedURL is failure, then return null.
         let Some(parsed_url) = parse_api_url(&url, base.as_ref()) else {
@@ -128,7 +133,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-canparse
-    pub(crate) fn can_parse(_: &CallContext, url: UsvString, base: Option<UsvString>) -> WebIdlResult<bool> {
+    pub(crate) fn can_parse(_: &BrandedCallContext<'_>, url: UsvString, base: Option<UsvString>) -> WebIdlResult<bool> {
         // 1. Let parsedURL be the result of running the API URL parser on url with base, if given.
         // 2. If parsedURL is failure, then return false.
         // 3. Return true.
@@ -136,7 +141,7 @@ impl URL {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-createObjectURL
-    pub(crate) fn create_object_url(_: &CallContext, obj: BlobOrMediaSource) -> WebIdlResult<Utf16String> {
+    pub(crate) fn create_object_url(_: &BrandedCallContext<'_>, obj: BlobOrMediaSource) -> WebIdlResult<Utf16String> {
         // The createObjectURL(obj) static method must return the result of adding an entry to the blob URL store for
         // obj.
         // SAFETY: The object is live, and LibWeb returns a string that the caller owns.
@@ -151,7 +156,7 @@ impl URL {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-revokeObjectURL
-    pub(crate) fn revoke_object_url(_: &CallContext, url: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn revoke_object_url(_: &BrandedCallContext<'_>, url: Utf16String) -> WebIdlResult<()> {
         // SAFETY: The string outlives the call, which borrows it.
         unsafe { web_url_revoke_object_url(url.raw_identity()) };
         Ok(())
@@ -168,7 +173,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-href
-    pub(crate) fn href(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The href getter steps and the toJSON() method steps are to return the serialization of this's URL.
         Ok(UsvString::from_ascii(
             self.url.borrow().serialize(ExcludeFragment::No).as_bytes(),
@@ -176,7 +181,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-tojson
-    pub(crate) fn to_json(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn to_json(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The href getter steps and the toJSON() method steps are to return the serialization of this's URL.
         Ok(UsvString::from_ascii(
             self.url.borrow().serialize(ExcludeFragment::No).as_bytes(),
@@ -184,7 +189,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-href②
-    pub(crate) fn set_href(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_href(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // 1. Let parsedURL be the result of running the basic URL parser on the given value.
         // 2. If parsedURL is failure, then throw a TypeError.
         let parsed_url = basic_parse(url_input(value.units()), BasicParseOptions::new())
@@ -203,13 +208,13 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-origin
-    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The origin getter steps are to return the serialization of this's URL's origin. [HTML]
         Ok(UsvString::from_ascii(self.url.borrow().origin().serialize().as_bytes()))
     }
 
     // https://url.spec.whatwg.org/#dom-url-protocol
-    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn protocol(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The protocol getter steps are to return this's URL's scheme, followed by U+003A (:).
         Ok(UsvString::from_ascii(
             format!("{}:", self.url.borrow().scheme()).as_bytes(),
@@ -217,7 +222,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-protocol%E2%91%A0
-    pub(crate) fn set_protocol(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_protocol(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // The protocol setter steps are to basic URL parse the given value, followed by U+003A (:), with this's URL as
         // url and scheme start state as state override.
         let value_with_colon = format!("{}:", value.to_utf8());
@@ -231,13 +236,13 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-username
-    pub(crate) fn username(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn username(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The username getter steps are to return this's URL's username.
         Ok(UsvString::from_ascii(self.url.borrow().username().as_bytes()))
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-username%E2%91%A0
-    pub(crate) fn set_username(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_username(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL cannot have a username/password/port, then return.
@@ -251,13 +256,13 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-password
-    pub(crate) fn password(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn password(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The password getter steps are to return this's URL's password.
         Ok(UsvString::from_ascii(self.url.borrow().password().as_bytes()))
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-password%E2%91%A0
-    pub(crate) fn set_password(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_password(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL cannot have a username/password/port, then return.
@@ -271,7 +276,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-host
-    pub(crate) fn host(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn host(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. Let url be this's URL.
         let url = self.url.borrow();
 
@@ -290,7 +295,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-host
-    pub(crate) fn set_host(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_host(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL has an opaque path, then return.
@@ -304,7 +309,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-hostname
-    pub(crate) fn hostname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hostname(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. If this's URL's host is null, then return the empty string.
         // 2. Return this's URL's host, serialized.
         Ok(UsvString::from_ascii(
@@ -313,7 +318,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-hostname①
-    pub(crate) fn set_hostname(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_hostname(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL has an opaque path, then return.
@@ -327,7 +332,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-port
-    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn port(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. If this's URL's port is null, then return the empty string.
         // 2. Return this's URL's port, serialized.
         let port = self
@@ -340,7 +345,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-port%E2%91%A0
-    pub(crate) fn set_port(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_port(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL cannot have a username/password/port, then return.
@@ -360,13 +365,13 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-pathname
-    pub(crate) fn pathname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn pathname(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The pathname getter steps are to return the result of URL path serializing this's URL.
         Ok(UsvString::from_ascii(self.url.borrow().serialize_path().as_bytes()))
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-pathname%E2%91%A0
-    pub(crate) fn set_pathname(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_pathname(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If this's URL has an opaque path, then return.
@@ -383,7 +388,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-search
-    pub(crate) fn search(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn search(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. If this's URL's query is either null or the empty string, then return the empty string.
         // 2. Return U+003F (?), followed by this's URL's query.
         let query = match self.url.borrow().query() {
@@ -394,7 +399,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-search%E2%91%A0
-    pub(crate) fn set_search(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_search(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // 1. Let url be this's URL.
         let mut url = self.url.borrow_mut();
 
@@ -425,7 +430,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-searchparams
-    pub(crate) fn search_params(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Ref<URLSearchParams>> {
+    pub(crate) fn search_params(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<URLSearchParams>> {
         // The searchParams getter steps are to return this's query object.
         Ok(this
             .query
@@ -434,7 +439,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#dom-url-hash
-    pub(crate) fn hash(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hash(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. If this's URL's fragment is either null or the empty string, then return the empty string.
         // 2. Return U+0023 (#), followed by this's URL's fragment.
         let fragment = match self.url.borrow().fragment() {
@@ -445,7 +450,7 @@ impl URL {
     }
 
     // https://url.spec.whatwg.org/#ref-for-dom-url-hash%E2%91%A0
-    pub(crate) fn set_hash(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_hash(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         let mut url = self.url.borrow_mut();
 
         // 1. If the given value is the empty string, then set this's URL's fragment to null and return.

@@ -13,10 +13,11 @@ use libweb_rust::dom::xpath::Expression;
 
 use super::evaluate;
 use super::x_path_result::XPathResult;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://dom.spec.whatwg.org/#interface-xpathexpression
 #[derive(Trace)]
@@ -40,7 +41,7 @@ impl XPathExpression {
     // https://dom.spec.whatwg.org/#dom-xpathexpression-evaluate
     pub(crate) fn evaluate(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context_node: CppInterface,
         r#type: u16,
         result: Option<Ref<XPathResult>>,

@@ -9,10 +9,10 @@
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigation_destination::NavigationDestination;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::navigation_type::NavigationType;
@@ -71,19 +71,19 @@ impl NavigationTransition {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-navigationtype
-    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<NavigationType> {
+    pub(crate) fn navigation_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<NavigationType> {
         // The navigationType getter steps are to return this's navigation type.
         Ok(self.navigation_type)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-from
-    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn from(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         // The from getter steps are to return this's from entry.
         Ok(self.from_entry)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-to
-    pub(crate) fn to(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationDestination>> {
+    pub(crate) fn to(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigationDestination>> {
         // The to getter steps are to return this's destination.
         Ok(self.destination)
     }

@@ -23,6 +23,7 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{deferred_invoke, get_promise_for_wait_for_all};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
@@ -299,7 +300,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-matchall
     pub(crate) fn match_all(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
@@ -374,7 +375,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-add
     pub(crate) fn add(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: RequestInfo,
     ) -> WebIdlResult<()> {
@@ -407,7 +408,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-addAll
     pub(crate) fn add_all(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         requests: MarkedVec<'_, RequestInfo>,
     ) -> WebIdlResult<()> {
@@ -600,7 +601,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-put
     pub(crate) fn put(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: RequestInfo,
         response: Ref<Response>,
@@ -726,7 +727,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-delete
     pub(crate) fn delete(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
@@ -793,7 +794,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-keys
     pub(crate) fn keys(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,

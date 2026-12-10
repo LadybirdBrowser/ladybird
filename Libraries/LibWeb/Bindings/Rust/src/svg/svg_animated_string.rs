@@ -9,9 +9,10 @@
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 
@@ -96,12 +97,12 @@ impl SVGAnimatedString {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-    pub(crate) fn set_base_val(&self, _: &CallContext, base_val: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &BrandedCallContext<'_>, base_val: Utf16String) -> WebIdlResult<()> {
         // 1. If the reflected attribute is not present, the SVGAnimatedString object is defined to additionally
         //    reflect a second, deprecated attribute, and that deprecated attribute is present, then set that
         //    deprecated attribute to the specified value.
@@ -124,7 +125,7 @@ impl SVGAnimatedString {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__animVal
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.value())
     }
 }

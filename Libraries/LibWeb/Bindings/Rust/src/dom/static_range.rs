@@ -13,10 +13,11 @@ use libjs_rust::api::wrappable_of;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::ConstructedCppCell;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The dictionary StaticRangeInit of DOM/StaticRange.idl.
 pub(crate) struct StaticRangeInit {
@@ -55,7 +56,7 @@ fn is_document_type_or_attr(node: &DomNode) -> bool {
 }
 
 /// https://dom.spec.whatwg.org/#dom-staticrange-staticrange
-pub(crate) fn construct(_: &CallContext, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(_: &BrandedCallContext<'_>, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
     let start_container = node_of(init.start_container);
     let end_container = node_of(init.end_container);
 

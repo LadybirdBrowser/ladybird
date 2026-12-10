@@ -26,7 +26,8 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#ConvolverNode
 #[derive(Trace)]
@@ -72,7 +73,7 @@ pub(crate) struct ConvolverOptions {
 
 impl ConvolverNode {
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &ConvolverOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -116,7 +117,7 @@ impl ConvolverNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-convolvernode-convolvernode
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: ConvolverOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -124,7 +125,7 @@ impl ConvolverNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-convolvernode-buffer
-    pub(crate) fn set_buffer(&self, cx: &CallContext, buffer: Option<Ref<AudioBuffer>>) -> WebIdlResult<()> {
+    pub(crate) fn set_buffer(&self, cx: &BrandedCallContext<'_>, buffer: Option<Ref<AudioBuffer>>) -> WebIdlResult<()> {
         // 1. If the buffer number of channels is not 1, 2, 4, or if the sample-rate of the buffer is not the same as the
         //    sample-rate of its associated BaseAudioContext, a NotSupportedError MUST be thrown.
         // AD-HOC: The steps do not cover a null buffer, which clears the impulse response and leaves the node silent.
@@ -179,21 +180,25 @@ impl ConvolverNode {
         Ok(())
     }
 
-    pub(crate) fn buffer(&self, _: &CallContext) -> WebIdlResult<Option<Ref<AudioBuffer>>> {
+    pub(crate) fn buffer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<AudioBuffer>>> {
         Ok(self.buffer.get())
     }
 
-    pub(crate) fn normalize(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn normalize(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.normalize.get())
     }
 
-    pub(crate) fn set_normalize(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_normalize(&self, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         self.normalize.set(value);
         Ok(())
     }
 
     // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        channel_count: u32,
+    ) -> WebIdlResult<()> {
         // The channel count cannot be greater than two, and a NotSupportedError exception MUST be thrown for any attempt
         // to change it to a value greater than two.
         if channel_count > 2 {
@@ -207,7 +212,11 @@ impl ConvolverNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
-    pub(crate) fn set_channel_count_mode_override(&self, _: &CallContext, mode: ChannelCountMode) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_mode_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        mode: ChannelCountMode,
+    ) -> WebIdlResult<()> {
         // The channel count mode cannot be set to "max", and a NotSupportedError exception MUST be thrown for any attempt
         // to set it to "max".
         if mode == ChannelCountMode::Max {

@@ -13,10 +13,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::html::storage::Storage;
 
@@ -82,7 +83,7 @@ impl StorageEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: StorageEventInit,
     ) -> WebIdlResult<Ref<StorageEvent>> {
@@ -98,23 +99,23 @@ impl StorageEvent {
         &self.event
     }
 
-    pub(crate) fn key(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().key.clone())
     }
 
-    pub(crate) fn old_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn old_value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().old_value.clone())
     }
 
-    pub(crate) fn new_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn new_value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().new_value.clone())
     }
 
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.state.borrow().url.clone())
     }
 
-    pub(crate) fn storage_area(&self, _: &CallContext) -> WebIdlResult<Option<Ref<Storage>>> {
+    pub(crate) fn storage_area(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Storage>>> {
         Ok(self.state.borrow().storage_area)
     }
 
@@ -122,7 +123,7 @@ impl StorageEvent {
     #[allow(clippy::too_many_arguments, reason = "the operation has these arguments")]
     pub(crate) fn init_storage_event(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,

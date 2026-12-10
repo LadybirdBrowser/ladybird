@@ -15,7 +15,8 @@ use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::{CppElement, is_valid_attribute_local_name};
 
 #[derive(Trace)]
@@ -28,7 +29,7 @@ impl Wrappable for DOMStringMap {}
 
 impl DOMStringMap {
     // https://html.spec.whatwg.org/multipage/dom.html#concept-domstringmap-pairs
-    pub(crate) fn supported_property_names(&self, _: &CallContext) -> Vec<Utf16String> {
+    pub(crate) fn supported_property_names(&self, _: &BrandedCallContext<'_>) -> Vec<Utf16String> {
         // The supported property names on a DOMStringMap object at any instant are the names of each pair returned from
         // getting the DOMStringMap's name-value pairs at that instant, in the order returned.
         //
@@ -48,7 +49,7 @@ impl DOMStringMap {
     // https://html.spec.whatwg.org/multipage/dom.html#dom-domstringmap-nameditem
     pub(crate) fn determine_value_of_named_property(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         name: Utf16String,
     ) -> WebIdlResult<Utf16String> {
         // To determine the value of a named property name for a DOMStringMap, return the value component of the
@@ -73,7 +74,7 @@ impl DOMStringMap {
 
     pub(crate) fn set_value_of_new_named_property(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         name: Utf16String,
         value: Utf16String,
     ) -> WebIdlResult<()> {
@@ -82,7 +83,7 @@ impl DOMStringMap {
 
     pub(crate) fn set_value_of_existing_named_property(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         name: Utf16String,
         value: Utf16String,
     ) -> WebIdlResult<()> {
@@ -141,7 +142,11 @@ impl DOMStringMap {
     }
 
     // https://html.spec.whatwg.org/multipage/dom.html#dom-domstringmap-removeitem
-    pub(crate) fn delete_existing_named_property(&self, _: &CallContext, name: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn delete_existing_named_property(
+        &self,
+        _: &BrandedCallContext<'_>,
+        name: Utf16String,
+    ) -> WebIdlResult<()> {
         let mut builder = Utf16StringBuilder::new();
 
         // 2. Insert the string data- at the front of name.

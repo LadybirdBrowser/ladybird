@@ -10,8 +10,9 @@ use core::cell::Cell;
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::navigation_type::NavigationType;
 
@@ -55,19 +56,19 @@ impl NavigationActivation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-from
-    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
+    pub(crate) fn from(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
         // The from getter steps are to return this's old entry.
         Ok(self.from.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-entry
-    pub(crate) fn entry(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn entry(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         // The entry getter steps are to return this's new entry.
         Ok(self.entry.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-navigationtype
-    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<NavigationType> {
+    pub(crate) fn navigation_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<NavigationType> {
         // The navigationType getter steps are to return this's navigation type.
         Ok(self.navigation_type.get())
     }

@@ -16,6 +16,7 @@ use super::dom_matrix_read_only::DOMMatrixInit;
 use super::dom_point::DOMPoint;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
@@ -43,7 +44,7 @@ impl DOMPointReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-dompointreadonly
-    pub(crate) fn construct(_: &CallContext, x: f64, y: f64, z: f64, w: f64) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, x: f64, y: f64, z: f64, w: f64) -> WebIdlResult<Self> {
         // 1. Let point be a new DOMPointReadOnly or DOMPoint object as appropriate.
         // 2. Set point’s variables x coordinate to x, y coordinate to y, z coordinate to z and w perspective to w.
         // 3. Return point.
@@ -51,7 +52,7 @@ impl DOMPointReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-frompoint
-    pub(crate) fn from_point(cx: &CallContext, other: DOMPointInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_point(cx: &BrandedCallContext<'_>, other: DOMPointInit) -> WebIdlResult<Ref<Self>> {
         // The fromPoint(other) static method on DOMPointReadOnly must create a DOMPointReadOnly from the dictionary
         // other.
         Ok(allocate(cx.vm(), |_| Self::from_dictionary(&other)))
@@ -67,22 +68,22 @@ impl DOMPointReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-x
-    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.x.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-y
-    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.y.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-z
-    pub(crate) fn z(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn z(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.z.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-w
-    pub(crate) fn w(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn w(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.w.get())
     }
 
@@ -108,7 +109,11 @@ impl DOMPointReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dompointreadonly-matrixtransform
-    pub(crate) fn matrix_transform(&self, cx: &CallContext, matrix: DOMMatrixInit) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn matrix_transform(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        matrix: DOMMatrixInit,
+    ) -> WebIdlResult<Ref<DOMPoint>> {
         // 1. Let matrixObject be the result of invoking create a DOMMatrix from the dictionary matrix.
         let matrix_object = DOMMatrix::from_dictionary(&matrix)?;
 

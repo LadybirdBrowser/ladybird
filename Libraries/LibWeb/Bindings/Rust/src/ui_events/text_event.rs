@@ -16,12 +16,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/uievents/#textevent
 #[derive(Trace)]
@@ -39,14 +40,14 @@ impl Wrappable for TextEvent {
 
 impl TextEvent {
     // https://w3c.github.io/uievents/#dom-textevent-data
-    pub(crate) fn data(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn data(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.data.borrow().clone())
     }
 
     // https://w3c.github.io/uievents/#dom-textevent-inittextevent
     pub(crate) fn init_text_event(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,

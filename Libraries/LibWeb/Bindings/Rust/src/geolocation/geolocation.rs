@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
@@ -23,7 +24,7 @@ use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_task};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::geolocation::geolocation_coordinates::{CoordinatesData, GeolocationCoordinates};
 use crate::geolocation::geolocation_position::GeolocationPosition;
@@ -223,7 +224,7 @@ impl Geolocation {
     // https://w3c.github.io/geolocation/#dom-geolocation-getcurrentposition
     pub(crate) fn get_current_position(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         success_callback: CallbackFunction,
         error_callback: Option<CallbackFunction>,
         options: PositionOptions,
@@ -256,7 +257,7 @@ impl Geolocation {
     // https://w3c.github.io/geolocation/#watchposition-method
     pub(crate) fn watch_position(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         success_callback: CallbackFunction,
         error_callback: Option<CallbackFunction>,
         options: PositionOptions,
@@ -309,7 +310,7 @@ impl Geolocation {
     }
 
     // https://w3c.github.io/geolocation/#clearwatch-method
-    pub(crate) fn clear_watch(&self, cx: &CallContext, watch_id: i32) -> WebIdlResult<()> {
+    pub(crate) fn clear_watch(&self, cx: &BrandedCallContext<'_>, watch_id: i32) -> WebIdlResult<()> {
         let watch_id = watch_id.cast_unsigned();
 
         // 1. Remove watchId from this's [[watchIDs]].

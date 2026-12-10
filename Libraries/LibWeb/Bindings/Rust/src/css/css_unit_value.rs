@@ -21,7 +21,8 @@ use super::css_style_value::PerformTypeCheck;
 use super::typed_om;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct CSSUnitValue {
@@ -81,7 +82,7 @@ impl CSSUnitValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunitvalue-cssunitvalue
-    pub(crate) fn construct(cx: &CallContext, value: f64, unit: UsvString) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, value: f64, unit: UsvString) -> WebIdlResult<Ref<Self>> {
         // 1. If creating a type from unit returns failure, throw a TypeError and abort this algorithm.
         let unit = typed_om::to_rust_string(&unit.into_utf16_string());
         if create_a_type_from_unit(&unit).is_none() {
@@ -103,19 +104,19 @@ impl CSSUnitValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunitvalue-value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.value.get())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunitvalue-value
-    pub(crate) fn set_value(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // AD-HOC: No definition: https://github.com/w3c/css-houdini-drafts/issues/1146
         self.value.set(value);
         Ok(())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunitvalue-unit
-    pub(crate) fn unit(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn unit(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from_utf8(&self.unit))
     }
 

@@ -12,9 +12,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 /// The dictionary RTCDTMFToneChangeEventInit of WebRTC/RTCDTMFToneChangeEvent.idl.
@@ -42,7 +43,7 @@ impl Wrappable for RTCDTMFToneChangeEvent {
 
 impl RTCDTMFToneChangeEvent {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: RTCDTMFToneChangeEventInit,
     ) -> WebIdlResult<Ref<RTCDTMFToneChangeEvent>> {

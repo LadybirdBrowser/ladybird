@@ -279,7 +279,7 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-locked
-    pub(crate) fn locked(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn locked(this: &Ref<Self>, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // 1. Return ! IsReadableStreamLocked(this).
         Ok(is_readable_stream_locked(*this))
     }
@@ -305,7 +305,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#rs-get-reader
     pub(crate) fn get_reader(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         options: ReadableStreamGetReaderOptions,
     ) -> WebIdlResult<ReadableStreamReader> {
         let cx = &this.context(cx.vm());
@@ -329,7 +329,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#rs-pipe-through
     pub(crate) fn pipe_through(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         transform: ReadableWritablePair,
         options: StreamPipeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -430,7 +430,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#ref-for-asynchronous-iterator-initialization-steps
     pub(crate) fn asynchronous_iterator_initialization_steps(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         options: ReadableStreamIteratorOptions,
     ) -> WebIdlResult<ReadableStreamAsyncIteratorState> {
         let realm_cx = &this.context(cx.vm());
@@ -1011,7 +1011,7 @@ pub(crate) fn is_readable_stream_locked(stream: Ref<ReadableStream>) -> bool {
 
 // https://streams.spec.whatwg.org/#readable-stream-from-iterable
 pub(crate) fn readable_stream_from_iterable(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     async_iterable: Value,
 ) -> WebIdlResult<Ref<ReadableStream>> {
     // 1. Let stream be undefined.

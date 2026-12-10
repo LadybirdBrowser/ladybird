@@ -15,8 +15,9 @@ use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
 
 use crate::animations::animation::perform_host_effect;
 use crate::animations::animation_timeline::{AnimationTimeline, finalize_timeline, timeline_object_of_record};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 pub(crate) struct InternalAnimationTimeline {
     timeline: AnimationTimeline,
@@ -67,12 +68,12 @@ impl InternalAnimationTimeline {
             .set_internal_time(time, for_observation, &keep_alive, perform_host_effect);
     }
 
-    pub(crate) fn set_time(&self, _: &CallContext, time: Option<f64>) -> WebIdlResult<()> {
+    pub(crate) fn set_time(&self, _: &BrandedCallContext<'_>, time: Option<f64>) -> WebIdlResult<()> {
         self.set_internal_time(time, false);
         Ok(())
     }
 
-    pub(crate) fn set_time_for_observation(&self, _: &CallContext, time: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_time_for_observation(&self, _: &BrandedCallContext<'_>, time: f64) -> WebIdlResult<()> {
         self.set_internal_time(Some(time), true);
         Ok(())
     }

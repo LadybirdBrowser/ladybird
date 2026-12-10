@@ -619,7 +619,7 @@ def implementation_method_signatures(
         return implementation_parameter_list(context, what, parameters, branded)
 
     def receiver(branded: bool) -> str:
-        return "<'w>(&self, cx: &mut BrandedCallContext<'w>" if branded else "(&self, cx: &CallContext"
+        return "<'w>(&self, cx: &mut BrandedCallContext<'w>" if branded else "(&self, cx: &BrandedCallContext<'_>"
 
     def check_not_branded(idl_types: List[IDLType], what: str) -> None:
         if not brands_script_values(interface.name, idl_types):
@@ -663,7 +663,7 @@ def implementation_method_signatures(
         check_not_branded([members.setlike.value_type], f"the setlike declaration of {interface.name}")
 
     def static_receiver(branded: bool) -> str:
-        return "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &CallContext"
+        return "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &BrandedCallContext<'_>"
 
     signatures = []
     for constructor in members.constructors:
@@ -751,7 +751,9 @@ def implementation_method_signatures(
                     f"fn {overload.method}{receiver(branded)}{parameters}) -> WebIdlResult<{result_type}>"
                 )
     if members.stringifier is not None and members.stringifier.defines_method:
-        signatures.append(f"fn {members.stringifier.method}(&self, cx: &CallContext) -> WebIdlResult<Utf16String>")
+        signatures.append(
+            f"fn {members.stringifier.method}(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String>"
+        )
     if members.pair_iterator is not None:
         key_type, value_type = pair_iterator_types(context, interface, members.pair_iterator)
         signatures.append(
@@ -770,7 +772,7 @@ def implementation_method_signatures(
         what = f"the asynchronously iterable declaration of {interface.name}"
         parameters = parameter_list(what, members.async_iterator.parameters)
         signatures.append(
-            f"fn {members.async_iterator.method}(&self, cx: &CallContext{parameters}) -> "
+            f"fn {members.async_iterator.method}(&self, cx: &BrandedCallContext<'_>{parameters}) -> "
             "WebIdlResult<<Self as AsyncIterable>::IteratorState>"
         )
         signatures.append(
@@ -783,7 +785,7 @@ def implementation_method_signatures(
         what = f"{interface.name}.{getter.operation.name}()"
         parameters = parameter_list(what, getter.operation.parameters)
         signatures.append(
-            f"fn {getter.method}(&self, cx: &CallContext{parameters}) -> "
+            f"fn {getter.method}(&self, cx: &BrandedCallContext<'_>{parameters}) -> "
             f"WebIdlResult<{rust_type(getter.operation.return_type, context, what, is_result=True)}>"
         )
     if members.indexed_property_setter is not None:
@@ -791,7 +793,7 @@ def implementation_method_signatures(
         value_type = rust_parameter_type(members.indexed_property_setter.value_parameter, context, what)
         for method in ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property"):
             signatures.append(
-                f"fn {method}(&self, cx: &CallContext, index: u32, value: {value_type}) -> WebIdlResult<()>"
+                f"fn {method}(&self, cx: &BrandedCallContext<'_>, index: u32, value: {value_type}) -> WebIdlResult<()>"
             )
     if members.named_properties is not None:
         named_properties = members.named_properties
@@ -799,7 +801,7 @@ def implementation_method_signatures(
         if not getter.operation.name:
             what = f"the named property getter of {interface.name}"
             signatures.append(
-                f"fn {getter.method}(&self, cx: &CallContext, name: Utf16String) -> "
+                f"fn {getter.method}(&self, cx: &BrandedCallContext<'_>, name: Utf16String) -> "
                 f"WebIdlResult<{rust_type(getter.operation.return_type, context, what, is_result=True)}>"
             )
         setter = named_properties.setter
@@ -807,13 +809,15 @@ def implementation_method_signatures(
             what = f"the named property setter of {interface.name}"
             value_type = rust_parameter_type(setter.operation.parameters[1], context, what)
             signatures.extend(
-                f"fn {hook}(&self, cx: &CallContext, name: Utf16String, value: {value_type}) -> WebIdlResult<()>"
+                f"fn {hook}(&self, cx: &BrandedCallContext<'_>, name: Utf16String, value: {value_type}) -> WebIdlResult<()>"
                 for hook, _ in named_property_setter_hooks_and_entry_points(interface, setter)
             )
         deleter = named_properties.deleter
         if deleter is not None and not deleter.operation.name:
-            signatures.append(f"fn {deleter.method}(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<()>")
-        signatures.append("fn supported_property_names(&self, cx: &CallContext) -> Vec<Utf16String>")
+            signatures.append(
+                f"fn {deleter.method}(&self, cx: &BrandedCallContext<'_>, name: Utf16String) -> WebIdlResult<()>"
+            )
+        signatures.append("fn supported_property_names(&self, cx: &BrandedCallContext<'_>) -> Vec<Utf16String>")
     for attribute in members.static_attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
         branded = brands_member(interface, [attribute.attribute.type], what, context)
@@ -1722,7 +1726,7 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
             if attribute.returns_js_value
             else rust_type(attribute.attribute.type, context, what, is_result=True)
         )
-        signatures.append(f"fn {attribute.getter_method}(cx: &CallContext) -> WebIdlResult<{result_type}>")
+        signatures.append(f"fn {attribute.getter_method}(cx: &BrandedCallContext<'_>) -> WebIdlResult<{result_type}>")
     for operation_set in members.operation_sets:
         for overload in operation_set.overloads:
             operation = overload.operation
@@ -1731,7 +1735,7 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
                 interface, operation_value_types(operation), what, context
             )
             parameters = implementation_parameter_list(context, what, operation.parameters, branded)
-            receiver = "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &CallContext"
+            receiver = "<'w>(cx: &mut BrandedCallContext<'w>" if branded else "(cx: &BrandedCallContext<'_>"
             result_type = (
                 branded_rust_type(operation.return_type, context, what, is_result=True)
                 if branded
@@ -1739,7 +1743,7 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
             )
             signatures.append(f"fn {overload.method}{receiver}{parameters}) -> WebIdlResult<{result_type}>")
     if "WithInitializer" in interface.extended_attributes:
-        signatures.append("fn initialize(cx: &CallContext, namespace_object: Gc<Object>)")
+        signatures.append("fn initialize(cx: &BrandedCallContext<'_>, namespace_object: Gc<Object>)")
     return signatures
 
 

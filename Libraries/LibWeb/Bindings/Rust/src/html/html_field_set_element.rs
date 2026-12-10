@@ -12,6 +12,7 @@ use libweb_rust::dom::bindings::CollectionFilter;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, kept_collection};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 pub(crate) use super::form_associated_element::{
@@ -25,7 +26,7 @@ pub(crate) fn r#type(_: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> 
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-elements
-pub(crate) fn elements(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn elements(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The elements IDL attribute must return an HTMLCollection rooted at the fieldset element, whose filter matches
     // listed elements.
     Ok(kept_collection(this, cx, CollectionFilter::ListedElements))

@@ -14,6 +14,7 @@ use libjs_rust::api::{MarkedVec, ThrowCompletionOr, Trace, Value};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::html::visibility_state_entry::VisibilityStateEntry;
@@ -73,19 +74,19 @@ impl PerformanceEntry {
             .expect("every entry is part of an object of an interface that inherits from PerformanceEntry")
     }
 
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.object().name())
     }
 
-    pub(crate) fn entry_type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn entry_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.object().entry_type())
     }
 
-    pub(crate) fn start_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn start_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.object().start_time())
     }
 
-    pub(crate) fn duration(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn duration(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.object().duration())
     }
 

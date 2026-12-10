@@ -18,7 +18,8 @@ use super::css_unit_value::CSSUnitValue;
 use super::highlight_registry::HighlightRegistry;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_namespace_highlight_registry(document: *mut c_void) -> *mut c_void;
@@ -116,18 +117,22 @@ pub(crate) struct CheckVisibilityOptions {
 pub(crate) struct CSS;
 
 impl CSS {
-    fn document(cx: &CallContext) -> *mut c_void {
+    fn document(cx: &BrandedCallContext<'_>) -> *mut c_void {
         realm_window_associated_document(cx.realm())
     }
 
     // https://www.w3.org/TR/cssom-1/#dom-css-escape
-    pub(crate) fn escape(_: &CallContext, ident: Utf16String) -> WebIdlResult<Utf16String> {
+    pub(crate) fn escape(_: &BrandedCallContext<'_>, ident: Utf16String) -> WebIdlResult<Utf16String> {
         // The escape(ident) operation must return the result of invoking serialize an identifier of ident.
         Ok(typed_om::serialize_an_identifier(&ident))
     }
 
     // https://www.w3.org/TR/css-conditional-3/#dom-css-supports
-    pub(crate) fn supports_property(_: &CallContext, property: Utf16String, value: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn supports_property(
+        _: &BrandedCallContext<'_>,
+        property: Utf16String,
+        value: Utf16String,
+    ) -> WebIdlResult<bool> {
         // 1. If property is an ASCII case-insensitive match for any defined CSS property that the UA supports, or is a
         //    custom property name string, and value successfully parses according to that property’s grammar, return
         //    true.
@@ -139,7 +144,7 @@ impl CSS {
     }
 
     // https://www.w3.org/TR/css-conditional-3/#dom-css-supports
-    pub(crate) fn supports_condition(_: &CallContext, condition_text: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn supports_condition(_: &BrandedCallContext<'_>, condition_text: Utf16String) -> WebIdlResult<bool> {
         // 1. If conditionText, parsed and evaluated as a <supports-condition>, would return true, return true.
         if typed_om::supports_condition_matches(&condition_text) {
             return Ok(true);
@@ -159,7 +164,7 @@ impl CSS {
     }
 
     // https://www.w3.org/TR/css-properties-values-api-1/#the-registerproperty-function
-    pub(crate) fn register_property(cx: &CallContext, definition: PropertyDefinition) -> WebIdlResult<()> {
+    pub(crate) fn register_property(cx: &BrandedCallContext<'_>, definition: PropertyDefinition) -> WebIdlResult<()> {
         // 1. Let property set be the value of the current global object’s associated Document’s
         //    [[registeredPropertySet]] slot.
         let document = Self::document(cx);
@@ -255,7 +260,7 @@ impl CSS {
     }
 
     // https://drafts.csswg.org/css-highlight-api-1/#dom-css-highlights
-    pub(crate) fn highlights(cx: &CallContext) -> WebIdlResult<Ref<HighlightRegistry>> {
+    pub(crate) fn highlights(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HighlightRegistry>> {
         // The highlight registry is accessed via the highlights attribute of the CSS namespace, and represents all the
         // custom highlights registered for the current global object’s associated Document.
         // SAFETY: The document is live, and it returns its live registry.
@@ -263,7 +268,7 @@ impl CSS {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#numeric-factory
-    fn numeric_factory(cx: &CallContext, value: f64, unit: &str) -> WebIdlResult<Ref<CSSUnitValue>> {
+    fn numeric_factory(cx: &BrandedCallContext<'_>, value: f64, unit: &str) -> WebIdlResult<Ref<CSSUnitValue>> {
         // All of the above methods must, when called with a double value, return a new CSSUnitValue whose value
         // internal slot is set to value and whose unit internal slot is set to the name of the method as defined here.
         Ok(CSSUnitValue::create(cx.vm(), value, unit))

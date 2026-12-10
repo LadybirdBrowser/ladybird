@@ -15,7 +15,8 @@ use crate::bindings::conversions::BufferSource;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::relevant_global_object;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::{FileSystemError, LockedFile};
 use crate::file_system::file_system_file_handle::FileSystemSyncAccessHandleMode;
 use crate::file_system::file_system_queue::exception_for;
@@ -25,7 +26,7 @@ use crate::webidl::buffers::AllowSharedBufferSource;
 const MAXIMUM_FILE_OFFSET: u64 = i64::MAX as u64;
 
 /// The exception that write() and truncate() throw when changing the binary data fails.
-fn exception_for_modification(cx: &CallContext, error: FileSystemError) -> Exception {
+fn exception_for_modification(cx: &BrandedCallContext<'_>, error: FileSystemError) -> Exception {
     match error {
         FileSystemError::Failed => Exception::Dom(
             "InvalidStateError",
@@ -85,7 +86,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
-    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<FileSystemSyncAccessHandleMode> {
+    pub(crate) fn mode(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<FileSystemSyncAccessHandleMode> {
         Ok(self.mode)
     }
 
@@ -113,7 +114,7 @@ impl FileSystemSyncAccessHandle {
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-read
     pub(crate) fn read(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         buffer: AllowSharedBufferSource,
         options: FileSystemReadWriteOptions,
     ) -> WebIdlResult<u64> {
@@ -199,7 +200,7 @@ impl FileSystemSyncAccessHandle {
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-write
     pub(crate) fn write(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         buffer: AllowSharedBufferSource,
         options: FileSystemReadWriteOptions,
     ) -> WebIdlResult<u64> {
@@ -266,7 +267,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-truncate
-    pub(crate) fn truncate(&self, cx: &CallContext, new_size: u64) -> WebIdlResult<()> {
+    pub(crate) fn truncate(&self, cx: &BrandedCallContext<'_>, new_size: u64) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
         self.ensure_writable()?;
@@ -301,7 +302,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-getsize
-    pub(crate) fn get_size(&self, cx: &CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn get_size(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
 
@@ -310,7 +311,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-flush
-    pub(crate) fn flush(&self, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn flush(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
         self.ensure_writable()?;
@@ -321,7 +322,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-close
-    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", return.
         // 2. Set this's [[state]] to "closed".
         // 3. Set lockReleased to false.

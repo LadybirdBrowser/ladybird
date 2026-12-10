@@ -9,8 +9,9 @@
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::state::{ContextRef, ContextState};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct ANGLEInstancedArrays {
@@ -32,7 +33,7 @@ impl ANGLEInstancedArrays {
 
     pub(crate) fn draw_arrays_instanced_angle(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         mode: u32,
         first: i32,
         count: i32,
@@ -47,7 +48,7 @@ impl ANGLEInstancedArrays {
 
     pub(crate) fn draw_elements_instanced_angle(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         mode: u32,
         count: i32,
         r#type: u32,
@@ -61,7 +62,12 @@ impl ANGLEInstancedArrays {
         Ok(())
     }
 
-    pub(crate) fn vertex_attrib_divisor_angle(&self, _: &CallContext, index: u32, divisor: u32) -> WebIdlResult<()> {
+    pub(crate) fn vertex_attrib_divisor_angle(
+        &self,
+        _: &BrandedCallContext<'_>,
+        index: u32,
+        divisor: u32,
+    ) -> WebIdlResult<()> {
         self.context.state().proxy.vertex_attrib_divisor_angle(index, divisor);
         Ok(())
     }

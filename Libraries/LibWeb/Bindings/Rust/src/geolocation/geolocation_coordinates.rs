@@ -11,8 +11,9 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// Web::Geolocation::CoordinatesData.
 #[repr(C)]
@@ -65,31 +66,31 @@ impl GeolocationCoordinates {
         })
     }
 
-    pub(crate) fn accuracy(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn accuracy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.accuracy)
     }
 
-    pub(crate) fn latitude(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn latitude(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.latitude)
     }
 
-    pub(crate) fn longitude(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn longitude(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.longitude)
     }
 
-    pub(crate) fn altitude(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn altitude(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.altitude)
     }
 
-    pub(crate) fn altitude_accuracy(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn altitude_accuracy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.altitude_accuracy)
     }
 
-    pub(crate) fn heading(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn heading(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.heading)
     }
 
-    pub(crate) fn speed(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn speed(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.speed)
     }
 }

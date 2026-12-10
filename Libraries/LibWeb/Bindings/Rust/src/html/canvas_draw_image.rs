@@ -15,7 +15,8 @@ use super::image_bitmap::ImageBitmap;
 use super::offscreen_canvas::OffscreenCanvas;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::{CanvasImageSourceKind, Usability, capture_video_frame};
 use crate::canvas_2d::context::{CanvasKind, ContextState, RenderingContext2D};
 use crate::canvas_2d::float;
@@ -362,7 +363,13 @@ impl ContextState {
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-drawimage
-    pub(crate) fn draw_image(&self, _: &CallContext, image: CanvasImageSource, dx: f64, dy: f64) -> WebIdlResult<()> {
+    pub(crate) fn draw_image(
+        &self,
+        _: &BrandedCallContext<'_>,
+        image: CanvasImageSource,
+        dx: f64,
+        dy: f64,
+    ) -> WebIdlResult<()> {
         // If not specified, the dw and dh arguments must default to the values of sw and sh, interpreted such that one
         // CSS pixel in the image is treated as one unit in the output bitmap's coordinate space.
         // If the sx, sy, sw, and sh arguments are omitted, then they must default to 0, 0, the image's natural
@@ -377,7 +384,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of drawImage()")]
     pub(crate) fn draw_image_with_size(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         image: CanvasImageSource,
         dx: f64,
         dy: f64,
@@ -396,7 +403,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of drawImage()")]
     pub(crate) fn draw_image_with_source_rectangle(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         image: CanvasImageSource,
         sx: f64,
         sy: f64,

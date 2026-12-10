@@ -7,9 +7,10 @@
 //! The members of SVGMaskElement that are implemented in Rust,
 //! https://drafts.fxtf.org/css-masking/#InterfaceSVGMaskElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
@@ -18,7 +19,7 @@ use crate::svg::svg_unit_types::{
 };
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-maskunits
-pub(crate) fn mask_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn mask_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "maskUnits",
@@ -28,7 +29,10 @@ pub(crate) fn mask_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SV
 }
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-maskcontentunits
-pub(crate) fn mask_content_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn mask_content_units(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "maskContentUnits",
@@ -38,7 +42,7 @@ pub(crate) fn mask_content_units(this: &DomNode, _: &CallContext) -> WebIdlResul
 }
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-x
-pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -48,7 +52,7 @@ pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-y
-pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -58,7 +62,7 @@ pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimated
 }
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-width
-pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -68,7 +72,7 @@ pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgmaskelement-height
-pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",

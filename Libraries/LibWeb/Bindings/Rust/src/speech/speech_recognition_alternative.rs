@@ -10,8 +10,9 @@
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct SpeechRecognitionAlternative {
@@ -27,12 +28,12 @@ impl Wrappable for SpeechRecognitionAlternative {}
 )]
 impl SpeechRecognitionAlternative {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionalternative-transcript
-    pub(crate) fn transcript(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn transcript(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.transcript.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionalternative-confidence
-    pub(crate) fn confidence(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn confidence(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.confidence)
     }
 }

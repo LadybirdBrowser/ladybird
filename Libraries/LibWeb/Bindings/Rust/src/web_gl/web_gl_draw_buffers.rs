@@ -11,8 +11,9 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use super::constants::GL_INVALID_VALUE;
 use super::proxy::recorder::bytes_of;
 use super::state::{ContextRef, ContextState};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct WebGLDrawBuffers {
@@ -32,7 +33,7 @@ impl WebGLDrawBuffers {
         })
     }
 
-    pub(crate) fn draw_buffers_webgl(&self, _: &CallContext, buffers: Vec<u32>) -> WebIdlResult<()> {
+    pub(crate) fn draw_buffers_webgl(&self, _: &BrandedCallContext<'_>, buffers: Vec<u32>) -> WebIdlResult<()> {
         let context = self.context.state();
         let Ok(buffer_count) = i32::try_from(buffers.len()) else {
             context.set_error(GL_INVALID_VALUE);

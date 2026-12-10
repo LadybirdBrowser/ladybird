@@ -13,11 +13,12 @@ use libjs_rust::api::Trace;
 use super::audio_context::AudioContext;
 use super::audio_node::{AnyAudioNode, AudioNode};
 use super::base_audio_context::AnyBaseAudioContext;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 
 // https://webaudio.github.io/web-audio-api/#MediaElementAudioSourceNode
@@ -57,7 +58,7 @@ pub(crate) struct MediaElementAudioSourceOptions {
 
 impl MediaElementAudioSourceNode {
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         media_element: CppInterface,
     ) -> WebIdlResult<Ref<Self>> {
@@ -72,14 +73,14 @@ impl MediaElementAudioSourceNode {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         options: MediaElementAudioSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
         Self::create(cx, context, options.media_element)
     }
 
-    pub(crate) fn media_element(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn media_element(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.media_element))
     }
 }

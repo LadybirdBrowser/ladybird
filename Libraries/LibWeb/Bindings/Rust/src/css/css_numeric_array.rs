@@ -9,8 +9,9 @@
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::css_numeric_value::AnyCSSNumericValue;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct CSSNumericArray {
@@ -31,13 +32,13 @@ impl CSSNumericArray {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericarray-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The length attribute of CSSNumericArray indicates how many CSSNumericValues are contained within the
         // CSSNumericArray.
         Ok(u32::try_from(self.values.len()).expect("the array has fewer items than an index can name"))
     }
 
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(self.values[index as usize])
     }
 

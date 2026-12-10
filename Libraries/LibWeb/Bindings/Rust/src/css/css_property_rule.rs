@@ -9,8 +9,9 @@
 use super::css_rule::CSSRule;
 use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -42,22 +43,22 @@ impl CSSPropertyRule {
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().property_name())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-syntax
-    pub(crate) fn syntax(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn syntax(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().property_syntax())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-inherits
-    pub(crate) fn inherits(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn inherits(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.rule.native_rule().property_inherits())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-initialvalue
-    pub(crate) fn initial_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn initial_value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.rule.native_rule().property_initial_value())
     }
 

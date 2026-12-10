@@ -15,10 +15,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
 /// The dictionary PromiseRejectionEventInit of HTML/PromiseRejectionEvent.idl.
@@ -69,7 +69,7 @@ impl PromiseRejectionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: PromiseRejectionEventInit,
     ) -> WebIdlResult<Ref<PromiseRejectionEvent>> {

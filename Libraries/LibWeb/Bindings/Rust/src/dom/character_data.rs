@@ -10,19 +10,20 @@ use ak::Utf16String;
 use libweb_rust::dom::bindings as dom_bindings;
 
 pub(crate) use super::node::{after, before, next_element_sibling, previous_element_sibling, remove, replace_with};
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-data
 #[inline(always)]
-pub(crate) fn data(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn data(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live CharacterData node, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::character_data_data(this.cell()) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-data
 #[inline(always)]
-pub(crate) fn set_data(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_data(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // The data setter steps are to replace data with node this, offset 0, count this’s length, and data the given
     // value.
     // NB: Replacing all of the data throws nothing, and the node's data then shares the given value.
@@ -47,7 +48,12 @@ fn replace_data_of(this: &DomNode, offset: usize, count: usize, data: &Utf16Stri
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-substringdata
 #[inline(always)]
-pub(crate) fn substring_data(this: &DomNode, _: &CallContext, offset: u32, count: u32) -> WebIdlResult<Utf16String> {
+pub(crate) fn substring_data(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    offset: u32,
+    count: u32,
+) -> WebIdlResult<Utf16String> {
     // The substringData(offset, count) method steps are to return the result of running substring data with node
     // this, offset offset, and count count.
     // SAFETY: The node is a live CharacterData node, and the bindings run on the main thread.
@@ -57,7 +63,7 @@ pub(crate) fn substring_data(this: &DomNode, _: &CallContext, offset: u32, count
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-appenddata
 #[inline(always)]
-pub(crate) fn append_data(this: &DomNode, _: &CallContext, data: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn append_data(this: &DomNode, _: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<()> {
     // The appendData(data) method steps are to replace data with node this, offset this’s length, count 0, and data
     // data.
     // SAFETY: The node is a live CharacterData node, and the bindings run on the main thread.
@@ -67,7 +73,12 @@ pub(crate) fn append_data(this: &DomNode, _: &CallContext, data: Utf16String) ->
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-insertdata
 #[inline(always)]
-pub(crate) fn insert_data(this: &DomNode, _: &CallContext, offset: u32, data: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn insert_data(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    offset: u32,
+    data: Utf16String,
+) -> WebIdlResult<()> {
     // The insertData(offset, data) method steps are to replace data with node this, offset offset, count 0, and data
     // data.
     replace_data_of(this, offset as usize, 0, &data)
@@ -75,7 +86,7 @@ pub(crate) fn insert_data(this: &DomNode, _: &CallContext, offset: u32, data: Ut
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-deletedata
 #[inline(always)]
-pub(crate) fn delete_data(this: &DomNode, _: &CallContext, offset: u32, count: u32) -> WebIdlResult<()> {
+pub(crate) fn delete_data(this: &DomNode, _: &BrandedCallContext<'_>, offset: u32, count: u32) -> WebIdlResult<()> {
     // The deleteData(offset, count) method steps are to replace data with node this, offset offset, count count, and
     // data the empty string.
     replace_data_of(this, offset as usize, count as usize, &Utf16String::default())
@@ -85,7 +96,7 @@ pub(crate) fn delete_data(this: &DomNode, _: &CallContext, offset: u32, count: u
 #[inline(always)]
 pub(crate) fn replace_data(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     offset: u32,
     count: u32,
     data: Utf16String,
@@ -97,7 +108,7 @@ pub(crate) fn replace_data(
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-length
 #[inline(always)]
-pub(crate) fn length_in_utf16_code_units(this: &DomNode, _: &CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length_in_utf16_code_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     // SAFETY: The node is a live CharacterData node, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::character_data_length(this.cell()) })
 }

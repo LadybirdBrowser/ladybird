@@ -11,9 +11,10 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::reflection::reflected_object;
 use crate::svg::svg_transform_list::SVGTransformList;
 
@@ -27,11 +28,11 @@ pub(crate) struct SVGAnimatedTransformList {
 impl Wrappable for SVGAnimatedTransformList {}
 
 impl SVGAnimatedTransformList {
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGTransformList>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGTransformList>> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGTransformList>> {
         Ok(self.anim_val)
     }
 }

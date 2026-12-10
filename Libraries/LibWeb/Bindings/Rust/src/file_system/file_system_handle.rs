@@ -137,7 +137,7 @@ impl FileSystemHandle {
 
     /// Whether the lock of the entry of this's locator cannot be taken, as a move() or a remove() that has yet to
     /// run holds it.
-    pub(crate) fn is_held_by_pending_modification(&self, cx: &CallContext) -> bool {
+    pub(crate) fn is_held_by_pending_modification(&self, cx: &BrandedCallContext<'_>) -> bool {
         let held_paths = &realm_data(cx.vm(), self.realm).file_system_held_paths;
         Self::is_held(held_paths, &self.locator.borrow().path)
     }
@@ -157,13 +157,13 @@ impl FileSystemHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemhandle-kind
-    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<FileSystemHandleKind> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<FileSystemHandleKind> {
         // The kind getter steps are to return this's locator's kind.
         Ok(self.locator.borrow().kind)
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemhandle-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The name getter steps are to return the last item (a string) of this's locator's path.
         Ok(UsvString::from_utf8(self.locator.borrow().name()))
     }

@@ -7,14 +7,15 @@
 //! The members of SVGLinearGradientElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/pservers.html#InterfaceSVGLinearGradientElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__x1
-pub(crate) fn x1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x1",
@@ -24,7 +25,7 @@ pub(crate) fn x1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimate
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__y1
-pub(crate) fn y1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y1",
@@ -34,7 +35,7 @@ pub(crate) fn y1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimate
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__x2
-pub(crate) fn x2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x2(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x2",
@@ -44,7 +45,7 @@ pub(crate) fn x2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimate
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__y2
-pub(crate) fn y2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y2(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y2",

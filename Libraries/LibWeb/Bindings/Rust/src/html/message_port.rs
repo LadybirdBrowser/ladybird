@@ -311,7 +311,7 @@ impl MessagePort {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-postmessage
     pub(crate) fn post_message_steps(
         this: Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         message: Value,
         transfer: &[impl TransferListEntry],
     ) -> WebIdlResult<()> {
@@ -576,14 +576,14 @@ impl MessagePort {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-start
-    pub(crate) fn start(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn start(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The start() method steps are to enable this's port message queue, if it is not already enabled.
         Self::enable(*this, cx.vm());
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-close
-    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         self.close_steps();
         Ok(())
     }

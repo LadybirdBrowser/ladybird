@@ -14,9 +14,10 @@ use ak::{Utf16FlyString, Utf16String};
 use libweb_rust::dom::attributes::element_set_attribute_value;
 
 use crate::ak_format::{AsciiBuffer, write_ak_formatted};
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_number::{SVGAnimatedNumber, ValueRepresented};
 use crate::svg::svg_animated_string::SVGAnimatedString;
@@ -31,12 +32,12 @@ static EDGE_MODE_KEYWORDS: [Keyword; 3] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfegaussianblurelement-in1
-pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfegaussianblurelement-stddeviationx
-pub(crate) fn std_deviation_x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn std_deviation_x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "stdDeviation",
@@ -46,7 +47,7 @@ pub(crate) fn std_deviation_x(this: &DomNode, _: &CallContext) -> WebIdlResult<R
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfegaussianblurelement-stddeviationy
-pub(crate) fn std_deviation_y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn std_deviation_y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(
         this,
         "stdDeviation",
@@ -56,7 +57,7 @@ pub(crate) fn std_deviation_y(this: &DomNode, _: &CallContext) -> WebIdlResult<R
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfegaussianblurelement-edgemode
-pub(crate) fn edge_mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn edge_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "edgeMode",
@@ -87,7 +88,7 @@ pub(crate) fn set_std_deviation_attribute(element: &DomNode, std_deviation_x: f3
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfegaussianblurelement-setstddeviation
 pub(crate) fn set_std_deviation(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     std_deviation_x: f32,
     std_deviation_y: f32,
 ) -> WebIdlResult<()> {

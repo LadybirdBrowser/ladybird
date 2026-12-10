@@ -452,7 +452,7 @@ fn compile_a_potential_webassembly_response(
 impl WebAssembly {
     // https://webassembly.github.io/spec/js-api/#error-objects
     // https://webassembly.github.io/js-promise-integration/js-api/#error-objects
-    pub(crate) fn initialize(cx: &CallContext, namespace_object: Gc<Object>) {
+    pub(crate) fn initialize(cx: &BrandedCallContext<'_>, namespace_object: Gc<Object>) {
         let vm = cx.vm();
 
         // 1. Let namespaceObject be the namespace object.
@@ -472,7 +472,7 @@ impl WebAssembly {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-jstag
-    pub(crate) fn js_tag(cx: &CallContext) -> WebIdlResult<Ref<Tag>> {
+    pub(crate) fn js_tag(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Tag>> {
         // 1. Let JSTagAddr be the result of getting the JavaScript exception tag.
         // 2. Let JSTagObject be the result of creating a Tag object from JSTagAddr.
         // 3. Return JSTagObject.
@@ -481,7 +481,10 @@ impl WebAssembly {
     }
 
     // https://webassembly.github.io/js-promise-integration/js-api/#dom-webassembly-promising
-    pub(crate) fn promising(cx: &CallContext, wasm_func: CallbackFunction) -> WebIdlResult<Gc<FunctionObject>> {
+    pub(crate) fn promising(
+        cx: &BrandedCallContext<'_>,
+        wasm_func: CallbackFunction,
+    ) -> WebIdlResult<Gc<FunctionObject>> {
         // 1. If IsCallable(wasmFunc) is false, throw a TypeError.
         // NB: Converting the argument to a Function has thrown it.
         // 2. If wasmFunc does not have a [[FunctionAddress]] internal slot, throw a TypeError.
@@ -496,7 +499,7 @@ impl WebAssembly {
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-validate
     pub(crate) fn validate(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         bytes: BufferSource,
         options: WebAssemblyCompileOptions,
     ) -> WebIdlResult<bool> {

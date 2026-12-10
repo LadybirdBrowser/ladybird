@@ -18,11 +18,12 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, NativeFunction, PropertyKey, Realm, Trace, Value};
 use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherException, CloseWatcherId, CloseWatcherScriptOps};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 
 #[derive(Default)]
@@ -107,7 +108,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher
-    pub(crate) fn construct(cx: &CallContext, options: CloseWatcherOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: CloseWatcherOptions) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
         let realm = cx.realm();
         let window = window_from_global_object(realm.global_object()).expect("CloseWatcher is exposed only in windows");
@@ -172,7 +173,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-requestclose
-    pub(crate) fn request_close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn request_close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The requestClose() method steps are to request to close this's internal close watcher with false.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_request_close(self.window_cell(), self.internal_close_watcher()) };
@@ -180,7 +181,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-close
-    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The close() method steps are to close this's internal close watcher.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_close(self.window_cell(), self.internal_close_watcher()) };
@@ -188,7 +189,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-destroy
-    pub(crate) fn destroy(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn destroy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The destroy() method steps are to destroy this's internal close watcher.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_destroy(self.window_cell(), self.internal_close_watcher()) };

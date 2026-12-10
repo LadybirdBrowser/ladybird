@@ -14,9 +14,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::navigation_type::NavigationType;
@@ -69,7 +70,7 @@ impl NavigationCurrentEntryChangeEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: NavigationCurrentEntryChangeEventInit,
     ) -> WebIdlResult<Ref<NavigationCurrentEntryChangeEvent>> {
@@ -88,12 +89,12 @@ impl NavigationCurrentEntryChangeEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationcurrententrychangeevent-navigationtype
-    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<Option<NavigationType>> {
+    pub(crate) fn navigation_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<NavigationType>> {
         Ok(self.navigation_type)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationcurrententrychangeevent-from
-    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn from(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         Ok(self.from)
     }
 }

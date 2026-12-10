@@ -45,6 +45,7 @@ use crate::bindings::dom_node::{
 use crate::bindings::dom_range::DomRange;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
@@ -296,7 +297,7 @@ pub(crate) fn is_a_registrable_domain_suffix_of_or_is_equal_to(
 }
 
 /// https://drafts.csswg.org/web-animations-1/#dom-document-timeline
-pub(crate) fn timeline(this: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<DocumentTimeline>> {
+pub(crate) fn timeline(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DocumentTimeline>> {
     // The DocumentTimeline object representing the default document timeline.
     let document = NonNull::from(this.cell()).cast();
     let record = TimelineRecordRef::default_of_document(document);
@@ -313,20 +314,23 @@ pub(crate) fn get_animations<'vm>(this: &DomNode, cx: &CallContext<'vm>) -> WebI
 
 /// https://dom.spec.whatwg.org/#dom-document-doctype
 #[inline(always)]
-pub(crate) fn doctype(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn doctype(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::doctype(this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-documentelement
 #[inline(always)]
-pub(crate) fn document_element(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn document_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_element(this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
-pub(crate) fn current_script(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<HTMLOrSVGScriptElement>> {
+pub(crate) fn current_script(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Option<HTMLOrSVGScriptElement>> {
     // The currentScript attribute, on getting, must return the value to which it was most recently set. When the
     // Document is created, the currentScript must be initialized to null.
     // NB: The engine reads the field itself, without calling the getter, when the script has a main world wrapper.
@@ -343,7 +347,7 @@ pub(crate) fn current_script(this: &DomNode, _: &CallContext) -> WebIdlResult<Op
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-pub(crate) fn dir(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn dir(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(Utf16String::from_utf8(unsafe {
         dom_bindings::document_dir(this.cell())
@@ -351,32 +355,32 @@ pub(crate) fn dir(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> 
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-pub(crate) fn set_dir(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_dir(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_dir(this.cell(), value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
-pub(crate) fn title(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn title(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_title(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
-pub(crate) fn set_title(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_title(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     check_validity(unsafe { dom_bindings::set_document_title(this.cell(), &value) })
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
-pub(crate) fn body(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn body(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body(this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
-pub(crate) fn set_body(this: &DomNode, _: &CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
+pub(crate) fn set_body(this: &DomNode, _: &BrandedCallContext<'_>, value: Option<DomNode>) -> WebIdlResult<()> {
     // SAFETY: The nodes are live, and the bindings run on the main thread.
     match unsafe { dom_bindings::set_document_body(this.cell(), value.as_ref().map(DomNode::cell)) } {
         Ok(()) => Ok(()),
@@ -392,159 +396,163 @@ pub(crate) fn set_body(this: &DomNode, _: &CallContext, value: Option<DomNode>) 
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
-pub(crate) fn fg_color(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn fg_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Fg) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
-pub(crate) fn set_fg_color(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_fg_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Fg, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-linkcolor
-pub(crate) fn link_color(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn link_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Link) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-linkcolor
-pub(crate) fn set_link_color(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_link_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Link, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-vlinkcolor
-pub(crate) fn vlink_color(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn vlink_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Vlink) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-vlinkcolor
-pub(crate) fn set_vlink_color(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_vlink_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Vlink, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-alinkcolor
-pub(crate) fn alink_color(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn alink_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Alink) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-alinkcolor
-pub(crate) fn set_alink_color(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_alink_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Alink, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-bgcolor
-pub(crate) fn bg_color(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn bg_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Bg) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-bgcolor
-pub(crate) fn set_bg_color(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_bg_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Bg, value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-clear
-pub(crate) fn clear(_: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn clear(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // Do nothing.
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-captureevents
-pub(crate) fn capture_events(_: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn capture_events(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // Do nothing.
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-releaseevents
-pub(crate) fn release_events(_: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn release_events(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // Do nothing.
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-images
-pub(crate) fn images(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn images(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The images attribute must return an HTMLCollection rooted at the Document node, whose filter matches only img
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::ImageElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-embeds
-pub(crate) fn embeds(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn embeds(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The embeds attribute must return an HTMLCollection rooted at the Document node, whose filter matches only embed
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::EmbedElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-plugins
-pub(crate) fn plugins(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn plugins(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The plugins attribute must return the same object as that returned by the embeds attribute.
     embeds(this, cx)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-links
-pub(crate) fn links(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn links(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The links attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
     // elements with href attributes and area elements with href attributes.
     Ok(kept_collection(this, cx, CollectionFilter::LinkElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-forms
-pub(crate) fn forms(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn forms(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The forms attribute must return an HTMLCollection rooted at the Document node, whose filter matches only form
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::FormElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-scripts
-pub(crate) fn scripts(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn scripts(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The scripts attribute must return an HTMLCollection rooted at the Document node, whose filter matches only script
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::ScriptElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-anchors
-pub(crate) fn anchors(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn anchors(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The anchors attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
     // elements with name attributes.
     Ok(kept_collection(this, cx, CollectionFilter::NamedAnchorElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-applets
-pub(crate) fn applets(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn applets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     // The applets attribute must return an HTMLCollection rooted at the Document node, whose filter matches nothing.
     Ok(kept_collection(this, cx, CollectionFilter::NoElements))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
 #[inline(always)]
-pub(crate) fn create_document_fragment(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn create_document_fragment(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::create_document_fragment(this.cell()) }))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createtextnode
 #[inline(always)]
-pub(crate) fn create_text_node(this: &DomNode, _: &CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn create_text_node(this: &DomNode, _: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::create_text_node(this.cell(), data) }))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createcdatasection
 #[inline(always)]
-pub(crate) fn create_cdata_section(this: &DomNode, _: &CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn create_cdata_section(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    data: Utf16String,
+) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     match unsafe { dom_bindings::create_cdata_section(this.cell(), data) } {
         Ok(section) => Ok(node_of(section)),
@@ -560,7 +568,7 @@ pub(crate) fn create_cdata_section(this: &DomNode, _: &CallContext, data: Utf16S
 
 /// https://dom.spec.whatwg.org/#dom-document-createcomment
 #[inline(always)]
-pub(crate) fn create_comment(this: &DomNode, _: &CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn create_comment(this: &DomNode, _: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::create_comment(this.cell(), data) }))
 }
@@ -569,7 +577,7 @@ pub(crate) fn create_comment(this: &DomNode, _: &CallContext, data: Utf16String)
 // NB: The bindings of a node hand the implementation the object only, so it converts the object and names the conversion
 //     of the result to DOMString? itself, as the bindings do for other members.
 fn x_path_ns_resolver(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     resolver: Option<CallbackInterfaceObject>,
 ) -> WebIdlResult<Option<XPathNSResolver>> {
     resolver
@@ -594,7 +602,7 @@ fn x_path_ns_resolver(
 /// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-createexpression
 pub(crate) fn create_expression(
     _: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     expression: Utf16String,
     resolver: Option<CallbackInterfaceObject>,
 ) -> WebIdlResult<Ref<XPathExpression>> {
@@ -604,14 +612,18 @@ pub(crate) fn create_expression(
 }
 
 /// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-creatensresolver
-pub(crate) fn create_ns_resolver(_: &DomNode, _: &CallContext, node_resolver: DomNode) -> WebIdlResult<DomNode> {
+pub(crate) fn create_ns_resolver(
+    _: &DomNode,
+    _: &BrandedCallContext<'_>,
+    node_resolver: DomNode,
+) -> WebIdlResult<DomNode> {
     Ok(node_resolver)
 }
 
 /// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-evaluate
 pub(crate) fn evaluate(
     _: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     expression: Utf16String,
     context_node: DomNode,
     resolver: Option<CallbackInterfaceObject>,
@@ -626,7 +638,10 @@ pub(crate) fn evaluate(
 /// The callback interface value of a NodeFilter, with the incumbent realm as its callback context.
 // NB: The bindings of a node hand the implementation the object only, so it converts the object and names the conversion
 //     of the result to unsigned short itself, as the bindings do for other members.
-fn node_filter(cx: &CallContext, filter: Option<CallbackInterfaceObject>) -> WebIdlResult<Option<NodeFilter>> {
+fn node_filter(
+    cx: &BrandedCallContext<'_>,
+    filter: Option<CallbackInterfaceObject>,
+) -> WebIdlResult<Option<NodeFilter>> {
     filter
         .map(|filter| {
             NodeFilter::from_js(
@@ -643,7 +658,7 @@ fn node_filter(cx: &CallContext, filter: Option<CallbackInterfaceObject>) -> Web
 /// https://dom.spec.whatwg.org/#dom-document-createnodeiterator
 pub(crate) fn create_node_iterator(
     _: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     root: DomNode,
     what_to_show: u32,
     filter: Option<CallbackInterfaceObject>,
@@ -655,7 +670,7 @@ pub(crate) fn create_node_iterator(
 /// https://dom.spec.whatwg.org/#dom-document-createtreewalker
 pub(crate) fn create_tree_walker(
     _: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     root: DomNode,
     what_to_show: u32,
     filter: Option<CallbackInterfaceObject>,
@@ -668,7 +683,7 @@ pub(crate) fn create_tree_walker(
 #[inline(always)]
 pub(crate) fn create_processing_instruction(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     target: Utf16String,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
@@ -687,7 +702,7 @@ pub(crate) fn create_processing_instruction(
 
 /// https://dom.spec.whatwg.org/#dom-document-adoptnode
 #[inline(always)]
-pub(crate) fn adopt_node(this: &DomNode, _: &CallContext, node: DomNode) -> WebIdlResult<DomNode> {
+pub(crate) fn adopt_node(this: &DomNode, _: &BrandedCallContext<'_>, node: DomNode) -> WebIdlResult<DomNode> {
     // SAFETY: The nodes are live, this is a document, and the bindings run on the main thread.
     match unsafe { dom_bindings::adopt_node(this.cell(), node.cell()) } {
         Ok(()) => Ok(node),
@@ -704,7 +719,11 @@ pub(crate) fn adopt_node(this: &DomNode, _: &CallContext, node: DomNode) -> WebI
 
 /// https://dom.spec.whatwg.org/#dom-document-createattribute
 #[inline(always)]
-pub(crate) fn create_attribute(this: &DomNode, _: &CallContext, local_name: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn create_attribute(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    local_name: Utf16String,
+) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     match unsafe { dom_bindings::create_attribute(this.cell(), &local_name) } {
         Some(attr) => Ok(node_of(attr)),
@@ -719,7 +738,7 @@ pub(crate) fn create_attribute(this: &DomNode, _: &CallContext, local_name: Utf1
 #[inline(always)]
 pub(crate) fn create_attribute_ns(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
     qualified_name: Utf16String,
 ) -> WebIdlResult<DomNode> {
@@ -886,57 +905,57 @@ fn document_element_of(this: &DomNode, which: DocumentElement) -> WebIdlResult<O
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-url
-pub(crate) fn url(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn url(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::Url)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-characterset
-pub(crate) fn character_set(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn character_set(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::CharacterSet)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-contenttype
-pub(crate) fn content_type(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn content_type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::ContentType)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
-pub(crate) fn referrer(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn referrer(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::Referrer)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
-pub(crate) fn last_modified(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::LastModified)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hidden
-pub(crate) fn hidden(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn hidden(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::Hidden)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
-pub(crate) fn has_focus(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn has_focus(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::HasFocus)
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
-pub(crate) fn fullscreen(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn fullscreen(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::Fullscreen)
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
-pub(crate) fn fullscreen_enabled(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn fullscreen_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::FullscreenEnabled)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
-pub(crate) fn head(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn head(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     document_element_of(this, DocumentElement::Head)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
-pub(crate) fn scrolling_element(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn scrolling_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     document_element_of(this, DocumentElement::ScrollingElement)
 }
 
@@ -1010,7 +1029,7 @@ fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void
 }
 
 /// The object of the document, which LibWeb keeps or makes, as its wrapper in the realm of the call.
-fn document_object(this: &DomNode, cx: &CallContext, which: DocumentObject) -> Option<CppInterface> {
+fn document_object(this: &DomNode, cx: &BrandedCallContext<'_>, which: DocumentObject) -> Option<CppInterface> {
     // SAFETY: The node is a live document, and LibWeb returns null or a live wrappable of the interface that the IDL
     //         names.
     unsafe { wrapped_cpp_object(cx, web_dom_document_object(document_ptr(this), which)) }
@@ -1025,12 +1044,12 @@ fn set_document_string(this: &DomNode, which: DocumentSetString, value: &Utf16St
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-implementation
-pub(crate) fn implementation(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn implementation(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     Ok(document_object(this, cx, DocumentObject::Implementation).expect("a document has a DOMImplementation"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode
-pub(crate) fn compat_mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
+pub(crate) fn compat_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
     // SAFETY: The node is a live document, and LibWeb returns an owned fly string for the compat mode.
     Ok(unsafe {
         Utf16FlyString::from_raw_owned(web_dom_document_string(document_ptr(this), DocumentString::CompatMode))
@@ -1038,7 +1057,7 @@ pub(crate) fn compat_mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#dom-document-fragmentdirective
-pub(crate) fn fragment_directive(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<FragmentDirective>> {
+pub(crate) fn fragment_directive(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FragmentDirective>> {
     // SAFETY: The node is a live document, which keeps its FragmentDirective.
     let fragment_directive = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::FragmentDirective) };
     // SAFETY: LibWeb returns the cell of a live FragmentDirective.
@@ -1046,7 +1065,7 @@ pub(crate) fn fragment_directive(this: &DomNode, _: &CallContext) -> WebIdlResul
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
-pub(crate) fn domain(this: &DomNode, _: &CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn domain(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
     // NB: The serialization of a host is ASCII.
     Ok(UsvString::from_ascii_string(document_string(
         this,
@@ -1055,12 +1074,12 @@ pub(crate) fn domain(this: &DomNode, _: &CallContext) -> WebIdlResult<UsvString>
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
-pub(crate) fn set_domain(this: &DomNode, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_domain(this: &DomNode, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
     set_document_string(this, DocumentSetString::Domain, value.as_utf16_string())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-pub(crate) fn cookie(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn cookie(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     let mut cookie = 0;
     // SAFETY: The node is a live document.
     run_document_steps(this, |exception| unsafe {
@@ -1072,12 +1091,12 @@ pub(crate) fn cookie(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16Strin
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-pub(crate) fn set_cookie(this: &DomNode, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_cookie(this: &DomNode, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
     set_document_string(this, DocumentSetString::Cookie, value.as_utf16_string())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate
-pub(crate) fn ready_state(this: &DomNode, _: &CallContext) -> WebIdlResult<DocumentReadyState> {
+pub(crate) fn ready_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DocumentReadyState> {
     // SAFETY: The node is a live document.
     Ok(match unsafe { web_dom_document_ready_state(document_ptr(this)) } {
         0 => DocumentReadyState::Loading,
@@ -1088,7 +1107,7 @@ pub(crate) fn ready_state(this: &DomNode, _: &CallContext) -> WebIdlResult<Docum
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
-pub(crate) fn default_view(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+pub(crate) fn default_view(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
     // NB: The conversion to a JS value finds the object that scripts of the realm of the call see for the WindowProxy.
     // SAFETY: The node is a live document.
     let window_proxy = unsafe { web_dom_document_default_view(document_ptr(this)) };
@@ -1097,17 +1116,17 @@ pub(crate) fn default_view(this: &DomNode, _: &CallContext) -> WebIdlResult<Opti
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
-pub(crate) fn design_mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn design_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     document_string(this, DocumentString::DesignMode)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
-pub(crate) fn set_design_mode(this: &DomNode, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_design_mode(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     set_document_string(this, DocumentSetString::DesignMode, &value)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-visibilitystate
-pub(crate) fn visibility_state(this: &DomNode, _: &CallContext) -> WebIdlResult<DocumentVisibilityState> {
+pub(crate) fn visibility_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DocumentVisibilityState> {
     // SAFETY: The node is a live document.
     Ok(
         match unsafe { web_bindings_document_visibility_state(document_ptr(this)) } {
@@ -1119,22 +1138,22 @@ pub(crate) fn visibility_state(this: &DomNode, _: &CallContext) -> WebIdlResult<
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-all
-pub(crate) fn all(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     Ok(document_object(this, cx, DocumentObject::All).expect("a document keeps its HTMLAllCollection"))
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled
-pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     document_boolean(this, DocumentBoolean::PictureInPictureEnabled)
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
-pub(crate) fn root_element(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn root_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     document_element_of(this, DocumentElement::RootElement)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-documentorshadowroot-fonts
-pub(crate) fn fonts(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<FontFaceSet>> {
+pub(crate) fn fonts(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
     // SAFETY: The node is a live document, which keeps its FontFaceSet.
     let fonts = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Fonts) };
     // SAFETY: LibWeb returns the cell of a live FontFaceSet.
@@ -1178,7 +1197,7 @@ fn create_an_element(
 /// https://dom.spec.whatwg.org/#dom-document-createelement
 pub(crate) fn create_element(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     local_name: Utf16String,
     options: DOMStringOrElementCreationOptions,
 ) -> WebIdlResult<DomNode> {
@@ -1188,7 +1207,7 @@ pub(crate) fn create_element(
 /// https://dom.spec.whatwg.org/#dom-document-createelementns
 pub(crate) fn create_element_ns(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
     qualified_name: Utf16String,
     options: DOMStringOrElementCreationOptions,
@@ -1199,7 +1218,7 @@ pub(crate) fn create_element_ns(
 /// https://dom.spec.whatwg.org/#dom-document-importnode
 pub(crate) fn import_node(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     node: DomNode,
     options: BooleanOrImportNodeOptions,
 ) -> WebIdlResult<DomNode> {
@@ -1224,7 +1243,11 @@ pub(crate) fn import_node(
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createevent
-pub(crate) fn create_event(this: &DomNode, cx: &CallContext, interface: Utf16String) -> WebIdlResult<CppInterface> {
+pub(crate) fn create_event(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    interface: Utf16String,
+) -> WebIdlResult<CppInterface> {
     let mut event = core::ptr::null_mut();
     // SAFETY: The node is a live document, and the string is lent for the call.
     run_document_steps(this, |exception| unsafe {
@@ -1235,7 +1258,7 @@ pub(crate) fn create_event(this: &DomNode, cx: &CallContext, interface: Utf16Str
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createrange
-pub(crate) fn create_range(this: &DomNode, _: &CallContext) -> WebIdlResult<DomRange> {
+pub(crate) fn create_range(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomRange> {
     // SAFETY: The node is a live document, and LibWeb returns a live range.
     let range = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Range) };
     // SAFETY: LibWeb returns the cell of a new live Range.
@@ -1245,7 +1268,7 @@ pub(crate) fn create_range(this: &DomNode, _: &CallContext) -> WebIdlResult<DomR
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname
 pub(crate) fn get_elements_by_name(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     element_name: Utf16String,
 ) -> WebIdlResult<CppInterface> {
     node_collection(this, cx, NodeCollection::Name, Some(&element_name), None)
@@ -1254,7 +1277,7 @@ pub(crate) fn get_elements_by_name(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open
 pub(crate) fn open(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     _: Option<Utf16String>,
     _: Option<Utf16String>,
 ) -> WebIdlResult<DomNode> {
@@ -1268,7 +1291,7 @@ pub(crate) fn open(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
 pub(crate) fn open_window(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     url: UsvString,
     name: Utf16String,
     features: Utf16String,
@@ -1290,7 +1313,7 @@ pub(crate) fn open_window(
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
-pub(crate) fn close(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn close(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The node is a live document.
     run_document_steps(this, |exception| unsafe {
         web_dom_document_close(exception, document_ptr(this))
@@ -1322,14 +1345,18 @@ fn write_text(this: &DomNode, text: &MarkedVec<'_, TrustedHTMLOrDOMString>, is_w
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
-pub(crate) fn write(this: &DomNode, _: &CallContext, text: MarkedVec<'_, TrustedHTMLOrDOMString>) -> WebIdlResult<()> {
+pub(crate) fn write(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    text: MarkedVec<'_, TrustedHTMLOrDOMString>,
+) -> WebIdlResult<()> {
     write_text(this, &text, false)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-writeln
 pub(crate) fn writeln(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     text: MarkedVec<'_, TrustedHTMLOrDOMString>,
 ) -> WebIdlResult<()> {
     write_text(this, &text, true)
@@ -1338,7 +1365,7 @@ pub(crate) fn writeln(
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()
 pub(crate) fn exec_command(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
     _show_ui: bool,
     value: TrustedHTMLOrDOMString,
@@ -1378,29 +1405,45 @@ fn query_command(this: &DomNode, which: QueryCommand, command_id: &Utf16String, 
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandenabled()
-pub(crate) fn query_command_enabled(this: &DomNode, _: &CallContext, command_id: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn query_command_enabled(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    command_id: Utf16String,
+) -> WebIdlResult<bool> {
     query_command(this, QueryCommand::Enabled, &command_id, "queryCommandEnabled")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
-pub(crate) fn query_command_indeterm(this: &DomNode, _: &CallContext, command_id: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn query_command_indeterm(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    command_id: Utf16String,
+) -> WebIdlResult<bool> {
     query_command(this, QueryCommand::Indeterm, &command_id, "queryCommandIndeterm")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
-pub(crate) fn query_command_state(this: &DomNode, _: &CallContext, command_id: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn query_command_state(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    command_id: Utf16String,
+) -> WebIdlResult<bool> {
     query_command(this, QueryCommand::State, &command_id, "queryCommandState")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandsupported()
-pub(crate) fn query_command_supported(this: &DomNode, _: &CallContext, command_id: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn query_command_supported(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    command_id: Utf16String,
+) -> WebIdlResult<bool> {
     query_command(this, QueryCommand::Supported, &command_id, "queryCommandSupported")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
 pub(crate) fn query_command_value(
     this: &DomNode,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
@@ -1409,13 +1452,13 @@ pub(crate) fn query_command_value(
 }
 
 /// https://w3c.github.io/pointerlock/#dom-document-exitpointerlock
-pub(crate) fn exit_pointer_lock(this: &DomNode, cx: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn exit_pointer_lock(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     crate::pointer_lock::exit_pointer_lock_of_document(cx.vm(), *this);
     Ok(())
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-exitfullscreen
-pub(crate) fn exit_fullscreen(this: &DomNode, _: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+pub(crate) fn exit_fullscreen(this: &DomNode, _: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
     let promise = promise.raw();
     // SAFETY: The node is a live document, and the promise is live.
     unsafe { web_dom_document_exit_fullscreen(document_ptr(this), promise.as_ptr().cast()) };
@@ -1423,14 +1466,18 @@ pub(crate) fn exit_fullscreen(this: &DomNode, _: &CallContext, promise: StoredPr
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-webkitexitfullscreen
-pub(crate) fn webkit_exit_fullscreen(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn webkit_exit_fullscreen(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The node is a live document.
     unsafe { web_dom_document_run(document_ptr(this), DocumentSteps::WebkitExitFullscreen) };
     Ok(())
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
-pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+pub(crate) fn exit_picture_in_picture(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+) -> WebIdlResult<()> {
     let promise = promise.raw();
     // SAFETY: The node is a live document, and the promise is live.
     unsafe { web_dom_document_exit_picture_in_picture(document_ptr(this), promise.as_ptr().cast()) };
@@ -1438,7 +1485,7 @@ pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &CallContext, promise: 
 }
 
 /// https://w3c.github.io/selection-api/#dom-document-getselection
-pub(crate) fn get_selection(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<Ref<Selection>>> {
+pub(crate) fn get_selection(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Selection>>> {
     // SAFETY: The node is a live document.
     let selection = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Selection) };
     if selection.is_null() {
@@ -1449,7 +1496,7 @@ pub(crate) fn get_selection(this: &DomNode, _: &CallContext) -> WebIdlResult<Opt
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-document
-pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     // The new Document() constructor steps are to set this’s origin to the origin of current global object’s
     // associated Document.
     // NB: C++ creates the document, with the Window of the current realm as its relevant global object.

@@ -15,9 +15,10 @@ use libjs_rust::api::wrappable_of;
 use libweb_rust::dom::bindings::{self as dom_bindings, AllIndexedOrNamed};
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{wrap_node, wrapped_cpp_object};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
 unsafe extern "C" {
@@ -43,7 +44,7 @@ fn root<'a>(collection: NonNull<c_void>) -> &'a NodeCell {
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
 fn get_the_all_indexed_or_named_elements(
     this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     name_or_index: &Utf16String,
     allow_index: bool,
 ) -> Option<CppInterface> {
@@ -68,7 +69,7 @@ fn get_the_all_indexed_or_named_elements(
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
-pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     // The length getter steps are to return the number of nodes represented by the collection.
     // SAFETY: The root is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::html_all_collection_length(root(collection(this))) })
@@ -77,7 +78,7 @@ pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-nameditem
 pub(crate) fn named_item(
     this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     name: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
     // The namedItem(name) method steps are to return the result of getting the "all"-named element(s) from this given
@@ -88,7 +89,7 @@ pub(crate) fn named_item(
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-item
 pub(crate) fn item(
     this: &CppInterface,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     name_or_index: Option<Utf16String>,
 ) -> WebIdlResult<Option<CppInterface>> {
     // 1. If nameOrIndex was not provided, return null.

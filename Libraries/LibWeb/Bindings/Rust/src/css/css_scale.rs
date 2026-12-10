@@ -16,7 +16,8 @@ use super::css_transform_component::{
 };
 use super::css_unit_value::CSSUnitValue;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
@@ -55,7 +56,7 @@ impl CSSScale {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         x: CSSNumberish,
         y: CSSNumberish,
         z: Option<CSSNumberish>,
@@ -96,20 +97,20 @@ impl CSSScale {
         Ok(this)
     }
 
-    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.x.borrow()))
     }
 
-    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.y.borrow()))
     }
 
-    pub(crate) fn z(&self, _: &CallContext) -> WebIdlResult<CSSNumberish> {
+    pub(crate) fn z(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumberish> {
         Ok(CSSNumberish::CSSNumericValue(*self.z.borrow()))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-x
-    pub(crate) fn set_x(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_x(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -123,7 +124,7 @@ impl CSSScale {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-y
-    pub(crate) fn set_y(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_y(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153
@@ -137,7 +138,7 @@ impl CSSScale {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssscale-z
-    pub(crate) fn set_z(&self, cx: &CallContext, value: CSSNumberish) -> WebIdlResult<()> {
+    pub(crate) fn set_z(&self, cx: &BrandedCallContext<'_>, value: CSSNumberish) -> WebIdlResult<()> {
         // The x, y, and z attributes must, on setting to a new value val, rectify a numberish value from val and set
         // the corresponding internal slot to the result of that.
         // AD-HOC: WPT expects this to throw for invalid values. https://github.com/w3c/css-houdini-drafts/issues/1153

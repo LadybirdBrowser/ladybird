@@ -20,7 +20,7 @@ use crate::bindings::interface::{
     Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper,
 };
 use crate::bindings::world::{self, BrandedCallContext};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::global_event_handlers::is_event_handler_content_attribute;
 use crate::trusted_types::require_trusted_types_for_directive::should_trusted_type_policy_creation_be_blocked_by_content_security_policy;
 use crate::trusted_types::trusted_html::TrustedHTML;
@@ -78,7 +78,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-getattributetype
     pub(crate) fn get_attribute_type(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         tag_name: Utf16String,
         attribute: Utf16String,
         element_ns: Option<Utf16String>,
@@ -121,7 +121,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-getpropertytype
     pub(crate) fn get_property_type(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         tag_name: Utf16String,
         property: Utf16String,
         element_ns: Option<Utf16String>,
@@ -179,7 +179,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-createpolicy
     pub(crate) fn create_policy(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         policy_name: Utf16String,
         policy_options: TrustedTypePolicyOptions,
     ) -> WebIdlResult<Ref<TrustedTypePolicy>> {
@@ -210,7 +210,7 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyhtml
-    pub(crate) fn empty_html(&self, cx: &CallContext) -> WebIdlResult<Ref<TrustedHTML>> {
+    pub(crate) fn empty_html(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TrustedHTML>> {
         if let Some(empty_html) = self.empty_html.get() {
             return Ok(empty_html);
         }
@@ -220,7 +220,7 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyscript
-    pub(crate) fn empty_script(&self, cx: &CallContext) -> WebIdlResult<Ref<TrustedScript>> {
+    pub(crate) fn empty_script(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TrustedScript>> {
         if let Some(empty_script) = self.empty_script.get() {
             return Ok(empty_script);
         }
@@ -230,14 +230,14 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-defaultpolicy
-    pub(crate) fn default_policy(&self, _: &CallContext) -> WebIdlResult<Option<Ref<TrustedTypePolicy>>> {
+    pub(crate) fn default_policy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<TrustedTypePolicy>>> {
         Ok(self.default_policy.get())
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#create-trusted-type-policy-algorithm
     fn create_a_trusted_type_policy(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         policy_name: Utf16String,
         options: TrustedTypePolicyOptions,
         global: Gc<Object>,

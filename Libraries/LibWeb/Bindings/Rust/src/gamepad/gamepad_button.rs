@@ -11,8 +11,9 @@ use core::cell::Cell;
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/gamepad/#dom-gamepadbutton
 #[derive(Trace)]
@@ -41,15 +42,15 @@ impl GamepadButton {
         })
     }
 
-    pub(crate) fn pressed(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pressed(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.pressed.get())
     }
 
-    pub(crate) fn touched(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn touched(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.touched.get())
     }
 
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.value.get())
     }
 

@@ -30,6 +30,7 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
@@ -112,7 +113,7 @@ impl OfflineAudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-offlineaudiocontext
     pub(crate) fn construct_options(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context_options: OfflineAudioContextOptions,
     ) -> WebIdlResult<Ref<Self>> {
         // AD-HOC: This spec text is currently only mentioned in the constructor overload that takes separate arguments,
@@ -171,7 +172,7 @@ impl OfflineAudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-offlineaudiocontext-numberofchannels-length-samplerate
     pub(crate) fn construct_channels(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         number_of_channels: u32,
         length: u32,
         sample_rate: f32,
@@ -187,7 +188,7 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-startrendering
-    pub(crate) fn start_rendering(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn start_rendering(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -396,7 +397,7 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-resume
-    pub(crate) fn resume(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn resume(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // FIXME: 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         // 2. Let promise be a new Promise.
         // NB: The binding creates promise before calling this method.
@@ -427,7 +428,12 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-suspend
-    pub(crate) fn suspend(&self, cx: &CallContext, promise: StoredPromise, suspend_time: f64) -> WebIdlResult<()> {
+    pub(crate) fn suspend(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        promise: StoredPromise,
+        suspend_time: f64,
+    ) -> WebIdlResult<()> {
         if !suspend_time.is_finite() || suspend_time < 0. {
             return Err(Exception::range_error(
                 "Suspend time must be a finite, non-negative number",
@@ -473,7 +479,7 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The size of the buffer in sample-frames. This is the same as the value of the length parameter for the constructor.
         Ok(self.length)
     }

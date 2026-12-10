@@ -9,10 +9,11 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
@@ -52,7 +53,7 @@ impl Wrappable for SFrameTransformErrorEvent {
 
 impl SFrameTransformErrorEvent {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: SFrameTransformErrorEventInit,
     ) -> WebIdlResult<Ref<SFrameTransformErrorEvent>> {

@@ -10,9 +10,9 @@ use libjs_rust::api::{Gc, GcWeak, Object, Trace, Vm};
 use super::canvas::expose_experimental_interfaces;
 use super::gl_string::ascii_bytes;
 use super::state::{ContextState, WebGLVersion};
-use crate::bindings::CallContext;
 use crate::bindings::interface::{Ref, create_dictionary_object, wrap};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::BrandedCallContext;
 
 macro_rules! enums_of_extension_interfaces {
     ($($module:ident :: $interface:ident),+ $(,)?) => {
@@ -37,7 +37,7 @@ macro_rules! enums_of_extension_interfaces {
         }
 
         impl ExtensionObject {
-            fn wrap(self, cx: &CallContext) -> Gc<Object> {
+            fn wrap(self, cx: &BrandedCallContext<'_>) -> Gc<Object> {
                 match self {
                     $(Self::$interface(extension) => wrap(cx, extension),)+
                 }
@@ -51,7 +51,7 @@ macro_rules! enums_of_extension_interfaces {
 //     enum ExtensionInterface { ANGLEInstancedArrays, .. }
 //     impl ExtensionInterface { fn create(self, vm: &Vm, context: &ContextState) -> ExtensionObject { .. } }
 //     pub(crate) enum ExtensionObject { ANGLEInstancedArrays(Ref<ANGLEInstancedArrays>), .. }
-//     impl ExtensionObject { fn wrap(self, cx: &CallContext) -> Gc<Object> { .. } }
+//     impl ExtensionObject { fn wrap(self, cx: &BrandedCallContext<'_>) -> Gc<Object> { .. } }
 enums_of_extension_interfaces! {
     angle_instanced_arrays::ANGLEInstancedArrays,
     ext_blend_min_max::EXTBlendMinMax,
@@ -182,7 +182,7 @@ impl ContextState {
     }
 
     /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.14
-    pub(crate) fn extension(&self, cx: &CallContext, name: &Utf16String) -> Option<Gc<Object>> {
+    pub(crate) fn extension(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> Option<Gc<Object>> {
         // Returns an object if, and only if, name is an ASCII case-insensitive match [HTML] for one of the names
         // returned from getSupportedExtensions; otherwise, returns null. The object returned from getExtension
         // contains any constants or functions provided by the extension. A returned object may have no constants or

@@ -6,12 +6,13 @@
 
 //! https://html.spec.whatwg.org/multipage/canvas.html#canvasstate
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 use crate::canvas_2d::context::{CanvasKind, CanvasRecorder, RenderingContext2D};
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-save
-    pub(crate) fn save(&self, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn save(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The save() method steps are to push a copy of the current drawing state onto the drawing state stack.
         self.push_drawing_state(cx.vm());
 
@@ -20,7 +21,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-restore
-    pub(crate) fn restore(&self, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn restore(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The restore() method steps are to pop the top entry in the drawing state stack, and reset the drawing state
         // it describes. If there is no saved state, then the method must do nothing.
         if !self.pop_drawing_state(cx.vm()) {
@@ -34,14 +35,14 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-reset
-    pub(crate) fn reset(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn reset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The reset() method steps are to reset the rendering context to its default state.
         self.reset_to_default_state();
         Ok(())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-iscontextlost
-    pub(crate) fn is_context_lost(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_context_lost(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The isContextLost() method steps are to return this's context lost.
         Ok(self.context_is_lost())
     }

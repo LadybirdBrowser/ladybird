@@ -17,6 +17,7 @@ use super::node::node_of;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::document_or_shadow_root;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
@@ -40,7 +41,7 @@ pub(crate) enum SlotAssignmentMode {
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-mode
 #[inline(always)]
-pub(crate) fn mode(this: &DomNode, _: &CallContext) -> WebIdlResult<ShadowRootMode> {
+pub(crate) fn mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<ShadowRootMode> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(match unsafe { dom_bindings::shadow_root_mode_is_closed(this.cell()) } {
         true => ShadowRootMode::Closed,
@@ -50,21 +51,21 @@ pub(crate) fn mode(this: &DomNode, _: &CallContext) -> WebIdlResult<ShadowRootMo
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-delegatesfocus
 #[inline(always)]
-pub(crate) fn delegates_focus(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn delegates_focus(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::shadow_root_flag(this.cell(), ShadowRootFlag::DelegatesFocus) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-serializable
 #[inline(always)]
-pub(crate) fn serializable(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn serializable(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::shadow_root_flag(this.cell(), ShadowRootFlag::Serializable) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
 #[inline(always)]
-pub(crate) fn slot_assignment(this: &DomNode, _: &CallContext) -> WebIdlResult<SlotAssignmentMode> {
+pub(crate) fn slot_assignment(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<SlotAssignmentMode> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(
         match unsafe { dom_bindings::shadow_root_slot_assignment_is_manual(this.cell()) } {
@@ -76,14 +77,14 @@ pub(crate) fn slot_assignment(this: &DomNode, _: &CallContext) -> WebIdlResult<S
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-clonable
 #[inline(always)]
-pub(crate) fn clonable(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn clonable(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::shadow_root_flag(this.cell(), ShadowRootFlag::Clonable) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-host
 #[inline(always)]
-pub(crate) fn host(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn host(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::shadow_root_host(this.cell()) }))
 }

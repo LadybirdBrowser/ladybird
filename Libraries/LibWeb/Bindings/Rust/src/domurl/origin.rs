@@ -20,7 +20,7 @@ use crate::bindings::dom_event_target::web_bindings_window_of_window_proxy;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::services::web_bindings_extract_an_origin;
 use crate::bindings::world::{self, BrandedCallContext};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
 use crate::service_worker::extendable_message_event::ExtendableMessageEvent;
 
@@ -36,7 +36,7 @@ impl Wrappable for Origin {}
 
 impl Origin {
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-constructor
-    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         // The new Origin() constructor steps are to set this's origin to a unique opaque origin.
         Ok(Self {
             origin: OriginValue::new_opaque(OpaqueOriginKind::Standard),
@@ -74,20 +74,20 @@ impl Origin {
     }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-opaque
-    pub(crate) fn opaque(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn opaque(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The opaque getter steps are to return true if this's origin is an opaque origin; otherwise false.
         Ok(self.origin.is_opaque())
     }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-issameorigin
-    pub(crate) fn is_same_origin(&self, _: &CallContext, other: Ref<Self>) -> WebIdlResult<bool> {
+    pub(crate) fn is_same_origin(&self, _: &BrandedCallContext<'_>, other: Ref<Self>) -> WebIdlResult<bool> {
         // The isSameOrigin(other) method steps are to return true if this's origin is same origin with other's
         // origin; otherwise false.
         Ok(self.origin.is_same_origin(&other.origin))
     }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-issamesite
-    pub(crate) fn is_same_site(&self, _: &CallContext, other: Ref<Self>) -> WebIdlResult<bool> {
+    pub(crate) fn is_same_site(&self, _: &BrandedCallContext<'_>, other: Ref<Self>) -> WebIdlResult<bool> {
         // The isSameSite(other) method steps are to return true if this's origin is same site with other's origin;
         // otherwise false.
         Ok(self.origin.is_same_site(&other.origin))

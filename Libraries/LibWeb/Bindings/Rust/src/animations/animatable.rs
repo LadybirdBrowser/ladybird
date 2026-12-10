@@ -26,6 +26,7 @@ use super::keyframe_effect::{
     process_a_keyframes_argument, pseudo_element_parsing,
 };
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -57,7 +58,7 @@ pub(crate) enum UnrestrictedDoubleOrKeyframeAnimationOptions {
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
 pub(crate) fn animate(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     keyframes: Option<Gc<Object>>,
     options: UnrestrictedDoubleOrKeyframeAnimationOptions,
 ) -> WebIdlResult<AnyAnimation> {

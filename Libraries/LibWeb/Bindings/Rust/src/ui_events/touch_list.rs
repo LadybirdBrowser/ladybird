@@ -9,8 +9,9 @@
 use libjs_rust::api::{Trace, Vm};
 
 use super::touch::Touch;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/touch-events/#touchlist-interface
 #[derive(Trace)]
@@ -31,11 +32,11 @@ impl TouchList {
         &self.touches
     }
 
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.touches.len()).unwrap_or(u32::MAX))
     }
 
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<Touch>>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<Touch>>> {
         Ok(usize::try_from(index)
             .ok()
             .and_then(|index| self.touches.get(index))

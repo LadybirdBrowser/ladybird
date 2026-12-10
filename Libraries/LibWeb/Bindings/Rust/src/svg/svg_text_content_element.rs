@@ -13,7 +13,8 @@ use ak::Utf16String;
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dictionaries::DOMPointInit;
 use crate::geometry::dom_point::DOMPoint;
 use crate::geometry::dom_rect::DOMRect;
@@ -31,7 +32,7 @@ static LENGTH_ADJUST_KEYWORDS: [Keyword; 2] = [
 ];
 
 /// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__textLength
-pub(crate) fn text_length(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn text_length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     // The initial value of the ‘textLength’ content attribute is defined to equal the user-agent's calculated length
     // for the element.
     // FIXME: Use the calculated length of the element as the initial value, rather than 0.
@@ -44,7 +45,7 @@ pub(crate) fn text_length(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<S
 }
 
 /// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__lengthAdjust
-pub(crate) fn length_adjust(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn length_adjust(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "lengthAdjust",
@@ -127,7 +128,7 @@ fn sub_string_length(cells: &[CharacterCell], charnum: usize, nchars: usize) -> 
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getNumberOfChars
-pub(crate) fn get_number_of_chars(this: &DomNode, _: &CallContext) -> WebIdlResult<i32> {
+pub(crate) fn get_number_of_chars(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     // The getNumberOfChars method returns the total number of addressable characters available for rendering within
     // the current element, regardless of whether they will be rendered. When getNumberOfChars() is called, the
     // following steps are run:
@@ -145,7 +146,7 @@ pub(crate) fn get_number_of_chars(this: &DomNode, _: &CallContext) -> WebIdlResu
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getComputedTextLength
-pub(crate) fn get_computed_text_length(this: &DomNode, _: &CallContext) -> WebIdlResult<f32> {
+pub(crate) fn get_computed_text_length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
     // The getComputedTextLength method is used to compute a "length" for the text within the element. When
     // getComputedTextLength() is called, the following steps are run:
     let cells = character_cells(this);
@@ -164,7 +165,12 @@ pub(crate) fn get_computed_text_length(this: &DomNode, _: &CallContext) -> WebId
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getSubStringLength
-pub(crate) fn get_sub_string_length(this: &DomNode, _: &CallContext, charnum: u32, nchars: u32) -> WebIdlResult<f32> {
+pub(crate) fn get_sub_string_length(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    charnum: u32,
+    nchars: u32,
+) -> WebIdlResult<f32> {
     // The getSubStringLength method is used to compute the formatted text advance distance for a substring of text
     // within the element. When getSubStringLength(charnum, nchars) is called, the following steps are run:
 
@@ -186,7 +192,7 @@ pub(crate) fn get_sub_string_length(this: &DomNode, _: &CallContext, charnum: u3
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getStartPositionOfChar
 pub(crate) fn get_start_position_of_char(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     charnum: u32,
 ) -> WebIdlResult<Ref<DOMPoint>> {
     // The getStartPositionOfChar method is used to get the position of a typographic character after text layout has
@@ -210,7 +216,11 @@ pub(crate) fn get_start_position_of_char(
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getEndPositionOfChar
-pub(crate) fn get_end_position_of_char(this: &DomNode, cx: &CallContext, charnum: u32) -> WebIdlResult<Ref<DOMPoint>> {
+pub(crate) fn get_end_position_of_char(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    charnum: u32,
+) -> WebIdlResult<Ref<DOMPoint>> {
     // The getEndPositionOfChar method is used to get the trailing position of a typographic character after text
     // layout has been performed. When getEndPositionOfChar(charnum) is called, the following steps are run:
 
@@ -238,7 +248,11 @@ pub(crate) fn get_end_position_of_char(this: &DomNode, cx: &CallContext, charnum
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getExtentOfChar
-pub(crate) fn get_extent_of_char(this: &DomNode, cx: &CallContext, charnum: u32) -> WebIdlResult<Ref<DOMRect>> {
+pub(crate) fn get_extent_of_char(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    charnum: u32,
+) -> WebIdlResult<Ref<DOMRect>> {
     // The getExtentOfChar method is used to compute a tight bounding box of the glyph cell that corresponds to a given
     // typographic character. When getExtentOfChar(charnum) is called, the following steps are run:
 
@@ -267,7 +281,11 @@ pub(crate) fn get_extent_of_char(this: &DomNode, cx: &CallContext, charnum: u32)
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getCharNumAtPosition
-pub(crate) fn get_char_num_at_position(this: &DomNode, _: &CallContext, point: DOMPointInit) -> WebIdlResult<i32> {
+pub(crate) fn get_char_num_at_position(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    point: DOMPointInit,
+) -> WebIdlResult<i32> {
     // The getCharNumAtPosition method is used to find which character caused a text glyph to be rendered at a given
     // position in the coordinate system. Because the relationship between characters and glyphs is not one-to-one, only
     // the first character of the relevant typographic character is returned. When getCharNumAtPosition(point) is

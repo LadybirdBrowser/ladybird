@@ -22,6 +22,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{
     Serializable, SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::html::image_data::ImageData;
@@ -715,12 +716,12 @@ impl ImageBitmap {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagebitmap-width
-    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn width(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.width_of_bitmap())
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagebitmap-height
-    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn height(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.height_of_bitmap())
     }
 
@@ -743,7 +744,7 @@ impl ImageBitmap {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagebitmap-close
-    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         self.close_bitmap();
         Ok(())
     }

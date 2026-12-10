@@ -21,7 +21,7 @@ use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, create_dictionary_object, set_dictionary_member, wrap};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::credential_management::credential::Credential;
 
 /// https://w3c.github.io/webauthn/#dictdef-publickeycredentialparameters
@@ -229,20 +229,24 @@ fn base64url_decode(string: &Utf16String, member: &str) -> WebIdlResult<Vec<u8>>
     Ok(result.bytes)
 }
 
-fn base64url_decode_to_array_buffer(cx: &CallContext, string: &Utf16String, member: &str) -> WebIdlResult<Value> {
+fn base64url_decode_to_array_buffer(
+    cx: &BrandedCallContext<'_>,
+    string: &Utf16String,
+    member: &str,
+) -> WebIdlResult<Value> {
     let bytes = base64url_decode(string, member)?;
     Ok(Value::from_object(
         array_buffer_from_bytes(cx.vm(), cx.realm(), &bytes).upcast::<Object>(),
     ))
 }
 
-fn strings_to_js(cx: &CallContext, strings: Vec<Utf16String>) -> ThrowCompletionOr<Value> {
+fn strings_to_js(cx: &BrandedCallContext<'_>, strings: Vec<Utf16String>) -> ThrowCompletionOr<Value> {
     sequence_to_js(cx, strings, |string| string.to_js(cx))
 }
 
 /// The sequence of PublicKeyCredentialDescriptor that the sequence of PublicKeyCredentialDescriptorJSON describes.
 fn descriptors_from_json(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     descriptors: Vec<PublicKeyCredentialDescriptorJSON>,
     member: &str,
 ) -> WebIdlResult<Value> {
@@ -270,7 +274,7 @@ fn descriptors_from_json(
 
 /// The AuthenticationExtensionsClientInputs that the AuthenticationExtensionsClientInputsJSON describes.
 fn extensions_from_json(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     extensions: AuthenticationExtensionsClientInputsJSON,
 ) -> ThrowCompletionOr<Value> {
     let object = create_dictionary_object(cx);
@@ -286,7 +290,7 @@ fn extensions_from_json(
     Ok(Value::from_object(object))
 }
 
-fn set_member(cx: &CallContext, object: Gc<Object>, name: &str, value: Value) -> ThrowCompletionOr<()> {
+fn set_member(cx: &BrandedCallContext<'_>, object: Gc<Object>, name: &str, value: Value) -> ThrowCompletionOr<()> {
     set_dictionary_member(cx, object, &PropertyKey::from_utf8(name), value)
 }
 
@@ -294,7 +298,7 @@ pub(crate) fn base64url_of_array_buffer(buffer: &ArrayBuffer) -> Utf16String {
     base64url_encode(&bytes_of_array_buffer(buffer))
 }
 
-fn base64url_value(cx: &CallContext, buffer: &ArrayBuffer) -> ThrowCompletionOr<Value> {
+fn base64url_value(cx: &BrandedCallContext<'_>, buffer: &ArrayBuffer) -> ThrowCompletionOr<Value> {
     base64url_of_array_buffer(buffer).to_js(cx)
 }
 
@@ -315,13 +319,13 @@ impl PublicKeyCredential {
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-rawid
-    pub(crate) fn raw_id(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn raw_id(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Gc<ArrayBuffer>> {
         // This attribute returns the ArrayBuffer contained in the [[identifier]] internal slot.
         array_buffer_for_world_of_call(cx, self.raw_id)
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-response
-    pub(crate) fn response(&self, cx: &CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn response(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         Ok(Value::from_object(match self.response {
             AnyAuthenticatorResponse::Attestation(response) => wrap(cx, response),
             AnyAuthenticatorResponse::Assertion(response) => wrap(cx, response),
@@ -329,14 +333,14 @@ impl PublicKeyCredential {
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-authenticatorattachment
-    pub(crate) fn authenticator_attachment(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn authenticator_attachment(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.authenticator_attachment.clone())
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-getclientextensionresults
     pub(crate) fn get_client_extension_results(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
     ) -> WebIdlResult<AuthenticationExtensionsClientOutputs> {
         // This operation returns the value of [[clientExtensionsResults]], which is a map containing extension
         // identifier → client extension output entries produced by the extension's client extension processing.

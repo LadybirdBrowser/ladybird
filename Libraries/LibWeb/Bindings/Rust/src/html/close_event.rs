@@ -14,10 +14,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 // https://websockets.spec.whatwg.org/#dictdef-closeeventinit
@@ -71,7 +72,7 @@ impl CloseEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: CloseEventInit,
     ) -> WebIdlResult<Ref<CloseEvent>> {
@@ -83,17 +84,17 @@ impl CloseEvent {
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-wasclean
-    pub(crate) fn was_clean(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn was_clean(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.was_clean)
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-code
-    pub(crate) fn code(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn code(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         Ok(self.code)
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-reason
-    pub(crate) fn reason(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn reason(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.reason.clone())
     }
 }

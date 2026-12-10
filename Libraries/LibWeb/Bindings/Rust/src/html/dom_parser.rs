@@ -9,15 +9,16 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::ConstructedCppCell;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_html_dom_parser_create_for_constructor() -> *mut c_void;
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-constructor
-pub(crate) fn construct(_: &CallContext) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<ConstructedCppCell> {
     // The new DOMParser() constructor steps are to do nothing.
     // SAFETY: LibWeb creates a new DOMParser.
     let parser = unsafe { web_html_dom_parser_create_for_constructor() };

@@ -95,13 +95,13 @@ impl ReadableStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#rs-default-controller-desired-size
-    pub(crate) fn desired_size(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn desired_size(this: &Ref<Self>, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         // 1. Return ! ReadableStreamDefaultControllerGetDesiredSize(this).
         Ok(readable_stream_default_controller_get_desired_size(*this))
     }
 
     // https://streams.spec.whatwg.org/#rs-default-controller-close
-    pub(crate) fn close(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If ! ReadableStreamDefaultControllerCanCloseOrEnqueue(this) is false, throw a TypeError exception.
         if !readable_stream_default_controller_can_close_or_enqueue(*this) {
             return Err(Exception::type_error("Stream is not closable"));
@@ -557,7 +557,7 @@ pub(crate) fn set_up_readable_stream_default_controller(
 
 // https://streams.spec.whatwg.org/#set-up-readable-stream-default-controller-from-underlying-source
 pub(crate) fn set_up_readable_stream_default_controller_from_underlying_source(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
     underlying_source: Value,
     underlying_source_dict: UnderlyingSource,

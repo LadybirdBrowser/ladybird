@@ -18,7 +18,8 @@ use super::audio_node::{
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#ChannelSplitterNode
 #[derive(Trace)]
@@ -70,7 +71,7 @@ impl ChannelSplitterNode {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: ChannelSplitterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -79,7 +80,7 @@ impl ChannelSplitterNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &ChannelSplitterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -118,7 +119,11 @@ impl ChannelSplitterNode {
         self.number_of_outputs
     }
 
-    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(
+        &self,
+        _: &BrandedCallContext<'_>,
+        channel_count: u32,
+    ) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
         // The channel count cannot be changed, and an InvalidStateError exception MUST be thrown for any attempt to change the value.
         if channel_count != self.number_of_outputs {
@@ -133,7 +138,7 @@ impl ChannelSplitterNode {
 
     pub(crate) fn set_channel_count_mode_override(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         channel_count_mode: ChannelCountMode,
     ) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
@@ -150,7 +155,7 @@ impl ChannelSplitterNode {
 
     pub(crate) fn set_channel_interpretation_override(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         channel_interpretation: ChannelInterpretation,
     ) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelinterpretation-constraints

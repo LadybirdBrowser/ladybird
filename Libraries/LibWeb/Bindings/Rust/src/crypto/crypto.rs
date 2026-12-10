@@ -16,7 +16,8 @@ use libjs_rust::api::{
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::subtle_crypto::SubtleCrypto;
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
@@ -33,12 +34,16 @@ impl Wrappable for Crypto {}
     reason = "the generated bindings can propagate exceptions from every getter"
 )]
 impl Crypto {
-    pub(crate) fn subtle(&self, _: &CallContext) -> WebIdlResult<Ref<SubtleCrypto>> {
+    pub(crate) fn subtle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SubtleCrypto>> {
         Ok(self.subtle)
     }
 
     // https://w3c.github.io/webcrypto/#dfn-Crypto-method-getRandomValues
-    pub(crate) fn get_random_values(&self, cx: &CallContext, array: ArrayBufferView) -> WebIdlResult<ArrayBufferView> {
+    pub(crate) fn get_random_values(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        array: ArrayBufferView,
+    ) -> WebIdlResult<ArrayBufferView> {
         let array_view = BufferSource::from(array);
 
         // 1. If array is not an Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, BigInt64Array, or BigUint64Array, then throw a TypeMismatchError and terminate the algorithm.
@@ -105,7 +110,7 @@ impl Crypto {
     }
 
     // https://w3c.github.io/webcrypto/#dfn-Crypto-method-randomUUID
-    pub(crate) fn random_uuid(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn random_uuid(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(generate_random_uuid())
     }
 }

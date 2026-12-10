@@ -43,7 +43,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, Exception, MustNotThrow as _, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 use crate::domurl::url_input;
@@ -606,7 +606,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest
-    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         Ok(Self::create(cx.vm(), cx.realm()))
     }
 
@@ -703,7 +703,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsetext
-    pub(crate) fn response_text(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn response_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // 1. If this’s response type is not the empty string or "text", then throw an "InvalidStateError" DOMException.
         let response_type = self.response_type.get();
         if response_type != XMLHttpRequestResponseType::Empty && response_type != XMLHttpRequestResponseType::Text {
@@ -723,7 +723,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsexml
-    pub(crate) fn response_xml(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn response_xml(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // 1. If this’s response type is not the empty string or "document", then throw an "InvalidStateError" DOMException.
         let response_type = self.response_type.get();
         if response_type != XMLHttpRequestResponseType::Empty && response_type != XMLHttpRequestResponseType::Document {
@@ -758,7 +758,7 @@ impl XMLHttpRequest {
         Ok(self.response_value(cx)?.to_world_value(cx))
     }
 
-    fn response_value(&self, cx: &CallContext) -> WebIdlResult<Value> {
+    fn response_value(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         let vm = cx.vm();
         let realm = cx.realm();
         let wrapper_world = wrapper_world_of(vm, realm);
@@ -871,14 +871,14 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsetype
-    pub(crate) fn response_type(&self, _: &CallContext) -> WebIdlResult<XMLHttpRequestResponseType> {
+    pub(crate) fn response_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<XMLHttpRequestResponseType> {
         Ok(self.response_type.get())
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsetype
     pub(crate) fn set_response_type(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         response_type: XMLHttpRequestResponseType,
     ) -> WebIdlResult<()> {
         let current_global_object_is_window = current_global_object_is_window(cx.vm());
@@ -1064,7 +1064,12 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-setrequestheader
-    pub(crate) fn set_request_header(&self, _: &CallContext, name: ByteString, value: ByteString) -> WebIdlResult<()> {
+    pub(crate) fn set_request_header(
+        &self,
+        _: &BrandedCallContext<'_>,
+        name: ByteString,
+        value: ByteString,
+    ) -> WebIdlResult<()> {
         // 1. If this’s state is not opened, then throw an "InvalidStateError" DOMException.
         if self.state.get() != State::Opened {
             return Err(Exception::Dom(
@@ -1112,14 +1117,14 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-open
-    pub(crate) fn open(&self, cx: &CallContext, method: ByteString, url: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn open(&self, cx: &BrandedCallContext<'_>, method: ByteString, url: UsvString) -> WebIdlResult<()> {
         // 7. If the async argument is omitted, set async to true, and set username and password to null.
         self.open_with_async(cx, method, url, true, None, None)
     }
 
     pub(crate) fn open_with_async(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         method: ByteString,
         url: UsvString,
         r#async: bool,
@@ -1249,7 +1254,7 @@ impl XMLHttpRequest {
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
     pub(crate) fn send(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         body: Option<DocumentOrXMLHttpRequestBodyInit>,
     ) -> WebIdlResult<()> {
         let vm = cx.vm();
@@ -1803,7 +1808,11 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-getresponseheader
-    pub(crate) fn get_response_header(&self, _: &CallContext, name: ByteString) -> WebIdlResult<Option<ByteString>> {
+    pub(crate) fn get_response_header(
+        &self,
+        _: &BrandedCallContext<'_>,
+        name: ByteString,
+    ) -> WebIdlResult<Option<ByteString>> {
         // The getResponseHeader(name) method steps are to return the result of getting name from this’s response’s header list.
         Ok(self
             .response
@@ -1814,7 +1823,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-getallresponseheaders
-    pub(crate) fn get_all_response_headers(&self, _: &CallContext) -> WebIdlResult<ByteString> {
+    pub(crate) fn get_all_response_headers(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ByteString> {
         // 1. Let output be an empty byte sequence.
         let mut output = Vec::new();
 
@@ -1851,7 +1860,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-overridemimetype
-    pub(crate) fn override_mime_type(&self, _: &CallContext, mime: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn override_mime_type(&self, _: &BrandedCallContext<'_>, mime: Utf16String) -> WebIdlResult<()> {
         // 1. If this’s state is loading or done, then throw an "InvalidStateError" DOMException.
         if self.state.get() == State::Loading || self.state.get() == State::Done {
             return Err(Exception::Dom(
@@ -1871,12 +1880,12 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-timeout
-    pub(crate) fn timeout(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn timeout(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.timeout.get())
     }
 
     // https://xhr.spec.whatwg.org/#ref-for-dom-xmlhttprequest-timeout%E2%91%A2
-    pub(crate) fn set_timeout(this: &Ref<Self>, cx: &CallContext, timeout: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_timeout(this: &Ref<Self>, cx: &BrandedCallContext<'_>, timeout: u32) -> WebIdlResult<()> {
         // 1. If the current global object is a Window object and this’s synchronous flag is set,
         //    then throw an "InvalidAccessError" DOMException.
         if current_global_object_is_window(cx.vm()) && this.synchronous.get() {
@@ -1900,13 +1909,13 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-withcredentials
-    pub(crate) fn with_credentials(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn with_credentials(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The withCredentials getter steps are to return this’s cross-origin credentials.
         Ok(self.cross_origin_credentials.get())
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-withcredentials
-    pub(crate) fn set_with_credentials(&self, _: &CallContext, with_credentials: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_with_credentials(&self, _: &BrandedCallContext<'_>, with_credentials: bool) -> WebIdlResult<()> {
         // 1. If this’s state is not unsent or opened, then throw an "InvalidStateError" DOMException.
         if self.state.get() != State::Unsent && self.state.get() != State::Opened {
             return Err(Exception::Dom(
@@ -1930,7 +1939,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-abort
-    pub(crate) fn abort(&self, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn abort(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         let vm = cx.vm();
         self.stop_timeout_timer();
         self.async_request.take();
@@ -1960,24 +1969,24 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-upload
-    pub(crate) fn upload(&self, _: &CallContext) -> WebIdlResult<Ref<XMLHttpRequestUpload>> {
+    pub(crate) fn upload(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<XMLHttpRequestUpload>> {
         // The upload getter steps are to return this’s upload object.
         Ok(self.upload_object)
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-readystate
-    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn ready_state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         Ok(self.state.get() as u16)
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-status
-    pub(crate) fn status(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn status(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // The status getter steps are to return this’s response’s status.
         Ok(self.response.borrow().fetched().map_or(0, CppResponseView::status))
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-statustext
-    pub(crate) fn status_text(&self, _: &CallContext) -> WebIdlResult<ByteString> {
+    pub(crate) fn status_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ByteString> {
         // The statusText getter steps are to return this’s response’s status message.
         let status_message = self
             .response
@@ -2154,7 +2163,7 @@ impl XMLHttpRequest {
     }
 
     // https://xhr.spec.whatwg.org/#the-responseurl-attribute
-    pub(crate) fn response_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn response_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The responseURL getter steps are to return the empty string if this’s response’s URL is null;
         // otherwise its serialization with the exclude fragment flag set.
         let url = self.response.borrow().fetched().and_then(|response| response.url(true));

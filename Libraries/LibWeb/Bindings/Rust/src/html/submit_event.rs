@@ -14,12 +14,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 
@@ -63,7 +64,7 @@ impl SubmitEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: SubmitEventInit,
     ) -> WebIdlResult<Ref<SubmitEvent>> {
@@ -82,7 +83,7 @@ impl SubmitEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-submitevent-submitter
-    pub(crate) fn submitter(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn submitter(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.submitter.as_ref().map(|submitter| wrap_cpp_cell(cx, submitter)))
     }
 }

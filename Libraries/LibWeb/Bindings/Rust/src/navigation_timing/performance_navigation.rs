@@ -11,6 +11,7 @@ use libjs_rust::api::Trace;
 
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::navigation_timing::performance_navigation_timing::{NavigationTimingType, PerformanceNavigationTiming};
 
@@ -51,7 +52,7 @@ impl PerformanceNavigation {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigation-redirectcount
-    pub(crate) fn redirect_count(&self, cx: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn redirect_count(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // This attribute must return the number of redirects since the last non-redirect navigation. If there is no
         // redirect or there is any redirect that is not from the same origin as the destination document, this attribute
         // must return zero.

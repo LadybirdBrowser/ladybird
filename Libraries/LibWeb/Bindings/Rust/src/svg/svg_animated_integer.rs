@@ -10,9 +10,10 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
 use libweb_rust::parse_svg_integer;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::svg::reflection::reflected_object;
 
@@ -116,13 +117,13 @@ impl SVGAnimatedInteger {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedInteger__baseVal
-    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn base_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedInteger__baseVal
-    pub(crate) fn set_base_val(&self, _: &CallContext, new_value: i32) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &BrandedCallContext<'_>, new_value: i32) -> WebIdlResult<()> {
         // 1. Let value be the value being assigned to baseVal.
         let value = new_value;
 
@@ -181,7 +182,7 @@ impl SVGAnimatedInteger {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedInteger__animVal
-    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }

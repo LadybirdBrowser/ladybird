@@ -12,9 +12,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 // https://w3c.github.io/webrtc-encoded-transform/#keyframerequestevent
@@ -32,7 +33,7 @@ impl Wrappable for KeyFrameRequestEvent {
 
 impl KeyFrameRequestEvent {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         _rid: Option<Utf16String>,
     ) -> WebIdlResult<Ref<KeyFrameRequestEvent>> {

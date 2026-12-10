@@ -79,7 +79,7 @@ impl Credential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.id_string())
     }
 

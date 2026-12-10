@@ -184,20 +184,20 @@ impl ReadableByteStreamController {
     // https://streams.spec.whatwg.org/#rbs-controller-byob-request
     pub(crate) fn byob_request(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Option<Ref<ReadableStreamBYOBRequest>>> {
         // 1. Return ! ReadableByteStreamControllerGetBYOBRequest(this).
         Ok(readable_byte_stream_controller_get_byob_request(cx, *this))
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-desired-size
-    pub(crate) fn desired_size(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn desired_size(this: &Ref<Self>, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         // 1. Return ! ReadableByteStreamControllerGetDesiredSize(this).
         Ok(readable_byte_stream_controller_get_desired_size(*this))
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-close
-    pub(crate) fn close(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this.[[closeRequested]] is true, throw a TypeError exception.
         if this.close_requested() {
             return Err(Exception::type_error("Controller is already closed"));
@@ -231,7 +231,7 @@ impl ReadableByteStreamController {
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-enqueue
-    pub(crate) fn enqueue(this: &Ref<Self>, cx: &CallContext, chunk: ArrayBufferView) -> WebIdlResult<()> {
+    pub(crate) fn enqueue(this: &Ref<Self>, cx: &BrandedCallContext<'_>, chunk: ArrayBufferView) -> WebIdlResult<()> {
         let chunk_extent = BufferSource::from(chunk).extent();
 
         // 1. If chunk.[[ByteLength]] is 0, throw a TypeError exception.
@@ -1918,7 +1918,7 @@ pub(crate) fn set_up_readable_byte_stream_controller(
 
 // https://streams.spec.whatwg.org/#set-up-readable-byte-stream-controller-from-underlying-source
 pub(crate) fn set_up_readable_byte_stream_controller_from_underlying_source(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
     underlying_source: Value,
     underlying_source_dict: UnderlyingSource,

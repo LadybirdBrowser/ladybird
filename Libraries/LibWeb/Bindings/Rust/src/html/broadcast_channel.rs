@@ -146,7 +146,7 @@ pub(crate) fn forget_broadcast_channels_of_agent() {
 
 impl BroadcastChannel {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel
-    pub(crate) fn construct(cx: &CallContext, name: Utf16String) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, name: Utf16String) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
         let realm = cx.realm();
         let channel = allocate(vm, |_| Self {
@@ -168,7 +168,7 @@ impl BroadcastChannel {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this's channel name.
         Ok(self.channel_name.clone())
     }
@@ -343,7 +343,7 @@ impl BroadcastChannel {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel-close
-    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The close() method steps are to set this's closed flag to true.
         self.closed_flag.set(true);
 

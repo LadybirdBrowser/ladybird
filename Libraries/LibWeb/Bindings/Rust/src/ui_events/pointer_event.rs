@@ -22,6 +22,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
@@ -282,7 +283,7 @@ impl PointerEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: PointerEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -334,55 +335,55 @@ impl PointerEvent {
         self.data.pointer_id
     }
 
-    pub(crate) fn pointer_id(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn pointer_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.data.pointer_id)
     }
 
-    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.data.width)
     }
 
-    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn height(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.data.height)
     }
 
-    pub(crate) fn pressure(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn pressure(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.data.pressure)
     }
 
-    pub(crate) fn tangential_pressure(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn tangential_pressure(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.data.tangential_pressure)
     }
 
-    pub(crate) fn tilt_x(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn tilt_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.data.tilt_x)
     }
 
-    pub(crate) fn tilt_y(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn tilt_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.data.tilt_y)
     }
 
-    pub(crate) fn twist(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn twist(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.data.twist)
     }
 
-    pub(crate) fn altitude_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn altitude_angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.data.altitude_angle)
     }
 
-    pub(crate) fn azimuth_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn azimuth_angle(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.data.azimuth_angle)
     }
 
-    pub(crate) fn pointer_type(&self, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
+    pub(crate) fn pointer_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
         Ok(self.pointer_type.clone())
     }
 
-    pub(crate) fn is_primary(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_primary(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.data.is_primary)
     }
 
-    pub(crate) fn persistent_device_id(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn persistent_device_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.data.persistent_device_id)
     }
 

@@ -356,7 +356,7 @@ impl FileSystemDirectoryHandle {
     // https://fs.spec.whatwg.org/#filesystemdirectoryhandle-asynchronous-iterator-initialization-steps
     pub(crate) fn asynchronous_iterator_initialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
     ) -> WebIdlResult<FileSystemDirectoryHandleIteratorState> {
         // 1. Set iterator's past results to an empty set.
         Ok(FileSystemDirectoryHandleIteratorState {

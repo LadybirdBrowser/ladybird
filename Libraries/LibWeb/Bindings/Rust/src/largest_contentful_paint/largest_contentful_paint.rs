@@ -11,10 +11,11 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::paint_timing::paint_timing::is_exposed_for_paint_timing;
 use crate::paint_timing::paint_timing_mixin::{PaintTimingInfo, PaintTimingMixin, default_paint_timestamp};
@@ -81,37 +82,37 @@ impl LargestContentfulPaint {
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-loadtime
-    pub(crate) fn load_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn load_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // The loadTime attribute must return the value of this's loadTime.
         Ok(self.load_time)
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-rendertime
-    pub(crate) fn render_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn render_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // The renderTime attribute must return the default paint timestamp given this's paint timing info.
         Ok(default_paint_timestamp(self.paint_timing_mixin.paint_timing_info()))
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-size
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The size attribute must return the value of this's size.
         Ok(self.size)
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The id attribute must return the value of this's id.
         Ok(self.id.clone())
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The url attribute must return the value of this's url.
         Ok(self.url.clone())
     }
 
     // https://w3c.github.io/largest-contentful-paint/#dom-largestcontentfulpaint-element
-    pub(crate) fn element(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn element(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // 1. If this's element is not exposed for paint timing given null, return null.
         let Some(element) = self.element.get().filter(is_exposed_for_paint_timing) else {
             return Ok(None);
@@ -121,11 +122,11 @@ impl LargestContentfulPaint {
         Ok(Some(wrap_cpp_cell(cx, &element)))
     }
 
-    pub(crate) fn paint_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn paint_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.paint_timing_mixin.paint_time())
     }
 
-    pub(crate) fn presentation_time(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn presentation_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.paint_timing_mixin.presentation_time())
     }
 }

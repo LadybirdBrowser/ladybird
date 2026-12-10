@@ -12,11 +12,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::web_rtc::rtc_data_channel::RTCDataChannel;
 
@@ -63,7 +64,7 @@ impl RTCDataChannelEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannelevent-constructor
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: RTCDataChannelEventInit,
     ) -> WebIdlResult<Ref<RTCDataChannelEvent>> {
@@ -75,7 +76,7 @@ impl RTCDataChannelEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannelevent-channel
-    pub(crate) fn channel(&self, _: &CallContext) -> WebIdlResult<Ref<RTCDataChannel>> {
+    pub(crate) fn channel(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<RTCDataChannel>> {
         Ok(self.channel)
     }
 }

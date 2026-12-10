@@ -13,6 +13,7 @@ use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Vm};
 use super::file::File;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
@@ -42,12 +43,12 @@ impl FileList {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.file_count())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<File>>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<File>>> {
         Ok(self.file(index))
     }
 }

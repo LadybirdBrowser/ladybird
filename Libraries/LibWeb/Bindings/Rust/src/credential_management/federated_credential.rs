@@ -17,7 +17,8 @@ use super::credential_user_data::CredentialUserData;
 use super::federated_credential_operations::create_federated_credential;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_input;
 
 /// https://w3c.github.io/webappsec-credential-management/#dictdef-federatedcredentialrequestoptions
@@ -71,7 +72,7 @@ impl FederatedCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-federatedcredential-federatedcredential
-    pub(crate) fn construct(cx: &CallContext, data: FederatedCredentialInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, data: FederatedCredentialInit) -> WebIdlResult<Ref<Self>> {
         // 1. Let r be the result of executing Create a FederatedCredential from FederatedCredentialInit on data. If that
         // threw an exception, rethrow that exception.
         // 2. Return r.
@@ -98,22 +99,22 @@ impl FederatedCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-federatedcredential-provider
-    pub(crate) fn provider(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn provider(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.provider.clone())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-federatedcredential-protocol
-    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn protocol(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.protocol.clone())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.user_data.name())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialuserdata-iconurl
-    pub(crate) fn icon_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn icon_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.user_data.icon_url())
     }
 }

@@ -90,7 +90,7 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
             return Err(dom_exception(
@@ -154,19 +154,19 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-go
-    pub(crate) fn go(&self, _: &CallContext, delta: i32) -> WebIdlResult<()> {
+    pub(crate) fn go(&self, _: &BrandedCallContext<'_>, delta: i32) -> WebIdlResult<()> {
         // The go(delta) method steps are to delta traverse this given delta.
         self.delta_traverse(delta)
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-back
-    pub(crate) fn back(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn back(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The back() method steps are to delta traverse this given −1.
         self.delta_traverse(-1)
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-forward
-    pub(crate) fn forward(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn forward(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The forward() method steps are to delta traverse this given +1.
         self.delta_traverse(1)
     }
@@ -200,7 +200,7 @@ impl History {
     // https://html.spec.whatwg.org/multipage/history.html#shared-history-push/replace-state-steps
     fn shared_history_push_replace_state(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         data: Value,
         url: Option<UsvString>,
         history_handling: HistoryHandlingBehavior,
@@ -298,7 +298,7 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-scroll-restoration
-    pub(crate) fn scroll_restoration(&self, _: &CallContext) -> WebIdlResult<ScrollRestoration> {
+    pub(crate) fn scroll_restoration(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ScrollRestoration> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
             return Err(dom_exception(
@@ -319,7 +319,7 @@ impl History {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-scroll-restoration
     pub(crate) fn set_scroll_restoration(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         scroll_restoration: ScrollRestoration,
     ) -> WebIdlResult<()> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.

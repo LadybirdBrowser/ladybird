@@ -15,9 +15,10 @@ use core::ptr::NonNull;
 
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, window_proxy_object};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// The steps that web_html_navigable_container_steps() runs.
 #[derive(Clone, Copy)]
@@ -44,18 +45,18 @@ fn document(document: *mut c_void) -> Option<DomNode> {
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentdocument
-pub(crate) fn content_document(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn content_document(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     Ok(document(steps(this, NavigableContainerSteps::ContentDocument)))
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
-pub(crate) fn content_window(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+pub(crate) fn content_window(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
     // NB: The bindings convert the WindowProxy to its object in the wrapper world of the realm of the call.
     // SAFETY: C++ returns a live WindowProxy, or null.
     Ok(unsafe { window_proxy_object(steps(this, NavigableContainerSteps::ContentWindow)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument
-pub(crate) fn get_svg_document(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn get_svg_document(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     Ok(document(steps(this, NavigableContainerSteps::GetSVGDocument)))
 }

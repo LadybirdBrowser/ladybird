@@ -24,8 +24,9 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_style_sheet_construct(
@@ -102,7 +103,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet
-    pub(crate) fn construct(cx: &CallContext, options: CSSStyleSheetInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: CSSStyleSheetInit) -> WebIdlResult<Ref<Self>> {
         let document = realm_window_associated_document(cx.realm());
         let has_base_url = options.base_url.is_some();
         let base_url = options
@@ -132,7 +133,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-ownerrule
-    pub(crate) fn owner_rule(&self, _: &CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn owner_rule(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyCSSRule>> {
         // The ownerRule attribute must return the owner CSS rule.
         // SAFETY: The cell is live.
         let rule = unsafe { web_css_sheet_state_owner_rule(self.state()) };
@@ -141,7 +142,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssrules
-    pub(crate) fn css_rules(&self, _: &CallContext) -> WebIdlResult<Ref<CSSRuleList>> {
+    pub(crate) fn css_rules(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSRuleList>> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
             return Err(security_error("Can't access the rules of cross-origin stylesheets."));
@@ -153,13 +154,13 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-rules
-    pub(crate) fn rules(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSRuleList>> {
+    pub(crate) fn rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSRuleList>> {
         // The rules attribute must follow the same steps as cssRules, and return the same object cssRules would return.
         self.css_rules(cx)
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-insertrule
-    pub(crate) fn insert_rule(&self, _: &CallContext, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
+    pub(crate) fn insert_rule(&self, _: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
             return Err(security_error("Can't call insert_rule() on cross-origin stylesheets."));
@@ -206,7 +207,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-deleterule
-    pub(crate) fn delete_rule(&self, _: &CallContext, index: u32) -> WebIdlResult<()> {
+    pub(crate) fn delete_rule(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
             return Err(security_error("Can't call delete_rule() on cross-origin stylesheets."));
@@ -227,7 +228,12 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replace
-    pub(crate) fn replace(&self, _: &CallContext, promise: StoredPromise, text: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn replace(
+        &self,
+        _: &BrandedCallContext<'_>,
+        promise: StoredPromise,
+        text: UsvString,
+    ) -> WebIdlResult<()> {
         // 1. Let promise be a promise.
         // NB: The bindings create it in the realm of the call, which is that of the world of the caller.
         // 2. If the constructed flag is not set, or the disallow modification flag is set, reject promise with a
@@ -248,7 +254,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replacesync
-    pub(crate) fn replace_sync(&self, _: &CallContext, text: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn replace_sync(&self, _: &BrandedCallContext<'_>, text: UsvString) -> WebIdlResult<()> {
         // https://drafts.csswg.org/cssom/#synchronously-replace-the-rules-of-a-cssstylesheet
         // 1. If the constructed flag is not set, or the disallow modification flag is set, throw a NotAllowedError
         //    DOMException.
@@ -272,7 +278,7 @@ impl CSSStyleSheet {
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-addrule
     pub(crate) fn add_rule(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         selector: Utf16String,
         style: Utf16String,
         index: Option<u32>,
@@ -307,7 +313,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-removerule
-    pub(crate) fn remove_rule(&self, cx: &CallContext, index: Option<u32>) -> WebIdlResult<()> {
+    pub(crate) fn remove_rule(&self, cx: &BrandedCallContext<'_>, index: Option<u32>) -> WebIdlResult<()> {
         // The removeRule(index) method must run the same steps as deleteRule().
         self.delete_rule(cx, index.unwrap_or(0))
     }

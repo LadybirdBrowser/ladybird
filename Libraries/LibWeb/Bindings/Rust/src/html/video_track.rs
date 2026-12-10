@@ -15,10 +15,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::media_track::MediaTrackBase;
 use crate::html::video_track_list::VideoTrackList;
 
@@ -175,32 +176,32 @@ impl VideoTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.id())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-kind
-    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.kind())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-label
-    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.label())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-language
-    pub(crate) fn language(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.base.language())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn selected(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn selected(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.selected.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn set_selected(&self, cx: &CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_selected(&self, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         self.set_selected_value(cx.vm(), value);
         Ok(())
     }

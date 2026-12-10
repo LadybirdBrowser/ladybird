@@ -16,9 +16,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::wrappable_of;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiverdirection
 #[repr(u8)]
@@ -70,31 +71,31 @@ fn steps(this: &CppInterface, steps: TransceiverSteps, direction: u8) -> usize {
 }
 
 /// The wrapper of the sender or the receiver of the transceiver, which C++ returns the cell of.
-fn wrapped(cx: &CallContext, cell: usize) -> CppInterface {
+fn wrapped(cx: &BrandedCallContext<'_>, cell: usize) -> CppInterface {
     // SAFETY: The transceiver keeps its sender and its receiver alive, and they are objects of the interfaces that the
     //         IDL names.
     unsafe { wrapped_cpp_object(cx, cell as *mut c_void) }.expect("a transceiver has a sender and a receiver")
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-mid
-pub(crate) fn mid(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+pub(crate) fn mid(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
     let mid = steps(this, TransceiverSteps::Mid, 0);
     // SAFETY: LibWeb hands over the string of the mid, or 0 if it is null.
     Ok((mid != 0).then(|| unsafe { Utf16String::from_raw_owned(mid) }))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-sender
-pub(crate) fn sender(this: &CppInterface, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn sender(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     Ok(wrapped(cx, steps(this, TransceiverSteps::Sender, 0)))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-receiver
-pub(crate) fn receiver(this: &CppInterface, cx: &CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn receiver(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     Ok(wrapped(cx, steps(this, TransceiverSteps::Receiver, 0)))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-direction
-pub(crate) fn direction(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCRtpTransceiverDirection> {
+pub(crate) fn direction(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCRtpTransceiverDirection> {
     Ok(RTCRtpTransceiverDirection::from_index(steps(
         this,
         TransceiverSteps::Direction,
@@ -105,7 +106,7 @@ pub(crate) fn direction(this: &CppInterface, _: &CallContext) -> WebIdlResult<RT
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-direction
 pub(crate) fn set_direction(
     this: &CppInterface,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     value: RTCRtpTransceiverDirection,
 ) -> WebIdlResult<()> {
     // FIXME: Throw an InvalidStateError if the connection is closed or the transceiver is stopping, and a TypeError
@@ -117,14 +118,14 @@ pub(crate) fn set_direction(
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-currentdirection
 pub(crate) fn current_direction(
     this: &CppInterface,
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Option<RTCRtpTransceiverDirection>> {
     let direction = steps(this, TransceiverSteps::CurrentDirection, 0);
     Ok(direction.checked_sub(1).map(RTCRtpTransceiverDirection::from_index))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-stop
-pub(crate) fn stop(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn stop(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // NB: C++ runs the steps, and throws only an InvalidStateError when the connection is closed.
     if steps(this, TransceiverSteps::Stop, 0) != 0 {
         return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));

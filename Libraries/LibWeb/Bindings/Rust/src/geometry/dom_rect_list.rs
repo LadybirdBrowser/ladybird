@@ -9,8 +9,9 @@
 use libjs_rust::api::{DeferGc, Trace};
 
 use super::dom_rect::DOMRect;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct DOMRectList {
@@ -25,13 +26,13 @@ impl DOMRectList {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectlist-length
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The length attribute must return the total number of DOMRect objects associated with the object.
         Ok(u32::try_from(self.rects.len()).expect("a list has fewer than 2^32 rectangles"))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectlist-item
-    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<DOMRect>>> {
+    pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<DOMRect>>> {
         // The item(index) method, when invoked, must return null when index is greater than or equal to the number of
         // DOMRect objects associated with the DOMRectList. Otherwise, the DOMRect object at index must be returned.
         // Indices are zero-based.

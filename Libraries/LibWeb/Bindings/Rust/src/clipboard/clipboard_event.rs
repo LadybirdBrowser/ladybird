@@ -13,9 +13,10 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 use crate::html::data_transfer::DataTransfer;
 
@@ -59,7 +60,7 @@ impl ClipboardEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: ClipboardEventInit,
     ) -> WebIdlResult<Ref<ClipboardEvent>> {
@@ -76,7 +77,7 @@ impl ClipboardEvent {
         &self.event
     }
 
-    pub(crate) fn clipboard_data(&self, _: &CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
+    pub(crate) fn clipboard_data(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DataTransfer>>> {
         Ok(self.clipboard_data)
     }
 }

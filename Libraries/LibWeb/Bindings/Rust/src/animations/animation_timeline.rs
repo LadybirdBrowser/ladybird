@@ -25,6 +25,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     Inherits, Interface, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_numeric_value::CSSNumberish;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
@@ -56,7 +57,7 @@ impl AnimationTimeline {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animationtimeline-currenttime
-    pub(crate) fn current_time(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn current_time(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CSSNumberish>> {
         // Returns the current time for this timeline or null if this timeline is inactive. The value is expressed as a
         // percentage for a progress-based timeline, or as a double in milliseconds otherwise.
         // NB: Script observes the current time as the timeline is sampled for observation.
@@ -67,7 +68,7 @@ impl AnimationTimeline {
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-animationtimeline-duration
-    pub(crate) fn duration(&self, cx: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn duration(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CSSNumberish>> {
         // Returns the duration for this timeline.
         Ok(self
             .record
@@ -149,7 +150,7 @@ pub(crate) unsafe fn timeline_of_cell<'a>(cell: *mut c_void) -> Option<&'a Anima
 }
 
 /// The wrapper of the host's `DOM::Element` in the realm of the call.
-pub(crate) fn element_wrapper(cx: &CallContext, element: NonNull<c_void>) -> CppInterface {
+pub(crate) fn element_wrapper(cx: &BrandedCallContext<'_>, element: NonNull<c_void>) -> CppInterface {
     // SAFETY: The element is a live element.
     let wrapper = unsafe { wrap_wrappable(cx, element) };
     // SAFETY: The wrapper is a live wrapper of an Element.

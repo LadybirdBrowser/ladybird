@@ -13,11 +13,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 // https://w3c.github.io/webappsec-csp/#enumdef-securitypolicyviolationeventdisposition
@@ -130,7 +131,7 @@ impl SecurityPolicyViolationEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: SecurityPolicyViolationEventInit,
     ) -> WebIdlResult<Ref<SecurityPolicyViolationEvent>> {
@@ -146,51 +147,54 @@ impl SecurityPolicyViolationEvent {
         &self.event
     }
 
-    pub(crate) fn document_uri(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn document_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.attributes.document_uri.clone())
     }
 
-    pub(crate) fn referrer(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn referrer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.attributes.referrer.clone())
     }
 
-    pub(crate) fn blocked_uri(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn blocked_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.attributes.blocked_uri.clone())
     }
 
-    pub(crate) fn effective_directive(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn effective_directive(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.attributes.effective_directive.clone())
     }
 
-    pub(crate) fn violated_directive(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn violated_directive(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.attributes.violated_directive.clone())
     }
 
-    pub(crate) fn original_policy(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn original_policy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.attributes.original_policy.clone())
     }
 
-    pub(crate) fn source_file(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn source_file(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.attributes.source_file.clone())
     }
 
-    pub(crate) fn sample(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn sample(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.attributes.sample.clone())
     }
 
-    pub(crate) fn disposition(&self, _: &CallContext) -> WebIdlResult<SecurityPolicyViolationEventDisposition> {
+    pub(crate) fn disposition(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<SecurityPolicyViolationEventDisposition> {
         Ok(self.attributes.disposition)
     }
 
-    pub(crate) fn status_code(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn status_code(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         Ok(self.attributes.status_code)
     }
 
-    pub(crate) fn line_number(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn line_number(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.attributes.line_number)
     }
 
-    pub(crate) fn column_number(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn column_number(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.attributes.column_number)
     }
 }

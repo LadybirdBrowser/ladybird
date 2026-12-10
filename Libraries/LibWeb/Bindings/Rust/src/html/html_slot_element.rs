@@ -14,6 +14,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
@@ -59,7 +60,11 @@ pub(crate) fn assigned_elements<'vm>(
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
-pub(crate) fn assign(this: &DomNode, _: &CallContext, nodes: MarkedVec<'_, CppInterface>) -> WebIdlResult<()> {
+pub(crate) fn assign(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    nodes: MarkedVec<'_, CppInterface>,
+) -> WebIdlResult<()> {
     #[cfg_attr(
         ladybird_gc_lints,
         expect(gc_container_on_stack, reason = "the wrappers in the arguments keep the nodes alive")

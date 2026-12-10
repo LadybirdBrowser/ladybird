@@ -13,11 +13,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 /// The dictionary HashChangeEventInit of HTML/HashChangeEvent.idl.
@@ -65,7 +66,7 @@ impl HashChangeEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: HashChangeEventInit,
     ) -> WebIdlResult<Ref<HashChangeEvent>> {
@@ -82,12 +83,12 @@ impl HashChangeEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-hashchangeevent-oldurl
-    pub(crate) fn old_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn old_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.old_url.clone())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-hashchangeevent-newurl
-    pub(crate) fn new_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn new_url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(self.new_url.clone())
     }
 }

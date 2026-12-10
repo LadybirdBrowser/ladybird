@@ -11,10 +11,10 @@ use core::ffi::c_void;
 
 use libjs_rust::api::Value;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 
 unsafe extern "C" {
@@ -24,22 +24,22 @@ unsafe extern "C" {
 }
 
 /// https://cookiestore.spec.whatwg.org/#dom-serviceworkerglobalscope-cookiestore
-pub(crate) fn cookie_store(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
+pub(crate) fn cookie_store(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerCookieStore)
 }
 
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
-pub(crate) fn clients(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
+pub(crate) fn clients(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerClients)
 }
 
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration
-pub(crate) fn registration(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
+pub(crate) fn registration(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerRegistration)
 }
 
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-serviceworker
-pub(crate) fn service_worker(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
+pub(crate) fn service_worker(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorker)
 }
 

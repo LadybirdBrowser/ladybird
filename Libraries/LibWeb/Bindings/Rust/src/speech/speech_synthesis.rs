@@ -15,6 +15,7 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 use super::speech_synthesis_voice::SpeechSynthesisVoice;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
@@ -56,22 +57,22 @@ impl SpeechSynthesis {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-pending
-    pub(crate) fn pending(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pending(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.pending)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-speaking
-    pub(crate) fn speaking(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn speaking(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.speaking)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-paused
-    pub(crate) fn paused(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn paused(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.paused)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-cancel
-    pub(crate) fn cancel(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn cancel(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         ak::warnln!("FIXME: Implement SpeechSynthesis::cancel()");
         Ok(())
     }

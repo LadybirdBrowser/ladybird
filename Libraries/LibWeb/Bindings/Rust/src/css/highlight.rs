@@ -19,6 +19,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::setlike::context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// The enumeration HighlightType of CSS/Highlight.idl.
@@ -61,7 +62,10 @@ impl Wrappable for Highlight {}
 
 impl Highlight {
     // https://drafts.csswg.org/css-highlight-api-1/#dom-highlight-highlight
-    pub(crate) fn construct(cx: &CallContext, initial_ranges: MarkedVec<'_, CppInterface>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(
+        cx: &BrandedCallContext<'_>,
+        initial_ranges: MarkedVec<'_, CppInterface>,
+    ) -> WebIdlResult<Ref<Self>> {
         // 1. Let highlight be the new Highlight object.
         // 2. Set highlight’s priority to 0.
         // 3. Set highlight’s type to highlight.
@@ -86,11 +90,11 @@ impl Highlight {
         Ok(highlight)
     }
 
-    pub(crate) fn priority(&self, _: &CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn priority(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
         Ok(self.priority.get())
     }
 
-    pub(crate) fn set_priority(&self, cx: &CallContext, priority: i32) -> WebIdlResult<()> {
+    pub(crate) fn set_priority(&self, cx: &BrandedCallContext<'_>, priority: i32) -> WebIdlResult<()> {
         if self.priority.replace(priority) != priority {
             self.invalidate_registries(cx.vm());
         }
@@ -101,7 +105,7 @@ impl Highlight {
         Ok(self.highlight_type.get())
     }
 
-    pub(crate) fn set_type(&self, _: &CallContext, highlight_type: HighlightType) -> WebIdlResult<()> {
+    pub(crate) fn set_type(&self, _: &BrandedCallContext<'_>, highlight_type: HighlightType) -> WebIdlResult<()> {
         self.highlight_type.set(highlight_type);
         Ok(())
     }

@@ -11,10 +11,10 @@ use libweb_html_tokenizer::tokenizer::{CharacterReferenceContext, decode_charact
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 use super::parser::collect_a_webvtt_timestamp;
-use crate::bindings::CallContext;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 
 // Each node names its parent by index, with index zero reserved for the fragment.
@@ -265,7 +265,7 @@ fn parse(mut input: &[u16]) -> Vec<Node> {
     result
 }
 
-pub(super) fn create_fragment(cx: &CallContext, text: &Utf16String) -> CppInterface {
+pub(super) fn create_fragment(cx: &BrandedCallContext<'_>, text: &Utf16String) -> CppInterface {
     let nodes = parse(&text.to_utf16());
     let dom: Vec<_> = nodes
         .iter()

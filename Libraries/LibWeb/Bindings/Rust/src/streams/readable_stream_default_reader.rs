@@ -99,7 +99,7 @@ impl ReadableStreamDefaultReader {
     }
 
     // https://streams.spec.whatwg.org/#default-reader-constructor
-    pub(crate) fn construct(cx: &CallContext, stream: Ref<ReadableStream>) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, stream: Ref<ReadableStream>) -> WebIdlResult<Ref<Self>> {
         let reader = allocate(cx.vm(), Self::new);
 
         // 1. Perform ? SetUpReadableStreamDefaultReader(this, stream).
@@ -152,7 +152,7 @@ impl ReadableStreamDefaultReader {
     }
 
     // https://streams.spec.whatwg.org/#default-reader-release-lock
-    pub(crate) fn release_lock(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn release_lock(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this.[[stream]] is undefined, return.
         if this.generic.stream().is_none() {
             return Ok(());

@@ -147,19 +147,19 @@ impl Client {
     }
 
     // https://w3c.github.io/ServiceWorker/#client-url
-    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The url getter steps are to return this's associated service worker client's serialized creation URL.
         Ok(self.url.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#client-frametype
-    pub(crate) fn frame_type(&self, _: &CallContext) -> WebIdlResult<FrameType> {
+    pub(crate) fn frame_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<FrameType> {
         // The frameType getter steps are to return this's frame type.
         Ok(self.frame_type)
     }
 
     // https://w3c.github.io/ServiceWorker/#client-id
-    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The id getter steps are to return this's associated service worker client's id.
         Ok(self.id.clone())
     }
@@ -201,7 +201,7 @@ impl Client {
 
     fn post_message_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         message: Value,
         transfer: &[impl TransferListEntry],
     ) -> WebIdlResult<()> {

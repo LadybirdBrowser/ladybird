@@ -26,6 +26,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, implementation_if_wrapper, wrap};
 use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception};
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::webidl::observable_array::{
@@ -305,7 +306,7 @@ fn update_other_arrays(vm: &Vm, changed_array: Gc<HostArray>, node: *mut c_void)
 
 /// The array of adoptedStyleSheets of the document or the shadow root that script of the realm of the call sees: the
 /// array of the main world, or the array of the realm of the call that views it.
-fn adopted_style_sheets_for_world_of_call(cx: &CallContext, node: *mut c_void) -> Gc<HostArray> {
+fn adopted_style_sheets_for_world_of_call(cx: &BrandedCallContext<'_>, node: *mut c_void) -> Gc<HostArray> {
     let main_array = adopted_style_sheets_of(node);
     let vm = cx.vm();
     let realm = cx.realm();
@@ -353,12 +354,16 @@ fn adopted_style_sheets_for_world_of_call(cx: &CallContext, node: *mut c_void) -
 }
 
 /// The getter steps of adoptedStyleSheets, given the document or the shadow root.
-pub(crate) fn adopted_style_sheets(cx: &CallContext, node: *mut c_void) -> Value {
+pub(crate) fn adopted_style_sheets(cx: &BrandedCallContext<'_>, node: *mut c_void) -> Value {
     Value::from_object(adopted_style_sheets_for_world_of_call(cx, node).upcast::<Object>())
 }
 
 /// The setter steps of adoptedStyleSheets, given the document or the shadow root and the new value.
-pub(crate) fn set_adopted_style_sheets(cx: &CallContext, node: *mut c_void, new_value: Value) -> ThrowCompletionOr<()> {
+pub(crate) fn set_adopted_style_sheets(
+    cx: &BrandedCallContext<'_>,
+    node: *mut c_void,
+    new_value: Value,
+) -> ThrowCompletionOr<()> {
     let vm = cx.vm();
     let array = adopted_style_sheets_for_world_of_call(cx, node);
     clear::<AdoptedStyleSheets>(vm, array);

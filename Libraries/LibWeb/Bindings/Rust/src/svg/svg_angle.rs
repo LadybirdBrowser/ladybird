@@ -12,7 +12,8 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::typed_om::serialize_a_number;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
 unsafe extern "C" {
@@ -196,7 +197,7 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__unitType
-    pub(crate) fn unit_type(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn unit_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // 1. If the SVGAngle's value is a unitless <number> or a <length> with a deg, rad or grad unit, then return the
         //    corresponding constant value from the angle unit type table above.
         Ok(match self.internal_value().unit {
@@ -210,12 +211,12 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.degrees())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__value
-    pub(crate) fn set_value(&self, _: &CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, _: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGAngle object is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 
@@ -230,7 +231,7 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__valueInSpecifiedUnits
-    pub(crate) fn value_in_specified_units(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value_in_specified_units(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         // 1. Let value be the SVGAngle's value.
         // 2. If value is a <number>, return that number.
         // 3. Otherwise, value is an <angle> value. Return the numeric factor before its unit.
@@ -238,7 +239,7 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__valueInSpecifiedUnits
-    pub(crate) fn set_value_in_specified_units(&self, _: &CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value_in_specified_units(&self, _: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGAngle object is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 
@@ -255,13 +256,13 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__valueAsString
-    pub(crate) fn value_as_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn value_as_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // 1. Let value be the SVGAngle's value.
         Ok(serialize(self.internal_value()))
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__valueAsString
-    pub(crate) fn set_value_as_string(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_value_as_string(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         // 1. If the SVGAngle object is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 
@@ -286,7 +287,7 @@ impl SVGAngle {
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__newValueSpecifiedUnits
     pub(crate) fn new_value_specified_units(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         unit_type: u16,
         value_in_specified_units: f32,
     ) -> WebIdlResult<()> {
@@ -313,7 +314,7 @@ impl SVGAngle {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__convertToSpecifiedUnits
-    pub(crate) fn convert_to_specified_units(&self, _: &CallContext, unit_type: u16) -> WebIdlResult<()> {
+    pub(crate) fn convert_to_specified_units(&self, _: &BrandedCallContext<'_>, unit_type: u16) -> WebIdlResult<()> {
         // 1. If the SVGAngle object is read only, then throw a NoModificationAllowedError.
         self.ensure_not_read_only()?;
 

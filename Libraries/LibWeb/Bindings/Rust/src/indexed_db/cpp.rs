@@ -12,11 +12,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
 
+use crate::bindings::Exception;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::{CallContext, Exception};
+use crate::bindings::world::BrandedCallContext;
 use crate::indexed_db::internal::function::{Function, FunctionCell, call_function};
 use crate::indexed_db::internal::key::{Key, KeyValue};
 use crate::indexed_db::internal::mutation_log::{TransactionChange, TransactionChanges};
@@ -91,7 +92,7 @@ impl DomException {
         }
     }
 
-    pub(crate) fn wrapper(&self, cx: &CallContext) -> CppInterface {
+    pub(crate) fn wrapper(&self, cx: &BrandedCallContext<'_>) -> CppInterface {
         // SAFETY: The DOMException is live.
         let wrapper = unsafe { wrap_wrappable(cx, NonNull::new(self.0.as_ptr()).expect("the DOMException is a cell")) };
         // SAFETY: The wrapper is a live wrapper of a DOMException.

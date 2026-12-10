@@ -9,8 +9,9 @@
 
 use libjs_rust::api::{Gc, Realm, Trace};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::message_port::MessagePort;
 
 // https://html.spec.whatwg.org/multipage/web-messaging.html#messagechannel
@@ -30,7 +31,7 @@ impl Wrappable for MessageChannel {
 
 impl MessageChannel {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel
-    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -47,13 +48,13 @@ impl MessageChannel {
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel-port1
-    pub(crate) fn port1(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port1(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MessagePort>> {
         // The port1 getter steps are to return this's port 1.
         Ok(self.port1)
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messagechannel-port2
-    pub(crate) fn port2(&self, _: &CallContext) -> WebIdlResult<Ref<MessagePort>> {
+    pub(crate) fn port2(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MessagePort>> {
         // The port2 getter steps are to return this's port 2.
         Ok(self.port2)
     }

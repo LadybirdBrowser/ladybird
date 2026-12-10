@@ -16,6 +16,7 @@ use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::font_face_set::CppFontFaceState;
 use crate::dom::event::EventInit;
@@ -64,7 +65,7 @@ impl FontFaceSetLoadEvent {
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfacesetloadevent
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: FontFaceSetLoadEventInit<'_>,
     ) -> WebIdlResult<Ref<FontFaceSetLoadEvent>> {

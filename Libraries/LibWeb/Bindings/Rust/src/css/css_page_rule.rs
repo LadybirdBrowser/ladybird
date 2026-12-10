@@ -10,8 +10,9 @@ use super::css_grouping_rule::CSSGroupingRule;
 use super::css_page_descriptors::CSSPageDescriptors;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialized_rules};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -46,12 +47,12 @@ impl CSSPageRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-selectortext
-    pub(crate) fn selector_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn selector_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().page_selector_text())
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-selectortext
-    pub(crate) fn set_selector_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_selector_text(&self, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         // On setting the selectorText attribute these steps must be run:
         // 1. Run the parse a list of CSS page selectors algorithm on the given value.
         // 2. If the algorithm returns a non-null value replace the associated selector list with the returned value.
@@ -61,7 +62,7 @@ impl CSSPageRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-style
-    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSPageDescriptors>> {
+    pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSPageDescriptors>> {
         Ok(self.rule().declarations_object(cx))
     }
 

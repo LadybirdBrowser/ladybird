@@ -16,9 +16,10 @@ use super::audio_node::AnyAudioNode;
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://webaudio.github.io/web-audio-api/#ConstantSourceNode
 #[derive(Trace)]
@@ -59,7 +60,7 @@ pub(crate) struct ConstantSourceOptions {
 
 impl ConstantSourceNode {
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: ConstantSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -67,7 +68,7 @@ impl ConstantSourceNode {
     }
 
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: AnyBaseAudioContext,
         options: &ConstantSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -97,7 +98,7 @@ impl ConstantSourceNode {
         Ok(node)
     }
 
-    pub(crate) fn offset(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn offset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.offset)
     }
 }

@@ -12,7 +12,8 @@ use super::canvas_draw_image::CanvasImageSource;
 use super::canvas_gradient::CanvasGradient;
 use super::canvas_pattern::CanvasPattern;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::context::{CanvasKind, RenderingContext2D};
 use crate::canvas_2d::drawing_state::{FillOrStrokeStyle, serialize_color};
 
@@ -36,14 +37,17 @@ impl From<FillOrStrokeStyle> for DOMStringOrCanvasGradientOrCanvasPattern {
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-strokestyle
-    pub(crate) fn stroke_style(&self, _: &CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
+    pub(crate) fn stroke_style(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
         Ok(self.drawing_state().stroke_style.into())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-strokestyle
     pub(crate) fn set_stroke_style(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         style: DOMStringOrCanvasGradientOrCanvasPattern,
     ) -> WebIdlResult<()> {
         let style = match style {
@@ -80,14 +84,17 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fillstyle
-    pub(crate) fn fill_style(&self, _: &CallContext) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
+    pub(crate) fn fill_style(
+        &self,
+        _: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<DOMStringOrCanvasGradientOrCanvasPattern> {
         Ok(self.drawing_state().fill_style.into())
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fillstyle
     pub(crate) fn set_fill_style(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         style: DOMStringOrCanvasGradientOrCanvasPattern,
     ) -> WebIdlResult<()> {
         let style = match style {
@@ -126,7 +133,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createlineargradient
     pub(crate) fn create_linear_gradient(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         x0: f64,
         y0: f64,
         x1: f64,
@@ -139,7 +146,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of createRadialGradient()")]
     pub(crate) fn create_radial_gradient(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         x0: f64,
         y0: f64,
         r0: f64,
@@ -164,7 +171,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createconicgradient
     pub(crate) fn create_conic_gradient(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         start_angle: f64,
         x: f64,
         y: f64,
@@ -175,7 +182,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createpattern
     pub(crate) fn create_pattern(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         image: CanvasImageSource,
         repetition: Utf16String,
     ) -> WebIdlResult<Option<Ref<CanvasPattern>>> {

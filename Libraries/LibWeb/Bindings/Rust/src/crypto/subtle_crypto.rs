@@ -2668,7 +2668,7 @@ impl SubtleCrypto {
 
     // https://wicg.github.io/webcrypto-modern-algos/#dfn-SubtleCrypto-method-supports
     pub(crate) fn supports_length(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         operation: Utf16String,
         algorithm: AlgorithmIdentifier,
         length: Option<u32>,
@@ -2691,7 +2691,7 @@ impl SubtleCrypto {
 
     // https://wicg.github.io/webcrypto-modern-algos/#dfn-SubtleCrypto-method-supports-additionalAlgorithm
     pub(crate) fn supports_additional_algorithm(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         operation: Utf16String,
         algorithm: AlgorithmIdentifier,
         additional_algorithm: AlgorithmIdentifier,

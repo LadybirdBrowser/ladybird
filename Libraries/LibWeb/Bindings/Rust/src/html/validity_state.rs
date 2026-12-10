@@ -17,9 +17,10 @@ use libweb_rust::dom::bindings::{
     VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct ValidityState {
@@ -40,57 +41,57 @@ impl ValidityState {
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-valuemissing
-    pub(crate) fn value_missing(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn value_missing(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_VALUE_MISSING))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-typemismatch
-    pub(crate) fn type_mismatch(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn type_mismatch(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_TYPE_MISMATCH))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-patternmismatch
-    pub(crate) fn pattern_mismatch(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pattern_mismatch(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_PATTERN_MISMATCH))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-toolong
-    pub(crate) fn too_long(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn too_long(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_TOO_LONG))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-tooshort
-    pub(crate) fn too_short(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn too_short(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_TOO_SHORT))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-rangeunderflow
-    pub(crate) fn range_underflow(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn range_underflow(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_RANGE_UNDERFLOW))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-rangeoverflow
-    pub(crate) fn range_overflow(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn range_overflow(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_RANGE_OVERFLOW))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-stepmismatch
-    pub(crate) fn step_mismatch(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn step_mismatch(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_STEP_MISMATCH))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-badinput
-    pub(crate) fn bad_input(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn bad_input(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_BAD_INPUT))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-customerror
-    pub(crate) fn custom_error(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn custom_error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_flag(VALIDITY_CUSTOM_ERROR))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-valid
-    pub(crate) fn valid(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn valid(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // SAFETY: The object keeps its form-associated element alive, and the bindings run on the main thread.
         Ok(unsafe {
             dom_bindings::constraint_validation_validity_flags(

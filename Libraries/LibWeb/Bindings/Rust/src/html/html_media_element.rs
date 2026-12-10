@@ -18,7 +18,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::html::text_track::{TextTrack, TextTrackKind};
 use crate::html::text_track_list::{self, TextTrackList};
@@ -91,7 +91,7 @@ fn steps(this: &DomNode, steps: MediaSteps, value: f64) -> WebIdlResult<()> {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
-pub(crate) fn src_object(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<MediaProvider>> {
+pub(crate) fn src_object(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<MediaProvider>> {
     // The srcObject IDL attribute, on getting, must return the element's assigned media provider object, if any, or
     // null otherwise.
     let mut provider = core::ptr::null_mut();
@@ -110,7 +110,11 @@ pub(crate) fn src_object(this: &DomNode, _: &CallContext) -> WebIdlResult<Option
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
-pub(crate) fn set_src_object(this: &DomNode, cx: &CallContext, value: Option<MediaProvider>) -> WebIdlResult<()> {
+pub(crate) fn set_src_object(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    value: Option<MediaProvider>,
+) -> WebIdlResult<()> {
     let (kind, provider) = match value {
         None => (MediaProviderKind::None, core::ptr::null_mut()),
         Some(MediaProvider::MediaStream(stream)) => (MediaProviderKind::MediaStream, cell_into_abi(stream)),
@@ -127,7 +131,7 @@ pub(crate) fn set_src_object(this: &DomNode, cx: &CallContext, value: Option<Med
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
-pub(crate) fn current_src(this: &DomNode, _: &CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn current_src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
     // SAFETY: The node is a live media element, and the bindings run on the main thread.
     Ok(UsvString::from_utf16_string(&unsafe {
         dom_bindings::media_current_src(this.cell())
@@ -135,18 +139,22 @@ pub(crate) fn current_src(this: &DomNode, _: &CallContext) -> WebIdlResult<UsvSt
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
-pub(crate) fn network_state(this: &DomNode, _: &CallContext) -> WebIdlResult<u16> {
+pub(crate) fn network_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
     // SAFETY: The node is a live media element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::media_network_state(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
-pub(crate) fn load(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn load(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     steps(this, MediaSteps::Load, 0.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
-pub(crate) fn can_play_type(this: &DomNode, _: &CallContext, r#type: Utf16String) -> WebIdlResult<CanPlayTypeResult> {
+pub(crate) fn can_play_type(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    r#type: Utf16String,
+) -> WebIdlResult<CanPlayTypeResult> {
     // SAFETY: The node is a live media element, and the string is lent for the call.
     Ok(
         match unsafe { web_html_media_element_can_play_type(this.as_ptr(), r#type.raw_identity()) } {
@@ -158,34 +166,34 @@ pub(crate) fn can_play_type(this: &DomNode, _: &CallContext, r#type: Utf16String
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
-pub(crate) fn ready_state(this: &DomNode, _: &CallContext) -> WebIdlResult<u16> {
+pub(crate) fn ready_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
     // SAFETY: The node is a live media element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::media_ready_state(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seeking
-pub(crate) fn seeking(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn seeking(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(flag(this, MediaFlag::Seeking))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
-pub(crate) fn current_time(this: &DomNode, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn current_time(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     // SAFETY: The node is a live media element.
     Ok(unsafe { web_html_media_element_current_time(this.as_ptr()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
-pub(crate) fn set_current_time(this: &DomNode, _: &CallContext, value: f64) -> WebIdlResult<()> {
+pub(crate) fn set_current_time(this: &DomNode, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
     steps(this, MediaSteps::SetCurrentTime, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
-pub(crate) fn fast_seek(this: &DomNode, _: &CallContext, time: f64) -> WebIdlResult<()> {
+pub(crate) fn fast_seek(this: &DomNode, _: &BrandedCallContext<'_>, time: f64) -> WebIdlResult<()> {
     steps(this, MediaSteps::FastSeek, time)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
-pub(crate) fn duration(this: &DomNode, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn duration(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(number(this, MediaNumber::Duration))
 }
 
@@ -198,37 +206,37 @@ pub(crate) fn get_start_date<'w>(this: &DomNode, cx: &mut BrandedCallContext<'w>
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-paused
-pub(crate) fn paused(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn paused(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(flag(this, MediaFlag::Paused))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
-pub(crate) fn default_playback_rate(this: &DomNode, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn default_playback_rate(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(number(this, MediaNumber::DefaultPlaybackRate))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
-pub(crate) fn set_default_playback_rate(this: &DomNode, _: &CallContext, value: f64) -> WebIdlResult<()> {
+pub(crate) fn set_default_playback_rate(this: &DomNode, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
     steps(this, MediaSteps::SetDefaultPlaybackRate, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
-pub(crate) fn playback_rate(this: &DomNode, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn playback_rate(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(number(this, MediaNumber::PlaybackRate))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
-pub(crate) fn set_playback_rate(this: &DomNode, _: &CallContext, value: f64) -> WebIdlResult<()> {
+pub(crate) fn set_playback_rate(this: &DomNode, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
     steps(this, MediaSteps::SetPlaybackRate, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
-pub(crate) fn ended(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn ended(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(flag(this, MediaFlag::Ended))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-play
-pub(crate) fn play(this: &DomNode, _: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+pub(crate) fn play(this: &DomNode, _: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
     let promise = promise.raw();
     // SAFETY: The node is a live media element, and the promise is live.
     unsafe { web_html_media_element_play(this.as_ptr(), promise.as_ptr().cast()) };
@@ -236,34 +244,34 @@ pub(crate) fn play(this: &DomNode, _: &CallContext, promise: StoredPromise) -> W
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
-pub(crate) fn pause(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
+pub(crate) fn pause(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     steps(this, MediaSteps::Pause, 0.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
-pub(crate) fn volume(this: &DomNode, _: &CallContext) -> WebIdlResult<f64> {
+pub(crate) fn volume(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(number(this, MediaNumber::Volume))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
-pub(crate) fn set_volume(this: &DomNode, _: &CallContext, value: f64) -> WebIdlResult<()> {
+pub(crate) fn set_volume(this: &DomNode, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
     steps(this, MediaSteps::SetVolume, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-pub(crate) fn muted(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn muted(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(flag(this, MediaFlag::Muted))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-pub(crate) fn set_muted(this: &DomNode, _: &CallContext, value: bool) -> WebIdlResult<()> {
+pub(crate) fn set_muted(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     steps(this, MediaSteps::SetMuted, f64::from(u8::from(value)))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
 pub(crate) fn add_text_track(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     kind: TextTrackKind,
     label: Utf16String,
     language: Utf16String,

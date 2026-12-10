@@ -83,7 +83,7 @@ fn is_supported_entry_type(global_is_window: bool, r#type: &Utf16String) -> bool
 
 impl PerformanceObserver {
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-constructor
-    pub(crate) fn construct(cx: &CallContext, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, callback: CallbackFunction) -> WebIdlResult<Ref<Self>> {
         Ok(allocate(cx.vm(), |_| Self {
             realm: cx.realm(),
             callback,
@@ -95,7 +95,11 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-observe
-    pub(crate) fn observe(this: &Ref<Self>, cx: &CallContext, options: PerformanceObserverInit) -> WebIdlResult<()> {
+    pub(crate) fn observe(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        options: PerformanceObserverInit,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let relevantGlobal be this's relevant global object.
@@ -252,7 +256,7 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Remove this from the list of registered performance observer objects of relevant global object.

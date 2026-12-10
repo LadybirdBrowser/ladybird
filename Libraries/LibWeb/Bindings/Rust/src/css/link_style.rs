@@ -9,9 +9,10 @@
 
 use core::ffi::c_void;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::css::css_style_sheet::CSSStyleSheet;
 
 /// The steps that web_link_style_steps() runs, as StyleElementBase.cpp numbers them.
@@ -33,7 +34,7 @@ fn steps(this: &DomNode, steps: LinkStyleSteps, value: bool) -> usize {
 }
 
 /// https://drafts.csswg.org/cssom/#dom-linkstyle-sheet
-pub(crate) fn sheet(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+pub(crate) fn sheet(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
     // The sheet attribute must return the associated CSS style sheet for the node or null if there is no associated
     // CSS style sheet.
     let sheet = steps(this, LinkStyleSteps::Sheet, false);
@@ -42,7 +43,7 @@ pub(crate) fn sheet(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<Ref<
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-style-disabled
-pub(crate) fn disabled(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn disabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     match steps(this, LinkStyleSteps::SheetDisabled, false) {
         // 1. If this does not have an associated CSS style sheet, return false.
         0 => Ok(false),
@@ -54,7 +55,7 @@ pub(crate) fn disabled(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-style-disabled
-pub(crate) fn set_disabled(this: &DomNode, _: &CallContext, value: bool) -> WebIdlResult<()> {
+pub(crate) fn set_disabled(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     // NB: C++ runs both steps on the associated CSS style sheet that it keeps.
     // 1. If this does not have an associated CSS style sheet, return.
     // 2. If the given value is true, set this's associated CSS style sheet's disabled flag. Otherwise, unset this's

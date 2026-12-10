@@ -15,9 +15,10 @@ use libweb_rust::dom::svg_graphics_element::{
     BoundingBox, svg_graphics_element_get_b_box, svg_graphics_element_get_ctm, svg_graphics_element_get_screen_ctm,
 };
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::dom_rect::DOMRect;
@@ -47,7 +48,7 @@ fn tests_list(this: &DomNode, attribute: &'static str, separator: Separator) -> 
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__transform
-pub(crate) fn transform(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+pub(crate) fn transform(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
     // The transform IDL attribute reflects the computed value of the transform property and its corresponding
     // ‘transform’ presentation attribute.
     // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.
@@ -55,14 +56,14 @@ pub(crate) fn transform(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVG
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGTests__requiredExtensions
-pub(crate) fn required_extensions(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGStringList>> {
+pub(crate) fn required_extensions(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGStringList>> {
     // The requiredExtensions IDL attribute reflects the ‘requiredExtensions’ content attribute.
     // NB: The attribute's value is a set of space-separated tokens.
     Ok(tests_list(this, "requiredExtensions", Separator::Whitespace))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGTests__systemLanguage
-pub(crate) fn system_language(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGStringList>> {
+pub(crate) fn system_language(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGStringList>> {
     // The systemLanguage IDL attribute reflects the ‘systemLanguage’ content attribute.
     // NB: The attribute's value is a set of comma-separated tokens.
     Ok(tests_list(this, "systemLanguage", Separator::Comma))
@@ -80,7 +81,7 @@ pub(crate) struct SVGBoundingBoxOptions {
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getBBox
 pub(crate) fn get_b_box(
     this: &DomNode,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     _options: SVGBoundingBoxOptions,
 ) -> WebIdlResult<Ref<DOMRect>> {
     // The getBBox method is used to compute the bounding box of the current element.  When the getBBox(options) method
@@ -108,7 +109,7 @@ pub(crate) fn get_b_box(
 }
 
 /// A newly created, detached DOMMatrix object that represents the same matrix as `transform`, which is 2D.
-fn dom_matrix(cx: &CallContext, transform: libgfx_rust::AffineTransform) -> Ref<DOMMatrix> {
+fn dom_matrix(cx: &BrandedCallContext<'_>, transform: libgfx_rust::AffineTransform) -> Ref<DOMMatrix> {
     let [a, b, c, d, e, f] = transform.values.map(f64::from);
     let matrix = Matrix4::from_column_major([a, b, 0.0, 0.0, c, d, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, e, f, 0.0, 1.0]);
     allocate(cx.vm(), |_| {
@@ -117,14 +118,14 @@ fn dom_matrix(cx: &CallContext, transform: libgfx_rust::AffineTransform) -> Ref<
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getCTM
-pub(crate) fn get_ctm(this: &DomNode, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
+pub(crate) fn get_ctm(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
     // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
     let ctm = unsafe { svg_graphics_element_get_ctm(this.cell()) };
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getScreenCTM
-pub(crate) fn get_screen_ctm(this: &DomNode, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
+pub(crate) fn get_screen_ctm(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
     // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
     let ctm = unsafe { svg_graphics_element_get_screen_ctm(this.cell()) };
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))

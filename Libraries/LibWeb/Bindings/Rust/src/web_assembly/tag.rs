@@ -10,9 +10,10 @@ use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 use libwasm_engine::runtime::{TagAddress, TagInstance};
 use libwasm_engine::types::FuncType;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::web_assembly::global::ValueType;
 use crate::web_assembly::{Agent, EntityRef, host_object, implementation_of_value, set_host_object};
 
@@ -31,7 +32,7 @@ impl Wrappable for Tag {}
 
 impl Tag {
     // https://webassembly.github.io/spec/js-api/#dom-tag-tag
-    pub(crate) fn construct(cx: &CallContext, r#type: TagType) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, r#type: TagType) -> WebIdlResult<Ref<Self>> {
         // 1. Let parameters be type["parameters"].
         // 2. Let wasmParameters be «».
         // 3. For each type of parameters,

@@ -27,6 +27,7 @@ use super::css_unparsed_value::CSSUnparsedValue;
 use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use libjs_rust::api::{ThrowCompletionOr, Value};
 
@@ -256,12 +257,16 @@ impl CSSStyleValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#stylevalue-serialization
-    pub(crate) fn to_string(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         self.object().serialize(cx.vm())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylevalue-parse
-    pub(crate) fn parse(cx: &CallContext, property: UsvString, css_text: UsvString) -> WebIdlResult<AnyCSSStyleValue> {
+    pub(crate) fn parse(
+        cx: &BrandedCallContext<'_>,
+        property: UsvString,
+        css_text: UsvString,
+    ) -> WebIdlResult<AnyCSSStyleValue> {
         // The parse(property, cssText) method, when invoked, must parse a CSSStyleValue with property property, cssText
         // cssText, and parseMultiple set to false, and return the result.
         let values = typed_om::parse_a_css_style_value(cx, property, css_text)?;

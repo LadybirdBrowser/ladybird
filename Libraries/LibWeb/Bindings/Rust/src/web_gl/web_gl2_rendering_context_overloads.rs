@@ -16,9 +16,10 @@ use super::state::{RenderingContext, TextureTargets, UploadSource, WebGL2};
 use super::types::Float32List;
 use super::web_gl_rendering_context_overloads::{Int32List, TexImageSource};
 use super::web_gl_uniform_location::WebGLUniformLocation;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ArrayBufferView;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 #[expect(
     clippy::too_many_arguments,
@@ -27,7 +28,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 impl RenderingContext<WebGL2> {
     pub(crate) fn buffer_data_with_offset(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         src_data: ArrayBufferView,
         usage: u32,
@@ -40,7 +41,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn buffer_sub_data_with_offset(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         dst_byte_offset: i64,
         src_data: ArrayBufferView,
@@ -53,7 +54,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_image2d(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -99,7 +100,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_image2d_with_size_and_source(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -131,7 +132,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_image2d_with_offset(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -174,7 +175,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_sub_image2d(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -204,7 +205,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_sub_image2d_with_size_and_source(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -229,7 +230,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_sub_image2d_with_offset(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -273,7 +274,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#TEXIMAGE2D_SERVER_SIDE
     pub(crate) fn tex_image2d_from_pixel_unpack_buffer(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -308,7 +309,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#TEXSUBIMAGE2D_SERVER_SIDE
     pub(crate) fn tex_sub_image2d_from_pixel_unpack_buffer(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -335,7 +336,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
     pub(crate) fn compressed_tex_image2d_from_pixel_unpack_buffer(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         internalformat: u32,
@@ -368,7 +369,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
     pub(crate) fn compressed_tex_sub_image2d_from_pixel_unpack_buffer(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -394,7 +395,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform1fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Float32List,
         src_offset: u64,
@@ -406,7 +407,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform2fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Float32List,
         src_offset: u64,
@@ -418,7 +419,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform3fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Float32List,
         src_offset: u64,
@@ -430,7 +431,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform4fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Float32List,
         src_offset: u64,
@@ -442,7 +443,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform1iv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Int32List,
         src_offset: u64,
@@ -454,7 +455,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform2iv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Int32List,
         src_offset: u64,
@@ -466,7 +467,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform3iv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Int32List,
         src_offset: u64,
@@ -478,7 +479,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform4iv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         v: Int32List,
         src_offset: u64,
@@ -490,7 +491,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform_matrix2fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         transpose: bool,
         data: Float32List,
@@ -512,7 +513,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform_matrix3fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         transpose: bool,
         data: Float32List,
@@ -534,7 +535,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn uniform_matrix4fv(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         location: Option<Ref<WebGLUniformLocation>>,
         transpose: bool,
         data: Float32List,
@@ -557,7 +558,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/1.0/index.html#5.14.12
     pub(crate) fn read_pixels(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         x: i32,
         y: i32,
         width: i32,
@@ -576,7 +577,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#4.7.10
     pub(crate) fn read_pixels_with_offset(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         x: i32,
         y: i32,
         width: i32,
@@ -619,7 +620,7 @@ impl RenderingContext<WebGL2> {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#4.7.10
     pub(crate) fn read_pixels_into_pack_buffer(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         x: i32,
         y: i32,
         width: i32,

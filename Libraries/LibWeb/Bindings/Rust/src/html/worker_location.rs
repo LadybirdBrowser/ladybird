@@ -12,10 +12,11 @@ use core::ffi::c_void;
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 // https://html.spec.whatwg.org/multipage/workers.html#workerlocation
 #[derive(Trace)]
@@ -32,7 +33,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-href
-    pub(crate) fn href(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The href getter steps are to return this's WorkerGlobalScope object's url, serialized.
         Ok(UsvString::from_utf8(
             self.global_scope.url().serialize(ExcludeFragment::No),
@@ -40,19 +41,19 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-origin
-    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The origin getter steps are to return the serialization of this's WorkerGlobalScope object's url's origin.
         Ok(UsvString::from_utf8(&self.global_scope.url().origin().serialize()))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-protocol
-    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn protocol(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The protocol getter steps are to return this's WorkerGlobalScope object's url's scheme, followed by ":".
         Ok(UsvString::from_utf8(&format!("{}:", self.global_scope.url().scheme())))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-host
-    pub(crate) fn host(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn host(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The host getter steps are:
         // 1. Let url be this's WorkerGlobalScope object's url.
         let url = self.global_scope.url();
@@ -72,7 +73,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-hostname
-    pub(crate) fn hostname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hostname(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The hostname getter steps are:
         // 1. Let host be this's WorkerGlobalScope object's url's host.
         let url = self.global_scope.url();
@@ -83,7 +84,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-port
-    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn port(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The port getter steps are:
         // 1. Let port be this's WorkerGlobalScope object's url's port.
         // 2. If port is null, return the empty string.
@@ -96,13 +97,13 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-pathname
-    pub(crate) fn pathname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn pathname(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The pathname getter steps are to return the result of URL path serializing this's WorkerGlobalScope object's url.
         Ok(UsvString::from_utf8(self.global_scope.url().serialize_path()))
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-search
-    pub(crate) fn search(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn search(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The search getter steps are:
         // 1. Let query be this's WorkerGlobalScope object's url's query.
         let url = self.global_scope.url();
@@ -117,7 +118,7 @@ impl WorkerLocation {
     }
 
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerlocation-hash
-    pub(crate) fn hash(&self, _: &CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hash(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         // The hash getter steps are:
         // 1. Let fragment be this's WorkerGlobalScope object's url's fragment.
         let url = self.global_scope.url();

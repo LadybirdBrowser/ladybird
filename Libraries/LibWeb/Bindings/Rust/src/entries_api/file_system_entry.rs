@@ -15,6 +15,7 @@ use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value};
 use super::file_system_file_entry::FileSystemFileEntry;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// Whether an entry is a file entry or a directory entry.
@@ -52,19 +53,19 @@ impl FileSystemEntry {
     }
 
     // https://wicg.github.io/entries-api/#dom-filesystementry-isfile
-    pub(crate) fn is_file(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_file(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The isFile getter steps are to return true if this is a file entry and false otherwise.
         Ok(self.entry_type == EntryType::File)
     }
 
     // https://wicg.github.io/entries-api/#dom-filesystementry-isdirectory
-    pub(crate) fn is_directory(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_directory(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The isDirectory getter steps are to return true if this is a directory entry and false otherwise.
         Ok(self.entry_type == EntryType::Directory)
     }
 
     // https://wicg.github.io/entries-api/#dom-filesystementry-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this's name.
         Ok(self.name.clone())
     }

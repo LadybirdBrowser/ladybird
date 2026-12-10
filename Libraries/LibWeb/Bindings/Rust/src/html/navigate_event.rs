@@ -21,7 +21,7 @@ use crate::bindings::event_target::CppEvent;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::abort_controller::AbortController;
 use crate::dom::abort_signal::AbortSignal;
@@ -245,7 +245,7 @@ impl NavigateEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: NavigateEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -368,42 +368,42 @@ impl NavigateEvent {
     // info, hasUAVisualTransition, and sourceElement attributes must return the values they are initialized to.
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-navigationtype
-    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<NavigationType> {
+    pub(crate) fn navigation_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<NavigationType> {
         Ok(self.navigation_type.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-destination
-    pub(crate) fn destination(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationDestination>> {
+    pub(crate) fn destination(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<NavigationDestination>> {
         Ok(self.destination)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-canintercept
-    pub(crate) fn can_intercept(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn can_intercept(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.can_intercept)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-userinitiated
-    pub(crate) fn user_initiated(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn user_initiated(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.user_initiated)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hashchange
-    pub(crate) fn hash_change(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn hash_change(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.hash_change)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-signal
-    pub(crate) fn signal(&self, _: &CallContext) -> WebIdlResult<Ref<AbortSignal>> {
+    pub(crate) fn signal(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AbortSignal>> {
         Ok(self.signal)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-formdata
-    pub(crate) fn form_data(&self, _: &CallContext) -> WebIdlResult<Option<Ref<FormData>>> {
+    pub(crate) fn form_data(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<FormData>>> {
         Ok(self.form_data)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-downloadrequest
-    pub(crate) fn download_request(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn download_request(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.download_request.clone())
     }
 
@@ -413,17 +413,21 @@ impl NavigateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hasuavisualtransition
-    pub(crate) fn has_ua_visual_transition(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn has_ua_visual_transition(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.has_ua_visual_transition)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-sourceelement
-    pub(crate) fn source_element(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn source_element(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.source_element.as_ref().map(|element| wrap_cpp_cell(cx, element)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-intercept
-    pub(crate) fn intercept(&self, cx: &CallContext, options: NavigationInterceptOptions) -> WebIdlResult<()> {
+    pub(crate) fn intercept(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        options: NavigationInterceptOptions,
+    ) -> WebIdlResult<()> {
         // The intercept(options) method steps are:
 
         // 1. Perform shared checks given this.
@@ -526,7 +530,7 @@ impl NavigateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-scroll
-    pub(crate) fn scroll(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn scroll(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The scroll() method steps are:
         // 1. Perform shared checks given this.
         self.perform_shared_checks()?;
@@ -677,7 +681,7 @@ pub(crate) fn dom_exception(name: &'static str, message: &str) -> Exception {
 }
 
 // NB: Each console writes its warnings to the same debug output.
-fn report_warning(_cx: &CallContext, message: &str) {
+fn report_warning(_cx: &BrandedCallContext<'_>, message: &str) {
     crate::html::debug_output::output_debug_message(
         ConsoleLogLevel::Warn,
         Utf16View::of_string(&Utf16String::from_utf8(message)),

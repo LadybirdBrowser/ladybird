@@ -18,7 +18,8 @@ use super::css_transform_component::{
 };
 use super::typed_om;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
@@ -95,7 +96,7 @@ impl CSSPerspective {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssperspective-cssperspective
-    pub(crate) fn construct(cx: &CallContext, length: CSSPerspectiveValue) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &BrandedCallContext<'_>, length: CSSPerspectiveValue) -> WebIdlResult<Ref<Self>> {
         // The CSSPerspective(length) constructor must, when invoked, perform the following steps:
         // NB: Steps 1 and 2 are implemented in to_internal().
         let vm = cx.vm();
@@ -106,14 +107,14 @@ impl CSSPerspective {
         Ok(Self::create(vm, internal_length))
     }
 
-    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<CSSPerspectiveValue> {
+    pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSPerspectiveValue> {
         Ok(match *self.length.borrow() {
             CSSPerspectiveValueInternal::CSSNumericValue(value) => CSSPerspectiveValue::CSSNumericValue(value),
             CSSPerspectiveValueInternal::CSSKeywordValue(value) => CSSPerspectiveValue::CSSKeywordValue(value),
         })
     }
 
-    pub(crate) fn set_length(&self, cx: &CallContext, value: CSSPerspectiveValue) -> WebIdlResult<()> {
+    pub(crate) fn set_length(&self, cx: &BrandedCallContext<'_>, value: CSSPerspectiveValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values, so just reuse the constructor code.
         let vm = cx.vm();

@@ -9,8 +9,9 @@
 use super::css_rule::CSSRule;
 use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
@@ -42,12 +43,12 @@ impl CSSNamespaceRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-namespaceuri
-    pub(crate) fn namespace_uri(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn namespace_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().namespace_uri())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-prefix
-    pub(crate) fn prefix(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn prefix(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().namespace_prefix())
     }
 

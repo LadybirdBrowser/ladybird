@@ -11,8 +11,9 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::paint_timing::paint_timing_mixin::{PaintTimingInfo, PaintTimingMixin, default_paint_timestamp};
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 
@@ -53,11 +54,11 @@ impl PerformancePaintTiming {
         new_entry
     }
 
-    pub(crate) fn paint_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn paint_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.paint_timing_mixin.paint_time())
     }
 
-    pub(crate) fn presentation_time(&self, _: &CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn presentation_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<f64>> {
         Ok(self.paint_timing_mixin.presentation_time())
     }
 }

@@ -14,7 +14,8 @@ use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::typed_om::{DimensionType, dimension_for_unit, serialize_a_number};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 use crate::svg::svg_length_list::SVGLengthList;
 use crate::svg::svg_list::reserialize_reflected_attribute;
@@ -439,12 +440,12 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         self.value_steps()
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGLength__value
-    pub(crate) fn set_value(&self, cx: &CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, cx: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGLength object is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
             return Err(read_only_error());
@@ -477,7 +478,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__unitType
-    pub(crate) fn unit_type(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn unit_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // 1. If the SVGLength's value is a unitless <number>, a <percentage>, or a <length> with an em, ex, px, cm, mm,
         //    in, pt or pc unit, then return the corresponding constant value from the length unit type table above.
         if let Some(scalar) = self.internal_value().scalar() {
@@ -500,7 +501,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__valueInSpecifiedUnits
-    pub(crate) fn value_in_specified_units(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value_in_specified_units(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         // On getting valueInSpecifiedUnits, the following steps are run:
 
         // 1. Let value be the SVGLength's value.
@@ -519,7 +520,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__valueInSpecifiedUnits
-    pub(crate) fn set_value_in_specified_units(&self, cx: &CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value_in_specified_units(&self, cx: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // On setting valueInSpecifiedUnits, the following steps are run:
 
         let existing_value = self.internal_value();
@@ -550,7 +551,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__valueAsString
-    pub(crate) fn value_as_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn value_as_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.value_as_string_steps())
     }
 
@@ -580,7 +581,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__valueAsString
-    pub(crate) fn set_value_as_string(&self, cx: &CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_value_as_string(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
         // On setting valueAsString, the following steps are run:
 
         // 1. If the SVGLength object is read only, then throw a NoModificationAllowedError.
@@ -635,7 +636,7 @@ impl SVGLength {
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__newValueSpecifiedUnits
     pub(crate) fn new_value_specified_units(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         unit_type: u16,
         value_in_specified_units: f32,
     ) -> WebIdlResult<()> {
@@ -672,7 +673,7 @@ impl SVGLength {
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__convertToSpecifiedUnits
-    pub(crate) fn convert_to_specified_units(&self, cx: &CallContext, unit_type: u16) -> WebIdlResult<()> {
+    pub(crate) fn convert_to_specified_units(&self, cx: &BrandedCallContext<'_>, unit_type: u16) -> WebIdlResult<()> {
         // 1. If the SVGLength object is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
             return Err(read_only_error());

@@ -19,6 +19,7 @@ use super::url_input;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// The union (sequence<sequence<USVString>> or record<USVString, USVString> or USVString) of
@@ -74,7 +75,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams
-    pub(crate) fn construct(_: &CallContext, init: Init) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &BrandedCallContext<'_>, init: Init) -> WebIdlResult<Self> {
         // 1. If init is a string and starts with U+003F (?), then remove the first code point from init.
         let init = match init {
             Init::USVString(string) => Init::USVString(string.strip_ascii_prefix(b'?').unwrap_or(string)),
@@ -139,13 +140,13 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-size
-    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // The size getter steps are to return this's list's size.
         Ok(u32::try_from(self.list.borrow().len()).unwrap_or(u32::MAX))
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-append
-    pub(crate) fn append(&self, _: &CallContext, name: UsvString, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn append(&self, _: &BrandedCallContext<'_>, name: UsvString, value: UsvString) -> WebIdlResult<()> {
         // 1. Append (name, value) to this's list.
         self.list.borrow_mut().push((name, value));
 
@@ -155,7 +156,12 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-delete
-    pub(crate) fn delete(&self, _: &CallContext, name: UsvString, value: Option<UsvString>) -> WebIdlResult<()> {
+    pub(crate) fn delete(
+        &self,
+        _: &BrandedCallContext<'_>,
+        name: UsvString,
+        value: Option<UsvString>,
+    ) -> WebIdlResult<()> {
         match value {
             // 1. If value is given, then remove all tuples whose name is name and value is value from this's list.
             Some(value) => self
@@ -172,7 +178,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-get
-    pub(crate) fn get(&self, _: &CallContext, name: UsvString) -> WebIdlResult<Option<UsvString>> {
+    pub(crate) fn get(&self, _: &BrandedCallContext<'_>, name: UsvString) -> WebIdlResult<Option<UsvString>> {
         // The get(name) method steps are to return the value of the first tuple whose name is name in this's list, if
         // there is such a tuple; otherwise null.
         Ok(self
@@ -184,7 +190,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-getall
-    pub(crate) fn get_all(&self, _: &CallContext, name: UsvString) -> WebIdlResult<Vec<UsvString>> {
+    pub(crate) fn get_all(&self, _: &BrandedCallContext<'_>, name: UsvString) -> WebIdlResult<Vec<UsvString>> {
         // The getAll(name) method steps are to return the values of all tuples whose name is name in this's list, in
         // list order; otherwise the empty sequence.
         Ok(self
@@ -197,7 +203,12 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-has
-    pub(crate) fn has(&self, _: &CallContext, name: UsvString, value: Option<UsvString>) -> WebIdlResult<bool> {
+    pub(crate) fn has(
+        &self,
+        _: &BrandedCallContext<'_>,
+        name: UsvString,
+        value: Option<UsvString>,
+    ) -> WebIdlResult<bool> {
         let list = self.list.borrow();
         match value {
             // 1. If value is given and there is a tuple whose name is name and value is value in this's list, then
@@ -219,7 +230,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-set
-    pub(crate) fn set(&self, _: &CallContext, name: UsvString, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set(&self, _: &BrandedCallContext<'_>, name: UsvString, value: UsvString) -> WebIdlResult<()> {
         {
             let mut list = self.list.borrow_mut();
 
@@ -251,7 +262,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#dom-urlsearchparams-sort
-    pub(crate) fn sort(&self, _: &CallContext) -> WebIdlResult<()> {
+    pub(crate) fn sort(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. Set this's list to the result of sorting in ascending order this's list, with a being less than b if a's
         //    name is code unit less than b's name.
         self.list
@@ -264,7 +275,7 @@ impl URLSearchParams {
     }
 
     // https://url.spec.whatwg.org/#urlsearchparams-stringification-behavior
-    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The stringification behavior steps are to return the serialization of this's list.
         Ok(Utf16String::from_ascii(self.serialize().as_bytes()))
     }

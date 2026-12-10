@@ -18,10 +18,11 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::AnyBaseAudioContext;
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
 
 // https://webaudio.github.io/web-audio-api/#MediaStreamAudioDestinationNode
@@ -80,7 +81,7 @@ unsafe extern "C" {
 impl MediaStreamAudioDestinationNode {
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-mediastreamaudiodestinationnode
     pub(crate) fn create(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         options: &AudioNodeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -133,7 +134,7 @@ impl MediaStreamAudioDestinationNode {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         context: Ref<AudioContext>,
         options: AudioNodeOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -141,7 +142,7 @@ impl MediaStreamAudioDestinationNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-stream
-    pub(crate) fn stream(&self, _: &CallContext) -> WebIdlResult<Ref<MediaStream>> {
+    pub(crate) fn stream(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaStream>> {
         Ok(self.stream)
     }
 }

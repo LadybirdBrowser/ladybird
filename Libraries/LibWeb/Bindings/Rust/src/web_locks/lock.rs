@@ -7,9 +7,9 @@
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_locks::abstract_operations::queue_web_locks_task;
 use crate::web_locks::agent::{act_on_notices, agent_id, take_lock};
 use crate::web_locks::lock_manager::LockMode;
@@ -28,13 +28,13 @@ impl Lock {
     }
 
     // https://w3c.github.io/web-locks/#dom-lock-name
-    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The name getter’s steps are to return the associated lock’s name.
         Ok(self.lock.name.clone())
     }
 
     // https://w3c.github.io/web-locks/#dom-lock-mode
-    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<LockMode> {
+    pub(crate) fn mode(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<LockMode> {
         // The mode getter’s steps are to return the associated lock’s mode.
         Ok(self.lock.mode)
     }

@@ -19,6 +19,7 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::geometry::dom_rect_read_only::DOMRectReadOnly;
 
@@ -91,14 +92,14 @@ impl ResizeObserverEntry {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserverentry-target
-    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an entry has a target");
         // SAFETY: The entry keeps its target alive, an Element, which is a Bindings::GCAllocatedWrappable.
         Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserverentry-contentrect
-    pub(crate) fn content_rect(&self, _: &CallContext) -> WebIdlResult<Ref<DOMRectReadOnly>> {
+    pub(crate) fn content_rect(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRectReadOnly>> {
         Ok(self.content_rect)
     }
 

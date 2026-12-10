@@ -15,10 +15,11 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use super::animation_event::EventAnimation;
 use super::css_transition::CSSTransition;
 use crate::animations::animation::AnyAnimation;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::Inherits;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 /// The dictionary TransitionEventInit of CSS/TransitionEvent.idl.
@@ -98,7 +99,7 @@ impl TransitionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         transition_event_init_dict: TransitionEventInit,
     ) -> WebIdlResult<Ref<TransitionEvent>> {
@@ -109,19 +110,19 @@ impl TransitionEvent {
         &self.event
     }
 
-    pub(crate) fn property_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn property_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.property_name.clone())
     }
 
-    pub(crate) fn elapsed_time(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn elapsed_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.elapsed_time)
     }
 
-    pub(crate) fn pseudo_element(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn pseudo_element(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.pseudo_element.clone())
     }
 
-    pub(crate) fn animation(&self, cx: &CallContext) -> WebIdlResult<Option<AnyAnimation>> {
+    pub(crate) fn animation(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyAnimation>> {
         Ok(self.animation.as_ref().map(|animation| animation.wrap(cx)))
     }
 }

@@ -12,9 +12,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use super::audio_buffer::AudioBuffer;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
 
 pub(crate) struct OfflineAudioCompletionEventInit {
@@ -45,7 +46,7 @@ impl OfflineAudioCompletionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         r#type: Utf16String,
         event_init_dict: OfflineAudioCompletionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -63,7 +64,7 @@ impl OfflineAudioCompletionEvent {
         &self.event
     }
 
-    pub(crate) fn rendered_buffer(&self, _: &CallContext) -> WebIdlResult<Ref<AudioBuffer>> {
+    pub(crate) fn rendered_buffer(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioBuffer>> {
         Ok(self
             .rendered_buffer
             .expect("the event initializer supplies its required buffer"))

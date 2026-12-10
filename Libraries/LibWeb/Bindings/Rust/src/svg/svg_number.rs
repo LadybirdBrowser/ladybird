@@ -12,7 +12,8 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::svg::svg_list::reserialize_reflected_attribute;
 use crate::svg::svg_number_list::SVGNumberList;
 
@@ -71,12 +72,12 @@ impl SVGNumber {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGNumber__value
-    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn value(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.value.get())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGNumber__value
-    pub(crate) fn set_value(&self, cx: &CallContext, value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_value(&self, cx: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGNumber is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
             return Err(Exception::Dom(

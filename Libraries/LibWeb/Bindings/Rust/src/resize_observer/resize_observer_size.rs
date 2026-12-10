@@ -9,8 +9,9 @@
 
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use libweb_rust::dom::observer_geometry::BoxSize;
 
 // https://drafts.csswg.org/resize-observer-1/#resizeobserversize
@@ -32,12 +33,12 @@ impl ResizeObserverSize {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserversize-inlinesize
-    pub(crate) fn inline_size(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn inline_size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.size.inline_size)
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserversize-blocksize
-    pub(crate) fn block_size(&self, _: &CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn block_size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.size.block_size)
     }
 }
