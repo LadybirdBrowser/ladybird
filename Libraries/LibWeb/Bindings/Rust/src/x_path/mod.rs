@@ -19,45 +19,37 @@ pub(crate) mod x_path_result;
 #[cfg(not(test))]
 pub(crate) use evaluation::{compile, evaluate};
 
+/// A callback interface value of XPathNSResolver, whose lookupNamespaceURI() returns a DOMString?,
+/// https://dom.spec.whatwg.org/#mixin-xpathevaluatorbase
+#[cfg(not(test))]
+pub(crate) type XPathNSResolver = crate::bindings::callback::TypedCallbackInterface<Option<ak::Utf16String>>;
+
 #[cfg(not(test))]
 mod evaluation {
     use ak::{Utf16FlyString, Utf16String};
-    use libjs_rust::api::{PrimitiveString, Value, Vm, utf16_formatted};
+    use libjs_rust::api::{Vm, utf16_formatted};
     use libweb_rust::dom::node::NodeCell;
     use libweb_rust::dom::xpath::{CompileError, EvaluateError, Expression};
 
+    use super::XPathNSResolver;
     use super::x_path_result::XPathResult;
-    use crate::bindings::callback::CallbackInterface;
-    use crate::bindings::conversions::to_dom_string;
     use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
     use crate::bindings::{CallContext, Exception, WebIdlResult};
 
     /// The namespace the resolver gives the prefix, or none where it gives none, or there is no resolver.
-    fn resolve_prefix(
-        vm: &Vm,
-        resolver: Option<&CallbackInterface>,
-        prefix: Utf16String,
-    ) -> Result<Utf16FlyString, ()> {
+    fn resolve_prefix(vm: &Vm, resolver: Option<&XPathNSResolver>, prefix: Utf16String) -> Result<Utf16FlyString, ()> {
         let Some(resolver) = resolver else {
             return Err(());
         };
         let realm = resolver.associated_realm();
-        let arguments = [Value::from_string(PrimitiveString::create(vm, prefix))];
         // https://webidl.spec.whatwg.org/#call-a-user-objects-operation
         // What the resolver throws is reported and not thrown on to the caller, who is told the prefix is unknown.
-        let result = match resolver.call_user_object_operation_raw(vm, "lookupNamespaceURI", &arguments) {
-            Ok(result) => result,
-            Err(throw) => {
-                report_an_exception_to_global_object(realm, throw.value());
-                return Err(());
-            }
-        };
-        if result.is_nullish() {
-            return Err(());
-        }
-        match to_dom_string(vm, result) {
-            Ok(namespace) => Ok(Utf16FlyString::from_utf16_string(&namespace)),
-            Err(throw) => {
+        // NB: The resolver converts the result to a DOMString? in its realm, before it leaves its world.
+        match resolver.call(vm, (prefix,)) {
+            Ok(Some(namespace)) => Ok(Utf16FlyString::from_utf16_string(&namespace)),
+            Ok(None) => Err(()),
+            Err(exception) => {
+                let throw = exception.throw(&CallContext::new(vm, realm));
                 report_an_exception_to_global_object(realm, throw.value());
                 Err(())
             }
@@ -70,7 +62,7 @@ mod evaluation {
     pub(crate) fn compile(
         vm: &Vm,
         source: &Utf16String,
-        resolver: Option<&CallbackInterface>,
+        resolver: Option<&XPathNSResolver>,
     ) -> WebIdlResult<Expression> {
         Expression::compile(source.as_units(), |prefix| resolve_prefix(vm, resolver, prefix)).map_err(|error| {
             match error {

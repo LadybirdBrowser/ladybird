@@ -40,7 +40,9 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{self as raw, Gc, ThrowCompletionOr, Trace, Visitor, Vm, create_iterator_result_object};
+use libjs_rust::api::{
+    self as raw, Gc, MarkedVec, ThrowCompletionOr, Trace, Visitor, Vm, create_iterator_result_object,
+};
 
 use crate::bindings::conversions::{ByteString, CppInterface, ToJs, UsvString};
 use crate::bindings::dom_node::{DomNode, wrap_node};
@@ -533,9 +535,20 @@ primitive_to_world_value!(
 /// The arguments of an invocation of a callback, a tuple of data that converts to script values of the world of the
 /// callback, in its realm, see ToWorldValue.
 pub(crate) trait CallbackArguments {
-    type Values: AsRef<[raw::Value]>;
+    type Values: ArgumentValues;
 
     fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values;
+}
+
+/// The values of the arguments of a call, converted for the world of the callback, which stay alive until the call.
+pub(crate) trait ArgumentValues {
+    fn with_values<R>(&self, steps: impl FnOnce(&[raw::Value]) -> R) -> R;
+}
+
+impl<const N: usize> ArgumentValues for [raw::Value; N] {
+    fn with_values<R>(&self, steps: impl FnOnce(&[raw::Value]) -> R) -> R {
+        steps(self)
+    }
 }
 
 macro_rules! callback_arguments {
@@ -560,6 +573,63 @@ callback_arguments!(A, B);
 callback_arguments!(A, B, C);
 callback_arguments!(A, B, C, D);
 callback_arguments!(A, B, C, D, E);
+
+/// A list of raw values, as the variadic arguments of a call, converted for the world of the callback as a value of
+/// another call is.
+// NB: The values are lent as they are, without a copy, if each is already of the world of the callback.
+impl<'a> CallbackArguments for &'a [raw::Value] {
+    type Values = ListValues<'a>;
+
+    fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values {
+        let (vm, realm) = (cx.vm(), cx.realm());
+        if self
+            .iter()
+            .all(|value| !value.is_object() || !is_of_another_world(vm, realm, value.as_object().shape().realm()))
+        {
+            return ListValues::Lent(self);
+        }
+        let converted = MarkedVec::new(Vm::of_this_thread());
+        for value in self {
+            converted.push(value.to_world_value(cx).value);
+        }
+        ListValues::Converted(converted)
+    }
+}
+
+/// Arguments followed by a list of raw values, as the variadic arguments of a call, each converted for the world of
+/// the callback as a value of another call is.
+pub(crate) struct Variadic<'a, A>(pub(crate) A, pub(crate) &'a [raw::Value]);
+
+impl<A: CallbackArguments> CallbackArguments for Variadic<'_, A> {
+    type Values = ListValues<'static>;
+
+    fn to_world_values(self, cx: &BrandedCallContext<'_>) -> Self::Values {
+        let converted = MarkedVec::new(Vm::of_this_thread());
+        self.0
+            .to_world_values(cx)
+            .with_values(|values| converted.extend_from_slice(values));
+        for value in self.1 {
+            converted.push(value.to_world_value(cx).value);
+        }
+        ListValues::Converted(converted)
+    }
+}
+
+/// A list of values converted for the world of a callback, which lends the values that need no conversion as they are.
+// NB: A MarkedVec keeps the converted values alive until the call, as the conversion of each can collect garbage.
+pub(crate) enum ListValues<'a> {
+    Lent(&'a [raw::Value]),
+    Converted(MarkedVec<'static, raw::Value>),
+}
+
+impl ArgumentValues for ListValues<'_> {
+    fn with_values<R>(&self, steps: impl FnOnce(&[raw::Value]) -> R) -> R {
+        match self {
+            Self::Lent(values) => steps(values),
+            Self::Converted(values) => steps(&values.values()),
+        }
+    }
+}
 
 /// An iterator result object, https://tc39.es/ecma262/#sec-createiterresultobject, created in the realm of the call.
 pub(crate) struct IteratorResult<T> {

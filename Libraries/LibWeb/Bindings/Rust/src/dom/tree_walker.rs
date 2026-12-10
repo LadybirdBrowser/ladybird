@@ -13,8 +13,7 @@
 use libjs_rust::api::{Gc, Object, Trace};
 use libweb_rust::dom::traversal::{self, TraverserCore, TreeWalkerCore, TreeWalkerTraversal};
 
-use super::node_iterator::{filter_to_js, node_of_wrapper, node_to_js, traverse_with_filter};
-use crate::bindings::callback::CallbackInterface;
+use super::node_iterator::{NodeFilter, filter_to_js, node_of_wrapper, node_to_js, traverse_with_filter};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -30,19 +29,14 @@ pub(crate) struct TreeWalker {
     core: TreeWalkerCore,
 
     // https://dom.spec.whatwg.org/#concept-traversal-filter
-    filter: Option<CallbackInterface>,
+    filter: Option<NodeFilter>,
 }
 
 impl Wrappable for TreeWalker {}
 
 impl TreeWalker {
     // https://dom.spec.whatwg.org/#dom-document-createtreewalker
-    pub(crate) fn create(
-        cx: &CallContext,
-        root: DomNode,
-        what_to_show: u32,
-        filter: Option<CallbackInterface>,
-    ) -> Ref<Self> {
+    pub(crate) fn create(cx: &CallContext, root: DomNode, what_to_show: u32, filter: Option<NodeFilter>) -> Ref<Self> {
         // 1. Let walker be a new TreeWalker object.
         // 2. Set walker’s root and walker’s current to root.
         // 3. Set walker’s whatToShow to whatToShow.

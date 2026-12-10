@@ -51,6 +51,7 @@ from Generators.libweb_bindings.rust_types import rust_type
 from Generators.libweb_bindings.rust_types import rust_union_path
 from Generators.libweb_bindings.rust_types import rust_union_variant
 from Generators.libweb_bindings.rust_types import stores_script_values
+from Generators.libweb_bindings.rust_types import typed_callback_return_type
 from Generators.libweb_bindings.rust_types import union_holds_sequence_of_cells
 from Generators.libweb_bindings.rust_types import union_member_types
 from Utils.webidl_parser import Dictionary
@@ -223,6 +224,14 @@ def rust_to_idl_value(
     enumeration = context.enumeration(idl_type)
     if enumeration is not None:
         return f"<{rust_enumeration_path(enumeration, context)}>::from_js(vm, {value})"
+    return_type = typed_callback_return_type(idl_type, context)
+    if return_type is not None and rust_type(idl_type, context, what).startswith("crate::bindings::callback::Typed"):
+        # NB: The callback converts its result with the conversion to its return type, in the realm of the callback.
+        convert = f"|vm, value| {rust_to_idl_value(return_type, {}, 'value', 'value', context, what)}"
+        if context.callback_function(idl_type) is not None:
+            return f"crate::bindings::callback::TypedCallbackFunction::from_js(vm, {value}, {convert})"
+        operation = context.interfaces[idl_type.name].regular_operations[0]
+        return f'crate::bindings::callback::TypedCallbackInterface::from_js(vm, {value}, "{operation.name}", {convert})'
     callback_function = context.callback_function(idl_type)
     if callback_function is not None:
         if is_promise_type(callback_function.return_type):

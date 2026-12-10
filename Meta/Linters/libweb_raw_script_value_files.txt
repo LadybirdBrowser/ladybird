@@ -237,7 +237,6 @@ Libraries/LibWeb/Bindings/Rust/src/streams/writable_stream_default_writer.rs
 Libraries/LibWeb/Bindings/Rust/src/svg/svg_transform.rs
 Libraries/LibWeb/Bindings/Rust/src/svg/svg_transform_list.rs
 Libraries/LibWeb/Bindings/Rust/src/trusted_types/require_trusted_types_for_directive.rs
-Libraries/LibWeb/Bindings/Rust/src/trusted_types/trusted_type_policy.rs
 Libraries/LibWeb/Bindings/Rust/src/trusted_types/trusted_type_policy_factory.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/builtins.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/errors.rs
@@ -301,6 +300,5 @@ Libraries/LibWeb/Bindings/Rust/src/webidl/dom_exception.rs
 Libraries/LibWeb/Bindings/Rust/src/webidl/observable_array.rs
 Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs
 Libraries/LibWeb/Bindings/Rust/src/webidl/quota_exceeded_error.rs
-Libraries/LibWeb/Bindings/Rust/src/x_path/mod.rs
 Libraries/LibWeb/Bindings/Rust/src/xhr/form_data.rs
 Libraries/LibWeb/Bindings/Rust/src/xhr/xml_http_request.rs

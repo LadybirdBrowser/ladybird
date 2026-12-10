@@ -26,14 +26,16 @@ use super::node::node_of;
 pub(crate) use super::node::{
     append, child_element_count, first_element_child, get_element_by_id, last_element_child, prepend, replace_children,
 };
-use super::node_iterator::NodeIterator;
+use super::node_iterator::{NodeFilter, NodeIterator};
 use super::tree_walker::TreeWalker;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
-use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject};
-use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_in_realm, window_proxy_object};
+use crate::bindings::callback::CallbackInterfaceObject;
+use crate::bindings::conversions::{
+    CppInterface, UsvString, to_dom_string, to_unsigned_short, window_proxy_in_realm, window_proxy_object,
+};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::dom_node::{
     DomNode, check_validity, dom_exception, hook_exception, kept_collection, validate_and_extract_exception,
@@ -52,9 +54,9 @@ use crate::navigation_timing::performance_navigation_timing::PerformanceNavigati
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::selection::selection::Selection;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
-use crate::x_path;
 use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
+use crate::x_path::{self, XPathNSResolver};
 
 unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
@@ -563,12 +565,27 @@ pub(crate) fn create_comment(this: &DomNode, _: &mut CallContext, data: Utf16Str
 }
 
 /// The callback interface value of the object, with the incumbent realm as its callback context.
+// NB: The bindings of a node hand the implementation the object only, so it converts the object and names the conversion
+//     of the result to DOMString? itself, as the bindings do for other members.
 fn x_path_ns_resolver(
     cx: &CallContext,
     resolver: Option<CallbackInterfaceObject>,
-) -> WebIdlResult<Option<CallbackInterface>> {
+) -> WebIdlResult<Option<XPathNSResolver>> {
     resolver
-        .map(|resolver| CallbackInterface::from_js(cx.vm(), Value::from_object(resolver.object())))
+        .map(|resolver| {
+            XPathNSResolver::from_js(
+                cx.vm(),
+                Value::from_object(resolver.object()),
+                "lookupNamespaceURI",
+                |vm, value| {
+                    if value.is_nullish() {
+                        Ok(None)
+                    } else {
+                        to_dom_string(vm, value).map(Some)
+                    }
+                },
+            )
+        })
         .transpose()
         .map_err(Into::into)
 }
@@ -606,9 +623,18 @@ pub(crate) fn evaluate(
 }
 
 /// The callback interface value of a NodeFilter, with the incumbent realm as its callback context.
-fn node_filter(cx: &CallContext, filter: Option<CallbackInterfaceObject>) -> WebIdlResult<Option<CallbackInterface>> {
+// NB: The bindings of a node hand the implementation the object only, so it converts the object and names the conversion
+//     of the result to unsigned short itself, as the bindings do for other members.
+fn node_filter(cx: &CallContext, filter: Option<CallbackInterfaceObject>) -> WebIdlResult<Option<NodeFilter>> {
     filter
-        .map(|filter| CallbackInterface::from_js(cx.vm(), Value::from_object(filter.object())))
+        .map(|filter| {
+            NodeFilter::from_js(
+                cx.vm(),
+                Value::from_object(filter.object()),
+                "acceptNode",
+                to_unsigned_short,
+            )
+        })
         .transpose()
         .map_err(Into::into)
 }
