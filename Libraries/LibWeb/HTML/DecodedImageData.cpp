@@ -15,6 +15,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
+#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
@@ -435,7 +436,11 @@ void web_html_bitmap_image_decode_at_other_size(void const* image, void const* e
 
 bool web_html_bitmap_image_frame_pixels_are_held_elsewhere(void const* frame)
 {
-    return static_cast<Gfx::DecodedImageFrame const*>(frame)->pixels_are_held_elsewhere();
+    // NB: This asks on behalf of an image that would discard the frame. A copy that is only kept for the next
+    //     document must not keep the pixels in memory then, so it goes first.
+    auto const& decoded_frame = *static_cast<Gfx::DecodedImageFrame const*>(frame);
+    Web::HTML::SharedResourceRequest::drop_image_of_stored_response_with_pixels_of(decoded_frame);
+    return decoded_frame.pixels_are_held_elsewhere();
 }
 
 void web_html_bitmap_images_start_timer(i64 delay_in_milliseconds)

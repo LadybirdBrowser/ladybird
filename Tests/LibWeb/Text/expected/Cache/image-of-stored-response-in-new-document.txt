@@ -1,5 +1,5 @@
 A fresh stored response: width of a box in the document that loaded it: 20
-A fresh stored response: width of a box in a new document: 0
+A fresh stored response: width of a box in a new document: 20
 A fresh stored response: an img element in the document that loaded it has it at once: true
 A fresh stored response: an img element in a new document has it at once: false
 A fresh stored response: resource timing in a new document: content type "", status 0

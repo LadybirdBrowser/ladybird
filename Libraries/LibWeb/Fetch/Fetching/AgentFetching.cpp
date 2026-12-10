@@ -433,6 +433,60 @@ static bool is_supported_by_the_user_agent(MimeSniff::MimeType const& mime_type)
 }
 
 // https://fetch.spec.whatwg.org/#fetch-finale
+// NB: These are the report timing steps of fetch response handover, for a response that took no time to get.
+void mark_resource_timing_of_stored_response(HTML::EnvironmentSettingsObject& global_settings_object, Infrastructure::Request const& request, Infrastructure::Status status, HTTP::HeaderList const& header_list, u64 body_size, TimingAllowPassed timing_allow_passed, ResponseIsOpaque response_is_opaque)
+{
+    if (!request.initiator_type().has_value())
+        return;
+
+    auto cross_origin_isolated_capability = request.client_snapshot() ? request.client_snapshot()->cross_origin_isolated_capability : HTML::CanUseCrossOriginIsolatedAPIs::No;
+    auto now = HighResolutionTime::coarsened_shared_current_time(cross_origin_isolated_capability);
+    auto timing_info = Infrastructure::FetchTimingInfo::create();
+    timing_info->set_start_time(now);
+    timing_info->set_post_redirect_start_time(now);
+    timing_info->set_end_time(HighResolutionTime::unsafe_shared_current_time());
+
+    // 2. If response is not a network error and fetchParams’s request’s client is a secure context, then set
+    //    timingInfo’s server-timing headers to the result of getting, decoding, and splitting `Server-Timing` from
+    //    response’s internal response’s header list.
+    if (request.client_snapshot() && request.client_snapshot()->is_secure_context == Infrastructure::ClientContext::IsSecureContext::Yes) {
+        if (auto server_timing_headers = header_list.get_decode_and_split("Server-Timing"sv); server_timing_headers.has_value())
+            timing_info->set_server_timing_headers(server_timing_headers.release_value());
+    }
+
+    // 3. Let cacheState be response’s cache state.
+    Optional<Infrastructure::Response::CacheState> cache_state = Infrastructure::Response::CacheState::Local;
+
+    // 4. Let bodyInfo be response’s body info.
+    Infrastructure::Response::BodyInfo body_info { .encoded_size = body_size, .decoded_size = body_size };
+
+    // 5. If response’s timing allow passed flag is not set, then set timingInfo to the result of creating an opaque
+    //    timing info for timingInfo, set bodyInfo to a new response body info, and set cacheState to the empty string.
+    if (timing_allow_passed == TimingAllowPassed::No) {
+        timing_info = Infrastructure::create_opaque_timing_info(timing_info);
+        body_info = Infrastructure::Response::BodyInfo {};
+        cache_state = {};
+    }
+
+    // 7. If fetchParams’s request’s mode is not "navigate" or response’s redirect taint is "same-origin":
+    //     1. Set responseStatus to response’s status.
+    //     2. Let mimeType be the result of extracting a MIME type from response’s header list.
+    //     3. If mimeType is non-null, then set bodyInfo’s content type to the result of minimizing a supported MIME
+    //        type given mimeType.
+    // NB: An opaque filtered response has the status 0 and an empty header list.
+    if (response_is_opaque == ResponseIsOpaque::Yes) {
+        status = 0;
+    } else if (auto mime_type = Infrastructure::extract_mime_type(header_list); mime_type.has_value()) {
+        body_info.content_type = Utf16String::from_utf8(MimeSniff::minimise_a_supported_mime_type(mime_type.value(), is_supported_by_the_user_agent(mime_type.value())));
+    }
+
+    // 8. If fetchParams’s request’s initiator type is not null, then mark resource timing given timingInfo, request’s
+    //    URL, request’s initiator type, global, cacheState, bodyInfo, and responseStatus.
+    auto initiator_type = Infrastructure::initiator_type_to_string(request.initiator_type().value());
+    ResourceTiming::mark_resource_timing(timing_info, utf16_string_from_url_ascii(request.url().serialize()), initiator_type, global_settings_object, cache_state, body_info, status);
+}
+
+// https://fetch.spec.whatwg.org/#fetch-finale
 void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> controller, Engine::Event::ResponseDelivery delivery)
 {
     auto& settings_object = controller->settings_object();

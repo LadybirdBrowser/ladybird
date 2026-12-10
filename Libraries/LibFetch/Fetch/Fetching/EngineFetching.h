@@ -15,6 +15,7 @@
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/FetchEngineRecord.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
+#include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
 #include <LibHTTP/Forward.h>
 #include <LibRequests/RequestTransferLease.h>
@@ -87,6 +88,10 @@ FETCH_API size_t http_memory_cache_partition_count_for_testing();
 bool http_memory_cache_can_hold_body_in_memory(size_t);
 void evict_http_memory_cache_entries_over_limits();
 FETCH_API Optional<Utf16String> determine_the_http_cache_partition(Infrastructure::Request const&);
+// The response of the HTTP memory cache that HTTP-network-or-cache fetch would select for the request and use without
+// the network, where that can be told before the fetch adds its header fields to the request. The request must be one
+// that the fetch adds no `Origin` header field to.
+FETCH_API Optional<HTTP::MemoryCache::Entry const&> response_stored_in_http_memory_cache(Infrastructure::Request const&);
 FETCH_API void set_disk_cache_enabled_for_navigations_for_testing(bool enabled);
 FETCH_API bool disk_cache_enabled_for_navigations_for_testing();
 

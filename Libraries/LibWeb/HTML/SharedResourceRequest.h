@@ -82,6 +82,15 @@ public:
     Optional<u64> add_removable_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop = {}, DelaysLoadEvent = DelaysLoadEvent::Yes);
     void remove_callbacks(u64 id);
 
+    // Whether the HTTP memory cache may have the image of a response for the URL, which is cheap to tell.
+    [[nodiscard]] static bool may_have_image_of_stored_response(URL::URL const&);
+    // Has the HTTP memory cache let go of the image it keeps with a stored response, if that image has the pixels of
+    // the frame.
+    static void drop_image_of_stored_response_with_pixels_of(Gfx::DecodedImageFrame const&);
+    // Ends a request that needs fetching as loaded, with the image of the response that the HTTP memory cache stores
+    // for it, and answers true, if a fetch of the given request would give that response and the cache has its image.
+    bool load_image_of_stored_response(Fetch::Infrastructure::Request&);
+
     bool is_fetching() const { return facts().state == State::Fetching; }
     bool needs_fetching() const { return facts().state == State::New; }
     bool is_stopped() const { return facts().state == State::Stopped; }
@@ -94,7 +103,8 @@ private:
         Yes,
     };
 
-    void handle_successful_fetch(URL::URL const&, IsSVGImage, ByteBuffer data, bool image_data_is_cors_cross_origin);
+    // The request is the one whose fetch gave the data, if a fetch did.
+    void handle_successful_fetch(URL::URL const&, IsSVGImage, ByteBuffer data, bool image_data_is_cors_cross_origin, RefPtr<Fetch::Infrastructure::Request> = nullptr);
     void handle_failed_fetch();
     void handle_stopped_fetch();
 

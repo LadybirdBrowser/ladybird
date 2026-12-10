@@ -31,6 +31,12 @@ struct MemoryCacheUsage : public RefCounted<MemoryCacheUsage> {
 
 class MemoryCache : public RefCounted<MemoryCache> {
 public:
+    // What a user of the cache keeps with a stored response, for as long as the cache stores that response.
+    class Attachment : public RefCounted<Attachment> {
+    public:
+        virtual ~Attachment() = default;
+    };
+
     struct Entry {
         CacheDigest vary_key;
 
@@ -46,12 +52,17 @@ public:
         size_t bytes_in_memory { 0 };
         bool body_is_mapped { false };
         u64 last_use { 0 };
+
+        // NB: This is no part of the stored response, so whoever is given the entry can set it.
+        mutable RefPtr<Attachment> attachment {};
     };
 
     static NonnullRefPtr<MemoryCache> create(NonnullRefPtr<MemoryCacheUsage> = adopt_ref(*new MemoryCacheUsage));
     ~MemoryCache();
 
     Optional<Entry const&> open_entry(URL::URL const&, StringView method, HeaderList const& request_headers, CacheMode);
+    // How many responses are stored for the URL and method, which differ in the request header fields they name.
+    size_t stored_response_count(URL::URL const&, StringView method) const;
 
     bool create_entry(URL::URL const&, StringView method, HeaderList const& request_headers, UnixDateTime request_time, u32 status_code, ByteString reason_phrase, HeaderList const& response_headers);
     void finalize_entry(URL::URL const&, StringView method, HeaderList const& request_headers, u32 status_code, HeaderList const& response_headers, Core::ImmutableBytes response_body);

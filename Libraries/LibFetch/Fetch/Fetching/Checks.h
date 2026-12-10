@@ -22,7 +22,7 @@ class Response;
 namespace Web::Fetch::Fetching {
 
 [[nodiscard]] bool cors_check(Infrastructure::Request const&, Infrastructure::Response const&);
-[[nodiscard]] bool tao_check(Infrastructure::Request const&, Infrastructure::Response const&);
+[[nodiscard]] FETCH_API bool tao_check(Infrastructure::Request const&, Infrastructure::Response const&);
 [[nodiscard]] FETCH_API bool navigation_tao_check(Infrastructure::Response const&, URL::Origin const& destination_origin);
 
 enum class ForNavigation : u8 {

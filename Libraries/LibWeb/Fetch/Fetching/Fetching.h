@@ -37,6 +37,19 @@ WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettings
 [[nodiscard]] WEB_API GC::Ref<Infrastructure::FetchController> fetch_controller_of(Infrastructure::FetchParams const&);
 void main_fetch(Infrastructure::FetchParams const&, ContentSecurityPolicy::ViolationReporter const&, Engine::KnownHSTSHostProvider&);
 void populate_request_from_client(Infrastructure::Request&, Optional<HTML::FetchClient> const& client);
+// Marks resource timing as the report timing steps of a fetch of the request do, for a response that the request's
+// client took from the HTTP memory cache without a fetch.
+enum class TimingAllowPassed : u8 {
+    No,
+    Yes,
+};
+// NB: The status and header list are those of the stored response. Of a response that is opaque to the client, the
+//     entry tells neither.
+enum class ResponseIsOpaque : u8 {
+    No,
+    Yes,
+};
+void mark_resource_timing_of_stored_response(HTML::EnvironmentSettingsObject&, Infrastructure::Request const&, Infrastructure::Status, HTTP::HeaderList const&, u64 body_size, TimingAllowPassed, ResponseIsOpaque);
 // Runs the steps of fetch response handover that follow the response's delivery to the agent that started the fetch.
 void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController>, Engine::Event::ResponseDelivery);
 // Creates an executor that runs a fetch engine on the current thread's event loop.

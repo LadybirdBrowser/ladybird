@@ -219,6 +219,49 @@ static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String c
     return response;
 }
 
+Optional<HTTP::MemoryCache::Entry const&> response_stored_in_http_memory_cache(Infrastructure::Request const& request)
+{
+    if (!g_http_memory_cache_enabled)
+        return {};
+    if (request.mode() == Infrastructure::Request::Mode::Navigate)
+        return {};
+
+    // NB: HTTP-network-or-cache fetch selects a stored response with this cache mode, from this cache.
+    auto cache_mode = request.cache_mode();
+    if (cache_mode == HTTP::CacheMode::Default) {
+        if (auto const& client_snapshot = request.client_snapshot())
+            cache_mode = client_snapshot->cache_mode_while_loading;
+    }
+    if (cache_mode == HTTP::CacheMode::NoStore || cache_mode == HTTP::CacheMode::Reload)
+        return {};
+    auto http_cache = determine_the_http_cache_partition(request);
+    if (!http_cache.has_value())
+        return {};
+    auto memory_cache = HTTPCache::the().find(*http_cache);
+    if (!memory_cache)
+        return {};
+
+    // NB: The fetch adds header fields to the request before it selects a stored response, and a stored response can
+    //     name the header fields of the request that select it. So only a stored response that names none but these is
+    //     sure to be the one the fetch selects: `Accept-Encoding`, which the fetch only adds for a range request, and
+    //     `Origin`, which the caller makes sure that the fetch does not add. Another stored response for the URL could
+    //     be the one that the header fields of the fetch select.
+    if (request.header_list()->contains("Range"sv))
+        return {};
+    if (memory_cache->stored_response_count(request.current_url(), request.method()) != 1)
+        return {};
+    auto cache_entry = memory_cache->open_entry(request.current_url(), request.method(), request.header_list(), cache_mode);
+    if (!cache_entry.has_value())
+        return {};
+    if (auto varying_header_names = cache_entry->response_headers->get_decode_and_split("Vary"sv); varying_header_names.has_value()) {
+        for (auto const& name : *varying_header_names) {
+            if (!name.equals_ignoring_ascii_case("Accept-Encoding"sv) && !name.equals_ignoring_ascii_case("Origin"sv))
+                return {};
+        }
+    }
+    return cache_entry;
+}
+
 static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
 {
     if (!g_http_memory_cache_enabled)

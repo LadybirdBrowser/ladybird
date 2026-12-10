@@ -71,6 +71,12 @@ static bool entry_matches_request(HeaderList const& request_headers, MemoryCache
 }
 
 // https://httpwg.org/specs/rfc9111.html#constructing.responses.from.caches
+size_t MemoryCache::stored_response_count(URL::URL const& url, StringView method) const
+{
+    auto cache_entries = m_complete_entries.get(create_cache_key(serialize_url_for_cache_storage(url), method));
+    return cache_entries.has_value() ? cache_entries->size() : 0;
+}
+
 Optional<MemoryCache::Entry const&> MemoryCache::open_entry(URL::URL const& url, StringView method, HeaderList const& request_headers, CacheMode cache_mode)
 {
     if (cache_mode == CacheMode::Reload || cache_mode == CacheMode::NoCache)
