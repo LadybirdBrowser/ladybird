@@ -3,7 +3,6 @@
 # the call that loads it. Meta/Linters/check_libweb_raw_script_values.py fails when a file on this list no longer
 # names a raw script value type. Do not add files: see the section "Values of a wrapper world" of
 # Documentation/WrapperArchitecture.md.
-Libraries/LibWeb/Bindings/Rust/src/animations/keyframe_effect.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/async_iterable.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs
