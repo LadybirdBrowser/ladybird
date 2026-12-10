@@ -2784,7 +2784,9 @@ fn lay_out_run_root_and_contents<'pass>(
     }
     root.set(own_root_after_body.in_frame(own_frame, parent_frame));
 
-    if containment_facts.has_preferred_aspect_ratio() {
+    // NB: The content block size of a box that establishes an orthogonal flow is its inline size in its own frame,
+    //     which is the size transferred through its ratio rather than its content's, so the content is measured.
+    if containment_facts.has_preferred_aspect_ratio() && !parent_frame.is_orthogonal_to(own_frame) {
         result.content_block_size_for_aspect_ratio_minimum =
             content_block_size_for_aspect_ratio_minimum(&run.pass, run.box_, &result);
     }

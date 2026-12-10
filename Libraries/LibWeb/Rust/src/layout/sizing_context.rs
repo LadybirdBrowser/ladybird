@@ -2192,6 +2192,26 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             }
             return self.measure_intrinsic_block_size(content_box, other_axis_size, content_constraints);
         }
+        // NB: The block axis here of a box that establishes an orthogonal flow is its inline axis in its own frame, so
+        //     its content's min-content inline size there is the minimum, at the inline size here as its block size.
+        if self.establishes_orthogonal_flow(node) {
+            let own_frame = formatting_context::frame_established_by(&self.pass, node);
+            let sizing = SizingContext::new(self.state, self.pass.in_frame_of(own_frame.writing_mode()));
+            let constraints_in_own_frame = ContainingBlockConstraints {
+                percentage_basis_inline_size: Some(transferred_size),
+                percentage_basis_block_size: Some(other_axis_size),
+                quirks_mode_percentage_basis_block_size: None,
+            };
+            return sizing
+                .measure_intrinsic_inline_size(
+                    node,
+                    constraints_in_own_frame,
+                    Some(other_axis_size),
+                    IntrinsicSizeCacheKind::MinContentInline,
+                )
+                .min
+                .size;
+        }
         let mut root = used_values::cells_before_sizing(&self.pass, node, constraints);
         root.set_content_inline_size(other_axis_size);
         root.set_content_block_size(transferred_size);
