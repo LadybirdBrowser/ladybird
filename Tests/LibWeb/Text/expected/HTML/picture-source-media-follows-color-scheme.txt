@@ -1,0 +1,3 @@
+initial: 10
+dark: 20
+light: 10

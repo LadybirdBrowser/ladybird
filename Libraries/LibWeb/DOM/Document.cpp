@@ -5852,6 +5852,10 @@ void Document::evaluate_media_queries_and_report_changes()
             if (GC::Ptr<CSS::MediaQueryList> media_query_list = media_query_list_ptr.ptr())
                 media_query_list->evaluate_and_report_change();
         }
+
+        for_each_viewport_client([](ViewportClient& client) {
+            client.did_evaluate_media_queries();
+        });
     }
 
     // Also not in the spec, but this is as good a place as any to evaluate @media rules!
@@ -7717,7 +7721,9 @@ void Document::unregister_viewport_client(ViewportClient& client)
     VERIFY(was_removed);
 }
 
-void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
+// A client can register or unregister clients while it is called, and only the clients registered before and still
+// registered are called.
+void Document::for_each_viewport_client(Function<void(ViewportClient&)> const& callback)
 {
     Vector<ViewportClient*, 8> clients;
     clients.ensure_capacity(m_viewport_clients.size());
@@ -7725,8 +7731,15 @@ void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
         clients.unchecked_append(client);
     for (auto* client : clients) {
         if (m_viewport_clients.contains(client))
-            client->did_set_viewport_rect(viewport_rect());
+            callback(*client);
     }
+}
+
+void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
+{
+    for_each_viewport_client([&](ViewportClient& client) {
+        client.did_set_viewport_rect(viewport_rect());
+    });
 }
 
 bool Document::has_intersection_observation_targets() const

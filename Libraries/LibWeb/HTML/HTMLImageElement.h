@@ -179,6 +179,7 @@ private:
     virtual CSS::ElementBoxKind box_kind() const override;
 
     virtual void did_set_viewport_rect(CSSPixelRect const&) override;
+    virtual void did_evaluate_media_queries() override;
 
     enum class LazyLoadOutcome {
         Resumed,

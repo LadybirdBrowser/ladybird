@@ -904,6 +904,14 @@ void HTMLImageElement::did_set_viewport_rect(CSSPixelRect const& viewport_rect)
     }));
 }
 
+void HTMLImageElement::did_evaluate_media_queries()
+{
+    update_dimension_attribute_source(*this);
+    queue_image_task(document(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+        DOM::RustFFI::rust_html_image_react_to_changes_in_the_environment(&self, &self.m_image_core);
+    }));
+}
+
 double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, DOM::Node* other)
 {
     switch (step) {
