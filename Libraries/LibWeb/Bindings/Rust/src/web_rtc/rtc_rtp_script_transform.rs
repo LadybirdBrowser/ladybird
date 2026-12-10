@@ -10,10 +10,11 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, MarkedVec, Object, Value};
+use libjs_rust::api::{MarkedVec, Value};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::structured_serialize::structured_serialize_with_transfer;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::worker::Worker;
@@ -46,11 +47,11 @@ pub(crate) enum WorkerOrWorkerAndParameters {
 }
 
 // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpscripttransform-rtcrtpscripttransform
-pub(crate) fn construct<'vm>(
-    cx: &mut CallContext<'vm>,
+pub(crate) fn construct<'w>(
+    cx: &mut BrandedCallContext<'w>,
     worker_or_worker_and_parameters: WorkerOrWorkerAndParameters,
-    options: Option<Value>,
-    transfer: Option<MarkedVec<'vm, Gc<Object>>>,
+    options: Option<world::Value<'w>>,
+    transfer: Option<MarkedVec<'_, StoredValue>>,
 ) -> WebIdlResult<ConstructedCppCell> {
     // 1. Let worker be undefined.
     // 2. Let useSFrame be undefined.
@@ -70,9 +71,11 @@ pub(crate) fn construct<'vm>(
     // NB: Steps 5 and 6 initialize the internal slots of the new object, which C++ creates below.
 
     // 7. Let serializedOptions be the result of StructuredSerializeWithTransfer(options, transfer).
-    let transfer = transfer.unwrap_or_else(|| MarkedVec::new(cx.vm()));
-    let serialized_options =
-        structured_serialize_with_transfer(cx, options.unwrap_or(Value::UNDEFINED), &transfer.values())?;
+    let options = options.map_or(Value::UNDEFINED, world::Value::raw);
+    let serialized_options = match transfer {
+        Some(transfer) => structured_serialize_with_transfer(cx, options, &transfer.values())?,
+        None => structured_serialize_with_transfer(cx, options, &[] as &[StoredValue])?,
+    };
     let serialized_options = TransferRecord::into_cpp(serialized_options, cx.vm());
 
     // SAFETY: The worker is live, and C++ takes over the record.

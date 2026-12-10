@@ -2909,16 +2909,28 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
         # NB: The Rust steps create the C++ object, and the bindings create its wrapper with the prototype, as the C++
         #     bindings of a constructor do.
         write_argument_count_check(out, interface.name, parameter_list_length(constructor.parameters))
-        write_parameter_conversions(out, what, constructor.parameters, context)
+        branded = brands_member(interface, [parameter.type for parameter in constructor.parameters], what, context)
+        write_parameter_conversions(out, what, constructor.parameters, context, branded)
         arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in constructor.parameters)
-        out.write(
-            f"""        let mut cx = CallContext::new(vm, realm);
-        let object = {rust_module_path(interface.path)}::construct(&mut cx{arguments})
+        steps = f"""        let object = {rust_module_path(interface.path)}::construct({"cx" if branded else "&mut cx"}{arguments})
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
-    }}
 """
-        )
+        if branded:
+            branded_parameters = [
+                (
+                    parameter.type,
+                    rust_local_name(parameter.name),
+                    parameter.optional and parameter.default_value is None,
+                )
+                for parameter in constructor.parameters
+            ]
+            out.write("        let cx = CallContext::new(vm, realm);\n")
+            out.write(with_branded_call_context(steps, branded_arguments(branded_parameters, what)))
+        else:
+            out.write("        let mut cx = CallContext::new(vm, realm);\n")
+            out.write(steps)
+        out.write("    }\n")
     else:
         with cpp_steps_types():
             write_argument_count_check(out, interface.name, parameter_list_length(constructor.parameters))
