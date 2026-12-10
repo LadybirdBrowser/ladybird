@@ -678,9 +678,9 @@ def implementation_method_signatures(
             continue
         if attribute.event_type is not None:
             # NB: The bindings get and set an event handler on the EventTarget that the object owns, unless the IDL
-            #     names the method of the setter.
+            #     names the method of the setter, which takes the value as a Value of the world of the call.
             if attribute.setter_method is not None:
-                signatures.append(f"fn {attribute.setter_method}(&self, cx: &mut CallContext, value: Value)")
+                signatures.append(f"fn {attribute.setter_method}{receiver(True)}, value: Value<'w>)")
             continue
         branded = brands_member(interface, [attribute.attribute.type], what, context)
         if not attribute.attribute.inherit:
@@ -2438,7 +2438,8 @@ def write_this_implementation(out: TextIO, context: GenerationContext, interface
 def write_rust_event_handler_attribute(out: TextIO, attribute: RustAttribute) -> None:
     """The getter and the setter of an event handler IDL attribute, which get and set the event handler of the C++
     EventTarget that the object owns, https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-    The setter calls the method of the implementation that the IDL names instead, which sets the event handler itself."""
+    The setter calls the method of the implementation that the IDL names instead, which sets the event handler itself
+    and takes the value as a Value of the world of the call."""
     out.write(
         f"""
     pub(super) fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
@@ -2449,12 +2450,17 @@ def write_rust_event_handler_attribute(out: TextIO, attribute: RustAttribute) ->
 """
     )
     if attribute.setter_method is not None:
+        steps = with_branded_call_context(
+            f"""        Implementation::{attribute.setter_method}(&implementation, cx, value);
+""",
+            [("value", "unsafe { cx.argument_unchecked(value) }")],
+        )
         out.write(
             f"""
     fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let value = vm.argument(0);
-        let (implementation, mut cx) = this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
-        Implementation::{attribute.setter_method}(&implementation, &mut cx, value);
+        let (implementation, cx) = this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
+{steps.rstrip()};
         Ok(Value::UNDEFINED)
     }}
 """
