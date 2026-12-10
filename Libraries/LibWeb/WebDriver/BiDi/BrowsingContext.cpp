@@ -34,6 +34,7 @@
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
+#include <LibWebCommon/Page/Screenshot.h>
 
 namespace Web::WebDriver::BiDi {
 
@@ -967,9 +968,8 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
         //    device pixels.
         auto framebuffer_height = rect.height * ratio;
 
-        // NB: A framebuffer larger than a bitmap can be is a screenshot the implementation is unable to capture.
-        static constexpr double MAXIMUM_FRAMEBUFFER_DIMENSION = 32768;
-        if (!(framebuffer_width <= MAXIMUM_FRAMEBUFFER_DIMENSION) || !(framebuffer_height <= MAXIMUM_FRAMEBUFFER_DIMENSION))
+        // NB: A framebuffer larger than the compositor takes is a screenshot the implementation is unable to capture.
+        if (!(framebuffer_width <= maximum_screenshot_dimension) || !(framebuffer_height <= maximum_screenshot_dimension))
             return state->complete(Error::from_code(ErrorCode::UnsupportedOperation, "The screenshot is too large"sv));
 
         // 4. Let scale be 1.
@@ -1043,7 +1043,7 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
 
         // NB: The compositor paints only the source rectangle, with its top left corner at the framebuffer's.
         auto framebuffer_size = source_rectangle.size();
-        if (framebuffer_size.width() > MAXIMUM_FRAMEBUFFER_DIMENSION || framebuffer_size.height() > MAXIMUM_FRAMEBUFFER_DIMENSION)
+        if (framebuffer_size.width() > maximum_screenshot_dimension || framebuffer_size.height() > maximum_screenshot_dimension)
             return state->complete(Error::from_code(ErrorCode::UnsupportedOperation, "The screenshot is too large"sv));
 
         auto framebuffer = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, framebuffer_size);
