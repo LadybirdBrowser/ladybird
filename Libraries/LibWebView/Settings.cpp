@@ -618,8 +618,11 @@ void Settings::load_from_json(JsonValue const& json_value)
             m_custom_content_blocker_filters = *filters;
     }
 
-    if (auto dns_settings = json.get(DNS_SETTINGS_KEY); dns_settings.has_value())
+    if (auto dns_settings = json.get(DNS_SETTINGS_KEY); dns_settings.has_value()) {
         m_dns_settings = parse_dns_settings(*dns_settings);
+        if (dns_settings->is_object())
+            m_dns_settings_are_automatic = !m_dns_settings.has<SystemDNS>() && dns_settings->as_object().get_bool("auto"sv).value_or(false);
+    }
 
     if (auto config_variables = json.get_object(CONFIG_VARIABLES_KEY); config_variables.has_value()) {
         for (auto const& variable : config_variable_definitions()) {
@@ -1009,7 +1012,7 @@ JsonValue Settings::serialize_json() const
     content_blockers.set(CONTENT_BLOCKER_CUSTOM_FILTERS_KEY, m_custom_content_blocker_filters);
     settings.set(CONTENT_BLOCKERS_KEY, move(content_blockers));
 
-    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls" | "https", path?: string, forciblyEnabled: bool, dnssec: bool })
+    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls" | "https", path?: string, auto: bool, forciblyEnabled: bool, dnssec: bool })
     //                & { proxy?: { server: string, resolvesAllHostnames: bool } }
     // The path is where a server of type "https" takes queries.
     JsonObject dns_settings;
@@ -1042,6 +1045,9 @@ JsonValue Settings::serialize_json() const
             dns_settings.set("dnssec"sv, doh.validate_dnssec_locally);
             dns_settings.set("forciblyEnabled"sv, m_dns_override_by_command_line);
         });
+
+    if (!m_dns_settings.has<SystemDNS>())
+        dns_settings.set("auto"sv, m_dns_settings_are_automatic);
 
     // Proxy-side resolution bypasses our DNS server and DNSSEC settings.
     // Settings exist without an application in tests, which have no proxies to speak of.
@@ -1744,9 +1750,10 @@ void Settings::set_custom_content_blocker_filters(String filters)
         observer.content_blocker_settings_changed();
 }
 
-void Settings::set_dns_settings(DNSSettings const& dns_settings, bool override_by_command_line)
+void Settings::set_dns_settings(DNSSettings const& dns_settings, bool override_by_command_line, bool is_automatic)
 {
     m_dns_settings = dns_settings;
+    m_dns_settings_are_automatic = is_automatic && !dns_settings.has<SystemDNS>();
     m_dns_override_by_command_line = override_by_command_line;
 
     if (!override_by_command_line)

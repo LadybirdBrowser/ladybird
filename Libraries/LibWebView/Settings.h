@@ -265,6 +265,7 @@ struct WEBVIEW_API SettingsData {
     String m_custom_content_blocker_filters;
 
     DNSSettings m_dns_settings { SystemDNS() };
+    bool m_dns_settings_are_automatic { false };
 
     Array<JsonValue, static_cast<size_t>(ConfigVariableID::Count)> m_config_variables {};
 };
@@ -398,7 +399,9 @@ public:
 
     static DNSSettings parse_dns_settings(JsonValue const&);
     DNSSettings const& dns_settings() const { return m_dns_settings; }
-    void set_dns_settings(DNSSettings const&, bool override_by_command_line = false);
+    // is_automatic: the settings page shows the server under the "Auto" type, which found or was given its transport.
+    void set_dns_settings(DNSSettings const&, bool override_by_command_line = false, bool is_automatic = false);
+    bool dns_settings_are_automatic() const { return m_dns_settings_are_automatic; }
 
     JsonValue const& config_variable(ConfigVariableID) const;
     bool config_variable_as_bool(ConfigVariableID) const;

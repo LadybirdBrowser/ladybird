@@ -123,6 +123,7 @@ private:
     void report_content_blocker_result(String operation, String message);
 
     void set_dns_settings(JsonValue const&);
+    void detect_dns_server(JsonValue const&);
 
     Optional<JsonObject> m_current_settings;
     bool m_settings_change_scheduled { false };

@@ -11,6 +11,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/Promise.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/AutoplayPolicy.h>
 #include <LibWebView/Application.h>
@@ -20,6 +21,7 @@
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebUI/SettingsUI.h>
@@ -230,6 +232,9 @@ void SettingsUI::register_interfaces()
 
     register_interface("setDNSSettings"sv, [this](auto const& data) {
         set_dns_settings(data);
+    });
+    register_interface("detectDNSServer"sv, [this](auto const& data) {
+        detect_dns_server(data);
     });
 }
 
@@ -963,7 +968,71 @@ void SettingsUI::report_content_blocker_result(String operation, String message)
 
 void SettingsUI::set_dns_settings(JsonValue const& dns_settings)
 {
-    Application::settings().set_dns_settings(Settings::parse_dns_settings(dns_settings));
+    auto is_automatic = dns_settings.is_object() && dns_settings.as_object().get_bool("auto"sv).value_or(false);
+    Application::settings().set_dns_settings(Settings::parse_dns_settings(dns_settings), false, is_automatic);
+}
+
+// Finds the preferred way to ask the DNS server that the page names, { server: string, port: u16 } where a port of 0
+// means the default one, and tells the page what it is, if any:
+// { asked: { server, port }, detected?: { type: "udp" | "tls" | "https", server: string, port: u16, path?: string } }
+void SettingsUI::detect_dns_server(JsonValue const& data)
+{
+    if (!data.is_object())
+        return;
+
+    // The page waits for an answer, so it gets one whatever happens.
+    auto report_nothing_detected = [this, &data] {
+        JsonObject result;
+        result.set("asked"sv, data);
+        async_send_message("loadDetectedDNSServer"sv, move(result));
+    };
+
+    auto server = data.as_object().get_string("server"sv);
+    auto port = data.as_object().get_u16("port"sv);
+    if (!server.has_value() || !port.has_value()) {
+        report_nothing_detected();
+        return;
+    }
+
+    auto instance = Application::request_server_manager().browser_instance(Application::default_session());
+    if (instance.is_error()) {
+        dbgln("Failed to detect the DNS server: {}", instance.error());
+        report_nothing_detected();
+        return;
+    }
+
+    auto& control_client = instance.value()->control_client();
+    control_client.detect_dns_server(server->to_byte_string(), *port)
+        ->when_resolved([weak_this = make_weak_ptr<SettingsUI>(), asked = data.as_object()](ByteString const& detected) mutable {
+            JsonObject result;
+            result.set("asked"sv, move(asked));
+
+            if (auto url = URL::Parser::basic_parse(detected); url.has_value() && url->scheme().is_one_of("udp"sv, "tls"sv, "https"sv)) {
+                auto host = url->serialized_host().to_byte_string();
+                if (host.starts_with('[') && host.ends_with(']'))
+                    host = host.substring(1, host.length() - 2);
+
+                JsonObject server;
+                server.set("type"sv, url->scheme());
+                server.set("server"sv, MUST(String::from_byte_string(host)));
+                server.set("port"sv, url->port_or_default());
+                if (url->scheme() == "https"sv)
+                    server.set("path"sv, url->serialize_path());
+                result.set("detected"sv, move(server));
+            }
+
+            if (auto self = weak_this.strong_ref())
+                self->async_send_message("loadDetectedDNSServer"sv, move(result));
+        })
+        .when_rejected([weak_this = make_weak_ptr<SettingsUI>(), asked = data.as_object()](Error const& error) mutable {
+            dbgln("Failed to detect the DNS server: {}", error);
+
+            JsonObject result;
+            result.set("asked"sv, move(asked));
+
+            if (auto self = weak_this.strong_ref())
+                self->async_send_message("loadDetectedDNSServer"sv, move(result));
+        });
 }
 
 }
