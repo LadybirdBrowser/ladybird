@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<body>
+<script>
+    const svgSource = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <style>
+                svg {
+                    font-size: 40px;
+                }
+                @media (min-width: 300px) {
+                    svg {
+                        font-size: 10px;
+                    }
+                    #narrow {
+                        display: none;
+                    }
+                }
+                @media (max-width: 299px) {
+                    #wide {
+                        display: none;
+                    }
+                }
+            </style>
+            <foreignObject width="400" height="100">
+                <div xmlns="http://www.w3.org/1999/xhtml">
+                    <div id="narrow">narrow</div>
+                    <div id="wide">wide</div>
+                </div>
+            </foreignObject>
+        </svg>`;
+
+    const object = document.createElement("object");
+    object.data = URL.createObjectURL(new Blob([svgSource], { type: "image/svg+xml" }));
+    object.onload = () => {
+        const svgDocument = object.contentDocument;
+        svgDocument.documentElement.setAttribute("width", "10em");
+        for (const id of ["narrow", "wide", "narrow", "wide"]) {
+            const element = svgDocument.getElementById(id);
+            element.offsetTop;
+            element.offsetLeft;
+        }
+        document.documentElement.classList.remove("test-wait");
+    };
+    document.body.append(object);
+</script>
+</body>
+</html>

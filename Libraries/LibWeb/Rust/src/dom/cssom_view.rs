@@ -398,6 +398,11 @@ fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 fn offset_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
     hooks::prepare_geometry_read(main_thread, element, GeometryRead::OffsetParent);
+    offset_parent_in_up_to_date_layout(main_thread, element)
+}
+
+/// The offsetParent of `element`, found without updating layout.
+fn offset_parent_in_up_to_date_layout(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
     let host = host_of(main_thread, element)?;
     let read = core::ptr::from_ref(host.begun_read_of_script_call(forced_read())).cast();
     crate::html::offset_parent::offset_parent(main_thread, read, element)
@@ -438,7 +443,8 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
     // 2. If the offsetParent of the element is null return the y-coordinate of the top border edge of the first CSS
     //    layout box associated with the element, relative to the initial containing block origin, ignoring any
     //    transforms that apply to the element and its ancestors, and terminate this algorithm.
-    let offset_parent = offset_parent(main_thread, element);
+    // NB: Another layout update here could remove the box found above.
+    let offset_parent = offset_parent_in_up_to_date_layout(main_thread, element);
     let Some(host) = host_of(main_thread, element) else {
         return 0;
     };
