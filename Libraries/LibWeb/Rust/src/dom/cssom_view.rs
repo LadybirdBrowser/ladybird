@@ -557,15 +557,25 @@ fn scroll_window(
     hooks::scroll_step(main_thread, element, ScrollStep::ScrollWindow, &arguments, promise);
 }
 
-/// The scroll offset of the scrolling box of `element` and its effective zoom, or none if the element does not have an
-/// associated box, or the box is not a scroll container.
-fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(CssPixelPoint, f64)> {
+/// The host and row of the scrolling box of `element`, its effective zoom and whether it has a committed box, or none if
+/// the element does not have an associated box, or the box is not a scroll container.
+fn scroll_container_of<'a>(
+    main_thread: &'a MainThread<'_>,
+    element: NodeRef,
+) -> Option<(&'a DocumentHost, NodeSlotId, f64, bool)> {
     let host = host_of(main_thread, element)?;
     let slot = layout_node(main_thread, host, element)?;
     let (effective_zoom, has_committed_box) = host.read_rows(forced_read(), false, |rows| {
         style_queries::is_scroll_container(rows, slot)
             .then(|| (effective_zoom(rows, slot), rows.paintable_row_is_populated(slot)))
     })?;
+    Some((host, slot, effective_zoom, has_committed_box))
+}
+
+/// The scroll offset of the scrolling box of `element` and its effective zoom, or none if the element does not have an
+/// associated box, or the box is not a scroll container.
+fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(CssPixelPoint, f64)> {
+    let (host, slot, effective_zoom, has_committed_box) = scroll_container_of(main_thread, element)?;
     let scroll_offset = if has_committed_box {
         host.ask(forced_read(), |state| state.arena_mut().row_scroll_offset(slot))
     } else {
@@ -779,7 +789,7 @@ fn scroll(
     // 10. If the element does not have any associated box, the element has no associated scrolling box, or the element
     //     has no overflow, return a resolved Promise and abort the remaining steps.
     // FIXME: or the element has no overflow
-    let Some((_, zoom)) = scrolling_box_of(main_thread, element) else {
+    let Some((_, _, zoom, _)) = scroll_container_of(main_thread, element) else {
         resolve_promise(main_thread, element, promise);
         return;
     };
