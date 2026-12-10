@@ -3205,6 +3205,27 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         Some(answer.size)
     }
 
+    // https://drafts.csswg.org/css2/#inline-replaced-width
+    /// The inline size of a replaced box with automatic sizes, transferred through its aspect ratio from a definite block
+    /// size that its parent assigned it, such as the stretched cross size of a flex item: its used height.
+    fn inline_size_transferred_from_assigned_block_size(
+        &self,
+        sized: SizedBox<'_>,
+        block_size: Option<CssPixels>,
+    ) -> Option<CssPixels> {
+        let block_size = block_size?;
+        let node = sized.node;
+        let style = self.style(node);
+        if !self.facts(node).is_replaced_box()
+            || !self.facts(node).has_preferred_aspect_ratio()
+            || !style.width().is_auto()
+            || !style.height().is_auto()
+        {
+            return None;
+        }
+        Some(self.content_inline_size_from_aspect_ratio(sized, block_size))
+    }
+
     fn definite_block_size_of_replaced_box_in_held_metrics(&self, sized: SizedBox<'_>) -> Option<CssPixels> {
         let node = sized.node;
         if !self.facts(node).is_replaced_box() {
@@ -3413,6 +3434,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if let Some(transferred) = self.calculate_transferred_inline_size_for_replaced_element(sized, constraints) {
             return answered_from_style(transferred);
         }
+        if let Some(transferred) = self.inline_size_transferred_from_assigned_block_size(sized, block_size) {
+            return answered_from_style(transferred);
+        }
         let auto_size = self.auto_content_size(node);
         if let Some(width) = auto_size.width {
             return answered_from_style(width);
@@ -3459,6 +3483,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let answered_from_style = |size| Some(self.content_inline_size_answered_from_style(node, block_size, size));
         let mut auto_size = self.auto_content_size(node);
         if let Some(transferred) = self.calculate_transferred_inline_size_for_replaced_element(sized, constraints) {
+            return answered_from_style(transferred);
+        }
+        if let Some(transferred) = self.inline_size_transferred_from_assigned_block_size(sized, block_size) {
             return answered_from_style(transferred);
         }
         if auto_size.width.is_none()
