@@ -21,7 +21,7 @@ use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use libcompositing_rust::display_list::effect_geometry::mask_rect_in_raster_space;
 use libcompositing_rust::display_list::layers::{
-    CompositingIdentity, GroupIndex, LayerPresentation, LayerStack, SpaceToFrame,
+    CompositeClipPath, CompositingIdentity, GroupIndex, LayerPresentation, LayerStack, SpaceToFrame,
 };
 use libcompositing_rust::display_list::placement::RasterSpaceGeometry;
 use libcompositing_rust::display_list::reach::Reach;
@@ -139,6 +139,12 @@ impl HasherOfSurfaceContent {
     fn write_rect_in_raster(&mut self, rect: Option<IntRect>) {
         let top_left = self.top_left_in_raster;
         self.write(rect.map(|rect| rect.translated(-top_left.x, -top_left.y)));
+    }
+
+    fn write_path_in_raster(&mut self, path: &CompositeClipPath) {
+        let top_left = self.top_left_in_raster;
+        path.translated(-top_left.x as f32, -top_left.y as f32)
+            .hash_into(&mut self.hasher);
     }
 
     fn write_space_to_frame(&mut self, space_to_frame: SpaceToFrame) {
@@ -305,6 +311,9 @@ impl ContextPresenting {
             for (rounded_clip_rect, corner_radii) in &compositing.rounded_composite_clips {
                 hasher.write_rect_in_raster(Some(*rounded_clip_rect));
                 hasher.write(corner_radii);
+            }
+            for path in &compositing.paths_of_composite_clips {
+                hasher.write_path_in_raster(path);
             }
             match painted.media_replayed_by_identity.get(&compositing.identity) {
                 Some(media_replayed) => hasher.write(media_replayed.content_hash),

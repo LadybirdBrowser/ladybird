@@ -10,7 +10,9 @@ use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::{
     LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, filter_may_spread_at_some_sample,
 };
-pub use crate::display_list::placement::{CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex};
+pub use crate::display_list::placement::{
+    CompositeClip, CompositeClipPath, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex,
+};
 use crate::display_list::placement::{
     EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
 };
@@ -468,6 +470,7 @@ pub enum WhyFrameHoldsLayer {
     ListIsOneLayer,
     InsideAnEffectTheCompositorComposites,
     WindowServerCannotShowItsContent,
+    CompositedWithinAPath,
     UnderALayerTheFrameHolds,
 }
 
@@ -479,6 +482,7 @@ impl std::fmt::Display for WhyFrameHoldsLayer {
                 "it is inside an effect the compositor composites"
             }
             WhyFrameHoldsLayer::WindowServerCannotShowItsContent => "the window server cannot show its content",
+            WhyFrameHoldsLayer::CompositedWithinAPath => "it is composited within a path",
             WhyFrameHoldsLayer::UnderALayerTheFrameHolds => "it is under a layer the frame holds",
         })
     }
@@ -599,6 +603,9 @@ fn identity_of_node(
             hasher.write_i32(value);
         }
         clip.corner_radii.hash(&mut hasher);
+        if let Some(path) = &clip.path {
+            path.hash_into(&mut hasher);
+        }
     }
     CompositingIdentity(hasher.finish())
 }
@@ -857,6 +864,7 @@ impl LayerStack {
             for clip in &mut placement.composite_clips {
                 clip.rect = scaled(clip.rect);
                 clip.corner_radii = corner_radii_at_raster_scale(clip.corner_radii, factor);
+                clip.path = clip.path.as_ref().map(|path| path.scaled(factor as f32));
             }
         };
         for node in stack.tree.iter_mut().flat_map(|group| &mut group.0) {
@@ -1036,6 +1044,23 @@ impl LayerStack {
             })
     }
 
+    /// The paths of the composite clips of a node, in the viewport, which the clip of
+    /// `composite_clip_of_node_in_viewport` bounds.
+    pub fn paths_of_composite_clips_of_node_in_viewport(
+        &self,
+        placement: &LayerPlacement,
+        composite_offsets: &[IntPoint],
+    ) -> Vec<CompositeClipPath> {
+        placement
+            .composite_clips
+            .iter()
+            .filter_map(|clip| {
+                let offset = composite_offsets[clip.raster_space_index.0];
+                Some(clip.path.as_ref()?.translated(offset.x as f32, offset.y as f32))
+            })
+            .collect()
+    }
+
     /// The rounded composite clips of a node, in the viewport, which the clip of `composite_clip_of_node_in_viewport`
     /// bounds.
     pub fn rounded_composite_clips_of_node_in_viewport(
@@ -1147,17 +1172,26 @@ impl LayerStack {
         let window_server_composites_effects_around_layer = self
             .groups_around_layer(layer_index)
             .all(|group_index| (window_server.can_composite_effect_of_node)(group_index));
-        let window_server_cannot_show_content = match self.layer(layer_index).content {
-            // The window server shows a caret or a scroll bar from a surface of its own as it shows a tile.
-            LayerContent::Painted | LayerContent::OwnSurface { .. } => false,
-            LayerContent::Media { .. } => !(window_server.can_show_media_of_layer)(layer_index),
+        let is_composited_within_a_path = self
+            .layer(layer_index)
+            .placement
+            .composite_clips
+            .iter()
+            .any(|clip| clip.path.is_some());
+        let why_window_server_cannot_show_content = match self.layer(layer_index).content {
+            // The window server shows a caret or a scroll bar from a surface of its own as it shows a tile, and it
+            // clips tiles to rects only.
+            LayerContent::Painted | LayerContent::OwnSurface { .. } => {
+                is_composited_within_a_path.then_some(WhyFrameHoldsLayer::CompositedWithinAPath)
+            }
+            // The window server places a canvas or a video within the clips of the tree by itself.
+            LayerContent::Media { .. } => (!(window_server.can_show_media_of_layer)(layer_index))
+                .then_some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent),
         };
-        if !window_server_composites_effects_around_layer {
-            Some(WhyFrameHoldsLayer::InsideAnEffectTheCompositorComposites)
-        } else if window_server_cannot_show_content {
-            Some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent)
+        if window_server_composites_effects_around_layer {
+            why_window_server_cannot_show_content
         } else {
-            None
+            Some(WhyFrameHoldsLayer::InsideAnEffectTheCompositorComposites)
         }
     }
 

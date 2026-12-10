@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #clipped { position: absolute; left: 20px; top: 20px; width: 200px; height: 300px; }
+    #clipped.squircle { overflow: hidden; border-radius: 40px; corner-shape: squircle; }
+    #clipped.circle { clip-path: circle(45%); }
+    #scroller { height: 300px; overflow: auto; scrollbar-width: none; }
+    #clipped.clear-of-corners #scroller { margin-top: 60px; height: 180px; }
+    #content { height: 900px; background: linear-gradient(orange, purple); }
+    canvas { display: none; }
+    #clipped.holding-a-canvas canvas { display: block; }
+    #clipped.holding-a-canvas #content { background: none; }
+</style>
+<div id="clipped"><div id="scroller"><canvas width="200" height="150"></canvas><div id="content"></div></div></div>
+<script>
+    test(() => {
+        const context = document.querySelector("canvas").getContext("2d");
+        context.fillStyle = "blue";
+        context.fillRect(0, 0, 200, 150);
+
+        const clipped = document.getElementById("clipped");
+        const layersOfScrollerUnder = classesOfClippingBox => {
+            clipped.className = classesOfClippingBox;
+            const dump = internals.dumpDisplayList();
+            const layers = dump.slice(dump.indexOf("\nLayers"), dump.indexOf("\nDisplayList:")).split("\n");
+            return layers.filter(layer => layer.includes("space=scroller@"));
+        };
+        const describe = layers => {
+            if (layers.length === 0)
+                return "no layer of its own";
+            const layersWithinAPath = layers.filter(layer => layer.includes("composited within a path")).length;
+            return `${layers.length} layer of its own, ${layersWithinAPath} composited within a path`;
+        };
+
+        // A scroller keeps its layer under a clip to a path. The layer is composited within the path where the path
+        // cuts into the scrollport, and within the scrollport alone where the path leaves all of it.
+        println(`reaching into the corners of a squircle: ${describe(layersOfScrollerUnder("squircle"))}`);
+        println(`clear of the corners of a squircle: ${describe(layersOfScrollerUnder("squircle clear-of-corners"))}`);
+        println(`under a circle: ${describe(layersOfScrollerUnder("circle"))}`);
+
+        // The frame holds the tiles it composites within a path. A canvas stays with the window server, which clips
+        // it to a path by itself.
+        const canvasLayers = layersOfScrollerUnder("squircle holding-a-canvas").filter(layer => layer.includes("canvas"));
+        const canvasLayersOfWindowServer = canvasLayers.filter(layer => layer.includes("can be shown by the window server"));
+        println(`canvas in a scroller under a squircle: ${canvasLayers.length} layer, ${canvasLayersOfWindowServer.length} shown by the window server`);
+    });
+</script>

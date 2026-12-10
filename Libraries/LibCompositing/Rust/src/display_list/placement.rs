@@ -26,7 +26,11 @@ use crate::visual_context::{
     ClipNodeData, CompositorScrollNodeRecord, EntriesWorkedOutAsRead, RasterRoot, SpatialData, SpatialNodeTransforms,
     StickyData, VisualContextTree, WorldTransformsWorkedOutAsRead,
 };
-use libgfx_rust::{CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect, enclosing_int_rect};
+use libgfx_rust::path::Path;
+use libgfx_rust::{
+    AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect, WindingRule,
+    enclosing_int_rect,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
@@ -47,8 +51,9 @@ const MAXIMUM_STICKY_BOX_SPACE_COUNT: usize = 32;
 /// The most spaces a placement makes: the viewport's, and one at each anchor.
 pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize =
     1 + MAXIMUM_SCROLLER_SPACE_COUNT + MAXIMUM_STICKY_BOX_SPACE_COUNT + MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT;
-/// The most rounded clips the rasters of a node are composited within, each of which a frame applies on its own.
-pub(super) const MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE: usize = 8;
+/// The most clips with rounded corners or a path that the rasters of a node are composited within, each of which a
+/// frame applies on its own.
+pub(super) const MAXIMUM_ROUNDED_OR_PATH_COMPOSITE_CLIP_COUNT_OF_NODE: usize = 8;
 /// How far past its bounds antialiasing can show content.
 pub(crate) const ANTIALIASING_MARGIN_IN_DEVICE_PIXELS: i32 = 3;
 const LARGEST_DEVICE_PIXEL_RATIO_EXTENTS_COVER_PAGES_AT: f32 = 8.0;
@@ -139,18 +144,94 @@ impl RasterSpace {
     }
 }
 
-/// A rect, with rounded corners or not, that rasters of content are clipped to as they are composited, in the raster
-/// coordinates of a space whose anchor the content does not move with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A rect, with rounded corners or not, or a path within the rect, that rasters of content are clipped to as they are
+/// composited, in the raster coordinates of a space whose anchor the content does not move with.
+#[derive(Clone, Debug, PartialEq)]
 pub struct CompositeClip {
     pub raster_space_index: RasterSpaceIndex,
     pub rect: IntRect,
     pub corner_radii: CornerRadii,
+    pub path: Option<CompositeClipPath>,
 }
 
 impl CompositeClip {
     pub fn is_rounded(&self) -> bool {
         self.corner_radii.has_any_radius()
+    }
+
+    /// Whether the clip cuts nothing within its rect, as it has no rounded corners and no path.
+    pub fn is_plain_rect(&self) -> bool {
+        !self.is_rounded() && self.path.is_none()
+    }
+}
+
+/// A path that rasters of content are clipped to as they are composited. The path stays in the coordinates of its clip
+/// node, which `path_to_clipped_pixels` takes to the pixels the path clips: the raster coordinates of a space in a
+/// plan, and the pixels of the raster in a frame.
+#[derive(Clone, Debug)]
+pub struct CompositeClipPath {
+    pub path: Arc<Path>,
+    pub fill_rule: WindingRule,
+    pub path_to_clipped_pixels: AffineTransform,
+}
+
+// Two trees of one page hold paths that are alike as two objects, and the clips of one tree share one.
+impl PartialEq for CompositeClipPath {
+    fn eq(&self, other: &Self) -> bool {
+        self.fill_rule == other.fill_rule
+            && self.path_to_clipped_pixels == other.path_to_clipped_pixels
+            && (Arc::ptr_eq(&self.path, &other.path) || self.path == other.path)
+    }
+}
+
+impl CompositeClipPath {
+    pub fn translated(&self, x: f32, y: f32) -> Self {
+        let [a, b, c, d, e, f] = self.path_to_clipped_pixels.values;
+        Self {
+            path: self.path.clone(),
+            fill_rule: self.fill_rule,
+            path_to_clipped_pixels: AffineTransform {
+                values: [a, b, c, d, e + x, f + y],
+            },
+        }
+    }
+
+    pub fn scaled(&self, factor: f32) -> Self {
+        Self {
+            path: self.path.clone(),
+            fill_rule: self.fill_rule,
+            path_to_clipped_pixels: AffineTransform {
+                values: self.path_to_clipped_pixels.values.map(|value| value * factor),
+            },
+        }
+    }
+
+    /// Whether the path surely leaves all of `rect_in_clipped_pixels` unclipped.
+    pub fn leaves_all_of(&self, rect_in_clipped_pixels: FloatRect) -> bool {
+        let Some(clipped_pixels_to_path) = self.path_to_clipped_pixels.inverse() else {
+            return false;
+        };
+        self.path
+            .surely_covers_rect(clipped_pixels_to_path.map_rect(rect_in_clipped_pixels), self.fill_rule)
+    }
+
+    /// Hashes the path and where it clips, as what two plans or two frames clip alike hash alike.
+    pub fn hash_into(&self, hasher: &mut impl Hasher) {
+        hasher.write_u8(self.fill_rule as u8);
+        for value in self.path_to_clipped_pixels.values {
+            hasher.write_u32(value.to_bits());
+        }
+        hasher.write_usize(self.path.verbs().len());
+        for verb in self.path.verbs() {
+            hasher.write_u8(*verb as u8);
+        }
+        for point in self.path.points() {
+            hasher.write_u32(point.x.to_bits());
+            hasher.write_u32(point.y.to_bits());
+        }
+        for weight in self.path.conic_weights() {
+            hasher.write_u32(weight.to_bits());
+        }
     }
 }
 

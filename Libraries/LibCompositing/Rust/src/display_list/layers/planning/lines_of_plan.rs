@@ -167,7 +167,8 @@ impl PlannedLayers {
             for clip in &node.composite_clips {
                 let clip_rect = clip.rect;
                 line.push_str(&format!(
-                    " composited within [{},{} {}x{}]{} of {}",
+                    " composited within {}[{},{} {}x{}]{} of {}",
+                    if clip.path.is_some() { "a path in " } else { "" },
                     clip_rect.x,
                     clip_rect.y,
                     clip_rect.width,

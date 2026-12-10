@@ -72,7 +72,7 @@ impl ListBeingPlaced<'_> {
             {
                 return LayerPlacement {
                     raster_space_index: space,
-                    composite_clips: smallvec::SmallVec::from_slice(&first),
+                    composite_clips: first.iter().cloned().collect(),
                 };
             }
             if space == RasterSpaceIndex::VIEWPORT {
@@ -224,7 +224,7 @@ impl ScenePlacement<'_, '_> {
             {
                 return LayerPlacement {
                     raster_space_index: space,
-                    composite_clips: smallvec::SmallVec::from_slice(&clips),
+                    composite_clips: clips.iter().cloned().collect(),
                 };
             }
             space = self.graph.spaces[space.0].parent_index;

@@ -39,10 +39,10 @@ use libcompositing_rust::display_list::effect_geometry::{
     backdrop_filter_read_reach, composited_filter_read_reach_in_device_pixels, spreading_filter_of,
 };
 use libcompositing_rust::display_list::layers::{
-    CompositeChild, CompositingIdentity, GroupIndex, Layer, LayerContent, LayerIdentity, LayerIndex, LayerPresentation,
-    LayerStack, LayeringObstacles, NodeNamesFromIndices, RasterSpaceIndex, SpaceToFrame, VisualContextNodeNamer,
-    WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer, WindowServerCompositing,
-    WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
+    CompositeChild, CompositeClipPath, CompositingIdentity, GroupIndex, Layer, LayerContent, LayerIdentity, LayerIndex,
+    LayerPresentation, LayerStack, LayeringObstacles, NodeNamesFromIndices, RasterSpaceIndex, SpaceToFrame,
+    VisualContextNodeNamer, WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer,
+    WindowServerCompositing, WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
 };
 use libcompositing_rust::display_list::placement::{
     RasterSpaceGeometry, RasterSpaceGeometrySnapshot, RasterSpaces, WhatEverySpaceOfTreeShares, raster_scroll_offsets,
@@ -140,7 +140,7 @@ impl LiveContentVersions for LiveContentVersionsOfFrame<'_> {
 }
 
 /// Where a frame composites a layer: offset by the scroll offsets of its space's anchors, within its composite clip
-/// and the rounded composite clips inside it, and how the layer reaches the screen.
+/// and the rounded composite clips and paths of composite clips inside it, and how the layer reaches the screen.
 #[derive(Clone, Debug)]
 pub struct LayerCompositingInFrame {
     /// Where the layer is in the stack the frame draws with.
@@ -149,6 +149,7 @@ pub struct LayerCompositingInFrame {
     pub(super) space_to_frame: SpaceToFrame,
     pub(super) composite_clip: Option<IntRect>,
     pub(super) rounded_composite_clips: Vec<(IntRect, CornerRadii)>,
+    pub(super) paths_of_composite_clips: Vec<CompositeClipPath>,
     /// An effect group it names is one of the stack the frame draws with.
     pub(super) presentation: LayerPresentation,
 }
@@ -163,12 +164,14 @@ impl PartialEq for LayerCompositingInFrame {
             space_to_frame,
             composite_clip,
             rounded_composite_clips,
+            paths_of_composite_clips,
             presentation,
         } = self;
         *identity == other.identity
             && *space_to_frame == other.space_to_frame
             && *composite_clip == other.composite_clip
             && *rounded_composite_clips == other.rounded_composite_clips
+            && *paths_of_composite_clips == other.paths_of_composite_clips
             && presentation.is_held_by_frame() == other.presentation.is_held_by_frame()
     }
 }
@@ -919,6 +922,7 @@ fn hide_tiles_covered_by_opaque_tiles_above(
         let is_inside_composited_effects = stack.layer_is_inside_composited_effects(layer_index);
         let covers_layers_below = !is_inside_composited_effects
             && compositing.rounded_composite_clips.is_empty()
+            && compositing.paths_of_composite_clips.is_empty()
             && matches!(compositing.space_to_frame, SpaceToFrame::Offset(_))
             && !is_hidden_from_view(&compositing.identity);
         if covers_layers_below {
@@ -1151,6 +1155,8 @@ fn compositing_of_layer(
         composite_clip: stack.composite_clip_of_layer_in_viewport(layer_index, composite_offsets),
         rounded_composite_clips: stack
             .rounded_composite_clips_of_node_in_viewport(stack.layer(layer_index).placement, composite_offsets),
+        paths_of_composite_clips: stack
+            .paths_of_composite_clips_of_node_in_viewport(stack.layer(layer_index).placement, composite_offsets),
         presentation: LayerPresentation::HeldByFrame,
     }
 }
@@ -2334,6 +2340,7 @@ impl ContextPresenting {
                     let clips_of_layer = CompositeClipsOfRaster {
                         rect: compositing.composite_clip,
                         rounded_rects: &compositing.rounded_composite_clips,
+                        paths: &compositing.paths_of_composite_clips,
                     };
                     let (layer_to_frame_offset, layer_to_frame_transform) = match compositing.space_to_frame {
                         SpaceToFrame::Offset(offset) => (offset, None),
@@ -2660,6 +2667,7 @@ mod tests {
             space_to_frame: SpaceToFrame::Transform(AffineTransform::new(1.0, 0.0, 0.0, 1.0, 100.0, y)),
             composite_clip: None,
             rounded_composite_clips: Vec::new(),
+            paths_of_composite_clips: Vec::new(),
             presentation: LayerPresentation::HeldByFrame,
         };
         let (latest, current) = (composited_at(100.0), composited_at(200.0));

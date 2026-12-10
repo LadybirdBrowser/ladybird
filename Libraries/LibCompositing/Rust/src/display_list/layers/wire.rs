@@ -139,6 +139,10 @@ fn check_rects_and_coordinates(plan: &LayeredPlan) -> Result<(), &'static str> {
                         .all(|corner| {
                             radius_is_within(corner.horizontal_radius) && radius_is_within(corner.vertical_radius)
                         })
+                    && clip
+                        .path
+                        .as_ref()
+                        .is_none_or(|path| path.path_to_clipped_pixels.values.iter().all(|value| value.is_finite()))
             })
     });
     let swept_reaches_are_within = plan
@@ -338,7 +342,7 @@ fn check_placement(placement: &LayerPlacement, spaces: &[RasterSpace]) -> Result
     }
     if !placement.composite_clips.windows(2).all(|pair| {
         pair[0].raster_space_index < pair[1].raster_space_index
-            || (pair[0].raster_space_index == pair[1].raster_space_index && pair[1].is_rounded())
+            || (pair[0].raster_space_index == pair[1].raster_space_index && !pair[1].is_plain_rect())
     }) {
         return Err("composite clips are not ordered by raster space");
     }
@@ -1119,6 +1123,7 @@ mod tests {
                     rect: VIEWPORT,
                     raster_space_index: RasterSpaceIndex::VIEWPORT,
                     corner_radii: libgfx_rust::CornerRadii::uniform(-5),
+                    path: None,
                 });
             },
             |p| p.tiles_hold_content_moving_within_space_by_space_index.clear(),
