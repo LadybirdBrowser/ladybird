@@ -30,7 +30,6 @@ FileSystemWritableFileStream
 Global
 HTMLInputElement
 HTMLMediaElement
-IDBFactory
 IDBGetAllOptions
 IDBIndex
 IDBKeyRange
