@@ -8,10 +8,9 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::Value;
-
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::internals::internals::report_value;
 use crate::webdriver::json::JsonNodeSteps;
 
@@ -26,21 +25,27 @@ unsafe extern "C" {
 }
 
 /// The dual-rumble effects the virtual gamepad received, as an array of objects with null prototypes.
-pub(crate) fn get_received_rumble_effects(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn get_received_rumble_effects<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let gamepad = this.cell().as_ptr();
     // SAFETY: The InternalGamepad object is live, and the steps outlive the call.
     let (effects, ()) = report_value(cx, None, &[], |context, steps| unsafe {
         web_internal_gamepad_received_rumble_effects(gamepad, context, steps);
     });
-    Ok(effects)
+    Ok(effects.to_world_value(cx))
 }
 
 /// The trigger-rumble effects the virtual gamepad received, as an array of objects with null prototypes.
-pub(crate) fn get_received_rumble_trigger_effects(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn get_received_rumble_trigger_effects<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Value<'w>> {
     let gamepad = this.cell().as_ptr();
     // SAFETY: The InternalGamepad object is live, and the steps outlive the call.
     let (effects, ()) = report_value(cx, None, &[], |context, steps| unsafe {
         web_internal_gamepad_received_rumble_trigger_effects(gamepad, context, steps);
     });
-    Ok(effects)
+    Ok(effects.to_world_value(cx))
 }

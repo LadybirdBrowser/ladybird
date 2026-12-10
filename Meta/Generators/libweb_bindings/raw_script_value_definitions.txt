@@ -3,27 +3,19 @@
 # definition pass such values as crate::bindings::world::Value, Object and Promise, and its dictionaries hold them as
 # StoredValue. The generator fails when a definition on this list no longer needs to be on it. Do not add
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
-AbortController
 Blob
-BroadcastChannel
 ClipboardItem
 CookieStore
-CryptoKey
 CustomElementRegistry
 Document
 FileSystemDirectoryHandle
 FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
-HTMLMediaElement
 IDBGetAllOptions
 IDBIndex
 IDBObjectStore
-InternalGamepad
 Internals
-MediaDeviceInfo
-NavigationDestination
-NavigationHistoryEntry
 OffscreenCanvas
 ScreenOrientation
 ShadowRoot
@@ -31,7 +23,5 @@ SubtleCrypto
 TrustedTypePolicyFactory
 WebGL2RenderingContext
 WebGLRenderingContext
-WebUI
 Window
 WorkerGlobalScope
-XMLHttpRequest

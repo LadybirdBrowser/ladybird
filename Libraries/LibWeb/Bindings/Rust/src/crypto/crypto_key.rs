@@ -19,6 +19,7 @@ use crate::bindings::conversions::create_uint8_array;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, create_dictionary_object};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -310,7 +311,7 @@ impl CryptoKey {
         Ok(self.key_type())
     }
 
-    pub(crate) fn algorithm(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn algorithm<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let wrapper = cx.vm().this_value().as_object();
         self.cached_algorithm_objects
             .borrow_mut(cx.vm())
@@ -322,7 +323,7 @@ impl CryptoKey {
             .iter()
             .find_map(|entry| (entry.wrapper.get() == Some(wrapper)).then_some(entry.object));
         if let Some(object) = cached_object {
-            return Ok(Value::from_object(object));
+            return Ok(Value::from_object(object).to_world_value(cx));
         }
 
         let object = create_algorithm_object(cx, &self.algorithm.borrow())?;
@@ -332,10 +333,10 @@ impl CryptoKey {
                 wrapper: GcWeak::new(cx.vm().heap(), wrapper),
                 object,
             });
-        Ok(Value::from_object(object))
+        Ok(Value::from_object(object).to_world_value(cx))
     }
 
-    pub(crate) fn usages(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn usages<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let usages = self.cached_usages_objects.get_or_create(cx, || {
             let vm = cx.vm();
             let values = MarkedVec::new(vm);
@@ -349,7 +350,7 @@ impl CryptoKey {
             usages.cell().set_integrity_level(vm, IntegrityLevel::Frozen).must();
             usages.cell().upcast()
         });
-        Ok(Value::from_object(usages))
+        Ok(Value::from_object(usages).to_world_value(cx))
     }
 
     pub(crate) fn algorithm_name(&self) -> Utf16String {

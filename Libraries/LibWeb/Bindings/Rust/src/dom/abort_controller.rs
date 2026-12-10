@@ -12,6 +12,7 @@ use libjs_rust::api::{Trace, Value, Vm};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::fetch_method::deserialize_a_serialized_abort_reason;
@@ -48,9 +49,13 @@ impl AbortController {
     }
 
     // https://dom.spec.whatwg.org/#dom-abortcontroller-abort
-    pub(crate) fn abort(&self, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<()> {
+    pub(crate) fn abort<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        reason: Option<world::Value<'w>>,
+    ) -> WebIdlResult<()> {
         // The abort(reason) method steps are to signal abort on this with reason if it is given.
-        self.signal_abort(cx, reason);
+        self.signal_abort(cx, reason.map(world::Value::raw));
         Ok(())
     }
 
