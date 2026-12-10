@@ -168,6 +168,14 @@ public:
     // documents processes of their own, which host nothing else.
     Optional<String> const& hosted_web_ui() const { return m_hosted_web_ui; }
     void set_hosted_web_ui(String host) { m_hosted_web_ui = move(host); }
+    // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
+    // extension. Site isolation gives such pages processes of their own, which host nothing else.
+    Optional<String> const& hosted_extension_uuid() const { return m_hosted_extension_uuid; }
+    void set_hosted_extension_uuid(String uuid);
+    // The loaded extension whose pages the process has hosted, if any.
+    RefPtr<Extension> hosted_extension() const;
+    // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
+    static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
     // A process can take in a tab of an origin only if all it has ever hosted, and so may still hold, is tabs of that
     // origin with their same-site and data: URL iframes. An origin-keyed tab keeps apart from the other origins of
     // its site, so it only joins origin-keyed tabs of its origin, in a process that has not hosted iframes of those
@@ -324,6 +332,7 @@ private:
     bool m_has_hosted_documents_of_several_sites { false };
     bool m_has_hosted_local_file_content { false };
     Optional<String> m_hosted_web_ui;
+    Optional<String> m_hosted_extension_uuid;
     Optional<URL::Origin> m_origin_of_hosted_tabs;
     bool m_hosted_tabs_are_origin_keyed { false };
     bool m_has_hosted_more_than_tabs_of_one_origin { false };

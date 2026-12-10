@@ -1162,7 +1162,9 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
 // could have made: only local file content, documents of its origin, documents local file content made from what it
 // holds, and about:blank documents no other process can reach. Local file content goes to no other process.
 // Likewise, a process that has hosted a WebUI's documents may speak for that WebUI, so it hosts only that WebUI's
-// documents and about:blank documents no other process can reach, and a WebUI's documents go to no other process.
+// documents and about:blank documents no other process can reach, and a WebUI's documents go to no other process. The
+// same goes for a WebExtension's pages, which all go to the one process that hosts the extension's pages, if there is
+// one already.
 RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin) const
 {
     auto process = process_to_host_for_site_isolation(document, initiator_origin);
@@ -1173,12 +1175,21 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument c
         return process;
     auto process_has_hosted_local_file_content = process && process->has_hosted_local_file_content();
     auto process_has_hosted_web_ui = process && process->hosted_web_ui().has_value();
+    auto process_has_hosted_extension = process && process->hosted_extension_uuid().has_value();
 
     if (document.web_ui_host().has_value())
         return process && process->hosted_web_ui() == document.web_ui_host() ? process : nullptr;
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value()) {
+        if (process && process->hosted_extension_uuid() == extension_uuid)
+            return process;
+        auto reporting_page = this->reporting_page();
+        if (!reporting_page)
+            return nullptr;
+        return WebContentClient::process_hosting_extension(*extension_uuid, reporting_page->client().is_private());
+    }
     if (document.is_local_file_content())
         return process_has_hosted_local_file_content ? process : nullptr;
-    if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui)
+    if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui && !process_has_hosted_extension)
         return process;
     if (process_has_hosted_local_file_content && document.origin().is_file_origin())
         return process;
@@ -1212,6 +1223,9 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(C
     }
     if (document.is_local_file_content())
         page->client().set_has_hosted_local_file_content();
+    // NB: Without site isolation, no process hosts an extension's pages alone, so none may act for the extension.
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value() && Application::the().tab_processes() != TabProcesses::PerTabWithoutSiteIsolation)
+        page->client().set_hosted_extension_uuid(*extension_uuid);
     if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value()) {
         page->client().set_hosted_web_ui(*web_ui_host);
         // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
@@ -1348,6 +1362,8 @@ void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigatio
     if (document->is_local_file_content() && !active_document().is_local_file_content())
         return;
     if (document->web_ui_host().has_value() && document->web_ui_host() != active_document().web_ui_host())
+        return;
+    if (document->extension_uuid().has_value() && document->extension_uuid() != active_document().extension_uuid())
         return;
     navigation.history_entry = move(history_entry);
     populate_document(navigation.history_entry->document_state, move(document));
