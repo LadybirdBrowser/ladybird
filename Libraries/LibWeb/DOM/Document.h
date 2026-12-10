@@ -1834,6 +1834,10 @@ public:
     void add_render_blocking_element(GC::Ref<Element>);
     void remove_render_blocking_element(GC::Ref<Element>);
 
+    // AD-HOC: Whether a rendering update has rendered this document.
+    [[nodiscard]] bool has_been_rendered() const { return m_has_been_rendered; }
+    void set_has_been_rendered() { m_has_been_rendered = true; }
+
     // NB: libweb_rust keeps the fullscreen state of documents and elements, see Rust/src/dom/fullscreen.rs.
     // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
     void run_fullscreen_steps();
@@ -2660,6 +2664,7 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
     HashTable<GC::Ref<Element>> m_render_blocking_elements;
+    bool m_has_been_rendered { false };
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-active-view-transition
     GC::Ptr<ViewTransition::ViewTransition> m_active_view_transition;
