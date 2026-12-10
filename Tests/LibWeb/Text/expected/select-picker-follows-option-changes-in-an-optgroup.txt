@@ -1,0 +1,5 @@
+opened: *Alpha | Bravo
+appended Charlie to the optgroup: *Alpha | Bravo | Charlie
+removed Alpha from the optgroup: *Bravo | Charlie
+hid Bravo: Charlie
+chose Charlie: value=Charlie

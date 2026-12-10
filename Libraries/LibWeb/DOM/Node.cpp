@@ -4677,6 +4677,13 @@ public:
                 RustFFI::rust_html_select_update_list_box(&self);
             }));
             return false;
+        case RustFFI::SelectStep::QueuePickerUpdate:
+            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
+                RustFFI::rust_html_select_update_picker(&self);
+            }));
+            return false;
+        case RustFFI::SelectStep::IsInShownDocument:
+            return element.document().navigable() && element.document().is_fully_active();
         case RustFFI::SelectStep::ListenForListBoxMousedown: {
             auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(element), GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self, Event* event) {
                 if (!event)
@@ -4753,10 +4760,12 @@ public:
             }
         }
 
+        auto navigable = element.document().navigable();
+        if (!navigable)
+            return;
         auto weak_element = GC::Weak<HTML::HTMLSelectElement> { element };
         CSSPixelRect rect;
         RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
-        auto navigable = element.document().navigable();
         auto position = navigable->to_page_position(CSSPixelPoint { rect.x(), rect.bottom() });
         element.document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), move(items));
     }

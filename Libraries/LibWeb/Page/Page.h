@@ -380,6 +380,7 @@ public:
 
     void did_request_select_dropdown(GC::Weak<HTML::HTMLSelectElement> target, HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items);
     void select_dropdown_closed(Optional<u32> const& selected_item_id);
+    Vector<HTML::SelectItem> const& select_dropdown_items() const { return m_select_dropdown_items; }
 
     using ClipboardRequest = GC::Ref<GC::Function<void(Vector<Clipboard::SystemClipboardItem>)>>;
     void request_clipboard_entries_for_paste(ClipboardRequest);
@@ -757,6 +758,7 @@ private:
 
     PendingNonBlockingDialog m_pending_non_blocking_dialog { PendingNonBlockingDialog::None };
     GC::Weak<HTML::HTMLElement> m_pending_non_blocking_dialog_target;
+    Vector<HTML::SelectItem> m_select_dropdown_items;
     Optional<Utf16String> m_value_before_color_picker;
     Utf16String m_pending_date_picker_input_type;
 

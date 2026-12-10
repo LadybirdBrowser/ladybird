@@ -34,9 +34,13 @@ public:
 
 private:
     void keyPressEvent(QKeyEvent*) override;
+    void populate(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const&);
+    void retire_actions();
 
     Web::HTML::SelectTypeAhead m_type_ahead;
     bool m_suppress_close_report { false };
+    Optional<u32> m_chosen_item_id;
+    QList<QAction*> m_retired_actions;
 };
 
 }

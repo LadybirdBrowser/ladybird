@@ -1601,17 +1601,21 @@ void Page::file_picker_closed(Span<HTML::SelectedFile> selected_files)
 
 void Page::did_request_select_dropdown(GC::Weak<HTML::HTMLSelectElement> target, HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items)
 {
-    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
-        m_pending_non_blocking_dialog = PendingNonBlockingDialog::Select;
-        m_pending_non_blocking_dialog_target = move(target);
-        m_client->page_did_request_select_dropdown(local_root_id, content_position, minimum_width, move(items));
-    }
+    // The select whose picker shows sends its options again when they change.
+    bool updates_the_picker = m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select && m_pending_non_blocking_dialog_target.ptr() == target.ptr();
+    if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::None && !updates_the_picker)
+        return;
+    m_pending_non_blocking_dialog = PendingNonBlockingDialog::Select;
+    m_pending_non_blocking_dialog_target = move(target);
+    m_select_dropdown_items = items;
+    m_client->page_did_request_select_dropdown(local_root_id, content_position, minimum_width, move(items));
 }
 
 void Page::select_dropdown_closed(Optional<u32> const& selected_item_id)
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::None;
+        m_select_dropdown_items.clear();
 
         if (m_pending_non_blocking_dialog_target) {
             auto& select_element = as<HTML::HTMLSelectElement>(*m_pending_non_blocking_dialog_target);

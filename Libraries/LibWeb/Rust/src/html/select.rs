@@ -47,6 +47,8 @@ pub const SELECT_IS_OPEN: u8 = 1 << 1;
 pub const SELECT_CHEVRON_ICON_HIDDEN: u8 = 1 << 2;
 /// Whether a task that builds the rows of the list box of the select element again is queued.
 pub(crate) const SELECT_LIST_BOX_UPDATE_QUEUED: u8 = 1 << 3;
+/// Whether a task that sends the items of the open drop-down box again is queued.
+pub(crate) const SELECT_PICKER_UPDATE_QUEUED: u8 = 1 << 4;
 
 /// An index into the options of a list box that names none.
 pub(crate) const NO_LIST_BOX_INDEX: u32 = u32::MAX;
@@ -194,12 +196,9 @@ pub(crate) fn renders_as_list_box(main_thread: &MainThread<'_>, select: NodeRef)
     has_multiple(main_thread, select) || display_size(main_thread, select) > 1
 }
 
-/// Has the list box of `select` show the options it has now, where it has one.
+/// Has the open drop-down box or the list box of `select` show the options it has now, where it has either.
 pub(crate) fn options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
-    // NB: A select element that renders as a list box has a list box in its shadow tree, once it has one.
-    if select.shadow_root().is_some() && renders_as_list_box(main_thread, select) {
-        select_rendering::list_box_options_did_change(main_thread, select);
-    }
+    select_rendering::options_did_change(main_thread, select);
 }
 
 /// Runs `steps` with each option of the list of options of `select`, in tree order, until it answers false.

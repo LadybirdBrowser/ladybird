@@ -131,6 +131,12 @@ interface Internals {
     [CreatesPromise] Promise<undefined> releaseActions();
     [CreatesPromise] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
     undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
+    // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
+    DOMString selectPickerItems();
+    // Closes the open select picker by choosing its item with the given label, as the user would.
+    undefined chooseSelectPickerItem(DOMString label);
+    // The ID the open select picker gives its item with the given label, or 0 if it shows no such item.
+    unsigned long selectPickerItemId(DOMString label);
     // Presses the key at the position of the named key on a US keyboard, with a layout that types the given character.
     undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0);
     undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);

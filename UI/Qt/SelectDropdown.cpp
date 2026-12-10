@@ -24,6 +24,12 @@ class SelectOptionList final : public QListWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
+    // The search goes on across a refresh, which replaces the list.
+    explicit SelectOptionList(Web::HTML::SelectTypeAhead& type_ahead)
+        : m_type_ahead(type_ahead)
+    {
+    }
+
 protected:
     void keyboardSearch(QString const& text) override
     {
@@ -51,7 +57,7 @@ protected:
     }
 
 private:
-    Web::HTML::SelectTypeAhead m_type_ahead;
+    Web::HTML::SelectTypeAhead& m_type_ahead;
 };
 
 SelectDropdown::SelectDropdown(QWidget* parent)
@@ -94,28 +100,87 @@ void SelectDropdown::keyPressEvent(QKeyEvent* event)
 
 void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const& items)
 {
+    // A request while the menu shows comes from script changing the select's options, so the menu shows them in
+    // place, and the event loop of the open() that showed it goes on.
+    if (isVisible()) {
+        populate(global_position, minimum_width, items);
+        return;
+    }
+
     m_suppress_close_report = false;
     m_type_ahead = {};
-    clear();
+    m_chosen_item_id = {};
+    populate(global_position, minimum_width, items);
+
+    // NB: The menu's event loop can delete the dropdown, along with the view it reports to.
+    QPointer self { this };
+    auto* action = exec(global_position);
+    if (!self)
+        return;
+
+    // A highlighted action alone does not indicate a choice: Escape and an outside click also dismiss the menu.
+    auto chosen_item_id = exchange(m_chosen_item_id, {});
+    if (action && action->data().isValid())
+        chosen_item_id = action->data().toUInt();
+    qDeleteAll(exchange(m_retired_actions, {}));
+
+    if (exchange(m_suppress_close_report, false))
+        return;
+    if (on_closed)
+        on_closed(chosen_item_id);
+}
+
+// A closing menu flashes the action the user chose, and runs the event loop while it holds that action, so a refresh
+// then mustn't delete the actions it replaces: They stay alive until the menu has closed.
+void SelectDropdown::retire_actions()
+{
+    for (auto* action : actions()) {
+        removeAction(action);
+        m_retired_actions.append(action);
+    }
+}
+
+void SelectDropdown::populate(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const& items)
+{
+    auto const refreshing = isVisible();
+
+    // The item highlighted when the options of the showing menu change stays highlighted, if it's still there.
+    Optional<uint> highlighted_item_id;
+    if (refreshing) {
+        if (auto* action = activeAction(); action && action->data().isValid())
+            highlighted_item_id = action->data().toUInt();
+        else if (auto* list = findChild<QListWidget*>(); list && list->currentItem() && list->currentItem()->data(Qt::UserRole).isValid())
+            highlighted_item_id = list->currentItem()->data(Qt::UserRole).toUInt();
+    }
+
+    // A showing menu lays itself out again for every action added or removed, so a refresh builds the actions in a
+    // hidden menu, and only the rows that end up showing move into this one.
+    QMenu staging;
+    staging.setObjectName(objectName());
+    staging.setFont(font());
+    auto& builder = refreshing ? staging : static_cast<QMenu&>(*this);
+    if (!refreshing)
+        clear();
+    builder.setMinimumWidth(minimum_width);
     setMinimumWidth(minimum_width);
 
-    auto add_menu_item = [this](Web::HTML::SelectItemOption const& item_option, bool in_option_group) {
+    auto add_menu_item = [&builder](Web::HTML::SelectItemOption const& item_option, bool in_option_group) {
         auto label = in_option_group ? qformatted("    {}", item_option.label) : qstring_from_utf16_string(item_option.label);
 
-        QAction* action = new QAction(escape_ampersands(label), this);
+        QAction* action = new QAction(escape_ampersands(label), &builder);
         action->setCheckable(true);
         action->setChecked(item_option.selected);
         action->setDisabled(item_option.disabled);
         action->setData(QVariant(static_cast<uint>(item_option.id)));
-        addAction(action);
+        builder.addAction(action);
     };
 
     for (auto const& item : items) {
         if (item.has<Web::HTML::SelectItemOptionGroup>()) {
             auto const& item_option_group = item.get<Web::HTML::SelectItemOptionGroup>();
-            QAction* subtitle = new QAction(escape_ampersands(qstring_from_utf16_string(item_option_group.label)), this);
+            QAction* subtitle = new QAction(escape_ampersands(qstring_from_utf16_string(item_option_group.label)), &builder);
             subtitle->setDisabled(true);
-            addAction(subtitle);
+            builder.addAction(subtitle);
 
             for (auto const& item_option : item_option_group.items)
                 add_menu_item(item_option, true);
@@ -125,15 +190,20 @@ void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vect
             add_menu_item(item.get<Web::HTML::SelectItemOption>(), false);
 
         if (item.has<Web::HTML::SelectItemSeparator>())
-            addSeparator();
+            builder.addSeparator();
     }
 
     constexpr int maximum_visible_rows = 20;
-    Optional<u32> chosen_item_id;
-    QObject selection_context;
-    auto const menu_actions = actions();
+    auto const menu_actions = builder.actions();
+    if (refreshing && menu_actions.size() <= maximum_visible_rows) {
+        retire_actions();
+        for (auto* action : menu_actions) {
+            action->setParent(this);
+            addAction(action);
+        }
+    }
     if (menu_actions.size() > maximum_visible_rows) {
-        auto* list = new SelectOptionList;
+        auto* list = new SelectOptionList(m_type_ahead);
         list->setFont(font());
         list->setFrameShape(QFrame::NoFrame);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -142,13 +212,16 @@ void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vect
         for (auto* action : menu_actions) {
             auto* item = new QListWidgetItem(unescape_ampersands(action->text()), list);
             item->setData(Qt::UserRole, action->data());
-            auto size = actionGeometry(action).size();
+            auto size = builder.actionGeometry(action).size();
             item->setSizeHint(size);
             row_height = qMax(row_height, size.height());
             if (action->isChecked()) {
                 item->setIcon(style()->standardIcon(QStyle::SP_DialogApplyButton, nullptr, list));
-                list->setCurrentItem(item);
+                if (!highlighted_item_id.has_value())
+                    list->setCurrentItem(item);
             }
+            if (highlighted_item_id.has_value() && action->data().isValid() && action->data().toUInt() == *highlighted_item_id)
+                list->setCurrentItem(item);
             if (action->isSeparator()) {
                 auto* line = new QFrame;
                 line->setFrameShape(QFrame::HLine);
@@ -157,7 +230,9 @@ void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vect
             if (!action->isEnabled() || action->isSeparator())
                 item->setFlags(Qt::NoItemFlags);
         }
-        clear();
+        builder.clear();
+        if (refreshing)
+            retire_actions();
         auto* screen = QGuiApplication::screenAt(global_position);
         if (!screen)
             screen = this->screen();
@@ -168,31 +243,26 @@ void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vect
         auto* list_action = new QWidgetAction(this);
         list_action->setDefaultWidget(list);
         addAction(list_action);
-        auto choose = [&](QListWidgetItem* item) {
+        auto choose = [this](QListWidgetItem* item) {
             if (item && item->flags().testFlag(Qt::ItemIsEnabled) && item->data(Qt::UserRole).isValid()) {
-                chosen_item_id = item->data(Qt::UserRole).toUInt();
+                m_chosen_item_id = item->data(Qt::UserRole).toUInt();
                 close();
             }
         };
-        connect(list, &QListWidget::itemClicked, &selection_context, choose);
-        connect(list, &QListWidget::itemActivated, &selection_context, choose);
+        connect(list, &QListWidget::itemClicked, list, choose);
+        connect(list, &QListWidget::itemActivated, list, choose);
         list->setFocus();
+        return;
     }
 
-    // NB: The menu's event loop can delete the dropdown, along with the view it reports to.
-    QPointer self { this };
-    auto* action = exec(global_position);
-    if (!self)
-        return;
-
-    // A highlighted action alone does not indicate a choice: Escape and an outside click also dismiss the menu.
-    if (action && action->data().isValid())
-        chosen_item_id = action->data().toUInt();
-
-    if (exchange(m_suppress_close_report, false))
-        return;
-    if (on_closed)
-        on_closed(chosen_item_id);
+    if (highlighted_item_id.has_value()) {
+        for (auto* action : menu_actions) {
+            if (action->data().isValid() && action->data().toUInt() == *highlighted_item_id) {
+                setActiveAction(action);
+                break;
+            }
+        }
+    }
 }
 
 void SelectDropdown::close_without_reporting()

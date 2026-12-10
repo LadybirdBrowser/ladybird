@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<select id="select"><option>Alpha</option><option selected>Bravo</option><option>Charlie</option></select>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+        const events = [];
+        for (const type of ["input", "change"])
+            select.addEventListener(type, () => events.push(type));
+
+        internals.sendKey(select, "Space");
+        println(`opened: ${internals.selectPickerItems()}`);
+
+        select.add(new Option("Delta"));
+        select.options[2].remove();
+        select.options[0].text = "Alpha 2";
+        println(`before the next task: ${internals.selectPickerItems()}`);
+        await nextTask();
+        println(`after the next task: ${internals.selectPickerItems()}`);
+
+        internals.chooseSelectPickerItem("Delta");
+        println(`chose Delta: value=${select.value} open=${select.matches(":open")} events=${events.splice(0).join(",")}`);
+
+        internals.sendKey(select, "Space");
+        println(`opened again: ${internals.selectPickerItems()}`);
+        select.options[0].remove();
+        internals.chooseSelectPickerItem("Alpha 2");
+        println(`chose a removed option: value=${select.value} open=${select.matches(":open")} events=${events.splice(0).join(",")}`);
+
+        internals.sendKey(select, "Space");
+        const deltaId = internals.selectPickerItemId("Delta");
+        select.options[0].remove();
+        internals.grantTransientActivation();
+        select.showPicker();
+        println(`showPicker() on the open picker keeps Delta's ID: ${deltaId !== 0 && internals.selectPickerItemId("Delta") === deltaId}`);
+        internals.chooseSelectPickerItem("Delta");
+
+        const moved = select;
+        internals.sendKey(moved, "Space");
+        moved.add(new Option("Echo"));
+        document.implementation.createHTMLDocument("").body.append(moved);
+        await nextTask();
+        println(`moved to a document that isn't shown: open=${moved.matches(":open")}`);
+        internals.chooseSelectPickerItem("Echo");
+        done();
+    });
+</script>

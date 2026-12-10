@@ -411,3 +411,134 @@ TEST_CASE(a_search_continues_past_an_ampersand)
     EXPECT_EQ(report.calls, 1);
     EXPECT_EQ(report.selected_item_id.value_or(0), 3u);
 }
+
+TEST_CASE(opening_the_showing_menu_again_shows_the_new_items_in_place)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    auto four_options = three_options();
+    four_options.append(Web::HTML::SelectItemOption { .id = 4, .label = "Delta"_utf16 });
+
+    open_and_interact(dropdown, three_options(), [&] {
+        dropdown.setActiveAction(dropdown.actions()[1]);
+        dropdown.open(QPoint { 10, 10 }, 100, four_options);
+        EXPECT(dropdown.isVisible());
+        EXPECT_EQ(dropdown.actions().size(), 4);
+        EXPECT(dropdown.activeAction());
+        EXPECT_EQ(dropdown.activeAction()->data().toUInt(), 2u);
+        EXPECT_EQ(report.calls, 0);
+
+        dropdown.setActiveAction(dropdown.actions()[3]);
+        send_key(dropdown, Qt::Key_Return);
+    });
+
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.selected_item_id, 4u);
+}
+
+TEST_CASE(long_dropdown_keeps_its_highlight_only_while_its_options_change)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    auto options = [](u32 count) {
+        Vector<Web::HTML::SelectItem> items;
+        for (u32 id = 1; id <= count; ++id)
+            items.append(Web::HTML::SelectItemOption { .id = id, .selected = id == 1, .label = Utf16String::formatted("Option {}", id) });
+        return items;
+    };
+    auto current_id = [&]() -> Optional<u32> {
+        auto* list = dropdown.findChild<QListWidget*>();
+        if (!list || !list->currentItem())
+            return {};
+        return list->currentItem()->data(Qt::UserRole).toUInt();
+    };
+
+    open_and_interact(dropdown, options(40), [&] {
+        auto* list = dropdown.findChild<QListWidget*>();
+        if (!list) {
+            FAIL("Expected a scrollable option list");
+            dropdown.close();
+            return;
+        }
+        list->setCurrentRow(4);
+        dropdown.open(QPoint { 10, 10 }, 100, options(41));
+        EXPECT(dropdown.isVisible());
+        list = dropdown.findChild<QListWidget*>();
+        EXPECT(list && list->count() == 41);
+        EXPECT_EQ(current_id(), 5u);
+        send_key(list ? static_cast<QWidget&>(*list) : static_cast<QWidget&>(dropdown), Qt::Key_Escape);
+        if (dropdown.isVisible())
+            dropdown.close();
+    });
+
+    open_and_interact(dropdown, options(41), [&] {
+        EXPECT_EQ(current_id(), 1u);
+        dropdown.close();
+    });
+    EXPECT_EQ(report.calls, 2);
+}
+
+TEST_CASE(actions_replaced_while_the_menu_shows_live_until_it_closes)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+    Ladybird::SelectDropdown dropdown(&web_view);
+
+    QPointer<QAction> replaced;
+    open_and_interact(dropdown, three_options(), [&] {
+        replaced = dropdown.actions().first();
+        dropdown.open(QPoint { 10, 10 }, 100, three_options());
+        EXPECT(replaced);
+        EXPECT(!dropdown.actions().contains(replaced.data()));
+        dropdown.close();
+    });
+    EXPECT(!replaced);
+}
+
+TEST_CASE(a_search_in_a_scrollable_list_continues_across_a_refresh)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    auto options = [](u32 count) {
+        Vector<Web::HTML::SelectItem> items;
+        items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Arabic"_utf16 });
+        items.append(Web::HTML::SelectItemOption { .id = 2, .label = "English"_utf16 });
+        items.append(Web::HTML::SelectItemOption { .id = 3, .label = "New York"_utf16 });
+        for (u32 id = 4; id <= count; ++id)
+            items.append(Web::HTML::SelectItemOption { .id = id, .label = Utf16String::formatted("Option {}", id) });
+        return items;
+    };
+    auto type = [&](int key, char const* text) {
+        auto* list = dropdown.findChild<QListWidget*>();
+        QKeyEvent press { QEvent::KeyPress, key, Qt::NoModifier, QString::fromLatin1(text) };
+        QApplication::sendEvent(list ? static_cast<QWidget*>(list) : &dropdown, &press);
+    };
+
+    open_and_interact(dropdown, options(30), [&] {
+        type(Qt::Key_N, "n");
+        dropdown.open(QPoint { 10, 10 }, 100, options(31));
+        type(Qt::Key_E, "e");
+        type(Qt::Key_Return, "\r");
+        if (dropdown.isVisible())
+            dropdown.close();
+    });
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.selected_item_id.value_or(0), 3u);
+}
