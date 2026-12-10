@@ -19,8 +19,8 @@ The check reads the text of the files, without parsing them: it does not see a r
 through a type alias of a file on the list or a type of another file, nor one in a `static`. Of the borrows that a
 `let` binds, it sees only those whose initializer ends in the borrow call, not `Some(cell.borrow())`, and it does not
 see a borrow that the scrutinee of a `match` or an `if let` holds across a load in one of its arms. Each run checks
-the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS and
-SELF_TEST_COERCIONS first;
+the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS,
+SELF_TEST_COERCIONS and SELF_TEST_RAW_CALLS first;
 --self-test runs only that.
 """
 
@@ -74,7 +74,9 @@ BRAND_INTERNALS = re.compile(r"(?<!\bmod )\bworld_value\b|\bargument_unchecked\b
 # The start of an inherent impl block of a branded type of the module of the brand. Such a block must define no
 # coercion (`fn to_*`): a value is converted to its IDL type in the realm that it comes from, before it crosses into
 # another world, so a branded value, which has crossed already, is never coerced.
-BRANDED_TYPE_IMPL = re.compile(r"\bimpl\s*(?:<[^{}]*?>)?\s*(?:Value|Object|Promise)\s*<[^{}]*?>\s*\{")
+BRANDED_TYPE_IMPL = re.compile(
+    r"\bimpl\s*(?:<[^{}]*?>)?\s*(?:Value|Object|Promise)\s*<[^{}]*?>\s*(?:\bwhere\b[^{};]*)?\{"
+)
 COERCION = re.compile(r"\bfn\s+(to_\w+)")
 
 # A borrow of a cell, and a load of a stored value. The load may run script, which can borrow the cell mutably and
@@ -99,10 +101,11 @@ RAW_SCRIPT_VALUE_DELIVERY = re.compile(
     r"|upon_fulfillment|upon_rejection)\b(?!\s*!)"
 )
 
-# The calls of callbacks that pass raw values to a callback without converting them for the world of the callback: a
-# file that is not on the list calls a callback through the methods that take ToWorldValue and CallbackArguments.
+# The calls of callbacks that pass raw values to a callback without converting them for the world of the callback, as
+# methods or through a path: a file that is not on the list calls a callback through the methods that take ToWorldValue
+# and CallbackArguments.
 RAW_CALLBACK_CALL = re.compile(
-    r"\.(?:invoke_raw|invoke_and_report_raw|invoke_with_this_and_report_raw|call_user_object_operation_raw"
+    r"(?:\.|::)\s*(?:invoke_raw|invoke_and_report_raw|invoke_with_this_and_report_raw|call_user_object_operation_raw"
     r"|call_handle_event_raw|construct_raw)\s*\("
 )
 
@@ -265,12 +268,15 @@ def raw_script_value_aliases(text):
     text = without_comments_and_strings(text)
     for alias in TYPE_ALIAS_START.finditer(text):
         index = alias.end()
+        generics = ""
         if text.startswith("<", index):
-            index = skip_balanced_angle_brackets(text, index) + 1
+            end = skip_balanced_angle_brackets(text, index) + 1
+            generics, index = text[index:end], end
         aliased = TYPE_ALIAS_TYPE.match(text, index)
         if not aliased:
             continue
-        match = RAW_SCRIPT_VALUE_TYPE.search(aliased.group(1))
+        # NB: The defaults of the generic parameters are types that the alias can name as well.
+        match = RAW_SCRIPT_VALUE_TYPE.search(generics) or RAW_SCRIPT_VALUE_TYPE.search(aliased.group(1))
         if match:
             yield text.count("\n", 0, alias.start()) + 1, match.group(0)
 
@@ -414,6 +420,7 @@ SELF_TEST_ALIASES = (
     ("type Branded<'w> = Value<'w>;", []),
     ("type Raw<T = ()> = (T, libjs::Value);", ["Value"]),
     ("type Steps<F = fn(u32) -> u32> = (F, Gc<Object>);", ["Gc<Object>"]),
+    ("type Raw<T = libjs::Value> = T;\nstruct Holder { value: Raw }", ["Value"]),
     ("type Count = u32;", []),
 )
 
@@ -449,6 +456,15 @@ SELF_TEST_COERCIONS = (
     ("impl<T> Object<'_, T> { fn new(object: Gc<T>) -> Self { Self { object } } }", []),
     ("impl<'w> Promise<'w> { fn raw(self) {} fn to_string(self) {} }", ["to_string"]),
     ("impl ToWorldValue for Value<'_> { fn to_world_value(self) {} }", []),
+    ("impl<T> Object<'_, T> where T: Copy { fn to_number(self) {} }", ["to_number"]),
+)
+
+# Sources with the number of raw callback calls that the check finds in them.
+SELF_TEST_RAW_CALLS = (
+    ("callback.invoke_raw(vm, None, &[argument])", 1),
+    ("CallbackFunction::invoke_raw(callback, vm, None, &[argument])", 1),
+    ("crate::bindings::callback::CallbackInterface::call_handle_event_raw(&listener, vm, None, &[])", 1),
+    ("callback.invoke(vm, (), (argument,))", 0),
 )
 
 # Sources with the number of stored values that the check finds a struct keeping on its own in a GcRefCell.
@@ -462,7 +478,7 @@ SELF_TEST_CELLS = (
 
 def self_test():
     """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS,
-    SELF_TEST_CELLS and SELF_TEST_COERCIONS."""
+    SELF_TEST_CELLS, SELF_TEST_COERCIONS and SELF_TEST_RAW_CALLS."""
     failures = []
     for source, expected in SELF_TEST_FIELDS:
         found = [field for _, field in raw_script_value_fields(source)]
@@ -484,6 +500,10 @@ def self_test():
         found = [method for _, method in coercions_of_branded_types(source)]
         if found != expected:
             failures.append(f"self-test: {source!r} coerces with {found}, not {expected}")
+    for source, expected in SELF_TEST_RAW_CALLS:
+        found = len(RAW_CALLBACK_CALL.findall(source))
+        if found != expected:
+            failures.append(f"self-test: {source!r} makes {found} raw callback calls, not {expected}")
     return failures
 
 
