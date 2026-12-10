@@ -285,13 +285,17 @@ pub unsafe fn exec_command<E>(
     }
 
     // NB: An edit a script makes on its own is not one the user would lose. Whether it edits for the user is decided
-    //     here, as an input listener may consume the window's transient activation while the command runs.
-    let edits_for_the_user = hooks::script_edits_for_the_user(main_thread, document);
-    let _inside_script_edit_on_its_own = EditingFlagChange::new(
-        document,
-        DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN,
-        !edits_for_the_user,
-    );
+    //     here, as an input listener may consume the window's transient activation while the command runs. A
+    //     clipboard action decides it in the call that performs the action, before anything runs.
+    let is_clipboard_action = is_clipboard_command(command) && is_html_document(document);
+    let _inside_script_edit_on_its_own = (!is_clipboard_action).then(|| {
+        let edits_for_the_user = hooks::script_edits_for_the_user(main_thread, document);
+        EditingFlagChange::new(
+            document,
+            DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN,
+            !edits_for_the_user,
+        )
+    });
 
     // AD-HOC: The spec gets the Trusted Types compliant string for an insertHTML value in step 1 of the insertHTML
     //         command's action. Get it here instead, where only a script's value arrives: The action also inserts the
@@ -314,7 +318,7 @@ pub unsafe fn exec_command<E>(
     // 1. Execute the corresponding action synchronously.
     // 2. Use the action's return value as the return value for the API call.
     // NB: The actions also run when the command is not enabled, since they fire their clipboard event in any case.
-    if is_clipboard_command(command) && is_html_document(document) {
+    if is_clipboard_action {
         // NB: See the AD-HOC note about recursive calls in exec_command_internal().
         if has_editing_flag(document, DOCUMENT_EDITING_INSIDE_EXEC_COMMAND) {
             return Ok(false);

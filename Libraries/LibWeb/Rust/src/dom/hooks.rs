@@ -4905,7 +4905,8 @@ pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: Nod
 
 /// Performs the copy action, or the cut action where `cut` holds, of the event handler of the navigable of `document`,
 /// as a script triggers it, and answers what the action returns, or false where `document` is not the active document
-/// of a navigable.
+/// of a navigable. While the action runs, `document` is inside a script edit on its own unless the script edits for
+/// the user, as [`script_edits_for_the_user`] decides first.
 ///
 /// Can run script, and change the tree.
 #[inline]
