@@ -27,9 +27,8 @@ header {
 }
 
 .logomark {
-    width: 56px;
-    height: 46.8px;
-    color: var(--brand);
+    display: block;
+    height: auto;
 }
 
 header h1 {
