@@ -20,10 +20,13 @@
 
 namespace Web::Selection {
 
-// The callback through which the selection algorithms in Rust, see Rust/src/selection/core.rs, tell the rest of the
-// engine that the range of a selection changed, which DOM::Node registers with the other DOM hooks.
+// The callbacks through which the selection algorithms in Rust, see Rust/src/selection/core.rs and
+// Rust/src/selection/modifier.rs, tell the rest of the engine that the range of a selection changed or that the user
+// moved it, and read the height of the window, which DOM::Node registers with the other DOM hooks.
 struct RustSelectionHooks {
     static void selection_range_changed(DOM::Node* document, DOM::AbstractRange* old_range, DOM::AbstractRange* new_range);
+    static void selection_moved_by_user(DOM::Node* document, bool reset_cursor_blink_cycle);
+    static i32 window_inner_height(DOM::Node* document);
 };
 
 // https://w3c.github.io/selection-api/#selection-interface
@@ -73,11 +76,6 @@ public:
     // Downstream by every selection mutation; internal caret navigation assigns it after moving.
     TextAffinity focus_affinity() const;
     void set_focus_affinity(TextAffinity);
-
-    // Non-standard: repeated vertical moves preserve the inline-axis coordinate chosen by the first move. A
-    // non-vertical move clears it so the next vertical sequence starts from the caret's new visual position.
-    Optional<CSSPixels> preferred_inline_coordinate() const;
-    void set_preferred_inline_coordinate(Optional<CSSPixels>);
 
     // Non-standard
     void scroll_focus_into_view();

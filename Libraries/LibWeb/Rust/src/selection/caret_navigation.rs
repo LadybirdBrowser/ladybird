@@ -121,7 +121,7 @@ pub enum AdjacentContent {
     RenderedContent,
 }
 
-/// A caret location as C++ passes one, or as caret navigation answers one.
+/// A caret location as caret navigation answers one to C++.
 ///
 /// A DOM boundary is not sufficient to identify a visual caret position. At a soft wrap, the same node and offset can
 /// be painted at the end of one line or the start of the next, so affinity travels with every computed destination:
@@ -135,15 +135,6 @@ pub struct CaretLocation {
 }
 
 impl CaretLocation {
-    fn location(&self) -> Location {
-        let node: Option<NodeRef> = self.node.into();
-        Location {
-            node: node.expect("a caret location has a node"),
-            offset: self.offset,
-            downstream: self.downstream,
-        }
-    }
-
     /// Writes `location` to `out`, and answers whether there is one.
     fn write(location: Option<Location>, out: &mut CaretLocation) -> bool {
         let Some(location) = location else {
@@ -1984,6 +1975,49 @@ pub(crate) fn canonical_location_for_extension_for_editing(
     .map(Into::into)
 }
 
+/// Where a caret at `location` in `document` moves to, as `alteration`, `direction` and `granularity` say, with the
+/// affinity it has there, if it moves anywhere. A move by line or page keeps to `preferred_inline_coordinate`, as no
+/// line or page move is made without it, and a page is no taller than `viewport_height`. Runs no script.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the function takes the arguments of a caret movement"
+)]
+pub(crate) fn move_caret_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+    alteration: SelectionAlteration,
+    direction: SelectionDirection,
+    granularity: SelectionGranularity,
+    preferred_inline_coordinate: Option<CssPixels>,
+    viewport_height: i32,
+) -> Option<EditingCaretLocation> {
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.move_caret(
+            location.into(),
+            alteration,
+            direction,
+            granularity,
+            preferred_inline_coordinate,
+            viewport_height,
+        )
+    })
+    .flatten()
+    .map(Into::into)
+}
+
+/// The inline-axis coordinate of the caret at `location` in `document`, if it has one. Runs no script.
+pub(crate) fn inline_coordinate_for_editing(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    location: EditingCaretLocation,
+) -> Option<CssPixels> {
+    navigate_for_editing(main_thread, document, |navigator| {
+        navigator.inline_coordinate(location.into())
+    })
+    .flatten()
+}
+
 /// Runs `steps` with a navigation over `document`, whose layout `host` holds, reading it in `read`.
 ///
 /// # Safety
@@ -2007,150 +2041,6 @@ unsafe fn navigate<R>(
         layout_updated_for: None,
     };
     steps(&mut navigator)
-}
-
-/// Writes where a caret at `location` in `document` moves to, as `alteration`, `direction` and `granularity` say, to
-/// `out`, and answers whether it moves anywhere. A move by line or page keeps to `preferred_inline_coordinate` (a raw
-/// CSSPixels value, of which zero is a valid one), which `has_preferred_inline_coordinate` must say is present for
-/// those granularities, as no line or page move is made without it, and a page is no taller than `viewport_height`.
-/// The layout of the document `host` holds is read in `read`, which the navigation brings up to date as it goes. Runs
-/// no script.
-///
-/// # Safety
-///
-/// The document and the node of `location` must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the export takes the arguments of a caret movement"
-)]
-pub unsafe extern "C" fn rust_selection_move_caret(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    alteration: SelectionAlteration,
-    direction: SelectionDirection,
-    granularity: SelectionGranularity,
-    has_preferred_inline_coordinate: bool,
-    preferred_inline_coordinate: i32,
-    viewport_height: i32,
-    out: &mut CaretLocation,
-) -> bool {
-    let preferred_inline_coordinate =
-        has_preferred_inline_coordinate.then(|| CssPixels::from_raw(preferred_inline_coordinate));
-    let steps = |navigator: &mut Navigator<'_, '_>| {
-        navigator.move_caret(
-            location.location(),
-            alteration,
-            direction,
-            granularity,
-            preferred_inline_coordinate,
-            viewport_height,
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    let destination = unsafe { navigate(document, host, read, steps) };
-    CaretLocation::write(destination, out)
-}
-
-/// The deep equivalent of a visible position at `location` in `document`: the most upstream of the locations that are
-/// the same caret position as the location editing uses for it. Runs no script.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_deep_equivalent_location(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    out: &mut CaretLocation,
-) {
-    let steps = |navigator: &mut Navigator<'_, '_>| {
-        let canonical = navigator.canonical_location_for_editing(location.location());
-        navigator.upstream_equivalent_location(canonical)
-    };
-    // SAFETY: Guaranteed by the caller.
-    let deep_equivalent = unsafe { navigate(document, host, read, steps) };
-    CaretLocation::write(Some(deep_equivalent), out);
-}
-
-/// Writes the location at the far end of the run of locations that are the same caret position as `location` in
-/// `document`, in `direction`, to `out`, as a selection that starts extending from `location` takes it, and answers
-/// whether there is one. Runs no script.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_canonical_location_for_extension(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    direction: SelectionDirection,
-    out: &mut CaretLocation,
-) -> bool {
-    let steps =
-        |navigator: &mut Navigator<'_, '_>| navigator.canonical_location_for_extension(location.location(), direction);
-    // SAFETY: Guaranteed by the caller.
-    let canonical = unsafe { navigate(document, host, read, steps) };
-    CaretLocation::write(canonical, out)
-}
-
-/// Writes what comes first next to `location` in `document`, within the block that holds it, in the direction
-/// `forward` says, to `out`, and answers whether a block holds it. The layout must be up to date for the node of
-/// `location`. Runs no script.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_adjacent_content(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    forward: bool,
-    out: &mut AdjacentContent,
-) -> bool {
-    let steps = |navigator: &mut Navigator<'_, '_>| {
-        let location = location.location();
-        let block = navigator.block_node_of_node(location.node)?;
-        Some(navigator.adjacent_content(location, block, forward))
-    };
-    // SAFETY: Guaranteed by the caller.
-    let Some(content) = (unsafe { navigate(document, host, read, steps) }) else {
-        return false;
-    };
-    *out = content;
-    true
-}
-
-/// Writes the inline-axis coordinate of the caret at `location` in `document`, as a raw CSSPixels value, to `out`, and
-/// answers whether it has one. Runs no script.
-///
-/// # Safety
-///
-/// As for [`rust_selection_move_caret`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_caret_inline_coordinate(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    location: &CaretLocation,
-    out: &mut i32,
-) -> bool {
-    let steps = |navigator: &mut Navigator<'_, '_>| navigator.inline_coordinate(location.location());
-    // SAFETY: Guaranteed by the caller.
-    let coordinate = unsafe { navigate(document, host, read, steps) };
-    let Some(coordinate) = coordinate else {
-        return false;
-    };
-    *out = coordinate.raw_value();
-    true
 }
 
 /// Writes the caret location one grapheme step from `offset` in `text`, a Text node of `document`, in `direction`, to

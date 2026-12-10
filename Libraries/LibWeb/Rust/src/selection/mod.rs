@@ -8,3 +8,4 @@
 
 pub mod caret_navigation;
 pub mod core;
+pub mod modifier;

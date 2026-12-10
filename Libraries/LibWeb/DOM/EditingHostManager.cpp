@@ -12,10 +12,8 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSanitizer.h>
-#include <LibWeb/Editing/VisiblePosition.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/Selection/SelectionModifier.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 
 namespace Web::DOM {
@@ -108,8 +106,9 @@ void EditingHostManager::select_all()
 {
     if (!m_active_contenteditable_element)
         return;
-    auto selection = m_document->get_selection();
-    Selection::SelectionModifier(*selection).select_all();
+    if (!m_document->get_selection())
+        return;
+    RustFFI::rust_selection_select_all(m_document.ptr());
 }
 
 void EditingHostManager::set_selection_anchor(GC::Ref<DOM::Node> anchor_node, size_t anchor_offset, TextAffinity affinity)
@@ -156,7 +155,7 @@ void EditingHostManager::move_cursor_to_start(CollapseSelection collapse)
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::LineBoundary);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::LineBoundary);
 }
 
 void EditingHostManager::move_cursor_to_end(CollapseSelection collapse)
@@ -164,25 +163,25 @@ void EditingHostManager::move_cursor_to_end(CollapseSelection collapse)
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::LineBoundary);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::LineBoundary);
 }
 
 void EditingHostManager::move_cursor_to_start_of_paragraph(CollapseSelection collapse)
 {
     if (auto selection = get_selection_for_navigation(collapse))
-        Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::ParagraphBoundary);
+        RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::ParagraphBoundary);
 }
 
 void EditingHostManager::move_cursor_to_end_of_paragraph(CollapseSelection collapse)
 {
     if (auto selection = get_selection_for_navigation(collapse))
-        Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::ParagraphBoundary);
+        RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::ParagraphBoundary);
 }
 
 void EditingHostManager::move_cursor_to_physical_line_boundary(bool left, CollapseSelection collapse)
 {
     if (auto selection = get_selection_for_navigation(collapse))
-        Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, left ? RustFFI::SelectionDirection::Backward : RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::PhysicalLineBoundary);
+        RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, left ? RustFFI::SelectionDirection::Backward : RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::PhysicalLineBoundary);
 }
 
 void EditingHostManager::move_cursor_to_start_of_document(CollapseSelection collapse)
@@ -190,7 +189,7 @@ void EditingHostManager::move_cursor_to_start_of_document(CollapseSelection coll
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::DocumentBoundary);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::DocumentBoundary);
 }
 
 void EditingHostManager::move_cursor_to_end_of_document(CollapseSelection collapse)
@@ -198,7 +197,7 @@ void EditingHostManager::move_cursor_to_end_of_document(CollapseSelection collap
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::DocumentBoundary);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::DocumentBoundary);
 }
 
 void EditingHostManager::move_cursor_to_previous_page(CollapseSelection collapse)
@@ -206,7 +205,7 @@ void EditingHostManager::move_cursor_to_previous_page(CollapseSelection collapse
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::Page);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Backward, RustFFI::SelectionGranularity::Page);
 }
 
 void EditingHostManager::move_cursor_to_next_page(CollapseSelection collapse)
@@ -214,7 +213,7 @@ void EditingHostManager::move_cursor_to_next_page(CollapseSelection collapse)
     auto selection = get_selection_for_navigation(collapse);
     if (!selection)
         return;
-    Selection::SelectionModifier(*selection).modify(collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::Page);
+    RustFFI::rust_selection_modify(m_document.ptr(), collapse == CollapseSelection::Yes ? RustFFI::SelectionAlteration::Move : RustFFI::SelectionAlteration::Extend, RustFFI::SelectionDirection::Forward, RustFFI::SelectionGranularity::Page);
 }
 
 void EditingHostManager::increment_cursor_position_offset(CollapseSelection collapse)
@@ -274,28 +273,19 @@ GC::Ptr<StaticRange> EditingHostManager::deletion_target_range(Utf16FlyString co
         return host->heap().allocate<StaticRange>(range->start_container(), range->start_offset(), range->end_container(), range->end_offset());
 
     using namespace RustFFI;
-    auto backward = first_is_one_of(input_type, UIEvents::InputTypes::deleteContentBackward, UIEvents::InputTypes::deleteWordBackward);
-    auto direction = backward ? SelectionDirection::Backward : SelectionDirection::Forward;
+    auto direction = first_is_one_of(input_type, UIEvents::InputTypes::deleteContentBackward, UIEvents::InputTypes::deleteWordBackward)
+        ? SelectionDirection::Backward
+        : SelectionDirection::Forward;
     auto granularity = SelectionGranularity::Character;
     if (first_is_one_of(input_type, UIEvents::InputTypes::deleteWordBackward, UIEvents::InputTypes::deleteWordForward))
         granularity = SelectionGranularity::Word;
     else if (input_type == UIEvents::InputTypes::deleteHardLineForward)
         granularity = SelectionGranularity::ParagraphBoundary;
-    auto origin = Editing::VisiblePosition::create(*m_document, range->start());
-    auto destination = origin.move(SelectionAlteration::Extend, direction, granularity);
-    if (input_type == UIEvents::InputTypes::deleteHardLineForward
-        && (!destination.has_value() || position_of_boundary_point_relative_to_other_boundary_point(destination->deep_equivalent(), origin.deep_equivalent()) == RelativeBoundaryPointPosition::Equal))
-        destination = origin.move(SelectionAlteration::Extend, direction, SelectionGranularity::Character);
-    if (!destination.has_value() || position_of_boundary_point_relative_to_other_boundary_point(destination->deep_equivalent(), origin.deep_equivalent()) == RelativeBoundaryPointPosition::Equal)
+    // NB: libweb_rust finds where the deletion ends, see Rust/src/selection/modifier.rs.
+    DeletionTargetRange target {};
+    if (!rust_editing_collapsed_deletion_target_range(m_document.ptr(), host.ptr(), range->start_container().ptr(), range->start_offset(), direction, granularity, &target))
         return nullptr;
-    auto boundary = destination->boundary();
-    if (boundary.node->editing_host() != host)
-        return nullptr;
-    auto start = backward ? boundary : range->start();
-    auto end = backward ? range->start() : boundary;
-    if (position_of_boundary_point_relative_to_other_boundary_point(start, end) != RelativeBoundaryPointPosition::Before)
-        return nullptr;
-    return host->heap().allocate<StaticRange>(start.node, start.offset, end.node, end.offset);
+    return host->heap().allocate<StaticRange>(*target.start.node, target.start.offset, *target.end.node, target.end.offset);
 }
 
 void EditingHostManager::handle_delete(Utf16FlyString const& input_type, [[maybe_unused]] DispatchInputEvent dispatch_input_event)

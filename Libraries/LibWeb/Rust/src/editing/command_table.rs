@@ -542,7 +542,9 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
     if let Some((start, _)) = active_range_points(main_thread, document)
         && is_editable_or_editing_host(main_thread, start.0)
     {
-        hooks::select_all_of_editing_host(main_thread, document);
+        if selection_core::get_selection(document).is_some() {
+            crate::selection::modifier::select_all(main_thread, document);
+        }
         return true;
     }
 

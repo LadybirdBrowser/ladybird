@@ -457,6 +457,10 @@ pub struct DomHooks {
         old_range: Option<NonNull<RangeCell>>,
         new_range: Option<NonNull<RangeCell>>,
     ),
+    /// See [`selection_moved_by_user`].
+    pub selection_moved_by_user: unsafe extern "C" fn(document: RawNodeRef, reset_cursor_blink_cycle: bool),
+    /// See [`window_inner_height`].
+    pub window_inner_height: unsafe extern "C" fn(document: RawNodeRef) -> i32,
     /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`custom_element_definition_disables_shadow`].
@@ -496,8 +500,6 @@ pub struct EditingHooks {
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
     /// See [`author_style_sheet_sets_white_space`].
     pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
-    /// See [`select_all_of_editing_host`].
-    pub select_all_of_editing_host: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_contextual_fragment`].
     pub create_contextual_fragment: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
     /// See [`inline_style_without_redundant_declarations`].
@@ -4025,6 +4027,30 @@ pub(crate) fn selection_range_changed(
     unsafe { (hooks(main_thread).selection_range_changed)(document, old_range, new_range) }
 }
 
+/// Tells the rest of the engine that the user moved or extended the selection of `document`: it restarts the blinking
+/// of the cursor where `reset_cursor_blink_cycle` holds, repaints the cursor, and scrolls the focus of the selection
+/// into view.
+///
+/// Brings layout up to date. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn selection_moved_by_user(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    reset_cursor_blink_cycle: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).selection_moved_by_user)(document, reset_cursor_blink_cycle) }
+}
+
+/// The innerHeight of the window of `document`, or zero where it has none.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: NodeRef) -> i32 {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).window_inner_height)(document) }
+}
+
 /// Whether the filter that C++ keeps for `collection` matches `node`.
 ///
 /// Can allocate. Runs no script, and leaves the tree as it is.
@@ -5079,16 +5105,6 @@ pub(crate) fn parse_a_css_color(
 pub(crate) fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).editing.author_style_sheet_sets_white_space)(element) }
-}
-
-/// Selects the contents of the editing host of the selection of `document`, as the Select All user action does.
-///
-/// Allocates, unsets the state and value overrides where the range changes, and can run script, as a selection that
-/// moves into another editing host focuses it.
-#[inline]
-pub(crate) fn select_all_of_editing_host(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.select_all_of_editing_host)(document) }
 }
 
 /// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, or none where it
