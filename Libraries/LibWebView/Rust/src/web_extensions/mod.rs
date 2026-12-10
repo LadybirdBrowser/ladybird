@@ -10,4 +10,5 @@ pub mod extension_uuids;
 #[cfg(test)]
 mod ffi_test_stubs;
 pub mod manifest;
+pub mod messages;
 pub mod resource_path;
