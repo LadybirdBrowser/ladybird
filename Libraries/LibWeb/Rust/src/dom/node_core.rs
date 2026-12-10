@@ -402,6 +402,22 @@ pub const DOCUMENT_HAS_EDITING_HISTORY: u8 = 1 << 6;
 /// selection, which C++ sets while it dispatches the input event of an editing command.
 pub const DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT: u8 = 1 << 7;
 
+// The flags of a document's core that concern its editing state, a bit each in its editing flags byte. C++ resets the
+// CSS styling flag and the default single-line container name as document.open() resets the editing state of the
+// document.
+
+/// Whether a state override or a value override of the document is set, which Rust keeps as it sets and unsets them,
+/// see history.rs, so that C++ crosses into Rust for them only where there are some.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+pub const DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES: u8 = 1 << 0;
+/// The CSS styling flag of the document, which the styleWithCSS and useCSS commands set.
+/// https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
+pub const DOCUMENT_EDITING_CSS_STYLING_FLAG: u8 = 1 << 1;
+/// Whether the default single-line container name of the document is "p" rather than "div", which the
+/// defaultParagraphSeparator command sets.
+/// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
+pub const DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P: u8 = 1 << 2;
+
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
 
@@ -443,11 +459,8 @@ pub struct DocumentCore {
     custom_element_registry_is_global: Cell<bool>,
     /// The DOCUMENT_STYLE_* flags, in what was padding before the Window.
     style_flags: Cell<u8>,
-    /// Whether a state override or a value override of the document is set, which Rust keeps as it sets and unsets
-    /// them, see history.rs, so that C++ crosses into Rust for them only where there are some, in what was padding
-    /// before the Window.
-    /// https://w3c.github.io/editing/docs/execCommand/#state-override
-    has_command_overrides: Cell<bool>,
+    /// The DOCUMENT_EDITING_* flags, which the editing algorithms keep, in what was padding before the Window.
+    editing_flags: Cell<u8>,
     /// The document's Window, which is its relevant global object while it has a browsing context.
     window: WindowMember,
     /// The script element that the document's currentScript returns, which C++ sets as it runs the element's script.
@@ -515,7 +528,7 @@ impl DocumentCore {
             flags: Cell::new(0),
             custom_element_registry_is_global: Cell::new(false),
             style_flags: Cell::new(0),
-            has_command_overrides: Cell::new(false),
+            editing_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
             current_script: ElementMember::new(None),
             registered_observer_appends: Cell::new(0),
@@ -570,10 +583,23 @@ impl DocumentCore {
         self.flags.set(self.flags.get() | flags);
     }
 
+    /// Whether the DOCUMENT_EDITING_* flag `flag` is set.
+    #[inline(always)]
+    pub(crate) fn has_editing_flag(&self, flag: u8) -> bool {
+        self.editing_flags.get() & flag != 0
+    }
+
+    /// Sets the DOCUMENT_EDITING_* flag `flag` where `value` holds, and clears it otherwise.
+    #[inline(always)]
+    pub(crate) fn set_editing_flag(&self, flag: u8, value: bool) {
+        let flags = self.editing_flags.get();
+        self.editing_flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
     /// Notes whether a state override or a value override of the document is set.
     #[inline(always)]
     pub(crate) fn set_has_command_overrides(&self, has_command_overrides: bool) {
-        self.has_command_overrides.set(has_command_overrides);
+        self.set_editing_flag(DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES, has_command_overrides);
     }
 
     /// How many registered observers were appended to the registered observer lists of nodes whose node document is

@@ -15,14 +15,6 @@
 
 namespace Web::Editing {
 
-// The values that "record the values" records for a list of nodes, nine for each node, which the editing algorithms in
-// Rust record and restore.
-// https://w3c.github.io/editing/docs/execCommand/#record-the-values
-struct RecordedNodeValues {
-    GC::RootVector<GC::Ref<DOM::Node>> nodes;
-    Vector<Optional<Utf16String>> values;
-};
-
 // The current overrides that the editing algorithms in Rust record, which own the strings of their values.
 // https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
 struct RecordedOverrides {
@@ -65,9 +57,6 @@ struct CaretTextPosition {
     bool is_collapsed { false };
 };
 Optional<CaretTextPosition> caret_text_position(DOM::Document&);
-Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View);
-RecordedNodeValues record_the_values_of_nodes(Vector<GC::Ref<DOM::Node>> const&);
-void restore_the_values_of_nodes(RecordedNodeValues const&);
 
 // Utility methods:
 

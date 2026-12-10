@@ -43,6 +43,7 @@ use crate::editing::command_values::{
     Command, effective_command_value, is_indentation_element, is_simple_indentation_element,
     is_simple_modifiable_element, specified_command_value,
 };
+use crate::editing::commands::{css_styling_flag, default_single_line_container_name};
 use crate::editing::history;
 use crate::stage::MainThread;
 
@@ -92,11 +93,11 @@ fn is_element_named(node: NodeRef, name: Utf16StringUnits<'_>) -> bool {
     local_name(&node).is_some_and(|local_name| units_equal(local_name, name))
 }
 
-fn is_html_element_named_units(node: NodeRef, name: Utf16StringUnits<'_>) -> bool {
+pub(crate) fn is_html_element_named_units(node: NodeRef, name: Utf16StringUnits<'_>) -> bool {
     is_html_element(node) && is_element_named(node, name)
 }
 
-fn has_attributes(node: NodeRef) -> bool {
+pub(crate) fn has_attributes(node: NodeRef) -> bool {
     node.element_core()
         .is_some_and(|element| !element.attributes().is_empty())
 }
@@ -1054,7 +1055,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
     };
 
     // 10. If the CSS styling flag is false:
-    let css_styling_flag = hooks::css_styling_flag(main_thread, document);
+    let css_styling_flag = css_styling_flag(document);
     if !css_styling_flag {
         // 1. If command is "bold" and new value is "bold", let new parent be the result of calling createElement("b")
         //    on the ownerDocument of node.
@@ -1696,7 +1697,7 @@ pub(crate) fn fix_disallowed_ancestors_of_node(main_thread: &mut MainThread<'_>,
         }
 
         // 4. Set the tag name of node to the default single-line container name, and let node be the result.
-        let name = hooks::default_single_line_container_name(main_thread, node.document());
+        let name = default_single_line_container_name(node.document());
         node = set_the_tag_name(main_thread, node, &name);
 
         // 5. Fix disallowed ancestors of node.
@@ -2952,26 +2953,6 @@ pub(crate) fn justify_value(main_thread: &mut MainThread<'_>, document: NodeRef)
     }
 }
 
-/// The string whose raw word C++ passes as `raw`, or none where it passes 0.
-///
-/// # Safety
-///
-/// `raw` must be 0 or the raw word of a live string.
-unsafe fn optional_string_of_raw(raw: usize) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_borrowed(raw) })
-}
-
-/// The nodes that C++ passes as `count` nodes from `nodes`.
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, which C++ roots, or be anything where `count` is 0.
-unsafe fn nodes_of_raw<'a>(nodes: *const NodeRef, count: usize) -> &'a [NodeRef] {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { ak::slice_from_raw_parts(nodes, count) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
 ///
 /// # Safety
@@ -2981,221 +2962,4 @@ unsafe fn nodes_of_raw<'a>(nodes: *const NodeRef, count: usize) -> &'a [NodeRef]
 pub unsafe extern "C" fn rust_editing_fix_disallowed_ancestors_of_node(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, fix_disallowed_ancestors_of_node) }
-}
-
-/// Records the values of the `count` nodes at `nodes`, see record_the_values_of_nodes(), writing to `values`, which
-/// has room for nine values per node, the raw word of each value, which C++ adopts, or 0 where it is null.
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, which C++ roots, `values` to room for nine words per node, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_record_the_values_of_nodes(
-    nodes: *const NodeRef,
-    count: usize,
-    values: *mut usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let nodes = unsafe { nodes_of_raw(nodes, count) };
-    for (index, value) in record_the_values_of_nodes(&mut main_thread, nodes)
-        .into_iter()
-        .enumerate()
-    {
-        // SAFETY: The caller made room for nine words per node.
-        unsafe { values.add(index).write(value.map_or(0, ak::Utf16String::into_raw)) };
-    }
-}
-
-/// Restores the values that rust_editing_record_the_values_of_nodes() recorded for the `count` nodes at `nodes`, see
-/// restore_the_values_of_nodes(), from `values`, whose strings C++ keeps.
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, which C++ roots, `values` to nine words per node, each 0 or the raw word
-/// of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_restore_the_values_of_nodes(
-    nodes: *const NodeRef,
-    count: usize,
-    values: *const usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let nodes = unsafe { nodes_of_raw(nodes, count) };
-    let values: Vec<_> = (0..count * RECORDED_COMMANDS.len())
-        // SAFETY: The caller passes nine words per node, each 0 or the raw word of a live string.
-        .map(|index| unsafe { optional_string_of_raw(values.add(index).read()) })
-        .collect();
-    restore_the_values_of_nodes(&mut main_thread, nodes, &values);
-}
-
-/// The sibling criteria of a wrap that C++ asks for, see rust_editing_wrap().
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WrapSiblingCriteria {
-    /// Returning false.
-    None,
-    /// Returning true for an HTML element with the local name, and no attributes.
-    HtmlElementWithoutAttributes,
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#wrap
-///
-/// Wraps the `count` nodes at `nodes`, with the sibling criteria `criteria` for the local name `name`, and new parent
-/// instructions returning the result of calling createElement(name) on the node document of the first node, and keeps
-/// the line break before the wrapped nodes where `preserve_preceding_line_break` is set. Answers the new parent, or
-/// null.
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, which C++ roots, at least one, `name` must be the raw word of a live
-/// string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_wrap(
-    nodes: *const NodeRef,
-    count: usize,
-    criteria: WrapSiblingCriteria,
-    name: usize,
-    preserve_preceding_line_break: bool,
-) -> *mut NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let nodes = unsafe { nodes_of_raw(nodes, count) };
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(name) };
-    let document = nodes[0].document();
-    let result = wrap(
-        &mut main_thread,
-        nodes,
-        |_, sibling| {
-            criteria == WrapSiblingCriteria::HtmlElementWithoutAttributes
-                && is_html_element_named_units(sibling, name.as_units())
-                && !has_attributes(sibling)
-        },
-        |main_thread| {
-            Some(hooks::create_element_named(
-                main_thread,
-                document,
-                &name,
-                ElementCreation::HtmlNamespace,
-            ))
-        },
-        preserve_preceding_line_break,
-    );
-    result.map_or(core::ptr::null_mut(), |node| NonNull::from(node.cell()).as_ptr())
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-///
-/// # Safety
-///
-/// The document must be live and have an active range, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_justify_command_action(document: &NodeCell, alignment: JustifyAlignment) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            justify_command_action(main_thread, document, alignment)
-        })
-    }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#selection's-list-state
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_selections_list_state(document: &NodeCell) -> SelectionsListState {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, selections_list_state) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#toggle-lists
-///
-/// # Safety
-///
-/// The document must be live and have an active range, `tag_name` the raw word of a live string, "ol" or "ul", and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_toggle_lists(document: &NodeCell, tag_name: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let tag_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(tag_name) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            toggle_lists(main_thread, document, &tag_name);
-        });
-    }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-indent-command
-///
-/// # Safety
-///
-/// The document must be live and have an active range, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_indent_command_action(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, indent_command_action) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
-///
-/// # Safety
-///
-/// The document must be live and have an active range, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_outdent_command_action(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, outdent_command_action) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_justify_indeterminate(document: &NodeCell, alignment: JustifyAlignment) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            justify_indeterminate(main_thread, document, alignment)
-        })
-    }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_justify_state(document: &NodeCell, alignment: JustifyAlignment) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            justify_state(main_thread, document, alignment)
-        })
-    }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-///
-/// Returns the raw word of a new string, which C++ adopts.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_justify_value(document: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { with_node(document, justify_value) };
-    ak::Utf16String::from_ascii(value.as_bytes()).into_raw()
 }

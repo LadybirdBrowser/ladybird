@@ -1784,15 +1784,7 @@ public:
     // recorded editing command.
     bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
     // https://w3c.github.io/editing/docs/execCommand/#state-override
-    bool has_command_overrides() const { return m_document_core.has_command_overrides; }
-
-    // https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
-    Utf16FlyString const& default_single_line_container_name() const { return m_default_single_line_container_name; }
-    void set_default_single_line_container_name(Utf16FlyString const& name) { m_default_single_line_container_name = name; }
-
-    // https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
-    bool css_styling_flag() const { return m_css_styling_flag; }
-    void set_css_styling_flag(bool flag) { m_css_styling_flag = flag; }
+    bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
 
     GC::Ptr<DOM::Document> container_document() const;
 
@@ -2617,12 +2609,6 @@ private:
     bool m_had_user_edits { false };
     bool m_inside_clipboard_exec_command { false };
     bool m_running_editing_command_action { false };
-
-    // https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
-    Utf16FlyString m_default_single_line_container_name { HTML::TagNames::div };
-
-    // https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
-    bool m_css_styling_flag { false };
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
     // A Document object has an associated session storage holder, which is null or a Storage object. It is initially null.

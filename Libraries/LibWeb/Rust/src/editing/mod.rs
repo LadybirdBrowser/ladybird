@@ -8,6 +8,7 @@
 //! https://w3c.github.io/editing/docs/execCommand/
 
 pub mod algorithms;
+pub(crate) mod command_table;
 pub(crate) mod command_values;
 pub mod commands;
 pub mod deletion;

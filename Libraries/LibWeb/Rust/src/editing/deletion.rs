@@ -15,7 +15,6 @@ use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::hooks::{self, ElementCreation, SelectionChange};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -34,7 +33,9 @@ use crate::editing::algorithms::{
     split_the_parent_of_nodes, text_preserves_spaces, unwrap_node_preserving_ranges,
 };
 use crate::editing::command_values::{Command, is_indentation_element};
-use crate::editing::commands::{record_current_states_and_values, restore_states_and_values};
+use crate::editing::commands::{
+    default_single_line_container_name, record_current_states_and_values, restore_states_and_values,
+};
 use crate::editing::formatting::{
     boundary_points_of, child_count, element_changes_formatting, fix_disallowed_ancestors_of_node,
     for_each_contained_node, is_ancestor_of, outdent, record_the_values_of_nodes, restore_the_values_of_nodes,
@@ -45,8 +46,6 @@ use crate::selection::caret_navigation::{
     SelectionDirection, code_point_has_mark_general_category, grapheme_boundary, move_caret_by_character_for_editing,
 };
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The direction of a deletion.
 #[repr(u8)]
@@ -1102,19 +1101,6 @@ fn merge_blocks(
     Some(values)
 }
 
-/// Runs `steps` with the main thread token and the node `node` is.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    steps(&mut main_thread, node)
-}
-
 fn is_li_dt_or_dd(node: NodeRef) -> bool {
     local_name(&node).is_some_and(|name| {
         ["li", "dt", "dd"]
@@ -1561,7 +1547,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
                         && is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Node(ancestor))
                 });
             if !allowed_child_of_any_ancestor {
-                let name = hooks::default_single_line_container_name(main_thread, document);
+                let name = default_single_line_container_name(document);
                 node = set_the_tag_name(main_thread, node, &name);
             }
         }
@@ -2039,30 +2025,4 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
 
     // AD-HOC: Return true.
     true
-}
-
-/// Which of the two deletion commands rust_editing_delete_command_action() takes the action for.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeletionCommand {
-    Delete,
-    ForwardDelete,
-}
-
-/// Takes the action for the delete or the forwardDelete command, from step 1 on, and answers what it returns.
-/// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
-/// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_delete_command_action(document: &NodeCell, command: DeletionCommand) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| match command {
-            DeletionCommand::Delete => delete_action(main_thread, document),
-            DeletionCommand::ForwardDelete => forward_delete_action(main_thread, document),
-        })
-    }
 }
