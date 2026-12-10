@@ -682,7 +682,7 @@ impl Blob {
 
         // NB: Read all bytes from the reader, and transform the promise by the fulfillment handler.
         let promise = ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader);
-        upon_fulfillment(vm, promise, realm, handler)
+        upon_fulfillment(vm, promise.raw(), realm, handler)
     }
 
     pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {

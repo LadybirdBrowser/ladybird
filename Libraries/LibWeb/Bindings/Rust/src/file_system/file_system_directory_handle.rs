@@ -17,6 +17,7 @@ use crate::bindings::global_object::relevant_global_object;
 use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, create_promise};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_system::entry::{
     FileSystemError, FileSystemHandleKind, FileSystemLocator, get_child_entry, is_valid_file_name, next_child_entry,
@@ -387,7 +388,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
     fn get_the_next_iteration_result(
         cx: &CallContext,
         iterator: &FileSystemDirectoryHandleIteratorState,
-    ) -> WebIdlPromise {
+    ) -> StoredPromise {
         // 1. Let promise be a new promise.
         let promise = create_promise(cx.vm(), cx.realm());
 
@@ -443,14 +444,14 @@ impl AsyncIterable for FileSystemDirectoryHandle {
         );
 
         // 3. Return promise.
-        promise
+        promise.into()
     }
 
     fn asynchronous_iterator_return(
         _: &CallContext,
         _: &FileSystemDirectoryHandleIteratorState,
         _: Value,
-    ) -> WebIdlPromise {
+    ) -> StoredPromise {
         unreachable!("FileSystemDirectoryHandle defines no asynchronous iterator return algorithm")
     }
 }

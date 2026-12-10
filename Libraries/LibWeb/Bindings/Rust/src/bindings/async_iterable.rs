@@ -19,6 +19,7 @@ use crate::bindings::CallContext;
 use crate::bindings::interface::{Interface, SecurityCheckType, define_operation, perform_a_security_check};
 use crate::bindings::intrinsics::ensure_iterator_prototype_object;
 use crate::bindings::promise::{NativeSteps, WebIdlPromise, create_promise};
+use crate::bindings::world::StoredPromise;
 
 /// What the steps that get the next iteration result fulfill their promise with at the end of the iteration,
 /// https://webidl.spec.whatwg.org/#end-of-iteration
@@ -40,11 +41,11 @@ pub(crate) trait AsyncIterable: Interface {
     /// The steps to get the next iteration result, https://webidl.spec.whatwg.org/#dfn-get-the-next-iteration-result,
     /// which return a promise fulfilled with END_OF_ITERATION or the next value, converted to a JavaScript value. For a
     /// pair asynchronously iterable declaration, the next value is the result of pair_iteration_result().
-    fn get_the_next_iteration_result(cx: &CallContext, state: &Self::IteratorState) -> WebIdlPromise;
+    fn get_the_next_iteration_result(cx: &CallContext, state: &Self::IteratorState) -> StoredPromise;
 
     /// The asynchronous iterator return algorithm, https://webidl.spec.whatwg.org/#asynchronous-iterator-return, of an
     /// interface whose IDL marks it [DefinesAsyncIteratorReturn].
-    fn asynchronous_iterator_return(cx: &CallContext, state: &Self::IteratorState, value: Value) -> WebIdlPromise;
+    fn asynchronous_iterator_return(cx: &CallContext, state: &Self::IteratorState, value: Value) -> StoredPromise;
 }
 
 /// What the generated bindings of an interface with an asynchronously iterable declaration define: the classes of its
@@ -337,7 +338,7 @@ pub(crate) fn async_iterator_next<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> Th
 
         // 3. Let kind be object’s kind.
         // 4. Let nextPromise be the result of getting the next iteration result with object’s target and object.
-        let next_promise = T::get_the_next_iteration_result(&CallContext::new(vm, realm), &iterator.state);
+        let next_promise = T::get_the_next_iteration_result(&CallContext::new(vm, realm), &iterator.state).raw();
 
         // 5. Let fulfillSteps be the following steps, given next:
         fn fulfill_steps<T: DefaultAsyncIteratorClasses>(
@@ -493,7 +494,7 @@ pub(crate) fn async_iterator_return<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> 
 
         // 4. Return the result of running the asynchronous iterator return algorithm for interface, given object’s
         //    target, object, and value.
-        let promise = T::asynchronous_iterator_return(&CallContext::new(vm, realm), &iterator.state, value);
+        let promise = T::asynchronous_iterator_return(&CallContext::new(vm, realm), &iterator.state, value).raw();
         Ok(Value::from_object(promise.promise()))
     }
 

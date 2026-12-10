@@ -13,7 +13,8 @@ use core::ptr::NonNull;
 use libjs_rust::api::{EmbedderCell, EmbedderValue, ForeignCellSlot, Gc, Trace, Value};
 
 use crate::bindings::interface::{Ref, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise, exception_value};
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::transform_stream::TransformStream;
@@ -74,7 +75,7 @@ impl RustTransformSteps {
     }
 
     /// The transformAlgorithmWrapper of setting up the stream, given the chunk.
-    pub(crate) fn transform(&self, cx: &CallContext, chunk: Value) -> WebIdlPromise {
+    pub(crate) fn transform(&self, cx: &CallContext, chunk: Value) -> StoredPromise {
         // 1. Let result be the result of running transformAlgorithm given chunk. If this throws an exception e, return
         //    a promise rejected with e.
         let result = with_temporary_execution_context_and_callbacks(cx.realm(), || {
@@ -85,7 +86,7 @@ impl RustTransformSteps {
     }
 
     /// The flushAlgorithmWrapper of setting up the stream.
-    pub(crate) fn flush(&self, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn flush(&self, cx: &CallContext) -> StoredPromise {
         // 1. Let result be the result of running flushAlgorithm, if flushAlgorithm was given, or null otherwise. If
         //    this throws an exception e, return a promise rejected with e.
         let result = with_temporary_execution_context_and_callbacks(cx.realm(), || {
@@ -98,15 +99,15 @@ impl RustTransformSteps {
 
 /// A promise rejected with the exception that steps threw, or else, as their result is not a promise, a promise
 /// resolved with undefined.
-fn promise_for(cx: &CallContext, result: WebIdlResult<()>) -> WebIdlPromise {
+fn promise_for(cx: &CallContext, result: WebIdlResult<()>) -> StoredPromise {
     match result {
         Err(exception) => {
             let reason = exception_value(cx.vm(), cx.realm(), exception);
-            create_rejected_promise(cx.vm(), cx.realm(), reason)
+            StoredPromise::create_rejected(cx.vm(), cx.realm(), reason)
         }
         // 2. If result is a Promise, then return result.
         // 3. Return a promise resolved with undefined.
-        Ok(()) => create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED),
+        Ok(()) => StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED),
     }
 }
 

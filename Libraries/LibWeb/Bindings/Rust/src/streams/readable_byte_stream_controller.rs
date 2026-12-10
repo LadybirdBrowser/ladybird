@@ -19,7 +19,8 @@ use libjs_rust::api::{
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, exception_value, react_to_promise};
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::streams::abstract_operations::{
     can_copy_data_block_bytes_buffer, can_transfer_array_buffer, transfer_array_buffer,
@@ -218,7 +219,12 @@ impl ReadableByteStreamController {
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-error
-    pub(crate) fn error(this: &Ref<Self>, cx: &mut CallContext, e: Option<Value>) -> WebIdlResult<()> {
+    pub(crate) fn error<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        e: Option<world::Value<'w>>,
+    ) -> WebIdlResult<()> {
+        let e = e.map(world::Value::raw);
         // 1. Perform ! ReadableByteStreamControllerError(this, e).
         readable_byte_stream_controller_error(cx, *this, e.unwrap_or(Value::UNDEFINED));
         Ok(())
@@ -249,7 +255,7 @@ impl ReadableByteStreamController {
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-private-cancel
-    pub(crate) fn cancel_steps(this: Ref<Self>, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel_steps(this: Ref<Self>, cx: &CallContext, reason: Value) -> StoredPromise {
         // 1. Perform ! ReadableByteStreamControllerClearPendingPullIntos(this).
         readable_byte_stream_controller_clear_pending_pull_intos(cx.vm(), this);
 
@@ -400,9 +406,8 @@ pub(crate) fn readable_byte_stream_controller_call_pull_if_needed(
         .expect("a controller that should pull has a pull algorithm");
     let pull_promise = pull_algorithm.run(&controller.stream().context(cx.vm()));
 
-    react_to_promise(
+    pull_promise.react(
         cx.vm(),
-        pull_promise,
         controller,
         // 7. Upon fulfillment of pullPromise,
         Some(|cx, controller, _| {
@@ -418,14 +423,14 @@ pub(crate) fn readable_byte_stream_controller_call_pull_if_needed(
                 readable_byte_stream_controller_call_pull_if_needed(cx, controller);
             }
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
         // 8. Upon rejection of pullPromise with reason e,
         Some(|cx, controller, error| {
             // 1. Perform ! ReadableByteStreamControllerError(controller, e).
-            readable_byte_stream_controller_error(cx, controller, error);
+            readable_byte_stream_controller_error(cx, controller, error.raw());
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
     );
 }
@@ -1879,11 +1884,10 @@ pub(crate) fn set_up_readable_byte_stream_controller(
     let start_result = start_algorithm.run(cx.vm())?;
 
     // 15. Let startPromise be a promise resolved with startResult.
-    let start_promise = create_resolved_promise(cx.vm(), cx.realm(), start_result);
+    let start_promise = StoredPromise::create_resolved(cx.vm(), cx.realm(), start_result);
 
-    react_to_promise(
+    start_promise.react(
         cx.vm(),
-        start_promise,
         controller,
         // 16. Upon fulfillment of startPromise,
         Some(|cx, controller, _| {
@@ -1899,14 +1903,14 @@ pub(crate) fn set_up_readable_byte_stream_controller(
             // 4. Perform ! ReadableByteStreamControllerCallPullIfNeeded(controller).
             readable_byte_stream_controller_call_pull_if_needed(cx, controller);
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
         // 17. Upon rejection of startPromise with reason r,
         Some(|cx, controller, reason| {
             // 1. Perform ! ReadableByteStreamControllerError(controller, r).
-            readable_byte_stream_controller_error(cx, controller, reason);
+            readable_byte_stream_controller_error(cx, controller, reason.raw());
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
     );
     Ok(())

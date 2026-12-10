@@ -356,7 +356,7 @@ impl FileReader {
         let bytes = Vec::new();
 
         // 8. Let chunkPromise be the result of reading a chunk from stream with reader.
-        let chunk_promise = ReadableStreamDefaultReader::read(&reader, &mut CallContext::new(vm, realm))?;
+        let chunk_promise = ReadableStreamDefaultReader::read_steps(&reader, &CallContext::new(vm, realm))?;
 
         // 9. Let isFirstChunk be true.
         let is_first_chunk = true;
@@ -380,7 +380,7 @@ impl FileReader {
             (*this, state, chunk_promise),
             |vm, (this, state, chunk_promise)| {
                 with_temporary_execution_context_and_callbacks(this.realm, || {
-                    Self::process_next_chunk(vm, this, state, chunk_promise);
+                    Self::process_next_chunk(vm, this, state, chunk_promise.raw());
                 });
             },
         );
@@ -485,8 +485,8 @@ impl FileReader {
 
             // 4. Set chunkPromise to the result of reading a chunk from stream with reader.
             let next_chunk_promise =
-                ReadableStreamDefaultReader::read(&state.reader, &mut CallContext::new(vm, this.realm)).must();
-            Self::process_next_chunk(vm, this, state, next_chunk_promise);
+                ReadableStreamDefaultReader::read_steps(&state.reader, &CallContext::new(vm, this.realm)).must();
+            Self::process_next_chunk(vm, this, state, next_chunk_promise.raw());
         }
         // 5. Otherwise, if chunkPromise is fulfilled with an object whose done property is true, queue a task to run the following steps and abort this algorithm:
         else if done.as_bool() {

@@ -679,7 +679,7 @@ impl Cache {
                 let reader = ReadableStream::get_a_reader(stream, vm).must();
 
                 // 3. Set bodyReadPromise to the result of reading all bytes from reader.
-                StoredPromise::from(ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader))
+                ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader)
             }
         };
 

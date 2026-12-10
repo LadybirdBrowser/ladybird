@@ -13,10 +13,8 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Val
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, buffer_source_type_of};
 use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_resolved_promise, exception_value, promise_realm, queue_a_microtask,
-    resolve_promise, upon_rejection,
-};
+use crate::bindings::promise::{exception_value, queue_a_microtask};
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
 use crate::streams::abstract_operations::{clone_as_uint8_array, structured_clone};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, StartAlgorithm};
@@ -56,7 +54,7 @@ pub(crate) struct DefaultTeeState {
     reason2: Cell<Value>,
     branch1: Cell<Option<Ref<ReadableStream>>>,
     branch2: Cell<Option<Ref<ReadableStream>>>,
-    cancel_promise: WebIdlPromise,
+    cancel_promise: StoredPromise,
     #[gc(untraced)]
     clone_for_branch2: bool,
 }
@@ -70,7 +68,7 @@ impl EmbedderValue for DefaultTeeState {
 impl DefaultTeeState {
     /// The context of the realm of cancelPromise, which the read request runs in.
     fn context<'vm>(&self, vm: &'vm Vm) -> CallContext<'vm> {
-        CallContext::new(vm, promise_realm(self.cancel_promise))
+        CallContext::new(vm, self.cancel_promise.realm())
     }
 
     /// branch1.[[controller]] and branch2.[[controller]].
@@ -86,14 +84,14 @@ impl DefaultTeeState {
     }
 
     /// The pullAlgorithm of the tee.
-    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> StoredPromise {
         // 1. If reading is true,
         if this.reading.get() {
             // 1. Set readAgain to true.
             this.read_again.set(true);
 
             // 2. Return a promise resolved with undefined.
-            return create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED);
+            return StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED);
         }
 
         // 2. Set reading to true.
@@ -106,11 +104,11 @@ impl DefaultTeeState {
         readable_stream_default_reader_read(cx.vm(), this.reader, read_request);
 
         // 5. Return a promise resolved with undefined.
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 
     /// The cancel1Algorithm of the tee.
-    pub(crate) fn cancel1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> StoredPromise {
         // 1. Set canceled1 to true.
         this.canceled1.set(true);
 
@@ -126,11 +124,7 @@ impl DefaultTeeState {
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
 
             // 3. Resolve cancelPromise with cancelResult.
-            resolve_promise(
-                cx.vm(),
-                this.cancel_promise,
-                Value::from_object(cancel_result.promise()),
-            );
+            this.cancel_promise.resolve(cx.vm(), cancel_result);
         }
 
         // 4. Return cancelPromise.
@@ -138,7 +132,7 @@ impl DefaultTeeState {
     }
 
     /// The cancel2Algorithm of the tee.
-    pub(crate) fn cancel2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> StoredPromise {
         // 1. Set canceled2 to true.
         this.canceled2.set(true);
 
@@ -154,11 +148,7 @@ impl DefaultTeeState {
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
 
             // 3. Resolve cancelPromise with cancelResult.
-            resolve_promise(
-                cx.vm(),
-                this.cancel_promise,
-                Value::from_object(cancel_result.promise()),
-            );
+            this.cancel_promise.resolve(cx.vm(), cancel_result);
         }
 
         // 4. Return cancelPromise.
@@ -168,77 +158,72 @@ impl DefaultTeeState {
     // chunk steps, given chunk
     pub(crate) fn read_request_chunk_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm, chunk: Value) {
         // 1. Queue a microtask to perform the following steps:
-        queue_a_microtask(
-            vm,
-            promise_realm(this.cancel_promise),
-            (this, chunk),
-            |vm, (this, chunk)| {
-                with_temporary_execution_context_and_callbacks(promise_realm(this.cancel_promise), || {
-                    let cx = &this.context(vm);
-                    let (controller1, controller2) = this.controllers();
+        queue_a_microtask(vm, this.cancel_promise.realm(), (this, chunk), |vm, (this, chunk)| {
+            with_temporary_execution_context_and_callbacks(this.cancel_promise.realm(), || {
+                let cx = &this.context(vm);
+                let (controller1, controller2) = this.controllers();
 
-                    // 1. Set readAgain to false.
-                    this.read_again.set(false);
+                // 1. Set readAgain to false.
+                this.read_again.set(false);
 
-                    // 2. Let chunk1 and chunk2 be chunk.
-                    let chunk1 = chunk;
-                    let mut chunk2 = chunk;
+                // 2. Let chunk1 and chunk2 be chunk.
+                let chunk1 = chunk;
+                let mut chunk2 = chunk;
 
-                    // 3. If canceled2 is false and cloneForBranch2 is true,
-                    if !this.canceled2.get() && this.clone_for_branch2 {
-                        // 1. Let cloneResult be StructuredClone(chunk2).
-                        let clone_result = structured_clone(cx, chunk2);
+                // 3. If canceled2 is false and cloneForBranch2 is true,
+                if !this.canceled2.get() && this.clone_for_branch2 {
+                    // 1. Let cloneResult be StructuredClone(chunk2).
+                    let clone_result = structured_clone(cx, chunk2);
 
-                        match clone_result {
-                            // 2. If cloneResult is an abrupt completion,
-                            Err(exception) => {
-                                let error = exception_value(vm, cx.realm(), exception);
+                    match clone_result {
+                        // 2. If cloneResult is an abrupt completion,
+                        Err(exception) => {
+                            let error = exception_value(vm, cx.realm(), exception);
 
-                                // 1. Perform ! ReadableStreamDefaultControllerError(branch1.[[controller]],
-                                //    cloneResult.[[Value]]).
-                                readable_stream_default_controller_error(cx, controller1, error);
+                            // 1. Perform ! ReadableStreamDefaultControllerError(branch1.[[controller]],
+                            //    cloneResult.[[Value]]).
+                            readable_stream_default_controller_error(cx, controller1, error);
 
-                                // 2. Perform ! ReadableStreamDefaultControllerError(branch2.[[controller]],
-                                //    cloneResult.[[Value]]).
-                                readable_stream_default_controller_error(cx, controller2, error);
+                            // 2. Perform ! ReadableStreamDefaultControllerError(branch2.[[controller]],
+                            //    cloneResult.[[Value]]).
+                            readable_stream_default_controller_error(cx, controller2, error);
 
-                                // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
-                                let cancel_result = readable_stream_cancel(cx, this.stream, error);
+                            // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
+                            let cancel_result = readable_stream_cancel(cx, this.stream, error);
 
-                                // Note: We need to manually convert the result to an ECMAScript value here, by extracting
-                                //       its [[Promise]] slot.
-                                resolve_promise(vm, this.cancel_promise, Value::from_object(cancel_result.promise()));
+                            // Note: We need to manually convert the result to an ECMAScript value here, by extracting
+                            //       its [[Promise]] slot.
+                            this.cancel_promise.resolve(vm, cancel_result);
 
-                                // 4. Return.
-                                return;
-                            }
-                            // 3. Otherwise, set chunk2 to cloneResult.[[Value]].
-                            Ok(value) => chunk2 = value,
+                            // 4. Return.
+                            return;
                         }
+                        // 3. Otherwise, set chunk2 to cloneResult.[[Value]].
+                        Ok(value) => chunk2 = value,
                     }
+                }
 
-                    // 4. If canceled1 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch1.[[controller]],
-                    //    chunk1).
-                    if !this.canceled1.get() {
-                        readable_stream_default_controller_enqueue(cx, controller1, chunk1).must();
-                    }
+                // 4. If canceled1 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch1.[[controller]],
+                //    chunk1).
+                if !this.canceled1.get() {
+                    readable_stream_default_controller_enqueue(cx, controller1, chunk1).must();
+                }
 
-                    // 5. If canceled2 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch2.[[controller]],
-                    //    chunk2).
-                    if !this.canceled2.get() {
-                        readable_stream_default_controller_enqueue(cx, controller2, chunk2).must();
-                    }
+                // 5. If canceled2 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch2.[[controller]],
+                //    chunk2).
+                if !this.canceled2.get() {
+                    readable_stream_default_controller_enqueue(cx, controller2, chunk2).must();
+                }
 
-                    // 6. Set reading to false.
-                    this.reading.set(false);
+                // 6. Set reading to false.
+                this.reading.set(false);
 
-                    // 7. If readAgain is true, perform pullAlgorithm.
-                    if this.read_again.get() {
-                        Self::pull_algorithm(this, cx);
-                    }
-                });
-            },
-        );
+                // 7. If readAgain is true, perform pullAlgorithm.
+                if this.read_again.get() {
+                    Self::pull_algorithm(this, cx);
+                }
+            });
+        });
 
         // NOTE: The microtask delay here is necessary because it takes at least a microtask to detect errors, when we
         //       use reader.[[closedPromise]] below. We want errors in stream to error both branches immediately, so we
@@ -265,7 +250,7 @@ impl DefaultTeeState {
 
         // 4. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
         if !this.canceled1.get() || !this.canceled2.get() {
-            resolve_promise(vm, this.cancel_promise, Value::UNDEFINED);
+            this.cancel_promise.resolve(vm, world::Value::UNDEFINED);
         }
     }
 
@@ -291,7 +276,7 @@ pub(crate) struct ByteTeeState {
     reason2: Cell<Value>,
     branch1: Cell<Option<Ref<ReadableStream>>>,
     branch2: Cell<Option<Ref<ReadableStream>>>,
-    cancel_promise: WebIdlPromise,
+    cancel_promise: StoredPromise,
 }
 
 static BYTE_TEE_STATE_CLASS: EmbedderClass<ByteTeeState> = EmbedderClass::new("ReadableByteStreamTee");
@@ -303,7 +288,7 @@ impl EmbedderValue for ByteTeeState {
 impl ByteTeeState {
     /// The context of the realm of cancelPromise, which the read requests run in.
     fn context<'vm>(&self, vm: &'vm Vm) -> CallContext<'vm> {
-        CallContext::new(vm, promise_realm(self.cancel_promise))
+        CallContext::new(vm, self.cancel_promise.realm())
     }
 
     fn branch1(&self) -> Ref<ReadableStream> {
@@ -327,32 +312,27 @@ impl ByteTeeState {
             .closed_promise()
             .expect("a reader of a stream has a closed promise");
 
-        upon_rejection(
-            cx.vm(),
-            closed_promise,
-            (this, this_reader),
-            |cx, (this, this_reader), reason| {
-                let (controller1, controller2) = this.controllers();
+        closed_promise.upon_rejection(cx.vm(), (this, this_reader), |cx, (this, this_reader), reason| {
+            let (controller1, controller2) = this.controllers();
 
-                // 1. If thisReader is not reader, return.
-                if this_reader != this.reader.get() {
-                    return Ok(Value::UNDEFINED);
-                }
+            // 1. If thisReader is not reader, return.
+            if this_reader != this.reader.get() {
+                return Ok(world::Value::UNDEFINED);
+            }
 
-                // 2. Perform ! ReadableByteStreamControllerError(branch1.[[controller]], r).
-                readable_byte_stream_controller_error(cx, controller1, reason);
+            // 2. Perform ! ReadableByteStreamControllerError(branch1.[[controller]], r).
+            readable_byte_stream_controller_error(cx, controller1, reason.raw());
 
-                // 3. Perform ! ReadableByteStreamControllerError(branch2.[[controller]], r).
-                readable_byte_stream_controller_error(cx, controller2, reason);
+            // 3. Perform ! ReadableByteStreamControllerError(branch2.[[controller]], r).
+            readable_byte_stream_controller_error(cx, controller2, reason.raw());
 
-                // 4. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
-                if !this.canceled1.get() || !this.canceled2.get() {
-                    resolve_promise(cx.vm(), this.cancel_promise, Value::UNDEFINED);
-                }
+            // 4. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
+            if !this.canceled1.get() || !this.canceled2.get() {
+                this.cancel_promise.resolve(cx.vm(), world::Value::UNDEFINED);
+            }
 
-                Ok(Value::UNDEFINED)
-            },
-        );
+            Ok(world::Value::UNDEFINED)
+        });
     }
 
     // pullWithDefaultReader
@@ -427,14 +407,14 @@ impl ByteTeeState {
     }
 
     /// The pull1Algorithm of the tee.
-    pub(crate) fn pull1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn pull1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> StoredPromise {
         // 1. If reading is true,
         if this.reading.get() {
             // 1. Set readAgainForBranch1 to true.
             this.read_again_for_branch1.set(true);
 
             // 2. Return a promise resolved with undefined.
-            return create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED);
+            return StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED);
         }
 
         // 2. Set reading to true.
@@ -456,18 +436,18 @@ impl ByteTeeState {
         }
 
         // 6. Return a promise resolved with undefined.
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 
     /// The pull2Algorithm of the tee.
-    pub(crate) fn pull2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn pull2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> StoredPromise {
         // 1. If reading is true,
         if this.reading.get() {
             // 1. Set readAgainForBranch2 to true.
             this.read_again_for_branch2.set(true);
 
             // 2. Return a promise resolved with undefined.
-            return create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED);
+            return StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED);
         }
 
         // 2. Set reading to true.
@@ -489,11 +469,11 @@ impl ByteTeeState {
         }
 
         // 6. Return a promise resolved with undefined.
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 
     /// The cancel1Algorithm of the tee.
-    pub(crate) fn cancel1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel1_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> StoredPromise {
         // 1. Set canceled1 to true.
         this.canceled1.set(true);
 
@@ -509,11 +489,7 @@ impl ByteTeeState {
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
 
             // 3. Resolve cancelPromise with cancelResult.
-            resolve_promise(
-                cx.vm(),
-                this.cancel_promise,
-                Value::from_object(cancel_result.promise()),
-            );
+            this.cancel_promise.resolve(cx.vm(), cancel_result);
         }
 
         // 4. Return cancelPromise.
@@ -521,7 +497,7 @@ impl ByteTeeState {
     }
 
     /// The cancel2Algorithm of the tee.
-    pub(crate) fn cancel2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel2_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, reason: Value) -> StoredPromise {
         // 1. Set canceled2 to true.
         this.canceled2.set(true);
 
@@ -537,11 +513,7 @@ impl ByteTeeState {
             let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
 
             // 3. Resolve cancelPromise with cancelResult.
-            resolve_promise(
-                cx.vm(),
-                this.cancel_promise,
-                Value::from_object(cancel_result.promise()),
-            );
+            this.cancel_promise.resolve(cx.vm(), cancel_result);
         }
 
         // 4. Return cancelPromise.
@@ -551,81 +523,76 @@ impl ByteTeeState {
     // chunk steps, given chunk, of the read request of pullWithDefaultReader
     pub(crate) fn default_read_request_chunk_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm, chunk: Value) {
         // 1. Queue a microtask to perform the following steps:
-        queue_a_microtask(
-            vm,
-            promise_realm(this.cancel_promise),
-            (this, chunk),
-            |vm, (this, chunk)| {
-                with_temporary_execution_context_and_callbacks(promise_realm(this.cancel_promise), || {
-                    let cx = &this.context(vm);
-                    let (controller1, controller2) = this.controllers();
+        queue_a_microtask(vm, this.cancel_promise.realm(), (this, chunk), |vm, (this, chunk)| {
+            with_temporary_execution_context_and_callbacks(this.cancel_promise.realm(), || {
+                let cx = &this.context(vm);
+                let (controller1, controller2) = this.controllers();
 
-                    // 1. Set readAgainForBranch1 to false.
-                    this.read_again_for_branch1.set(false);
+                // 1. Set readAgainForBranch1 to false.
+                this.read_again_for_branch1.set(false);
 
-                    // 2. Set readAgainForBranch2 to false.
-                    this.read_again_for_branch2.set(false);
+                // 2. Set readAgainForBranch2 to false.
+                this.read_again_for_branch2.set(false);
 
-                    // 3. Let chunk1 and chunk2 be chunk.
-                    let chunk1 = chunk;
-                    let mut chunk2 = chunk;
+                // 3. Let chunk1 and chunk2 be chunk.
+                let chunk1 = chunk;
+                let mut chunk2 = chunk;
 
-                    // 4. If canceled1 is false and canceled2 is false,
-                    if !this.canceled1.get() && !this.canceled2.get() {
-                        // 1. Let cloneResult be CloneAsUint8Array(chunk).
-                        let clone_result = clone_as_uint8_array(cx, array_buffer_view_of(chunk));
+                // 4. If canceled1 is false and canceled2 is false,
+                if !this.canceled1.get() && !this.canceled2.get() {
+                    // 1. Let cloneResult be CloneAsUint8Array(chunk).
+                    let clone_result = clone_as_uint8_array(cx, array_buffer_view_of(chunk));
 
-                        match clone_result {
-                            // 2. If cloneResult is an abrupt completion,
-                            Err(exception) => {
-                                let error = exception_value(vm, cx.realm(), exception);
+                    match clone_result {
+                        // 2. If cloneResult is an abrupt completion,
+                        Err(exception) => {
+                            let error = exception_value(vm, cx.realm(), exception);
 
-                                // 1. Perform ! ReadableByteStreamControllerError(branch1.[[controller]],
-                                //    cloneResult.[[Value]]).
-                                readable_byte_stream_controller_error(cx, controller1, error);
+                            // 1. Perform ! ReadableByteStreamControllerError(branch1.[[controller]],
+                            //    cloneResult.[[Value]]).
+                            readable_byte_stream_controller_error(cx, controller1, error);
 
-                                // 2. Perform ! ReadableByteStreamControllerError(branch2.[[controller]],
-                                //    cloneResult.[[Value]]).
-                                readable_byte_stream_controller_error(cx, controller2, error);
+                            // 2. Perform ! ReadableByteStreamControllerError(branch2.[[controller]],
+                            //    cloneResult.[[Value]]).
+                            readable_byte_stream_controller_error(cx, controller2, error);
 
-                                // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
-                                let cancel_result = readable_stream_cancel(cx, this.stream, error);
-                                resolve_promise(vm, this.cancel_promise, Value::from_object(cancel_result.promise()));
+                            // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
+                            let cancel_result = readable_stream_cancel(cx, this.stream, error);
+                            this.cancel_promise.resolve(vm, cancel_result);
 
-                                // 4. Return.
-                                return;
-                            }
-                            // 3. Otherwise, set chunk2 to cloneResult.[[Value]].
-                            Ok(value) => chunk2 = value,
+                            // 4. Return.
+                            return;
                         }
+                        // 3. Otherwise, set chunk2 to cloneResult.[[Value]].
+                        Ok(value) => chunk2 = value,
                     }
+                }
 
-                    // 5. If canceled1 is false, perform ! ReadableByteStreamControllerEnqueue(branch1.[[controller]],
-                    //    chunk1).
-                    if !this.canceled1.get() {
-                        readable_byte_stream_controller_enqueue(cx, controller1, array_buffer_view_of(chunk1)).must();
-                    }
+                // 5. If canceled1 is false, perform ! ReadableByteStreamControllerEnqueue(branch1.[[controller]],
+                //    chunk1).
+                if !this.canceled1.get() {
+                    readable_byte_stream_controller_enqueue(cx, controller1, array_buffer_view_of(chunk1)).must();
+                }
 
-                    // 6. If canceled2 is false, perform ! ReadableByteStreamControllerEnqueue(branch2.[[controller]],
-                    //    chunk2).
-                    if !this.canceled2.get() {
-                        readable_byte_stream_controller_enqueue(cx, controller2, array_buffer_view_of(chunk2)).must();
-                    }
+                // 6. If canceled2 is false, perform ! ReadableByteStreamControllerEnqueue(branch2.[[controller]],
+                //    chunk2).
+                if !this.canceled2.get() {
+                    readable_byte_stream_controller_enqueue(cx, controller2, array_buffer_view_of(chunk2)).must();
+                }
 
-                    // 7. Set reading to false.
-                    this.reading.set(false);
+                // 7. Set reading to false.
+                this.reading.set(false);
 
-                    // 8. If readAgainForBranch1 is true, perform pull1Algorithm.
-                    if this.read_again_for_branch1.get() {
-                        Self::pull1_algorithm(this, cx);
-                    }
-                    // 9. Otherwise, if readAgainForBranch2 is true, perform pull2Algorithm.
-                    else if this.read_again_for_branch2.get() {
-                        Self::pull2_algorithm(this, cx);
-                    }
-                });
-            },
-        );
+                // 8. If readAgainForBranch1 is true, perform pull1Algorithm.
+                if this.read_again_for_branch1.get() {
+                    Self::pull1_algorithm(this, cx);
+                }
+                // 9. Otherwise, if readAgainForBranch2 is true, perform pull2Algorithm.
+                else if this.read_again_for_branch2.get() {
+                    Self::pull2_algorithm(this, cx);
+                }
+            });
+        });
 
         // NOTE: The microtask delay here is necessary because it takes at least a microtask to detect errors, when we
         //       use reader.[[closedPromise]] below. We want errors in stream to error both branches immediately, so we
@@ -664,7 +631,7 @@ impl ByteTeeState {
 
         // 6. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
         if !this.canceled1.get() || !this.canceled2.get() {
-            resolve_promise(vm, this.cancel_promise, Value::UNDEFINED);
+            this.cancel_promise.resolve(vm, world::Value::UNDEFINED);
         }
     }
 
@@ -700,10 +667,10 @@ impl ByteTeeBYOBReadRequest {
         // 1. Queue a microtask to perform the following steps:
         queue_a_microtask(
             vm,
-            promise_realm(self.state.cancel_promise),
+            self.state.cancel_promise.realm(),
             captures,
             |vm, (state, byob_branch, other_branch, for_branch2, chunk)| {
-                with_temporary_execution_context_and_callbacks(promise_realm(state.cancel_promise), || {
+                with_temporary_execution_context_and_callbacks(state.cancel_promise.realm(), || {
                     let cx = &state.context(vm);
                     let chunk = array_buffer_view_of(chunk);
                     let byob_controller = byte_controller_of(byob_branch);
@@ -749,7 +716,7 @@ impl ByteTeeBYOBReadRequest {
 
                                 // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
                                 let cancel_result = readable_stream_cancel(cx, state.stream, error);
-                                resolve_promise(vm, state.cancel_promise, Value::from_object(cancel_result.promise()));
+                                state.cancel_promise.resolve(vm, cancel_result);
 
                                 // 4. Return.
                                 return;
@@ -852,7 +819,7 @@ impl ByteTeeBYOBReadRequest {
 
         // 7. If byobCanceled is false or otherCanceled is false, resolve cancelPromise with undefined.
         if !byob_canceled || !other_canceled {
-            resolve_promise(vm, state.cancel_promise, Value::UNDEFINED);
+            state.cancel_promise.resolve(vm, world::Value::UNDEFINED);
         }
     }
 
@@ -929,7 +896,7 @@ pub(crate) fn readable_stream_default_tee(
     // 10. Let branch1 be undefined.
     // 11. Let branch2 be undefined.
     // 12. Let cancelPromise be a new promise.
-    let cancel_promise = create_promise(vm, cx.realm());
+    let cancel_promise = StoredPromise::create(vm, cx.realm());
     let state = DEFAULT_TEE_STATE_CLASS.allocate(vm, |_| DefaultTeeState {
         stream,
         reader,
@@ -985,21 +952,21 @@ pub(crate) fn readable_stream_default_tee(
         .generic()
         .closed_promise()
         .expect("a reader of a stream has a closed promise");
-    upon_rejection(vm, closed_promise, state, |cx, state, reason| {
+    closed_promise.upon_rejection(vm, state, |cx, state, reason| {
         let (controller1, controller2) = state.controllers();
 
         // 1. Perform ! ReadableStreamDefaultControllerError(branch1.[[controller]], r).
-        readable_stream_default_controller_error(cx, controller1, reason);
+        readable_stream_default_controller_error(cx, controller1, reason.raw());
 
         // 2. Perform ! ReadableStreamDefaultControllerError(branch2.[[controller]], r).
-        readable_stream_default_controller_error(cx, controller2, reason);
+        readable_stream_default_controller_error(cx, controller2, reason.raw());
 
         // 3. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
         if !state.canceled1.get() || !state.canceled2.get() {
-            resolve_promise(cx.vm(), state.cancel_promise, Value::UNDEFINED);
+            state.cancel_promise.resolve(cx.vm(), world::Value::UNDEFINED);
         }
 
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     });
 
     // 20. Return « branch1, branch2 ».
@@ -1033,7 +1000,7 @@ pub(crate) fn readable_byte_stream_tee(
     // 11. Let branch1 be undefined.
     // 12. Let branch2 be undefined.
     // 13. Let cancelPromise be a new promise.
-    let cancel_promise = create_promise(vm, cx.realm());
+    let cancel_promise = StoredPromise::create(vm, cx.realm());
     let state = BYTE_TEE_STATE_CLASS.allocate(vm, |_| ByteTeeState {
         stream,
         reader: Cell::new(ReadableStreamReader::ReadableStreamDefaultReader(reader)),

@@ -6,20 +6,20 @@
 
 //! UnderlyingSink, https://streams.spec.whatwg.org/#underlying-sink-api
 
-use libjs_rust::api::Value;
 #[cfg(not(web_idl_bindings))]
-use libjs_rust::api::{ThrowCompletionOr, Vm};
+use libjs_rust::api::{ThrowCompletionOr, Value, Vm};
 
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction};
 #[cfg(not(web_idl_bindings))]
 use crate::bindings::conversions::FromJs;
+use crate::bindings::world::StoredValue;
 
 /// The dictionary UnderlyingSink of Streams/UnderlyingSink.idl, whose members the bindings convert.
 pub(crate) struct UnderlyingSink {
     pub(crate) abort: Option<PromiseCallbackFunction>,
     pub(crate) close: Option<PromiseCallbackFunction>,
     pub(crate) start: Option<CallbackFunction>,
-    pub(crate) r#type: Option<Value>,
+    pub(crate) r#type: Option<StoredValue>,
     pub(crate) write: Option<PromiseCallbackFunction>,
 }
 
