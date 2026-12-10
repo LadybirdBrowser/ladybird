@@ -1723,7 +1723,7 @@ void Tab::show_site_settings_popover()
             m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#blocking"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
         };
         // A change reaches every page of the site at once, and the panel shows it right away. It applies to the site
-        // the panel was opened for: its menu runs a nested event loop, during which the tab may move on to another.
+        // the panel was opened for, as the tab may move on to another while a menu of the panel is open.
         m_site_settings_popover->on_permission_change = [this](Web::Permissions::PermissionName name, Optional<WebView::PermissionDecision> decision) {
             view().set_site_permission(*m_site_settings_popover_origin, name, decision);
             refresh_site_settings_popover();
