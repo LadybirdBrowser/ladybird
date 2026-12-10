@@ -5,7 +5,6 @@
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 Blob
 CookieStore
-Document
 FileSystemDirectoryHandle
 FileSystemFileHandle
 FileSystemHandle
@@ -15,7 +14,6 @@ IDBIndex
 IDBObjectStore
 Internals
 OffscreenCanvas
-ShadowRoot
 WebGL2RenderingContext
 WebGLRenderingContext
 Window
