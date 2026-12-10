@@ -34,6 +34,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/HSTSStore.h>
@@ -323,6 +324,38 @@ Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(W
         return IterationDecision::Break;
     });
     return client;
+}
+
+void WebContentClient::set_hosted_extension_uuid(String uuid)
+{
+    // NB: A process acts for one extension at most, for as long as it lives, and never for one it hosts a page of
+    //     later.
+    if (m_hosted_extension_uuid.has_value()) {
+        if (m_hosted_extension_uuid != uuid)
+            dbgln("WebContent process acting for extension {} also hosts a page of extension {}", *m_hosted_extension_uuid, uuid);
+        return;
+    }
+    m_hosted_extension_uuid = move(uuid);
+}
+
+RefPtr<Extension> WebContentClient::hosted_extension() const
+{
+    if (!m_hosted_extension_uuid.has_value())
+        return nullptr;
+    return Application::extension_registry().find_by_uuid(*m_hosted_extension_uuid);
+}
+
+RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
+{
+    RefPtr<WebContentClient> process;
+    for_each_client([&](WebContentClient& client) {
+        if (client.is_open() && client.is_private() == is_private && client.hosted_extension_uuid() == extension_uuid) {
+            process = client;
+            return IterationDecision::Break;
+        }
+        return IterationDecision::Continue;
+    });
+    return process;
 }
 
 void WebContentClient::gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect)
