@@ -552,7 +552,7 @@ void Application::create_history_actions()
     history_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
 #endif
 
-    auto* clear_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data"sv, [this]() {
+    auto* clear_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data…"sv, [this]() {
         auto url = URL::about_settings();
         url.set_fragment("clearBrowsingData"sv);
         activate_or_open_tab_with_url(url);
