@@ -163,9 +163,9 @@ impl ExtendableEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendableevent-waituntil
-    pub(crate) fn wait_until(&self, cx: &mut CallContext, f: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn wait_until(&self, cx: &mut BrandedCallContext<'_>, f: StoredPromise) -> WebIdlResult<()> {
         // The waitUntil(f) method steps are to add lifetime promise f to this.
-        add_lifetime_promise(cx.vm(), self.lifetime, f.into())
+        add_lifetime_promise(cx.vm(), self.lifetime, f)
     }
 }
 

@@ -11,11 +11,6 @@ CookieStore
 CryptoKey
 CustomElementRegistry
 Document
-ExtendableEvent
-ExtendableMessageEvent
-ExtendableMessageEventInit
-FetchEvent
-FetchEventInit
 FileSystemDirectoryHandle
 FileSystemFileHandle
 FileSystemHandle
