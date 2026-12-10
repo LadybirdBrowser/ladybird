@@ -44,6 +44,8 @@ set(ABOUT_PAGES
     downloads.html
     history.html
     licenses.html
+    logomark-bright.svg
+    logomark-dark.svg
     newtab.html
     settings.html
     support.html
