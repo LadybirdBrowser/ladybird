@@ -1,0 +1,8 @@
+Once the UI process has closed its connection to a page process,
+Ladybird’s page process now shuts down on the connection’s own thread,
+rather than handle what was sent before the close. The other engines end
+a content process when its parent’s channel closes, each from its IO
+thread: Gecko’s ContentChild calls SetAbortOnError(true) on its IPC
+channel, Blink’s ChildThreadImpl runs TerminateSelfOnDisconnect() on a
+channel error, and WebKit’s WebProcess::initializeConnection() installs
+a setDidCloseOnConnectionWorkQueueCallback() that exits the process.
