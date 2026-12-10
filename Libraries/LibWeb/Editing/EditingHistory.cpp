@@ -31,7 +31,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/Selection/SelectionModifier.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -136,12 +135,6 @@ bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
             return true;
     }
     return false;
-}
-
-void RustEditingHooks::select_all_of_editing_host(DOM::Node* document)
-{
-    if (auto selection = as<DOM::Document>(*document).get_selection())
-        ::Web::Selection::SelectionModifier(*selection).select_all();
 }
 
 DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html)

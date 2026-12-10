@@ -642,31 +642,3 @@ pub extern "C" fn web_selection_set_focus_affinity(selection: &InterfaceCell, af
         .core
         .set_focus_affinity(affinity);
 }
-
-/// Whether the selection has a preferred inline coordinate, which it writes to `coordinate` as raw CSSPixels.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_preferred_inline_coordinate(selection: &InterfaceCell, coordinate: &mut i32) -> bool {
-    match selection
-        .implementation::<Selection>()
-        .core
-        .preferred_inline_coordinate()
-    {
-        Some(value) => {
-            *coordinate = value;
-            true
-        }
-        None => false,
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_set_preferred_inline_coordinate(
-    selection: &InterfaceCell,
-    has_coordinate: bool,
-    coordinate: i32,
-) {
-    selection
-        .implementation::<Selection>()
-        .core
-        .set_preferred_inline_coordinate(has_coordinate.then_some(coordinate));
-}

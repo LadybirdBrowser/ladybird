@@ -217,7 +217,6 @@ set(SOURCES
     Editing/TextReplacement.cpp
     Editing/WritingSuggestionController.cpp
     Editing/SpellingMarkers.cpp
-    Editing/VisiblePosition.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
@@ -509,7 +508,6 @@ set(SOURCES
     ResizeObserver/ResizeObserver.cpp
     ResourceTiming/PerformanceResourceTiming.cpp
     Selection/Selection.cpp
-    Selection/SelectionModifier.cpp
     ServiceWorker/Cache.cpp
     ServiceWorker/EventNames.cpp
     ServiceWorker/HandleFetch.cpp

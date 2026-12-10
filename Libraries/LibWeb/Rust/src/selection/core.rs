@@ -227,7 +227,7 @@ impl SelectionCore {
         self.preferred_inline_coordinate.set(coordinate);
     }
 
-    fn points(&self, main_thread: &MainThread<'_>) -> Option<(BoundaryPoint, BoundaryPoint)> {
+    pub(crate) fn points(&self, main_thread: &MainThread<'_>) -> Option<(BoundaryPoint, BoundaryPoint)> {
         let range = self.range()?;
         // SAFETY: The selection keeps its range alive.
         let ((start_node, start_offset), (end_node, end_offset)) =

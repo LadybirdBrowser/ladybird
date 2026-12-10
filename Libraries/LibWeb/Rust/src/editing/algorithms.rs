@@ -2928,23 +2928,6 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#block-node-of
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_block_node_of_node(node: &NodeCell) -> *mut NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            block_node_of_node(main_thread, node).map_or(core::ptr::null_mut(), |block| {
-                core::ptr::from_ref(block.cell()).cast_mut()
-            })
-        })
-    }
-}
-
 /// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
 #[repr(C)]
 pub struct EditingBoundaryPoint {
@@ -2953,7 +2936,7 @@ pub struct EditingBoundaryPoint {
 }
 
 impl EditingBoundaryPoint {
-    fn of((node, offset): BoundaryPoint) -> Self {
+    pub(crate) fn of((node, offset): BoundaryPoint) -> Self {
         Self {
             node: Some(node).into(),
             offset,
