@@ -13,6 +13,7 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+pub mod ddr;
 pub mod dnssec;
 pub mod ffi;
 pub mod message;

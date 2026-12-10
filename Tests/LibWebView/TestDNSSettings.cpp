@@ -64,3 +64,27 @@ TEST_CASE(a_server_asked_over_https_needs_a_path)
     EXPECT(WebView::Settings::parse_dns_settings(custom_dns_settings("tls"sv, {})).has<WebView::DNSOverTLS>());
     EXPECT(WebView::Settings::parse_dns_settings(custom_dns_settings("udp"sv, "/dns-query"sv)).has<WebView::DNSOverUDP>());
 }
+
+TEST_CASE(a_server_entered_under_auto_is_persistent_as_such)
+{
+    remove_settings_file();
+
+    {
+        auto settings = WebView::Settings::create(settings_path());
+        EXPECT(!settings.dns_settings_are_automatic());
+        settings.set_dns_settings(WebView::DNSOverTLS { .server_address = "dns.example", .port = 853, .validate_dnssec_locally = false }, false, true);
+    }
+    {
+        auto settings = WebView::Settings::create(settings_path());
+        EXPECT(settings.dns_settings().has<WebView::DNSOverTLS>());
+        EXPECT(settings.dns_settings_are_automatic());
+
+        // There is nothing to detect for the system resolver.
+        settings.set_dns_settings(WebView::SystemDNS {}, false, true);
+        EXPECT(!settings.dns_settings_are_automatic());
+    }
+
+    auto settings = WebView::Settings::create(settings_path());
+    EXPECT(!settings.dns_settings_are_automatic());
+    remove_settings_file();
+}

@@ -203,6 +203,14 @@ impl<Message: Send + 'static, Response: Send + 'static> Connection<Message, Resp
     /// Waits for something that `select` picks, and drops whatever arrives before it.
     async fn wait_for<Selected>(
         &mut self,
+        select: impl FnMut(Received<Message, Response>) -> Option<Selected>,
+    ) -> Selected {
+        self.wait_for_within(TIMEOUT, select).await
+    }
+
+    async fn wait_for_within<Selected>(
+        &mut self,
+        timeout: Duration,
         mut select: impl FnMut(Received<Message, Response>) -> Option<Selected>,
     ) -> Selected {
         let wait = async {
@@ -217,7 +225,7 @@ impl<Message: Send + 'static, Response: Send + 'static> Connection<Message, Resp
                 }
             }
         };
-        tokio::time::timeout(TIMEOUT, wait)
+        tokio::time::timeout(timeout, wait)
             .await
             .expect("the service sends what the test waits for")
     }
@@ -261,10 +269,19 @@ impl TestService {
     /// Waits for a message that `select` picks, and drops whatever the service sends before it.
     pub async fn wait_for<Selected>(
         &mut self,
+        select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
+    ) -> Selected {
+        self.wait_for_within(TIMEOUT, select).await
+    }
+
+    /// Like `wait_for`, for what takes longer than usual.
+    pub async fn wait_for_within<Selected>(
+        &mut self,
+        timeout: Duration,
         mut select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
     ) -> Selected {
         self.connection
-            .wait_for(|received| match received {
+            .wait_for_within(timeout, |received| match received {
                 Received::Message(message) => select(message),
                 Received::Response(_) => None,
             })

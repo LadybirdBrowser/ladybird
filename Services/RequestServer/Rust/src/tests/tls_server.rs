@@ -10,7 +10,7 @@
 
 use core::ffi::{c_int, c_long, c_uchar, c_uint, c_void};
 use std::ffi::CStr;
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -231,7 +231,7 @@ unsafe extern "C" fn select_http2(
     SSL_TLSEXT_ERR_NOACK
 }
 
-/// Listens on a local port that no server of this process has listened on before.
+/// Listens on a local port that no server of this process has listened on before, and that is free for UDP too.
 // NB: The service remembers what it learns about the certificate of a host and port for as long as the process lives,
 //     and every test runs in the one process.
 pub fn listen_on_unused_port() -> TcpListener {
@@ -243,7 +243,8 @@ pub fn listen_on_unused_port() -> TcpListener {
     loop {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a local port to listen on");
         let port = listener.local_addr().expect("the address of the listener").port();
-        if !used_ports.contains(&port) {
+        // NB: The tests also serve DNS over UDP on ports picked here.
+        if !used_ports.contains(&port) && UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
             used_ports.push(port);
             return listener;
         }

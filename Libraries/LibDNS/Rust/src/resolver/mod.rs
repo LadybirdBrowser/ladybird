@@ -55,6 +55,9 @@ pub struct Error {
     pub detail: Option<String>,
 }
 
+/// The message of the error for a server that answered, with a response code that says it did not look the name up.
+pub const SERVER_RETURNED_AN_ERROR: &str = "DNS server returned an error";
+
 impl Error {
     const fn new(message: &'static str) -> Self {
         Self { message, detail: None }
@@ -808,7 +811,7 @@ impl Resolver {
             };
             let rcode = response.header.options.response_code();
             if rcode != ResponseCode::NO_ERROR && rcode != ResponseCode::NAME_ERROR {
-                return Err(Error::new("DNS server returned an error"));
+                return Err(Error::new(SERVER_RETURNED_AN_ERROR));
             }
             let answers = response.answers_to(&question);
             let ttl_limit = alias_ttl(&answers);
