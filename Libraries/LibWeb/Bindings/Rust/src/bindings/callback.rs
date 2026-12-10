@@ -21,7 +21,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
-use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
+use crate::bindings::promise::create_rejected_promise;
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world::{
     self, ArgumentValues, BrandedCallContext, CallbackArguments, StoredPromise, StoredValue, ToWorldValue,
@@ -483,6 +483,9 @@ impl CallbackFunction {
         this_value: impl ToWorldValue,
         arguments: impl CallbackArguments,
     ) -> WebIdlResult<world::Value<'w>> {
+        // NB: The exceptionBehavior argument must be supplied if, and only if, callable’s return type is not a promise
+        //     type. Until call sites are updated to respect this, specifications which fail to provide a value here when
+        //     it would be mandatory should be understood as supplying "rethrow".
         let result = self.invoke_in_world_of_callback(cx.vm(), this_value, arguments, ExceptionBehavior::Rethrow)?;
         Ok(result.to_world_value(cx))
     }
@@ -538,37 +541,6 @@ impl CallbackFunction {
             self.0
                 .invoke_with_exception_behavior(vm, Some(this_value), arguments, exception_behavior)
         })
-    }
-
-    /// Invokes the callback function with the this value and the arguments, https://webidl.spec.whatwg.org/#invoke-a-callback-function,
-    /// for code that does not take branded values yet.
-    pub(crate) fn invoke_raw(
-        &self,
-        vm: &Vm,
-        this_value: Option<Value>,
-        arguments: &[Value],
-    ) -> ThrowCompletionOr<Value> {
-        // NB: The exceptionBehavior argument must be supplied if, and only if, callable’s return type is not a promise
-        //     type. Until call sites are updated to respect this, specifications which fail to provide a value here when
-        //     it would be mandatory should be understood as supplying "rethrow".
-        self.0
-            .invoke_with_exception_behavior(vm, this_value, arguments, ExceptionBehavior::Rethrow)
-    }
-
-    /// Invokes the callback function with the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function,
-    /// for code that does not take branded values yet.
-    pub(crate) fn invoke_and_report_raw(&self, vm: &Vm, arguments: &[Value]) {
-        let _ = self
-            .0
-            .invoke_with_exception_behavior(vm, None, arguments, ExceptionBehavior::Report);
-    }
-
-    /// Invokes the callback function with the this value, the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function,
-    /// for code that does not take branded values yet.
-    pub(crate) fn invoke_with_this_and_report_raw(&self, vm: &Vm, this_value: Value, arguments: &[Value]) {
-        let _ = self
-            .0
-            .invoke_with_exception_behavior(vm, Some(this_value), arguments, ExceptionBehavior::Report);
     }
 
     /// Constructs the callback function with the arguments, converted for the world of the callback in its realm, and
@@ -909,18 +881,10 @@ impl PromiseCallbackFunction {
         let realm = self.0.callback_object().shape().realm();
         let (this_value, arguments) = CallContext::new(vm, realm)
             .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
-        arguments
-            .with_values(|arguments| self.invoke_raw(vm, Some(this_value), arguments))
-            .into()
-    }
+        let (relevant_realm, completion) =
+            arguments.with_values(|arguments| self.0.invoke(vm, Some(this_value), arguments, to_promise_in_realm));
 
-    /// Invokes the callback function with the this value and the arguments, https://webidl.spec.whatwg.org/#invoke-a-callback-function:
-    /// the promise that it returns, or one rejected with what it throws. For code that does not take branded values
-    /// yet.
-    pub(crate) fn invoke_raw(&self, vm: &Vm, this_value: Option<Value>, arguments: &[Value]) -> WebIdlPromise {
-        let (relevant_realm, completion) = self.0.invoke(vm, this_value, arguments, to_promise_in_realm);
-
-        match completion {
+        let promise = match completion {
             //     3. If completion is an IDL value, return completion.
             Ok(promise) => promise,
 
@@ -931,7 +895,8 @@ impl PromiseCallbackFunction {
             //     8. Let rejectedPromise be ! Call(%Promise.reject%, %Promise%, «completion.[[Value]]»).
             //     9. Return the result of converting rejectedPromise to the callback function’s return type.
             Err(error) => create_rejected_promise(vm, relevant_realm, error.value()),
-        }
+        };
+        promise.into()
     }
 }
 
