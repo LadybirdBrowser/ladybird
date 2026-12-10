@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one reads the abort reason of a signal of the main world as its own world
+    // sees it, and script of the main world reads the reason of a signal of that world as its own.
+    test(() => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            for (const name of ["AbortSignal.abort()", "AbortController.abort()"]) {
+                document.body.addEventListener(name, event => {
+                    const reason = event.detail.reason;
+                    lines.push(name + ": " + (reason instanceof Object) + ", " + (reason.list instanceof Array));
+                });
+            }
+        `);
+        const lines = [];
+        document.body.addEventListener("world", event => {
+            const reason = event.detail.reason;
+            lines.push("AbortSignal.abort() of the extension: " + (reason instanceof Object) + ", " + (reason.list instanceof Array));
+        });
+        document.body.dispatchEvent(new CustomEvent("AbortSignal.abort()", { detail: AbortSignal.abort({ list: [1] }) }));
+        const controller = new AbortController();
+        controller.abort({ list: [1] });
+        document.body.dispatchEvent(new CustomEvent("AbortController.abort()", { detail: controller.signal }));
+        internals.evaluateInWorld("extension", `
+            document.body.dispatchEvent(new CustomEvent("world", { detail: AbortSignal.abort({ list: [1] }) }));
+        `);
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println(lines.join("\n"));
+    });
+</script>

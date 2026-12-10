@@ -13,6 +13,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm, is_host_instance_of};
 
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::indexed_db::internal::algorithms::{convert_a_key_to_a_value, convert_a_value_to_a_key};
 use crate::indexed_db::internal::key::Key;
@@ -90,24 +91,24 @@ impl IDBKeyRange {
         lower_bound_in_range && upper_bound_in_range
     }
 
-    pub(crate) fn key_range_lower(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn key_range_lower<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The lower getter steps are to return the result of converting a key to a
         // value with this's lower bound if it is not null, or undefined otherwise.
         if let Some(lower_key) = self.lower_key() {
-            return Ok(convert_a_key_to_a_value(cx, lower_key));
+            return Ok(convert_a_key_to_a_value(cx, lower_key).to_world_value(cx));
         }
 
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     }
 
-    pub(crate) fn key_range_upper(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn key_range_upper<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // The upper getter steps are to return the result of converting a key to a
         // value with this's upper bound if it is not null, or undefined otherwise.
         if let Some(upper_key) = self.upper_key() {
-            return Ok(convert_a_key_to_a_value(cx, upper_key));
+            return Ok(convert_a_key_to_a_value(cx, upper_key).to_world_value(cx));
         }
 
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-loweropen
@@ -123,9 +124,9 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-only
-    pub(crate) fn only(cx: &mut CallContext, value: Value) -> WebIdlResult<Ref<IDBKeyRange>> {
+    pub(crate) fn only<'w>(cx: &mut BrandedCallContext<'w>, value: world::Value<'w>) -> WebIdlResult<Ref<IDBKeyRange>> {
         // 1. Let key be the result of converting a value to a key with value. Rethrow any exceptions.
-        let key = convert_a_value_to_a_key(cx, value, None)?;
+        let key = convert_a_value_to_a_key(cx, value.raw(), None)?;
 
         // 2. If key is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if key.is_invalid() {
@@ -137,9 +138,13 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-lowerbound
-    pub(crate) fn lower_bound(cx: &mut CallContext, lower: Value, open: bool) -> WebIdlResult<Ref<IDBKeyRange>> {
+    pub(crate) fn lower_bound<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        lower: world::Value<'w>,
+        open: bool,
+    ) -> WebIdlResult<Ref<IDBKeyRange>> {
         // 1. Let lowerKey be the result of converting a value to a key with lower. Rethrow any exceptions.
-        let key = convert_a_value_to_a_key(cx, lower, None)?;
+        let key = convert_a_value_to_a_key(cx, lower.raw(), None)?;
 
         // 2. If lowerKey is invalid, throw a "DataError" DOMException.
         if key.is_invalid() {
@@ -151,9 +156,13 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-upperbound
-    pub(crate) fn upper_bound(cx: &mut CallContext, upper: Value, open: bool) -> WebIdlResult<Ref<IDBKeyRange>> {
+    pub(crate) fn upper_bound<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        upper: world::Value<'w>,
+        open: bool,
+    ) -> WebIdlResult<Ref<IDBKeyRange>> {
         // 1. Let upperKey be the result of converting a value to a key with upper. Rethrow any exceptions.
-        let key = convert_a_value_to_a_key(cx, upper, None)?;
+        let key = convert_a_value_to_a_key(cx, upper.raw(), None)?;
 
         // 2. If upperKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if key.is_invalid() {
@@ -165,15 +174,15 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-bound
-    pub(crate) fn bound(
-        cx: &mut CallContext,
-        lower: Value,
-        upper: Value,
+    pub(crate) fn bound<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        lower: world::Value<'w>,
+        upper: world::Value<'w>,
         lower_open: bool,
         upper_open: bool,
     ) -> WebIdlResult<Ref<IDBKeyRange>> {
         // 1. Let lowerKey be the result of converting a value to a key with lower. Rethrow any exceptions.
-        let lower_key = convert_a_value_to_a_key(cx, lower, None)?;
+        let lower_key = convert_a_value_to_a_key(cx, lower.raw(), None)?;
 
         // 2. If lowerKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if lower_key.is_invalid() {
@@ -181,7 +190,7 @@ impl IDBKeyRange {
         }
 
         // 3. Let upperKey be the result of converting a value to a key with upper. Rethrow any exceptions.
-        let upper_key = convert_a_value_to_a_key(cx, upper, None)?;
+        let upper_key = convert_a_value_to_a_key(cx, upper.raw(), None)?;
 
         // 4. If upperKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if upper_key.is_invalid() {
@@ -204,9 +213,9 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-includes
-    pub(crate) fn includes(&self, cx: &mut CallContext, key: Value) -> WebIdlResult<bool> {
+    pub(crate) fn includes<'w>(&self, cx: &mut BrandedCallContext<'w>, key: world::Value<'w>) -> WebIdlResult<bool> {
         // 1. Let k be the result of converting a value to a key with key. Rethrow any exceptions.
-        let converted_key = convert_a_value_to_a_key(cx, key, None)?;
+        let converted_key = convert_a_value_to_a_key(cx, key.raw(), None)?;
 
         // 2. If k is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if converted_key.is_invalid() {

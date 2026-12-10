@@ -14,7 +14,8 @@ use libwasm_engine::types::{AddressType as CoreAddressType, HeapType, Limits, Re
 
 use crate::bindings::conversions::to_unsigned_long_enforcing_range;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_assembly::values::{default_webassembly_value, to_js_value, to_webassembly_value};
 use crate::web_assembly::{Agent, EntityRef, host_object, implementation_of_value, set_host_object};
 
@@ -35,8 +36,8 @@ pub(crate) enum TableKind {
 /// https://webassembly.github.io/spec/js-api/#dictdef-tabledescriptor
 pub(crate) struct TableDescriptor {
     pub(crate) element: TableKind,
-    pub(crate) initial: Value,
-    pub(crate) maximum: Option<Value>,
+    pub(crate) initial: StoredValue,
+    pub(crate) maximum: Option<StoredValue>,
     pub(crate) address: Option<AddressType>,
 }
 
@@ -72,12 +73,13 @@ fn u64_to_address_value(vm: &Vm, value: u64, address64: bool) -> Value {
 
 impl Table {
     // https://webassembly.github.io/spec/js-api/#dom-table-table
-    pub(crate) fn construct(
-        cx: &mut CallContext,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
         descriptor: TableDescriptor,
-        value: Option<Value>,
+        value: Option<world::Value<'w>>,
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
+        let value = value.map(world::Value::raw);
 
         // 1. Let elementtype be ToValueType(descriptor["element"]).
         // NB: The TableKind enumeration only has reference types.
@@ -93,11 +95,11 @@ impl Table {
         let address64 = descriptor.address == Some(AddressType::I64);
 
         // 4. Let initial be ? AddressValueToU64(descriptor["initial"], addrtype).
-        let initial = address_value_to_u64(vm, descriptor.initial, address64)?;
+        let initial = address_value_to_u64(vm, descriptor.initial.raw(), address64)?;
 
         let maximum = descriptor
             .maximum
-            .map(|maximum| address_value_to_u64(vm, maximum, address64))
+            .map(|maximum| address_value_to_u64(vm, maximum.raw(), address64))
             .transpose()?;
 
         if maximum.is_some_and(|maximum| maximum < initial) {
@@ -189,8 +191,14 @@ impl Table {
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-table-grow
-    pub(crate) fn grow(&self, cx: &mut CallContext, delta: Value, value: Option<Value>) -> WebIdlResult<Value> {
+    pub(crate) fn grow<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        delta: world::Value<'w>,
+        value: Option<world::Value<'w>>,
+    ) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
+        let (delta, value) = (delta.raw(), value.map(world::Value::raw));
 
         // 3. Let initialSize be table_size(store, tableaddr).
         let ty = self.ty(vm);
@@ -213,21 +221,26 @@ impl Table {
             .grow(delta, reference)
             .ok_or_else(|| Exception::range_error("Failed to grow table"))?;
 
-        Ok(u64_to_address_value(vm, initial_size, address64))
+        Ok(u64_to_address_value(vm, initial_size, address64).to_world_value(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-table-length
-    pub(crate) fn length(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn length<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
 
         let length = Agent::the(vm).store().table(self.address()).elements.len() as u64;
 
-        Ok(u64_to_address_value(vm, length, self.is_address64(vm)))
+        Ok(u64_to_address_value(vm, length, self.is_address64(vm)).to_world_value(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-table-get
-    pub(crate) fn get(&self, cx: &mut CallContext, index: Value) -> WebIdlResult<Value> {
+    pub(crate) fn get<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        index: world::Value<'w>,
+    ) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
+        let index = index.raw();
 
         // 3. Let (addrtype, limits, elementtype) be table_type(store, tableaddr).
         let ty = self.ty(vm);
@@ -252,12 +265,18 @@ impl Table {
             })
             .ok_or_else(|| Exception::range_error("Table element index out of range"))?;
 
-        Ok(to_js_value(vm, WasmValue::Ref(reference), ValType::Ref(ty.element))?)
+        Ok(to_js_value(vm, WasmValue::Ref(reference), ValType::Ref(ty.element))?.to_world_value(cx))
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-table-set
-    pub(crate) fn set(&self, cx: &mut CallContext, index: Value, value: Option<Value>) -> WebIdlResult<()> {
+    pub(crate) fn set<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        index: world::Value<'w>,
+        value: Option<world::Value<'w>>,
+    ) -> WebIdlResult<()> {
         let vm = cx.vm();
+        let (index, value) = (index.raw(), value.map(world::Value::raw));
 
         // 3. Let (addrtype, limits, elementtype) be table_type(store, tableaddr).
         let ty = self.ty(vm);

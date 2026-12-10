@@ -22,6 +22,7 @@ use libwasm_engine::types::{FuncType, GlobalType, HeapType, RefType, ValType};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, wrap};
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_assembly::builtins::{instantiate_a_builtin_set, instantiate_imported_strings, refers_to_a_builtin_set};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
@@ -449,12 +450,13 @@ fn create_an_exports_object(vm: &Vm, realm: Gc<Realm>, instance: InstanceAddress
 
 impl Instance {
     // https://webassembly.github.io/spec/js-api/#dom-instance-instance
-    pub(crate) fn construct(
-        cx: &mut CallContext,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
         module_object: Ref<Module>,
-        import_object: Option<Gc<Object>>,
+        import_object: Option<world::Object<'w>>,
     ) -> WebIdlResult<Self> {
         let vm = cx.vm();
+        let import_object = import_object.map(world::Object::raw);
 
         // 1. Let builtinSetNames be moduleObject.[[BuiltinSets]].
         let builtin_set_names = module_object.builtin_sets();
@@ -489,13 +491,18 @@ impl Instance {
         self.instance.0
     }
 
+    /// The [[Exports]] object, of the realm that the instance was created in.
+    pub(crate) fn exports_object(&self) -> Gc<Object> {
+        self.exports
+    }
+
     // https://webassembly.github.io/spec/js-api/#dom-instance-exports
-    pub(crate) fn exports(&self, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+    pub(crate) fn exports<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
         assert!(
             wrapper_world_of(vm, cx.realm()) == wrapper_world_of(vm, self.exports.shape().realm()),
             "Reading a WebAssembly instance's exports from another world"
         );
-        Ok(self.exports)
+        Ok(Value::from_object(self.exports).to_world_value(cx))
     }
 }

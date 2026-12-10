@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one reads the references that a WebAssembly.Global and a WebAssembly.Table
+    // of the main world hold as its own world sees them.
+    test(() => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            var describe = value => (value instanceof Object) + ", " + (value.list instanceof Array);
+            document.body.addEventListener("global", event => {
+                lines.push("Global.value: " + describe(event.detail.value));
+                lines.push("Global.valueOf(): " + describe(event.detail.valueOf()));
+            });
+            document.body.addEventListener("table", event => lines.push("Table.get(): " + describe(event.detail.get(0))));
+        `);
+        const global = new WebAssembly.Global({ value: "externref", mutable: true }, { list: [1] });
+        document.body.dispatchEvent(new CustomEvent("global", { detail: global }));
+        const table = new WebAssembly.Table({ element: "externref", initial: 1 }, { list: [1] });
+        document.body.dispatchEvent(new CustomEvent("table", { detail: table }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println("Global.value of the main world: " + (global.value instanceof Object) + ", " + (global.value.list instanceof Array));
+    });
+</script>

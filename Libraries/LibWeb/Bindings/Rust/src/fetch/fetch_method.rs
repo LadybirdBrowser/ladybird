@@ -81,7 +81,7 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     let signal = request_object.abort_signal();
     if signal.aborted() {
         // 1. Abort the fetch() call with p, request, null, and requestObject’s signal’s abort reason.
-        abort_the_fetch_call(vm, promise, request_object, None, signal.reason());
+        abort_the_fetch_call(vm, promise, request_object, None, signal.reason().raw());
 
         // 2. Return p.
         return;
@@ -134,7 +134,7 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
 
         // 2. Assert: controller is non-null.
         // 3. Abort controller with requestObject’s signal’s abort reason.
-        let reason = fetch_call.request_object.abort_signal().reason();
+        let reason = fetch_call.request_object.abort_signal().reason().raw();
         fetch_call
             .controller()
             .abort_with_error(vm, fetch_call.relevant_realm, Some(reason));

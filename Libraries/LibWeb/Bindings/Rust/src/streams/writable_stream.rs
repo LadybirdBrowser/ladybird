@@ -12,12 +12,12 @@ use std::collections::VecDeque;
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::{self, StoredPromise, StoredValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::file_system::file_system_writable_file_stream::FileSystemWritableFileStream;
 use crate::streams::abstract_operations::is_non_negative_number;
@@ -190,13 +190,13 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-constructor
-    pub(crate) fn construct(
-        cx: &mut CallContext,
-        underlying_sink: Option<Gc<Object>>,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        underlying_sink: Option<world::Object<'w>>,
         strategy: QueuingStrategy,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. If underlyingSink is missing, set it to null.
-        let underlying_sink = underlying_sink.map_or(Value::NULL, Value::from_object);
+        let underlying_sink = underlying_sink.map_or(Value::NULL, |sink| Value::from_object(sink.raw()));
 
         // 2. Let underlyingSinkDict be underlyingSink, converted to an IDL value of type UnderlyingSink.
         let underlying_sink_dict = UnderlyingSink::from_js(cx.vm(), underlying_sink)?;
@@ -277,50 +277,42 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-abort
-    pub(crate) fn abort(&self, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn abort<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        reason: Option<world::Value<'w>>,
+    ) -> WebIdlResult<world::Promise<'w>> {
         let this = self.this();
 
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot abort a locked stream");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(cx));
         }
 
         // 2. Return ! WritableStreamAbort(this, reason).
-        Ok(writable_stream_abort(cx, this, reason.unwrap_or(Value::UNDEFINED)))
+        Ok(writable_stream_abort(cx, this, reason.map_or(Value::UNDEFINED, world::Value::raw)).load(cx))
     }
 
     // https://streams.spec.whatwg.org/#ws-close
-    pub(crate) fn close(&self, cx: &mut CallContext) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn close<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let this = self.this();
 
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot close a locked stream");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(cx));
         }
 
         // 2. If ! WritableStreamCloseQueuedOrInFlight(this) is true, return a promise rejected with a TypeError
         //    exception.
         if writable_stream_close_queued_or_in_flight(this) {
             let exception = Exception::type_error("Cannot close a stream that is already closed or errored");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(cx));
         }
 
         // 3. Return ! WritableStreamClose(this).
-        Ok(writable_stream_close(cx, this))
+        Ok(writable_stream_close(cx, this).load(cx))
     }
 
     // https://streams.spec.whatwg.org/#ws-get-writer

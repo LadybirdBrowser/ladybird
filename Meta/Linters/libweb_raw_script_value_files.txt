@@ -68,7 +68,6 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/instance.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/memory.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/table.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs

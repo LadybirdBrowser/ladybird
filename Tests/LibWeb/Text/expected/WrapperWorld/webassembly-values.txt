@@ -1,0 +1,4 @@
+Global.value: true, true
+Global.valueOf(): true, true
+Table.get(): true, true
+Global.value of the main world: true, true

@@ -10,14 +10,14 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::body::{self, ConsumeBodyType};
 use crate::fetch::body_init::{BodyInit, BodyWithType, extract_body};
@@ -235,12 +235,16 @@ impl Response {
     }
 
     // https://fetch.spec.whatwg.org/#dom-response-json
-    pub(crate) fn json_response(cx: &mut CallContext, data: Value, init: ResponseInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn json_response<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        data: world::Value<'w>,
+        init: ResponseInit,
+    ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
         // 1. Let bytes the result of running serialize a JavaScript value to JSON bytes on data.
         // 2. Let body be the result of extracting bytes.
-        let body = extract_json_body(vm, cx.realm(), data)?;
+        let body = extract_json_body(vm, cx.realm(), data.raw())?;
 
         // 3. Let responseObject be the result of creating a Response object, given a new response, "response", and
         //    the current realm.

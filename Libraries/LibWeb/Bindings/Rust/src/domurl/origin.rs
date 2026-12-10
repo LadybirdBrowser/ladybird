@@ -19,6 +19,7 @@ use crate::bindings::conversions::{to_dom_string, window_proxy_cell, window_prox
 use crate::bindings::dom_event_target::web_bindings_window_of_window_proxy;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::services::web_bindings_extract_an_origin;
+use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
 use crate::service_worker::extendable_message_event::ExtendableMessageEvent;
@@ -43,7 +44,8 @@ impl Origin {
     }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-from
-    pub(crate) fn from(cx: &mut CallContext, value: Value) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from<'w>(cx: &mut BrandedCallContext<'w>, value: world::Value<'w>) -> WebIdlResult<Ref<Self>> {
+        let value = value.raw();
         // 1. If value is a platform object:
         //     1. Let origin be the result of executing value's extract an origin operation.
         //     2. If origin is not null, then return a new Origin object whose origin is origin.

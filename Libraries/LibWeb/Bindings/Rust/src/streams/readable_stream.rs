@@ -19,7 +19,7 @@ use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, FromJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::{self, StoredPromise, StoredValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
@@ -210,13 +210,13 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-constructor
-    pub(crate) fn construct(
-        cx: &mut CallContext,
-        underlying_source: Option<Gc<Object>>,
+    pub(crate) fn construct<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        underlying_source: Option<world::Object<'w>>,
         strategy: QueuingStrategy,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. If underlyingSource is missing, set it to null.
-        let underlying_source = underlying_source.map_or(Value::NULL, Value::from_object);
+        let underlying_source = underlying_source.map_or(Value::NULL, |source| Value::from_object(source.raw()));
 
         // 2. Let underlyingSourceDict be underlyingSource, converted to an IDL value of type UnderlyingSource.
         let underlying_source_dict = UnderlyingSource::from_js(cx.vm(), underlying_source)?;
@@ -270,9 +270,12 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-from
-    pub(crate) fn from(cx: &mut CallContext, async_iterable: Value) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from<'w>(
+        cx: &mut BrandedCallContext<'w>,
+        async_iterable: world::Value<'w>,
+    ) -> WebIdlResult<Ref<Self>> {
         // 1. Return ? ReadableStreamFromIterable(asyncIterable).
-        readable_stream_from_iterable(cx, async_iterable)
+        readable_stream_from_iterable(cx, async_iterable.raw())
     }
 
     // https://streams.spec.whatwg.org/#rs-locked
@@ -282,21 +285,21 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-cancel
-    pub(crate) fn cancel(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<StoredPromise> {
-        let cx = &this.context(cx.vm());
+    pub(crate) fn cancel<'w>(
+        this: &Ref<Self>,
+        call_cx: &mut BrandedCallContext<'w>,
+        reason: Option<world::Value<'w>>,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let cx = &this.context(call_cx.vm());
 
         // 1. If ! IsReadableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_readable_stream_locked(*this) {
             let exception = Exception::type_error("Cannot cancel a locked stream");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(call_cx));
         }
 
         // 2. Return ! ReadableStreamCancel(this, reason).
-        Ok(readable_stream_cancel(cx, *this, reason.unwrap_or(Value::UNDEFINED)))
+        Ok(readable_stream_cancel(cx, *this, reason.map_or(Value::UNDEFINED, world::Value::raw)).load(call_cx))
     }
 
     // https://streams.spec.whatwg.org/#rs-get-reader
@@ -370,24 +373,20 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-pipe-to
-    pub(crate) fn pipe_to(
+    pub(crate) fn pipe_to<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        call_cx: &mut BrandedCallContext<'w>,
         destination: AnyWritableStream,
         options: StreamPipeOptions,
-    ) -> WebIdlResult<StoredPromise> {
-        let cx = &this.context(cx.vm());
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let cx = &this.context(call_cx.vm());
         let destination = destination.stream();
 
         // 1. If ! IsReadableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_readable_stream_locked(*this) {
             let exception =
                 Exception::type_error("Failed to execute 'pipeTo' on 'ReadableStream': Cannot pipe a locked stream");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(call_cx));
         }
 
         // 2. If ! IsWritableStreamLocked(destination) is true, return a promise rejected with a TypeError exception.
@@ -395,11 +394,7 @@ impl ReadableStream {
             let exception = Exception::type_error(
                 "Failed to execute 'pipeTo' on 'ReadableStream':  Cannot pipe to a locked stream",
             );
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
+            return Ok(StoredPromise::create_rejected_with_exception(cx.vm(), cx.realm(), exception).load(call_cx));
         }
 
         // 3. Let signal be options["signal"] if it exists, or undefined otherwise.
@@ -415,7 +410,8 @@ impl ReadableStream {
             options.prevent_abort,
             options.prevent_cancel,
             signal,
-        ))
+        )
+        .load(call_cx))
     }
 
     // https://streams.spec.whatwg.org/#rs-tee
