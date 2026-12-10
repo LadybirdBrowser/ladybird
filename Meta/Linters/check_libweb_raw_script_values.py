@@ -21,7 +21,7 @@ through a type alias of a file on the list or a type of another file, nor one in
 `let` binds, it sees only those whose initializer ends in the borrow call, not `Some(cell.borrow())`, and it does not
 see a borrow that the scrutinee of a `match` or an `if let` holds across a load in one of its arms. Each run checks
 the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS, SELF_TEST_CELLS and
-SELF_TEST_COERCIONS first;
+SELF_TEST_COERCIONS, and on the lists of SELF_TEST_LISTS, first;
 --self-test runs only that.
 """
 
@@ -465,10 +465,19 @@ SELF_TEST_CELLS = (
     ("struct Event { state: GcRefCell<State> }", 0),
 )
 
+# Lists with the number of failures of their form that the check finds.
+SELF_TEST_LISTS = (
+    ("a.rs # reason\nb.rs # reason\n", 0),
+    ("b.rs # reason\n\n# Section\na.rs # reason\n", 0),
+    ("b.rs # reason\na.rs # reason\n", 1),
+    ("a.rs\nb.rs #\n", 2),
+    ("a.rs # reason\n\n# Section\na.rs # reason\n", 1),
+)
+
 
 def self_test():
     """The failures of the check on the sources of SELF_TEST_FIELDS, SELF_TEST_ALIASES, SELF_TEST_LOADS,
-    SELF_TEST_CELLS and SELF_TEST_COERCIONS."""
+    SELF_TEST_CELLS and SELF_TEST_COERCIONS, and on the lists of SELF_TEST_LISTS."""
     failures = []
     for source, expected in SELF_TEST_FIELDS:
         found = [field for _, field in raw_script_value_fields(source)]
@@ -490,6 +499,10 @@ def self_test():
         found = [method for _, method in coercions_of_branded_types(source)]
         if found != expected:
             failures.append(f"self-test: {source!r} coerces with {found}, not {expected}")
+    for text, expected in SELF_TEST_LISTS:
+        found = len(parse_list(text)[1])
+        if found != expected:
+            failures.append(f"self-test: the list {text!r} has {found} failures of its form, not {expected}")
     return failures
 
 
@@ -498,9 +511,33 @@ def tracked_source_paths():
     return sorted(output.splitlines())
 
 
+def parse_list(text):
+    """The paths of a list given as its text, and the failures of its form. Blank lines and comment lines separate the
+    list into sections, whose entries are sorted. Each entry gives its reason after a `#`, and no path is listed
+    twice."""
+    sections = [[]]
+    failures = []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            sections.append([])
+            continue
+        path, _, reason = line.partition("#")
+        path = path.strip()
+        if not reason.strip():
+            failures.append(f"line {number}: `{path}` gives no reason after a `#`.")
+        sections[-1].append(path)
+    for section in sections:
+        if section != sorted(section):
+            failures.append(f"the section that starts with `{section[0]}` is not sorted.")
+    paths = [path for section in sections for path in section]
+    for path in sorted({path for path in paths if paths.count(path) > 1}):
+        failures.append(f"`{path}` is listed more than once.")
+    return paths, failures
+
+
 def listed_paths():
-    lines = LIST_PATH.read_text(encoding="utf-8").splitlines()
-    return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    return parse_list(LIST_PATH.read_text(encoding="utf-8"))[0]
 
 
 def raw_script_values_kept(path, source, text):
@@ -533,10 +570,9 @@ def main():
             print(failure)
         return 1 if failures else 0
 
-    listed = listed_paths()
-
-    if listed != sorted(set(listed)):
-        failures.append(f"{LIST_PATH.relative_to(REPO_ROOT)}: keep the list sorted and without duplicates.")
+    listed, list_failures = parse_list(LIST_PATH.read_text(encoding="utf-8"))
+    for failure in list_failures:
+        failures.append(f"{LIST_PATH.relative_to(REPO_ROOT)}: {failure}")
 
     paths = tracked_source_paths()
     for path in sorted(set(listed) - set(paths)):
