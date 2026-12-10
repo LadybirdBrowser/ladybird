@@ -308,7 +308,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
     }
 
     // AD-HOC: The cancel button of a search input element, a button element in its shadow tree, clears the input.
-    if hooks::clear_search_input_of_cancel_button(main_thread, element) {
+    if crate::html::input_interaction::clear_search_input_of_cancel_button(main_thread, element) {
         return;
     }
 

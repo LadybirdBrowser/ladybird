@@ -45,6 +45,7 @@ pub(crate) mod input;
 pub(crate) mod input_activation;
 pub(crate) mod input_attributes;
 pub(crate) mod input_extras;
+pub(crate) mod input_interaction;
 pub(crate) mod input_state;
 pub(crate) mod label;
 pub(crate) mod legend;

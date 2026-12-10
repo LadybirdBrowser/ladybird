@@ -1110,18 +1110,6 @@ pub(crate) fn set_value_as_date(
     set_value(main_thread, input, &convert_date_to_string(type_state, value))
 }
 
-/// What stepping the value of an input element did.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepOutcome {
-    /// The value of the element is as it was.
-    NotStepped,
-    /// The value of the element changed.
-    Stepped,
-    /// A step threw.
-    Threw,
-}
-
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
 ///
 /// `user_interaction` is whether the user steps the value, which fires a beforeinput event first.
@@ -1511,28 +1499,4 @@ pub unsafe extern "C" fn rust_html_input_value_as_number(input: &NodeCell) -> f6
     // SAFETY: The element is live.
     let input = unsafe { NodeRef::from_cell(input, &main_thread) };
     value_as_number(input)
-}
-
-/// Steps the value of `input`, an input element, down where `is_down` and up otherwise, `n` times, as the stepUp() and
-/// stepDown() methods do, with `user_interaction` as [`step_up_or_down`] has it, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_step_up_or_down(
-    input: &NodeCell,
-    is_down: bool,
-    n: i32,
-    user_interaction: bool,
-) -> StepOutcome {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
-    match step_up_or_down(&mut main_thread, input, is_down, n, user_interaction) {
-        Ok(true) => StepOutcome::Stepped,
-        Ok(false) => StepOutcome::NotStepped,
-        Err(_) => StepOutcome::Threw,
-    }
 }

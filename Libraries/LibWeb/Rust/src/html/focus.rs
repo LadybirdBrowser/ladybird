@@ -1353,7 +1353,7 @@ pub(crate) fn run_focus_update_steps(
                 //     1. Set entry's user validity to true.
                 //     2. Fire an event named change at the element, with the bubbles attribute initialized to true.
                 if entry.class_id() == NodeClassId::HTMLInputElement {
-                    hooks::focus_action(main_thread, entry, FocusAction::CommitUncommittedChanges, None, 0);
+                    crate::html::input_interaction::focus_update_steps_commit_changes(main_thread, entry);
                 }
 
                 // 2. If entry is an element, let blur event target be entry.

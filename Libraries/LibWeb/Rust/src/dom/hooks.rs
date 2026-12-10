@@ -644,8 +644,8 @@ pub struct ElementStepHooks {
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`is_fully_active`].
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
-    /// See [`clear_search_input_of_cancel_button`].
-    pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
+    /// See [`is_search_cancel_button`].
+    pub is_search_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
     /// See [`constraint_flags`].
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
@@ -1111,14 +1111,14 @@ pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRe
     unsafe { (hooks(main_thread).element_steps.is_fully_active)(document) }
 }
 
-/// Whether `button`, a button element, is the cancel button in the shadow tree of a search input element, which then
-/// clears the value of that input element.
+/// Whether `button`, a button element, is the cancel button of a search field, which is the
+/// ::-webkit-search-cancel-button of its shadow host.
 ///
-/// Can run script, allocate and change the tree.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
+pub(crate) fn is_search_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.clear_search_input_of_cancel_button)(button) }
+    unsafe { (hooks(main_thread).element_steps.is_search_cancel_button)(button) }
 }
 
 /// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` `element`, an input element, is suffering
@@ -1160,6 +1160,8 @@ pub enum InputStep {
     ShowResetValue,
     /// Fires the input event that a change of the value of the target that the user made fires. The event is dispatched
     /// synchronously, so this step runs script, which can change the value and the checkedness of the target again.
+    /// The flag says that the user typed the value as text, so the event has the insertText input type and the value as
+    /// its data.
     UserInteractionDidChangeValue,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
@@ -1977,11 +1979,6 @@ pub enum FocusStep {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusAction {
-    /// For the node, an input element, runs step 2.1 of the focus update steps: where the change event applies, the
-    /// element has no input activation behavior, and the user changed its value without committing the change, sets
-    /// its user validity to true and fires an event named change at it, with the bubbles attribute initialized to
-    /// true.
-    CommitUncommittedChanges,
     /// Fires a focus event named focus at the node, an element, or where the value is 1, at the relevant global object
     /// of the node, a document, with the other node as the related target.
     /// https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event

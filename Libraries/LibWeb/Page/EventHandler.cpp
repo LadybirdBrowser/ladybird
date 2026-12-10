@@ -481,7 +481,7 @@ void EventHandler::PointerState::handle_slider_mouse_event(Utf16FlyString const&
             slider_drag->value_before_edit = input->value();
         input->set_slider_value_from_position(viewport_position);
     } else if (name == UIEvents::EventNames::mouseup && (properties.pointer_type == PointerType::Mouse || button == UIEvents::MouseButton::Primary)) {
-        input->finish_slider_drag(slider_drag.release_value().value_before_edit);
+        DOM::RustFFI::rust_html_input_finish_slider_drag(input.ptr(), slider_drag.release_value().value_before_edit.raw_identity());
     }
 }
 
@@ -2584,8 +2584,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         // AD-HOC: Like in other engines, the up and down arrow keys step the value of a number input.
         if ((key == UIEvents::KeyCode::Key_Up || key == UIEvents::KeyCode::Key_Down) && (modifiers & ~UIEvents::Mod_Keypad) == UIEvents::Mod_None) {
             if (auto* input_element = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input_element && input_element->type_state() == HTML::HTMLInputElement::TypeAttributeState::Number) {
-                auto direction = key == UIEvents::KeyCode::Key_Up ? HTML::HTMLInputElement::StepDirection::Up : HTML::HTMLInputElement::StepDirection::Down;
-                input_element->step_for_user_interaction(direction, HTML::HTMLInputElement::CommitChange::Yes);
+                DOM::RustFFI::rust_html_input_step_for_user_interaction(input_element, key == UIEvents::KeyCode::Key_Down, true);
                 return EventResult::Handled;
             }
         }
