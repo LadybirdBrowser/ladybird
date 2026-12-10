@@ -1197,6 +1197,8 @@ pub enum InputStep {
     DefaultPreferredSizeAttributeChanged,
     /// Has the target show the suggestions of its suggestions source element, which changed.
     SuggestionsSourceElementChanged,
+    /// Notes that the picker of the target, which the user closed, is no longer open.
+    ClosePicker,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
