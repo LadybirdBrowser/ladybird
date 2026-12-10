@@ -1718,6 +1718,33 @@ TEST_CASE(test_avif_exif_without_tiff_header)
     EXPECT_EQ(frame.image->get_pixel(198, 202), Gfx::Color(0x7b, 0xaa, 0xd6, 255));
 }
 
+TEST_CASE(test_avif_grid)
+{
+    // A 64x128 grid of two 64x64 cells.
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/grid.avif"sv)));
+    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
+    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+
+    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 64, 128 }));
+}
+
+TEST_CASE(test_avif_grid_size_differs_from_ispe)
+{
+    // These are grid.avif with the height in the grid item's 'ispe' property changed from 128 to 8 and to 256. The
+    // image has the size of the 'ispe' property until a frame is decoded, and the size of the grid afterwards.
+    Array test_inputs = {
+        TEST_INPUT("avif/grid-ispe-shorter-than-grid.avif"sv),
+        TEST_INPUT("avif/grid-ispe-taller-than-grid.avif"sv),
+    };
+
+    for (auto test_input : test_inputs) {
+        auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
+        auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+        if (!plugin_decoder->frame(0).is_error())
+            FAIL(ByteString::formatted("Frame 0 of {} decoded without an error", test_input));
+    }
+}
+
 TEST_CASE(test_jpeg_gain_map)
 {
     auto base_file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-base.jpg"sv)));
