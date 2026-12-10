@@ -1,0 +1,13 @@
+Ladybird carries the pixels of a putImageData() write of up to 16 KiB
+in the canvas stream’s own record, and passes a larger write’s pixels
+as a shareable bitmap. WebKit sends a PutPixelBuffer message on its GPU
+process stream for every write, batching those of up to 60×60 pixels
+(putPixelBufferBatchedAreaLimit, in RemoteImageBufferProxy::
+putPixelBuffer()) and flushing after larger ones. Chrome’s
+RasterImplementation::WritePixels() copies the pixels into the command
+buffer’s transfer buffer or mapped memory: shared memory that’s reused,
+not allocated for each write. And Firefox’s remote canvas records them
+into its CanvasDrawEventRecorder stream, in a
+RecordedSourceSurfaceCreation event. So in none of them does a write
+need a file descriptor of its own. This comes from reading their
+sources: The descriptor count isn’t observable from a page.
