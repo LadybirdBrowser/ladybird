@@ -26,8 +26,8 @@ RefPtr<Gfx::Font const> RegisteredTypefaces::font_described_by(DisplayListFontDe
     if (typeface == m_typefaces_by_id.end())
         return nullptr;
     if (description.is_invisible)
-        return typeface->value->invisible_font(description.point_size, description.variation_settings, {}, description.synthesis, description.metrics_overrides);
-    return typeface->value->font(description.point_size, description.variation_settings, {}, description.synthesis, description.metrics_overrides);
+        return typeface->value->invisible_font(description.point_size, description.variation_settings, {}, description.synthesis, description.metrics_overrides, description.palette);
+    return typeface->value->font(description.point_size, description.variation_settings, {}, description.synthesis, description.metrics_overrides, description.palette);
 }
 
 }

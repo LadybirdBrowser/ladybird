@@ -203,27 +203,27 @@ void keep_recent_font(NonnullRefPtr<Font const> font)
 
 }
 
-NonnullRefPtr<Font> Typeface::font(float point_size, FontVariationSettings const& variations, Gfx::ShapeFeatures const& shape_features, FontSynthesis synthesis, FontMetricsOverrides const& metrics_overrides) const
+NonnullRefPtr<Font> Typeface::font(float point_size, FontVariationSettings const& variations, Gfx::ShapeFeatures const& shape_features, FontSynthesis synthesis, FontMetricsOverrides const& metrics_overrides, FontPalette palette) const
 {
     RefPtr<Font> font;
     {
         MutexLocker locker { m_fonts_mutex };
-        FontCacheKey key { point_size, variations.to_sorted_list(), shape_features, synthesis, metrics_overrides };
+        FontCacheKey key { point_size, variations.to_sorted_list(), shape_features, synthesis, metrics_overrides, palette };
 
         // A font that another thread is destroying cannot be referenced any more, and a new font replaces it.
         if (auto it = m_fonts.find(key); it != m_fonts.end() && it->value->try_ref())
             return adopt_ref(*it->value);
 
-        font = adopt_ref(*new Font(*this, point_size, point_size, variations, shape_features, synthesis, metrics_overrides));
+        font = adopt_ref(*new Font(*this, point_size, point_size, variations, shape_features, synthesis, metrics_overrides, move(palette)));
         m_fonts.set(move(key), font.ptr());
     }
     keep_recent_font(*font);
     return font.release_nonnull();
 }
 
-NonnullRefPtr<Font> Typeface::invisible_font(float point_size, FontVariationSettings const& variations, Gfx::ShapeFeatures const& shape_features, FontSynthesis synthesis, FontMetricsOverrides const& metrics_overrides) const
+NonnullRefPtr<Font> Typeface::invisible_font(float point_size, FontVariationSettings const& variations, Gfx::ShapeFeatures const& shape_features, FontSynthesis synthesis, FontMetricsOverrides const& metrics_overrides, FontPalette palette) const
 {
-    auto font = adopt_ref(*new Font(*this, point_size, point_size, variations, shape_features, synthesis, metrics_overrides));
+    auto font = adopt_ref(*new Font(*this, point_size, point_size, variations, shape_features, synthesis, metrics_overrides, move(palette)));
     font->m_is_invisible = true;
     return font;
 }
@@ -231,10 +231,27 @@ NonnullRefPtr<Font> Typeface::invisible_font(float point_size, FontVariationSett
 void Typeface::forget_font(Font const& font) const
 {
     MutexLocker locker { m_fonts_mutex };
-    FontCacheKey key { font.point_size(), font.variation_settings().to_sorted_list(), font.features(), font.synthesis(), font.metrics_overrides() };
+    FontCacheKey key { font.point_size(), font.variation_settings().to_sorted_list(), font.features(), font.synthesis(), font.metrics_overrides(), font.palette() };
     // Invisible variants are not in the cache, and a newer font may have replaced this one.
     if (auto it = m_fonts.find(key); it != m_fonts.end() && it->value == &font)
         m_fonts.remove(it);
+}
+
+u16 Typeface::color_palette_count() const
+{
+    return hb_ot_color_palette_get_count(harfbuzz_typeface());
+}
+
+Optional<u16> Typeface::color_palette_usable_with(PaletteBackground background) const
+{
+    auto* face = harfbuzz_typeface();
+    auto flag = background == PaletteBackground::Light ? HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND : HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND;
+    auto count = hb_ot_color_palette_get_count(face);
+    for (unsigned index = 0; index < count; ++index) {
+        if (hb_ot_color_palette_get_flags(face, index) & flag)
+            return static_cast<u16>(index);
+    }
+    return {};
 }
 
 hb_face_t* Typeface::harfbuzz_typeface() const
