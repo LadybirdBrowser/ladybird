@@ -4,9 +4,6 @@
 # StoredValue. The generator fails when a definition on this list no longer needs to be on it. Do not add
 # definitions: see the section "Values of a wrapper world" of Documentation/WrapperArchitecture.md.
 Blob
-IDBGetAllOptions
-IDBIndex
-IDBObjectStore
 Internals
 Window
 WorkerGlobalScope

@@ -2001,7 +2001,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     }
 
     // 6. Let range be a key range.
-    let range = convert_a_value_to_a_key_range(cx, Some(options.query), false)?;
+    let range = convert_a_value_to_a_key_range(cx, Some(options.query.raw()), false)?;
 
     // 10. Let operation be an algorithm to run.
     let (operation, conversion) = retrieve_multiple_items_remote_operation(
