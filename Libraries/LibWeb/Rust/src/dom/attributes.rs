@@ -57,7 +57,6 @@ use super::qualified_name::LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
 use super::qualified_name::LOCAL_NAME_HAS_BASE_STEPS;
 use super::qualified_name::LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE;
 use super::qualified_name::LOCAL_NAME_HAS_HTML_ELEMENT_STEPS;
-use super::qualified_name::LOCAL_NAME_IS_CHECKED_OR_VALUE;
 use super::qualified_name::LOCAL_NAME_IS_CLASS;
 use super::qualified_name::LOCAL_NAME_IS_ID;
 use super::qualified_name::LOCAL_NAME_IS_NAME;
@@ -81,8 +80,6 @@ use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
 use crate::editing::history;
 use crate::html::reflected_token_lists;
-use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
-use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use crate::svg::reflected_objects;
 use ak::Utf16StringUnits;
@@ -628,9 +625,7 @@ fn handle_attribute_changes_of(
         }
     }
     let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
-    let has_own_steps = class_has_steps
-        && has_own_cxx_attribute_change_steps(element, parts)
-        && !(changed_element != ChangedElement::Any && input_steps_are_left_to_reset(element, name_facts));
+    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
     if !style_engine_hears && !has_own_steps && run_core_attribute_change_steps(element, name_facts) {
         // NB: These were all the attribute change steps for the change.
     } else if has_attribute_change_steps(
@@ -643,6 +638,17 @@ fn handle_attribute_changes_of(
         steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
     } else if value_changed && style_engine_hears {
         steps |= ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
+    }
+    // SAFETY: The caller holds a reference to the old value.
+    let borrowed_old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
+    if class_has_steps {
+        element_steps::run_attribute_change_steps_before_cxx(
+            main_thread,
+            element,
+            parts,
+            borrowed_old_value,
+            value_changed,
+        );
     }
     if steps & ATTRIBUTE_CHANGE_STEPS != 0 {
         if !value_changed {
@@ -660,9 +666,7 @@ fn handle_attribute_changes_of(
     // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust, as every form-associated
     //               class does, and a form-associated custom element.
     if class_has_steps || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0 {
-        // SAFETY: The caller holds a reference to the old value.
-        let old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
-        element_steps::run_attribute_change_steps(main_thread, element, parts, old_value, value_changed);
+        element_steps::run_attribute_change_steps(main_thread, element, parts, borrowed_old_value, value_changed);
     }
     // NB: The DOMTokenLists of the reflected IDL attributes of an element that keeps them in its rarer extras follow
     //     the changes to the content attributes they reflect.
@@ -708,21 +712,6 @@ fn handle_attribute_changes_of(
             bump_dom_tree_version_for_attribute_change(main_thread, element);
         }
     }
-}
-
-/// Answers whether `element`, a new element from the fragment parser, is an input element whose C++ attribute change
-/// steps for a change to its attribute without a namespace whose local name is the ASCII `local_name` do nothing, as it
-/// leaves them to the reset algorithm that the parser runs once it appended all of its attributes.
-///
-/// NB: While the parser appends the attributes of an input element, HTMLInputElement::attribute_changed() returns early
-///     for the checked and value attributes, and the attribute change steps of HTMLElement and DOM::Element act on
-///     neither name. The rest of DOM::Element::run_attribute_change_steps() tells the style engine of the change, which
-///     can do nothing for an element without a parent or a style node.
-#[inline(always)]
-fn input_steps_are_left_to_reset(element: NodeRef, name_facts: u16) -> bool {
-    name_facts & LOCAL_NAME_IS_CHECKED_OR_VALUE != 0
-        && element.class_id() == NodeClassId::HTMLInputElement
-        && text_control_core(&element).has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES)
 }
 
 /// Answers whether the attribute change steps of every element for a change to its attribute without a namespace whose

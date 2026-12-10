@@ -1,0 +1,443 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The attribute change steps of the input element, and its type change steps.
+//! https://html.spec.whatwg.org/multipage/input.html
+//!
+//! What the element shows, its style and its image stay in C++, which the steps here reach through
+//! hooks::input_step() and hooks::input_type_changed().
+
+use ak::Utf16StringUnits;
+
+use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
+use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
+use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
+use crate::dom::element_core::INPUT_TYPE_STATE_RANGE;
+use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
+use crate::dom::hooks;
+use crate::dom::hooks::InputStep;
+use crate::dom::hooks::InputString;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
+use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::clear_explicitly_set_attr_element;
+use crate::html::date_time_fields;
+use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
+use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT;
+use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT_ON;
+use crate::html::input_state::INPUT_FACT_VALUE_MODE_FILENAME;
+use crate::html::input_state::INPUT_FACT_VALUE_MODE_VALUE;
+use crate::html::input_state::facts;
+use crate::html::input_state::sanitize_value;
+use crate::html::input_state::type_state;
+use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::presentational_hints::equals_ignoring_case;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::radio_button_group;
+use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
+use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
+use crate::html::text_control::SELECTION_DIRECTION_NONE;
+use crate::html::text_control::SelectionSource;
+use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
+use crate::html::text_control::relevant_value_was_changed;
+use crate::html::text_control::set_text_node_data;
+use crate::html::text_control::set_the_selection_range;
+use crate::html::text_control::set_value_was_last_changed_by_user_edit;
+use crate::html::text_control::text_control_core;
+use crate::html::text_control::text_node;
+use crate::stage::MainThread;
+
+/// The keywords of the type attribute, in the order of the states they map to.
+/// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
+pub(crate) const TYPE_KEYWORDS: [&str; 22] = [
+    "hidden",
+    "text",
+    "search",
+    "tel",
+    "url",
+    "email",
+    "password",
+    "date",
+    "month",
+    "week",
+    "time",
+    "datetime-local",
+    "number",
+    "range",
+    "color",
+    "checkbox",
+    "radio",
+    "file",
+    "submit",
+    "image",
+    "reset",
+    "button",
+];
+
+/// The state of the type attribute of an input element whose value is `value`.
+/// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
+fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
+    if let Some(value) = value {
+        // OPTIMIZATION: Only a keyword of the same length can match, which rules out most keywords without a
+        //               comparison.
+        let length = value.len();
+        for (state, keyword) in TYPE_KEYWORDS.iter().enumerate() {
+            if keyword.len() == length && equals_ignoring_case(value, keyword) {
+                return u8::try_from(state).expect("there are fewer than 256 states");
+            }
+        }
+    }
+
+    // The missing value default and the invalid value default are the Text state.
+    // https://html.spec.whatwg.org/multipage/input.html#the-input-element:missing-value-default
+    // https://html.spec.whatwg.org/multipage/input.html#the-input-element:invalid-value-default
+    INPUT_TYPE_STATE_TEXT
+}
+
+fn attribute_value(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<ak::Utf16String> {
+    let element = input
+        .read(main_thread)
+        .as_element()
+        .expect("an input element is an element");
+    attribute_in_no_namespace(element, name).map(StringField::to_utf16_string)
+}
+
+fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> bool {
+    has_attribute(
+        input
+            .read(main_thread)
+            .as_element()
+            .expect("an input element is an element"),
+        name,
+    )
+}
+
+/// The attribute change steps of input elements.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString>,
+    value_changed: bool,
+) {
+    if name.namespace().is_some() {
+        return;
+    }
+    let Utf16StringUnits::Ascii(local_name) = name.local_name().units() else {
+        return;
+    };
+    let core = text_control_core(&input);
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
+    // 1. If localName is not attr or namespace is not null, then return.
+    // 2. Set element's explicitly set attr-element to null.
+    if local_name == b"popovertarget" {
+        clear_explicitly_set_attr_element(main_thread, input, ReflectedElementAttribute::PopoverTarget);
+        return;
+    }
+
+    // OPTIMIZATION: While the fragment parser appends the attributes of an element it made, the steps for the checked
+    //               and value attributes are left to the reset algorithm that it runs right after, which sets the
+    //               checkedness and the value from those attributes once more, see
+    //               run_attribute_change_steps_left_to_reset().
+    if core.has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES) && (local_name == b"checked" || local_name == b"value") {
+        return;
+    }
+
+    // NB: Set by the branches below for the attributes that can change whether the element satisfies its constraints.
+    let mut may_change_validity = false;
+
+    match local_name {
+        b"checked" => {
+            let has_checked_attribute = input_has_attribute(main_thread, input, "checked");
+            checked_attribute_changed(main_thread, input, has_checked_attribute);
+        }
+        b"type" => {
+            may_change_validity = true;
+            let new_type_state = parse_type_attribute(
+                input
+                    .read(main_thread)
+                    .as_element()
+                    .and_then(|element| attribute_in_no_namespace(element, "type"))
+                    .map(StringField::units),
+            );
+            // NB: The type change steps read the value and the checkedness, so the steps that were left to the reset
+            //     algorithm run first for the attributes appended so far, as they would have when those were appended.
+            if core.has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES) && new_type_state != type_state(input) {
+                run_attribute_change_steps_left_to_reset(main_thread, input);
+            }
+            type_attribute_changed(main_thread, input, type_state(input), new_type_state);
+
+            // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
+            // the input element's type attribute is changed back to the Image Button state, and the src attribute is
+            // present, and its value has changed since the last time the type attribute was in the Image Button state
+            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON && input_has_attribute(main_thread, input, "src") {
+                hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, true);
+            }
+        }
+        b"value" => {
+            may_change_validity = true;
+            // NB: The steps for the value update the shadow tree where they show the value, which shows the alternative
+            //     text of an image button as well.
+            if !value_attribute_changed(main_thread, input) && type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
+                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            }
+        }
+        b"list" => {
+            hooks::input_step(main_thread, input, InputStep::SuggestionsSourceElementChanged, false);
+        }
+        b"alpha" | b"colorspace" => {
+            // https://html.spec.whatwg.org/multipage/input.html#color-state-(type=color)
+            // Whenever the element's alpha or colorspace attributes are changed, the user agent must run update a color
+            // well control color given the element.
+            if type_state(input) == INPUT_TYPE_STATE_COLOR {
+                let old_value = core.value();
+                let new_value = hooks::input_string(
+                    main_thread,
+                    input,
+                    InputString::UpdateColorWellControlColor,
+                    old_value.clone(),
+                );
+                let changed = new_value != old_value;
+                core.replace_value(new_value);
+                if changed {
+                    relevant_value_was_changed(main_thread, input);
+                    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+                }
+            }
+        }
+        b"placeholder" => {
+            hooks::input_step(main_thread, input, InputStep::PlaceholderAttributeChanged, false);
+        }
+        b"src" => {
+            hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, false);
+        }
+        b"alt" | b"title" => {
+            if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
+                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            }
+        }
+        b"maxlength" => {
+            may_change_validity = true;
+            hooks::input_step(main_thread, input, InputStep::HandleMaxlengthAttribute, false);
+        }
+        b"multiple" => {
+            may_change_validity = true;
+            if type_state(input) == INPUT_TYPE_STATE_EMAIL
+                && old_value.is_some() != input_has_attribute(main_thread, input, "multiple")
+            {
+                let value = core.replace_value(ak::Utf16String::default());
+                let value = sanitize_value(main_thread, input, value);
+                core.replace_value(value);
+            }
+            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+        }
+        b"min" | b"max" | b"step" => {
+            may_change_validity = true;
+            if type_state(input) == INPUT_TYPE_STATE_NUMBER && value_changed {
+                hooks::input_step(
+                    main_thread,
+                    input,
+                    InputStep::DefaultPreferredSizeAttributeChanged,
+                    false,
+                );
+            }
+            if type_state(input) == INPUT_TYPE_STATE_RANGE {
+                let value = core.replace_value(ak::Utf16String::default());
+                let value = sanitize_value(main_thread, input, value);
+                core.replace_value(value);
+                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            }
+            if local_name == b"step" && facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
+                date_time_fields::update_for_step(main_thread, input);
+            }
+        }
+        b"size" => {
+            // size feeds the element's default preferred width, which reaches layout only
+            // through the replaced-content facts; nothing else schedules a relayout.
+            if value_changed {
+                hooks::input_step(
+                    main_thread,
+                    input,
+                    InputStep::DefaultPreferredSizeAttributeChanged,
+                    false,
+                );
+            }
+        }
+        b"name" => {
+            radio_button_group::update_radio_button_group_registration_if_needed(main_thread, input);
+        }
+        b"required" => {
+            may_change_validity = true;
+            if old_value.is_some() != input_has_attribute(main_thread, input, "required") {
+                radio_button_group::required_attribute_changed(main_thread, input);
+            }
+        }
+        b"pattern" | b"minlength" => {
+            may_change_validity = true;
+        }
+        _ => {}
+    }
+
+    // AD-HOC: A change to the type, value, required, pattern, min, max, step, maxlength, minlength or multiple
+    //         attribute can change whether the element satisfies its constraints, and therefore which validity
+    //         pseudo-classes match. Re-setting an attribute to its current value cannot change validity, so skip the
+    //         invalidation in that case.
+    // OPTIMIZATION: The branches above already told these attributes apart, which spares comparing the name again.
+    if may_change_validity && value_changed {
+        hooks::invalidate_style_after_validity_change(main_thread, input);
+    }
+}
+
+fn checked_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, has_checked_attribute: bool) {
+    // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
+    // When the checked content attribute is added, if the control does not have dirty checkedness, the user agent must
+    // set the checkedness of the element to true; when the checked content attribute is removed, if the control does
+    // not have dirty checkedness, the user agent must set the checkedness of the element to false.
+    if !text_control_core(&input).has(INPUT_DIRTY_CHECKEDNESS) {
+        radio_button_group::set_checkedness(main_thread, input, has_checked_attribute);
+        // set_checkedness() sets the dirty checkedness flag. We reset it here since it shouldn't be set when updating
+        // the attribute value
+        text_control_core(&input).set(INPUT_DIRTY_CHECKEDNESS, false);
+    }
+}
+
+/// Answers whether the steps showed the value, and with it updated the shadow tree, which they leave alone for a value
+/// that is dirty.
+fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    let core = text_control_core(&input);
+    if core.has(TEXT_CONTROL_DIRTY_VALUE) {
+        return false;
+    }
+
+    let old_value = core.replace_value(ak::Utf16String::default());
+    set_value_was_last_changed_by_user_edit(main_thread, input, false);
+
+    if let Some(value) = attribute_value(main_thread, input, "value") {
+        let value = sanitize_value(main_thread, input, value);
+        core.replace_value(value);
+    }
+
+    // NB: C++ shows the value in the text node, has the relevant value change where the value did, which reads the
+    //     text node, and updates the shadow tree, in one step.
+    let changed = core.value() != old_value;
+    drop(old_value);
+    hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    true
+}
+
+// NB: The fragment parser appends the attributes of an element that it made, which is new and not connected, so no
+//     script, observer or style can see the element until the parser inserts it. Only the attribute change steps of
+//     the element itself could tell that the steps for the checked and value attributes did not run yet:
+//     - The type change steps read the value and the checkedness, and run the steps left to the reset algorithm first.
+//       When they then set the value attribute to the value, the steps they skip for it would only sanitize that value
+//       once more.
+//     - The steps for the value and checked attributes do not read each other's results.
+//     - The steps for the other attributes only read the value or the checkedness in other states than the Text and
+//       Checkbox states, which are the only ones the fragment parser makes. For example, the multiple attribute does
+//       in the Email state and the min, max and step attributes do in the Range state.
+//     The reset algorithm then sets the value, the checkedness, their dirty flags and the user validity as the steps it
+//     replaces would have, which only ever leave those flags false on a new element.
+fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if input_has_attribute(main_thread, input, "value") {
+        value_attribute_changed(main_thread, input);
+    }
+    if input_has_attribute(main_thread, input, "checked") {
+        checked_attribute_changed(main_thread, input, true);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#input-type-change
+fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_state: u8, new_state: u8) {
+    // NB: The steps below apply when the type attribute changes state. Re-setting the attribute to a value that
+    //     parses to the same state must not reset the element's internals; some sites re-set type="file" on a
+    //     hidden upload input on every keystroke, and rebuilding the internal shadow tree each time is wasteful.
+    if old_state == new_state {
+        return;
+    }
+
+    let core = text_control_core(&input);
+    let old_facts = facts(old_state);
+    let new_facts = facts(new_state);
+    let was_in_value_mode = old_facts & INPUT_FACT_VALUE_MODE_VALUE != 0;
+    let is_in_value_mode = new_facts & INPUT_FACT_VALUE_MODE_VALUE != 0;
+
+    // 1. If the previous state of the element's type attribute put the value IDL attribute in the value mode, and the
+    //    element's value is not the empty string, and the new state of the element's type attribute puts the value IDL
+    //    attribute in either the default mode or the default/on mode, then set the element's value content attribute to
+    //    the element's value.
+    if was_in_value_mode
+        && !core.value().is_empty()
+        && new_facts & (INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_VALUE_MODE_DEFAULT_ON) != 0
+    {
+        let local_name = ak::Utf16FlyString::from_utf8("value");
+        set_an_attribute_value(main_thread, input, local_name.raw_identity(), core.value(), 0, 0);
+    }
+    // 2. Otherwise, if the previous state of the element's type attribute put the value IDL attribute in any mode other
+    //    than the value mode, and the new state of the element's type attribute puts the value IDL attribute in the value
+    //    mode, then set the value of the element to the value of the value content attribute, if there is one, or the
+    //    empty string otherwise, and then set the control's dirty value flag to false.
+    else if !was_in_value_mode && is_in_value_mode {
+        core.replace_value(attribute_value(main_thread, input, "value").unwrap_or_default());
+        core.set(TEXT_CONTROL_DIRTY_VALUE, false);
+        set_value_was_last_changed_by_user_edit(main_thread, input, false);
+    }
+    // 3. Otherwise, if the previous state of the element's type attribute put the value IDL attribute in any mode other
+    //    than the filename mode, and the new state of the element's type attribute puts the value IDL attribute in the
+    //    filename mode, then set the value of the element to the empty string.
+    else if old_facts & INPUT_FACT_VALUE_MODE_FILENAME == 0 && new_facts & INPUT_FACT_VALUE_MODE_FILENAME != 0 {
+        core.replace_value(ak::Utf16String::default());
+    }
+
+    // 4. Update the element's rendering and behavior to the new state's.
+    // NB: C++ sets the state, as it reads what the element matched in the old state first.
+    hooks::input_type_changed(main_thread, input, new_state);
+
+    // 5. Signal a type change for the element. (The Radio Button state uses this, in particular.)
+    radio_button_group::signal_a_type_change(main_thread, input);
+
+    // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
+    let value = core.replace_value(ak::Utf16String::default());
+    let value = sanitize_value(main_thread, input, value);
+    core.replace_value(value);
+    // NB: The text node of the editor, made again with the shadow tree above, holds the value from before it was
+    //     sanitized. The text node of the button states holds their label instead, and is the only other one.
+    if !matches!(
+        new_state,
+        INPUT_TYPE_STATE_SUBMIT_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON | INPUT_TYPE_STATE_BUTTON
+    ) && let Some(text_node) = text_node(&input)
+    {
+        set_text_node_data(main_thread, text_node, &core.value());
+    }
+
+    // 7. Let previouslySelectable be true if setRangeText() previously applied to the element, and false otherwise.
+    let previously_selectable = old_facts & INPUT_FACT_SELECTION_APPLIES != 0;
+
+    // 8. Let nowSelectable be true if setRangeText() now applies to the element, and false otherwise.
+    let now_selectable = new_facts & INPUT_FACT_SELECTION_APPLIES != 0;
+
+    // 9. If previouslySelectable is false and nowSelectable is true, set the element's text entry cursor position to the
+    //    beginning of the text control, and set its selection direction to "none".
+    if !previously_selectable && now_selectable {
+        set_the_selection_range(
+            main_thread,
+            input,
+            Some(0),
+            Some(0),
+            SELECTION_DIRECTION_NONE,
+            SelectionSource::Dom,
+        );
+        core.selection_direction.set(SELECTION_DIRECTION_NONE);
+    }
+}

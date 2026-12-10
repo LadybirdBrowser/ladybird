@@ -3260,7 +3260,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/directionality.rs"),
             manifest_dir.join("src/html/scroll_into_view.rs"),
             manifest_dir.join("src/html/tokenized_features.rs"),
-            manifest_dir.join("src/html/attr_associated.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),
             manifest_dir.join("src/html/constraint_validation.rs"),

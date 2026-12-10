@@ -190,39 +190,15 @@ public:
     void form_owner_changed();
 
     // NB: The fragment parser sets this while it appends the attributes of an element it made, and runs the reset
-    //     algorithm right after it clears it, see attribute_changed().
+    //     algorithm right after it clears it, see Rust/src/html/input_attributes.rs.
     enum class ParserIsAppendingAttributes : bool {
         No,
         Yes,
     };
     void set_parser_is_appending_attributes(ParserIsAppendingAttributes state) { set_text_control_flag(DOM::RustFFI::INPUT_PARSER_IS_APPENDING_ATTRIBUTES, state == ParserIsAppendingAttributes::Yes); }
 
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-    // NB: The local names that attribute_changed() acts on beyond those of HTMLElement. libweb_rust leaves out the call
-    //     for a name that neither it nor a base class acts on, see GC::CellConstructionHook in DOM/Node.h, so a name
-    //     the override starts to act on must be added here.
-    static constexpr auto own_attribute_change_step_names = to_array<StringView>({
-        "alpha"sv,
-        "alt"sv,
-        "checked"sv,
-        "colorspace"sv,
-        "list"sv,
-        "max"sv,
-        "maxlength"sv,
-        "min"sv,
-        "minlength"sv,
-        "multiple"sv,
-        "name"sv,
-        "pattern"sv,
-        "placeholder"sv,
-        "popovertarget"sv,
-        "required"sv,
-        "size"sv,
-        "src"sv,
-        "step"sv,
-        "type"sv,
-        "value"sv,
-    });
+    // NB: libweb_rust runs this as step 4 of the type change steps, see Rust/src/html/input_attributes.rs.
+    void input_type_changed(TypeAttributeState new_state);
 
     GC::Ptr<Element> placeholder_element() { return m_text_input_parts ? m_text_input_parts->placeholder_element : nullptr; }
     GC::Ptr<Element const> placeholder_element() const { return m_text_input_parts ? m_text_input_parts->placeholder_element : nullptr; }
@@ -271,10 +247,6 @@ public:
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
-    void type_attribute_changed(TypeAttributeState old_state, TypeAttributeState new_state);
-    void checked_attribute_changed(bool has_checked_attribute);
-    void value_attribute_changed(Optional<Utf16String> const& value);
-    void run_attribute_change_steps_left_to_reset();
     void update_radio_button_group_registration();
     virtual void computed_properties_changed() override;
     bool installed_style_needs_shadow_tree() const;
@@ -300,8 +272,6 @@ private:
     Utf16String convert_number_to_string(double input) const;
 
     void step_for_range_key(bool is_down, i32 n);
-
-    static TypeAttributeState parse_type_attribute(Utf16View);
 
     Utf16String button_label() const;
 
@@ -443,7 +413,6 @@ private:
     Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
 
     void set_has_uncommitted_changes(bool flag) { set_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES, flag); }
-    bool parser_is_appending_attributes() const { return has_text_control_flag(DOM::RustFFI::INPUT_PARSER_IS_APPENDING_ATTRIBUTES); }
 };
 
 }

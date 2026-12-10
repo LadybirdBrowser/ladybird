@@ -73,8 +73,6 @@ pub(super) const LOCAL_NAME_IS_NAME: u16 = 1 << 6;
 /// The name is that of the id attribute, or of the class attribute, without a namespace.
 pub(super) const LOCAL_NAME_IS_ID: u16 = 1 << 7;
 pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 8;
-/// The name is that of the checked or the value attribute, without a namespace.
-pub(super) const LOCAL_NAME_IS_CHECKED_OR_VALUE: u16 = 1 << 9;
 /// The attribute change steps of every element act on each change to an attribute with the name, which has no
 /// namespace.
 pub(super) const LOCAL_NAME_HAS_BASE_STEPS: u16 = 1 << 10;
@@ -113,7 +111,6 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         b"href" => 1 << 3,
         b"type" => 1 << 4,
         b"slot" => LOCAL_NAME_IS_SLOT,
-        b"checked" | b"value" => LOCAL_NAME_IS_CHECKED_OR_VALUE,
         _ => 0,
     };
     let step_facts = match ascii {
