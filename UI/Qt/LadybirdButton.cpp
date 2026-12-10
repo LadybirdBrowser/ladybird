@@ -21,6 +21,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QVariantAnimation>
 
 namespace Ladybird {
@@ -255,7 +256,10 @@ void LadybirdButton::show_menu()
     // The menu hangs from the tile's bottom left corner, a few points below it.
     auto tile = tile_size(m_is_private);
     auto tile_bottom_left = QPoint((width() - tile.width()) / 2, (height() + tile.height()) / 2 + 4);
+    QPointer<LadybirdButton> button = this;
     menu->exec(mapToGlobal(tile_bottom_left));
+    if (!button)
+        return;
     setDown(false);
     animate_fill(underMouse() ? HOVERED_FILL : 0);
 }
