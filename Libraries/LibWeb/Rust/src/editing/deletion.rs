@@ -124,8 +124,9 @@ fn create_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &st
     )
 }
 
-fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, (node, offset): BoundaryPoint) {
-    selection_core::collapse_selection(main_thread, document, (node, offset));
+/// Calls collapse(`node`, `offset`) on the selection of `document`, and answers false where it throws.
+fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, (node, offset): BoundaryPoint) -> bool {
+    selection_core::collapse_selection(main_thread, document, (node, offset))
 }
 
 /// Calls collapseToStart() on the selection if direction is "forward", and collapseToEnd() otherwise.
@@ -558,10 +559,16 @@ fn delete_the_selection_steps(
     }
 
     // 9. Call collapse(start node, start offset) on the context object's selection.
-    collapse(main_thread, document, start);
+    // NB: Collapsing can run script, which can change the nodes so that a boundary point is no longer valid. Nothing
+    //     is deleted then.
+    if !collapse(main_thread, document, start) {
+        return;
+    }
 
     // 10. Call extend(end node, end offset) on the context object's selection.
-    selection_core::extend_selection(main_thread, document, end);
+    if !selection_core::extend_selection(main_thread, document, end) {
+        return;
+    }
 
     // NB: See the INTEROP note at step 30.
     let starts_at_start_of_line = crate::editing::algorithms::is_at_start_of_line(main_thread, start);
@@ -1117,10 +1124,11 @@ fn child_before(node: NodeRef, offset: u32) -> Option<NodeRef> {
         .and_then(|index| child_at_index(node, index as usize))
 }
 
-/// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`.
-fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) {
-    collapse(main_thread, document, start);
-    selection_core::extend_selection(main_thread, document, end);
+/// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`, and
+/// answers false where either call throws. Collapsing can run script, which can change the nodes so that `end` is no
+/// longer valid.
+fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) -> bool {
+    collapse(main_thread, document, start) && selection_core::extend_selection(main_thread, document, end)
 }
 
 /// The code point at the code unit `offset` of the data of the Text node `text`.
@@ -1485,7 +1493,10 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
         // 1. Call collapse(node, offset) on the context object's selection.
         // 2. Call extend(node, offset − 1) on the context object's selection.
-        select(main_thread, document, (node, offset), (node, start_offset));
+        // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+        if !select(main_thread, document, (node, offset), (node, start_offset)) {
+            return false;
+        }
 
         // 3. Delete the selection.
         delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
@@ -1753,7 +1764,10 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
         // 5. Call collapse(start node, start offset) on the context object's selection.
         // 6. Call extend(node, 0) on the context object's selection.
-        select(main_thread, document, (start_node, start_offset), (node, 0));
+        // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+        if !select(main_thread, document, (start_node, start_offset), (node, 0)) {
+            return false;
+        }
 
         // 7. Delete the selection.
         delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
@@ -1762,7 +1776,8 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
         // 9. Call addRange(original range) on the context object's selection.
         // NB: Nothing else has the original range, so selecting its boundary points is the same.
         let (original_start, original_end) = boundary_points_of(main_thread, original_range);
-        select(main_thread, document, original_start, original_end);
+        // NB: Nothing is edited after this, so the command succeeds even where the selection cannot be restored.
+        let _ = select(main_thread, document, original_start, original_end);
 
         // 10. Return true.
         return true;
@@ -1786,7 +1801,10 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
     // 17. Call collapse(start node, start offset) on the context object's selection.
     // 18. Call extend(node, offset) on the context object's selection.
-    select(main_thread, document, (start_node, start_offset), (node, offset));
+    // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+    if !select(main_thread, document, (start_node, start_offset), (node, offset)) {
+        return false;
+    }
 
     // 19. Delete the selection, with direction "backward".
     delete_the_selection(main_thread, document, true, true, DeletionDirection::Backward);
@@ -1889,7 +1907,10 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
 
         // 3. Call collapse(node, offset) on the context object's selection.
         // 4. Call extend(node, end offset) on the context object's selection.
-        select(main_thread, document, (node, offset), (node, end_offset));
+        // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+        if !select(main_thread, document, (node, offset), (node, end_offset)) {
+            return false;
+        }
 
         // 5. Delete the selection.
         delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
@@ -1911,7 +1932,10 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
     {
         // 1. Call collapse(node, offset) on the context object's selection.
         // 2. Call extend(node, offset + 1) on the context object's selection.
-        select(main_thread, document, (node, offset), (node, offset + 1));
+        // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+        if !select(main_thread, document, (node, offset), (node, offset + 1)) {
+            return false;
+        }
 
         // 3. Delete the selection.
         delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
@@ -2015,7 +2039,10 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
 
     // 15. Call collapse(node, offset) on the context object's selection.
     // 16. Call extend(end node, end offset) on the context object's selection.
-    select(main_thread, document, (node, offset), (end_node, end_offset));
+    // NB: See select(). Nothing is deleted where selecting throws, so the command fails.
+    if !select(main_thread, document, (node, offset), (end_node, end_offset)) {
+        return false;
+    }
 
     // 17. Delete the selection.
     delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);

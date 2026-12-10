@@ -78,8 +78,9 @@ fn create_br(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
     create_html_element(main_thread, document, &ak::Utf16FlyString::from_utf8("br"))
 }
 
-fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) {
-    selection_core::collapse_selection(main_thread, document, point);
+/// Calls collapse(`point`) on the selection of `document`, and answers false where it throws.
+fn collapse(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) -> bool {
+    selection_core::collapse_selection(main_thread, document, point)
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
@@ -1187,10 +1188,16 @@ fn insert_text(
         history::replace_data(main_thread, node, offset as usize, 0, value);
 
         // 2. Call collapse(node, offset) on the context object's selection.
-        collapse(main_thread, document, (node, offset));
+        // NB: Collapsing can run script, which can change node so that a boundary point is no longer valid. The
+        //     command then fails before it edits the whitespace around a selection it did not make.
+        if !collapse(main_thread, document, (node, offset)) {
+            return false;
+        }
 
         // 3. Call extend(node, offset + 1) on the context object's selection.
-        selection_core::extend_selection(main_thread, document, (node, offset + 1));
+        if !selection_core::extend_selection(main_thread, document, (node, offset + 1)) {
+            return false;
+        }
     }
     // 14. Otherwise:
     else {
@@ -1209,10 +1216,15 @@ fn insert_text(
         insert_node_into_active_range(main_thread, document, text);
 
         // 4. Call collapse(text, 0) on the context object's selection.
-        collapse(main_thread, document, (text, 0));
+        // NB: See step 13.2.
+        if !collapse(main_thread, document, (text, 0)) {
+            return false;
+        }
 
         // 5. Call extend(text, 1) on the context object's selection.
-        selection_core::extend_selection(main_thread, document, (text, 1));
+        if !selection_core::extend_selection(main_thread, document, (text, 1)) {
+            return false;
+        }
     }
 
     // 15. Restore states and values from overrides.
