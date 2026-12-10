@@ -4934,6 +4934,20 @@ Optional<Element::Directionality> Element::directionality_unless_from_parent() c
     return static_cast<Directionality>(directionality);
 }
 
+// Whether the value of a blocking attribute has "render" among its blocking tokens.
+static bool blocking_tokens_contain_render(Utf16View tokens)
+{
+    size_t start = 0;
+    for (size_t i = 0; i <= tokens.length_in_code_units(); ++i) {
+        if (i != tokens.length_in_code_units() && !Infra::is_ascii_whitespace(tokens.code_unit_at(i)))
+            continue;
+        if (i > start && tokens.substring_view(start, i - start).equals_ignoring_ascii_case(u"render"sv))
+            return true;
+        start = i + 1;
+    }
+    return false;
+}
+
 // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
 void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
@@ -4949,8 +4963,14 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-mechanism
     // Whenever a render-blocking element el becomes browsing-context disconnected, or el's blocking attribute's
     // value is changed so that el is no longer potentially render-blocking, then unblock rendering on el.
-    if (local_name == HTML::AttributeNames::blocking && document().is_render_blocking_element(*this) && !is_potentially_render_blocking())
+    // AD-HOC: An element that was not potentially render-blocking before the change is in the set for another reason,
+    //         which the change does not take away. See HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps().
+    if (local_name == HTML::AttributeNames::blocking
+        && document().is_render_blocking_element(*this)
+        && !is_potentially_render_blocking()
+        && old_value.has_value() && blocking_tokens_contain_render(old_value->utf16_view())) {
         unblock_rendering();
+    }
 
     auto value_or_empty = value.has_value() ? value->utf16_view() : u""sv;
 
@@ -5725,18 +5745,7 @@ bool Element::is_potentially_render_blocking()
     if (namespace_uri() != Namespace::HTML || !local_name().is_one_of(HTML::TagNames::link, HTML::TagNames::script, HTML::TagNames::style))
         return false;
     auto value = attribute(HTML::AttributeNames::blocking);
-    if (!value.has_value())
-        return false;
-    auto tokens = value->utf16_view();
-    size_t start = 0;
-    for (size_t i = 0; i <= tokens.length_in_code_units(); ++i) {
-        if (i != tokens.length_in_code_units() && !Infra::is_ascii_whitespace(tokens.code_unit_at(i)))
-            continue;
-        if (i > start && tokens.substring_view(start, i - start).equals_ignoring_ascii_case(u"render"sv))
-            return true;
-        start = i + 1;
-    }
-    return false;
+    return value.has_value() && blocking_tokens_contain_render(value->utf16_view());
 }
 
 }

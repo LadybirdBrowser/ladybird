@@ -311,6 +311,12 @@ bool HTMLLinkElement::contributes_a_script_blocking_style_sheet() const
     return true;
 }
 
+// AD-HOC: Once the document has been rendered, a style sheet that loads no longer stops it from rendering.
+bool HTMLLinkElement::holds_first_rendering() const
+{
+    return !document().has_been_rendered();
+}
+
 bool HTMLLinkElement::is_implicitly_potentially_render_blocking() const
 {
     // A link element of this type is implicitly potentially render-blocking if the element was created by its node document's parser.
@@ -440,7 +446,7 @@ void HTMLLinkElement::fetch_and_process_linked_resource()
     cancel_pending_stylesheet_processing(UnblockRendering::No);
     ScopeGuard unblock_if_no_blocking_stylesheet = [this] {
         if (document().is_render_blocking_element(*this)
-            && ((m_relationship & Relationship::Icon) || !(m_relationship & Relationship::Stylesheet) || !m_fetch_controller || !is_potentially_render_blocking()
+            && ((m_relationship & Relationship::Icon) || !(m_relationship & Relationship::Stylesheet) || !m_fetch_controller || !(is_potentially_render_blocking() || holds_first_rendering())
                 || !CSS::RustMediaList::parse(media()).evaluate(document())))
             unblock_rendering();
     };
@@ -827,8 +833,15 @@ bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infras
         document().script_blocking_style_sheet_set().set(*this);
 
     // 3. If el's media attribute's value matches the environment and el is potentially render-blocking, then block rendering on el.
-    if (is_potentially_render_blocking() && CSS::RustMediaList::parse(media()).evaluate(document()))
+    auto media_matches_environment = CSS::RustMediaList::parse(media()).evaluate(document());
+    if (media_matches_environment && is_potentially_render_blocking())
         block_rendering();
+
+    // AD-HOC: A style sheet whose load starts before the first rendering of the document holds that rendering,
+    //         whichever way the link was created and whether the body element exists or not. A page whose script
+    //         links its style sheet would otherwise be rendered without it first, however fast the sheet loads.
+    if (media_matches_environment && holds_first_rendering())
+        document().add_render_blocking_element(*this);
 
     m_document_load_event_delayer.emplace(document(), DOM::DocumentLoadEventDelayerReason::StyleSheetRequest);
 
