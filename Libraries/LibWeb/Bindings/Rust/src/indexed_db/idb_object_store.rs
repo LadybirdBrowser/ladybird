@@ -12,7 +12,7 @@ use std::rc::Rc;
 use core::cell::RefCell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Must, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Must, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, ToJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
@@ -71,7 +71,7 @@ pub(crate) struct IDBObjectStore {
     indexes: GcRefCell<Vec<(Utf16String, IndexRef)>>,
 
     // NB: The keyPath getter returns the same Array every time it is inspected in the same realm.
-    key_path_arrays: GcRefCell<Vec<(Gc<Object>, Gc<Object>)>>,
+    key_path_arrays: GcRefCell<Vec<(Gc<Realm>, StoredValue)>>,
 
     // NB: Each call to index() on the same IDBObjectStore instance with the same name returns the same IDBIndex
     //     instance. These are keyed by index so that they survive renames.
@@ -224,39 +224,33 @@ impl IDBObjectStore {
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-keypath
     pub(crate) fn key_path_value<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        // NB: The value is of the realm of the call, see key_path_value_steps().
-        Ok(self.key_path_value_steps(cx)?.to_world_value(cx))
-    }
-
-    fn key_path_value_steps(&self, cx: &CallContext) -> WebIdlResult<Value> {
-        let vm = cx.vm();
-
         // The keyPath getter steps are to return this’s object store’s key path, or null if none. The key path is
         // converted as a DOMString (if a string) or a sequence<DOMString> (if a list of strings), per [WEBIDL].
         let Some(key_path) = self.key_path() else {
-            return Ok(Value::NULL);
+            return Ok(Value::NULL.to_world_value(cx));
         };
 
         // NOTE: The returned value is not the same instance that was used when the object store was created. However, if
         //       this attribute returns an object (specifically an Array), it returns the same object instance every time
         //       it is inspected. Changing the properties of the object has no effect on the object store.
-        let global_object = cx.realm().global_object();
-        if let Some((_, array)) = self
+        let realm = cx.realm();
+        let cached_array = self
             .key_path_arrays
             .borrow()
             .iter()
-            .find(|(global, _)| *global == global_object)
-        {
-            return Ok(Value::from_object(*array));
+            .find(|(array_realm, _)| *array_realm == realm)
+            .map(|(_, array)| *array);
+        if let Some(array) = cached_array {
+            return Ok(array.load(cx));
         }
 
         let value = convert_a_key_path_to_a_value(cx, key_path);
         if value.is_object() {
             self.key_path_arrays
-                .borrow_mut(vm)
-                .push((global_object, value.as_object()));
+                .borrow_mut(cx.vm())
+                .push((realm, StoredValue::from(value)));
         }
-        Ok(value)
+        Ok(value.to_world_value(cx))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-indexnames
