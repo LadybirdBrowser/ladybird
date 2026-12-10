@@ -7,7 +7,8 @@
 </style>
 <!-- After each change that reaches a node's accessibility data without touching the node itself, the data reflects it:
      a custom element's default ARIA semantics, an ancestor whose role follows from its name, a fieldset's first legend,
-     design mode, an animated color, and a manual slot assignment. -->
+     design mode, an animated color, a manual slot assignment, slotted text inside a heading in a shadow tree, and the
+     list around a slotted list item. -->
 <div id="root">
     <custom-status id="custom">custom element</custom-status>
     <span id="region-label">region label</span>
@@ -19,6 +20,8 @@
     <p id="editable">becomes editable</p>
     <p id="animated">animated color</p>
     <div role="button" id="slot-host"></div>
+    <div id="heading-host">slotted heading</div>
+    <div id="list-host"><div role="listitem" id="slotted-item">slotted item</div></div>
 </div>
 <script>
     class CustomStatus extends HTMLElement {
@@ -56,6 +59,11 @@
         host.append(firstText, secondText);
         slot.assign(firstText);
 
+        const headingHost = document.getElementById("heading-host");
+        headingHost.attachShadow({ mode: "open" }).innerHTML = "<h2><slot></slot></h2>";
+        const listRoot = document.getElementById("list-host").attachShadow({ mode: "open" });
+        listRoot.innerHTML = "<div role='list' id='wrapper'><slot name='in-list'></slot></div><div><slot></slot></div>";
+
         const animation = document.getElementById("animated").animate({ color: ["rgb(255, 0, 0)", "rgb(0, 0, 255)"] }, 1000);
         animation.pause();
         animation.currentTime = 0;
@@ -68,5 +76,9 @@
         step("design mode off", () => document.designMode = "off");
         step("animated color sampled later", () => animation.currentTime = 999);
         step("manual slot assignment", () => slot.assign(secondText));
+        step("slotted heading text changed", () => headingHost.firstChild.data = "changed heading");
+        step("slotted heading text replaced", () => headingHost.textContent = "replaced heading");
+        step("slotted item moved into a list", () => document.getElementById("slotted-item").slot = "in-list");
+        step("list around a slotted item became a group", () => listRoot.getElementById("wrapper").setAttribute("role", "group"));
     });
 </script>
