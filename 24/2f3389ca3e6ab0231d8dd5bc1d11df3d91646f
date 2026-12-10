@@ -1,0 +1,12 @@
+When an @font-face rule’s font-width descriptor gives a range of
+widths, Ladybird now clamps the “wdth” value that font-width implies
+into that range, reading a range given from high to low as low to high.
+
+Blink does the same: ClampAxisValue() in FontCustomPlatformData clamps
+the requested width to the descriptor’s FontSelectionRange. And Gecko’s
+gfxFontEntry::GetVariationsForStyle() clamps it with Width().Clamp().
+
+Measured with RobotoExtremo-VF and “font-stretch: 112.5% 87.5%”: In
+Chrome 158, Firefox 151, and WebKit 26.5 (Playwright), font-stretch 50%,
+100%, and 150% render the face like “wdth” 87.5, 100, and 112.5, pixel
+for pixel, and the range written low to high renders the same.
