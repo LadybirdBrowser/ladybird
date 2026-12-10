@@ -9,5 +9,7 @@
 
 pub mod algorithms;
 pub(crate) mod command_values;
+pub mod commands;
+pub mod deletion;
 pub mod formatting;
 pub mod history;

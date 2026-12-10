@@ -32,10 +32,7 @@ use crate::dom::range::{
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
-use crate::editing::command_values::{
-    Command, effective_command_value, is_indentation_element, standard_inline_indeterminate, standard_inline_value,
-    subscript_or_superscript_indeterminate,
-};
+use crate::editing::command_values::is_indentation_element;
 use crate::editing::history;
 use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
@@ -2407,6 +2404,20 @@ pub(crate) fn legacy_font_size(pixel_size: i32, medium_font_size: CssPixels) -> 
     7
 }
 
+/// The legacy font size for the pixel size of `font_size`, for the medium font size at `node`, or the default one where
+/// it is none, as the one-code unit string of its digit.
+/// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
+pub(crate) fn legacy_font_size_for(
+    main_thread: &mut MainThread<'_>,
+    font_size: &[u16],
+    node: Option<NodeRef>,
+) -> ak::Utf16String {
+    let medium_font_size = node.map_or(DEFAULT_USER_FONT_SIZE, |node| medium_font_size_at(main_thread, node));
+    let pixel_size = font_size_to_pixel_size(font_size, medium_font_size);
+    let size = legacy_font_size(pixel_size.to_int(), medium_font_size);
+    ak::Utf16String::from_ascii(&[b'0' + size])
+}
+
 /// Whether the white-space of `node` preserves line breaks.
 fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE).is_some_and(|white_space_collapse| {
@@ -2419,7 +2430,7 @@ fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> boo
 
 /// Whether nothing visible precedes `point` on its line, i.e. whether `point` is at the start of a block, or follows a
 /// br or a preserved newline.
-fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: BoundaryPoint) -> bool {
+pub(crate) fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: BoundaryPoint) -> bool {
     let ends_with_preserved_newline = |main_thread: &mut MainThread<'_>, node: NodeRef| {
         if !is_text(node) {
             return false;
@@ -3445,27 +3456,6 @@ pub unsafe extern "C" fn rust_editing_next_node_effectively_contained(
         })
 }
 
-/// The legacy font size for the pixel size of `font_size`, a raw AK::Utf16String that C++ hands over, for the medium
-/// font size at `node`, or the default one where it is null, as the raw word of a new string, which C++ adopts.
-/// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
-///
-/// # Safety
-///
-/// `font_size` must be the raw word of a string whose reference passes to this call, the node must be null or live,
-/// and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_legacy_font_size(font_size: usize, node: *const NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let font_size = unsafe { ak::Utf16String::from_raw_owned(font_size) };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let medium_font_size = unsafe { medium_font_size_at_node_or_default(&mut main_thread, node) };
-    let pixel_size = font_size_to_pixel_size(&font_size.to_utf16(), medium_font_size);
-    let size = legacy_font_size(pixel_size.to_int(), medium_font_size);
-    ak::Utf16String::from_ascii(&[b'0' + size]).into_raw()
-}
-
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
 /// font size at `node`, if there is one.
 pub(crate) fn legacy_font_size_index_of(
@@ -3479,20 +3469,6 @@ pub(crate) fn legacy_font_size_index_of(
         .position(|size| (pixel_size_of_legacy_font_size(size, medium_font_size).to_float() - pixel_size).abs() < 0.05)
 }
 
-/// The medium font size at `node`, or the default one where it is null.
-///
-/// # Safety
-///
-/// The node must be null or live.
-unsafe fn medium_font_size_at_node_or_default(main_thread: &mut MainThread<'_>, node: *const NodeCell) -> CssPixels {
-    // SAFETY: The node is live where it is not null.
-    match unsafe { node.as_ref() } {
-        // SAFETY: The node is live.
-        Some(node) => medium_font_size_at(main_thread, unsafe { NodeRef::from_cell(node, main_thread) }),
-        None => DEFAULT_USER_FONT_SIZE,
-    }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#indentation-element
 ///
 /// # Safety
@@ -3502,137 +3478,6 @@ unsafe fn medium_font_size_at_node_or_default(main_thread: &mut MainThread<'_>, 
 pub unsafe extern "C" fn rust_editing_is_indentation_element(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, is_indentation_element) }
-}
-
-/// Whether the style attribute of the element sets the property numbered `property`.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_style_attribute_sets(element: &NodeCell, property: u16) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            property_in_style_attribute(main_thread, element, property).is_some()
-        })
-    }
-}
-
-/// The command that C++ names by the raw word `raw_command` of a string.
-///
-/// # Safety
-///
-/// `raw_command` must be the raw word of a live string.
-unsafe fn command_of_raw(raw_command: usize) -> Option<Command> {
-    // SAFETY: Guaranteed by the caller.
-    Command::from_name(unsafe { name_of_raw(raw_command) }.as_units())
-}
-
-/// The effective command value of the node for the command that C++ names by the raw word `raw_command` of a string,
-/// as the raw word of a new string, which C++ adopts, or 0 where it is null.
-/// https://w3c.github.io/editing/docs/execCommand/#effective-command-value
-///
-/// # Safety
-///
-/// The node must be live, `raw_command` must be the raw word of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_effective_command_value(node: &NodeCell, raw_command: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let command = unsafe { command_of_raw(raw_command) }.expect("the command has an effective command value");
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            effective_command_value(main_thread, node, command)
-        })
-    }
-    .map_or(0, ak::Utf16String::into_raw)
-}
-
-/// Runs `steps` with the main thread token, the active range `range`, which may be null, and the command that C++
-/// names by the raw word `raw_command` of a string, which must be one of those that `Command` names.
-///
-/// # Safety
-///
-/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
-/// the main thread from an FFI entry point.
-unsafe fn with_active_range_and_command<R>(
-    range: *const RangeCell,
-    raw_command: usize,
-    steps: impl FnOnce(&mut MainThread<'_>, Option<&RangeCell>, Command) -> R,
-) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let command = unsafe { command_of_raw(raw_command) }.expect("the command is an inline formatting command");
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The range is live where it is not null.
-    steps(&mut main_thread, unsafe { range.as_ref() }, command)
-}
-
-/// Whether the standard inline value command that C++ names by the raw word `raw_command` of a string is
-/// indeterminate for the active range `range`, which may be null.
-/// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
-///
-/// # Safety
-///
-/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_standard_inline_indeterminate(
-    range: *const RangeCell,
-    raw_command: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_active_range_and_command(range, raw_command, standard_inline_indeterminate) }
-}
-
-/// The value of the standard inline value command that C++ names by the raw word `raw_command` of a string, for the
-/// active range `range`, which may be null, as the raw word of a new string, which C++ adopts.
-/// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
-///
-/// # Safety
-///
-/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_standard_inline_value(range: *const RangeCell, raw_command: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_active_range_and_command(range, raw_command, standard_inline_value) }.into_raw()
-}
-
-/// Whether the subscript or the superscript command, which C++ names by the raw word `raw_command` of a string, is
-/// indeterminate for the active range `range`, which may be null.
-/// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
-/// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
-///
-/// # Safety
-///
-/// The range must be null or live, `raw_command` must be the raw word of a live string, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_subscript_or_superscript_indeterminate(
-    range: *const RangeCell,
-    raw_command: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_active_range_and_command(range, raw_command, subscript_or_superscript_indeterminate) }
-}
-
-/// Whether nothing visible precedes the boundary point on its line, i.e. whether it is at the start of a block, or
-/// follows a br or a preserved newline.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_at_start_of_line(node: &NodeCell, offset: u32) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            is_at_start_of_line(main_thread, (node, offset))
-        })
-    }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#preserving-ranges

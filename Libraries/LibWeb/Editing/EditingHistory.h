@@ -26,7 +26,8 @@ struct RustEditingHooks {
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
     static bool css_styling_flag(DOM::Node* document);
     static size_t default_single_line_container_name(DOM::Node* document);
-    static void set_command_override(DOM::Node* document, size_t command, DOM::RustFFI::CommandOverrideChange, size_t value);
+    static bool author_style_sheet_sets_white_space(DOM::Node* element);
+    static void change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange, DOM::Node* node, u32 offset);
 };
 
 // Editing code must perform DOM mutations through the Editing proxy functions while a command is being recorded, or the

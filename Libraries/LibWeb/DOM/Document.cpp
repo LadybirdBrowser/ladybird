@@ -1764,8 +1764,8 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     // container name, and any state overrides or value overrides) must be reset.
     set_css_styling_flag(false);
     set_default_single_line_container_name(HTML::TagNames::div);
-    reset_command_state_overrides();
-    reset_command_value_overrides();
+    if (has_command_overrides())
+        RustFFI::rust_editing_reset_command_overrides(this);
 
     // 13. If document is fully active:
     if (is_fully_active()) {

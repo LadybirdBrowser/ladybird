@@ -5,7 +5,13 @@
  */
 
 #include <LibGfx/Color.h>
+#include <LibWeb/CSS/CSSGroupingRule.h>
+#include <LibWeb/CSS/CSSRuleList.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/CSS/CSSStyleRule.h>
+#include <LibWeb/CSS/CSSStyleSheet.h>
+#include <LibWeb/CSS/StyleSheetList.h>
+#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
@@ -141,23 +147,51 @@ size_t RustEditingHooks::default_single_line_container_name(DOM::Node* document)
     return as<DOM::Document>(*document).default_single_line_container_name().raw_identity();
 }
 
-void RustEditingHooks::set_command_override(DOM::Node* document, size_t raw_command, DOM::RustFFI::CommandOverrideChange change, size_t value)
+// NB: This looks at the rules that match element, and not at the cascade, so it also finds rules that are overridden.
+bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
 {
-    auto& target = as<DOM::Document>(*document);
-    auto command = Utf16FlyString::from_raw(raw_command);
+    auto& element = as<DOM::Element>(*node);
+    auto rule_list_sets_white_space = [&](auto& self, CSS::CSSRuleList& rules) -> bool {
+        for (size_t index = 0; index < rules.length(); ++index) {
+            auto* rule = rules.item(index);
+            if (auto* style_rule = as_if<CSS::CSSStyleRule>(rule); style_rule
+                && style_rule->style()->has_property(CSS::PropertyID::WhiteSpaceCollapse)) {
+                auto matches = element.matches(style_rule->selector_text());
+                if (!matches.is_error() && matches.value())
+                    return true;
+            }
+            if (auto* grouping_rule = as_if<CSS::CSSGroupingRule>(rule); grouping_rule && self(self, grouping_rule->css_rules()))
+                return true;
+        }
+        return false;
+    };
+
+    for (auto const& style_sheet : element.document().style_scope().style_sheets()) {
+        if (style_sheet->disabled() || !style_sheet->is_origin_clean())
+            continue;
+        if (rule_list_sets_white_space(rule_list_sets_white_space, style_sheet->rules()))
+            return true;
+    }
+    return false;
+}
+
+void RustEditingHooks::change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange change, DOM::Node* node, u32 offset)
+{
+    auto selection = as<DOM::Document>(*document).get_selection();
+    if (!selection)
+        return;
     switch (change) {
-    case DOM::RustFFI::CommandOverrideChange::SetStateFalse:
-    case DOM::RustFFI::CommandOverrideChange::SetStateTrue:
-        target.set_command_state_override(command, change == DOM::RustFFI::CommandOverrideChange::SetStateTrue);
+    case DOM::RustFFI::SelectionChange::Collapse:
+        MUST(selection->collapse(node, offset));
         return;
-    case DOM::RustFFI::CommandOverrideChange::UnsetState:
-        target.clear_command_state_override(command);
+    case DOM::RustFFI::SelectionChange::Extend:
+        MUST(selection->extend(*node, offset));
         return;
-    case DOM::RustFFI::CommandOverrideChange::SetValue:
-        target.set_command_value_override(command, Utf16String::from_raw(value));
+    case DOM::RustFFI::SelectionChange::CollapseToStart:
+        MUST(selection->collapse_to_start());
         return;
-    case DOM::RustFFI::CommandOverrideChange::UnsetValue:
-        target.clear_command_value_override(command);
+    case DOM::RustFFI::SelectionChange::CollapseToEnd:
+        MUST(selection->collapse_to_end());
         return;
     }
     VERIFY_NOT_REACHED();

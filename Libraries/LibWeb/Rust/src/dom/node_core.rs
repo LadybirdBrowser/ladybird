@@ -443,6 +443,11 @@ pub struct DocumentCore {
     custom_element_registry_is_global: Cell<bool>,
     /// The DOCUMENT_STYLE_* flags, in what was padding before the Window.
     style_flags: Cell<u8>,
+    /// Whether a state override or a value override of the document is set, which Rust keeps as it sets and unsets
+    /// them, see history.rs, so that C++ crosses into Rust for them only where there are some, in what was padding
+    /// before the Window.
+    /// https://w3c.github.io/editing/docs/execCommand/#state-override
+    has_command_overrides: Cell<bool>,
     /// The document's Window, which is its relevant global object while it has a browsing context.
     window: WindowMember,
     /// The script element that the document's currentScript returns, which C++ sets as it runs the element's script.
@@ -510,6 +515,7 @@ impl DocumentCore {
             flags: Cell::new(0),
             custom_element_registry_is_global: Cell::new(false),
             style_flags: Cell::new(0),
+            has_command_overrides: Cell::new(false),
             window: WindowMember(EventTargetMember::null()),
             current_script: ElementMember::new(None),
             registered_observer_appends: Cell::new(0),
@@ -562,6 +568,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn add_flags(&self, flags: u8) {
         self.flags.set(self.flags.get() | flags);
+    }
+
+    /// Notes whether a state override or a value override of the document is set.
+    #[inline(always)]
+    pub(crate) fn set_has_command_overrides(&self, has_command_overrides: bool) {
+        self.has_command_overrides.set(has_command_overrides);
     }
 
     /// How many registered observers were appended to the registered observer lists of nodes whose node document is

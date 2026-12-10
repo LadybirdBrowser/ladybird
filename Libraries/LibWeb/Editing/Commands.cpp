@@ -8,9 +8,7 @@
 #include <LibGC/RootVector.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/Segmenter.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
@@ -37,97 +35,6 @@
 #include <LibWeb/Selection/SelectionModifier.h>
 
 namespace Web::Editing {
-
-static bool is_current_color(Utf16View value)
-{
-    auto color = parse_css_value(CSS::Parser::ParsingParams {}, value, CSS::PropertyID::Color);
-    return color && color->to_keyword() == CSS::Keyword::Currentcolor;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
-bool command_back_color_action(DOM::Document& document, Utf16View value)
-{
-    // 1. If value is not a valid CSS color, prepend "#" to it.
-    Utf16View resulting_value = value;
-    Optional<Utf16String> prefixed_resulting_value;
-    if (!parse_a_css_color(resulting_value).has_value()) {
-        prefixed_resulting_value = Utf16String::formatted("#{}", resulting_value);
-        resulting_value = prefixed_resulting_value->utf16_view();
-    }
-
-    // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
-    // AD-HOC: No browser does this. They always return true.
-    if (!parse_a_css_color(resulting_value).has_value() || is_current_color(resulting_value))
-        return true;
-
-    // 3. Set the selection's value to value.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::backColor.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
-
-    // 4. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
-static bool command_back_color_indeterminate(DOM::Document const& document)
-{
-    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::backColor.raw_identity());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
-static Utf16String command_back_color_value(DOM::Document const& document)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::backColor.raw_identity()));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-bold-command
-bool command_bold_action(DOM::Document& document, Utf16View)
-{
-    // If queryCommandState("bold") returns true, set the selection's value to "normal".
-    if (MUST(document.query_command_state(CommandNames::bold))) {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::bold.raw_identity(), Utf16String::from_utf16(u"normal"sv).raw_identity());
-    }
-
-    // Otherwise set the selection's value to "bold".
-    else {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::bold.raw_identity(), Utf16String::from_utf16(u"bold"sv).raw_identity());
-    }
-
-    // Either way, return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-createlink-command
-bool command_create_link_action(DOM::Document& document, Utf16View value)
-{
-    // 1. If value is the empty string, return false.
-    if (value.is_empty())
-        return false;
-
-    // 2. For each editable a element that has an href attribute and is an ancestor of some node effectively contained
-    //    in the active range, set that a element's href attribute to value.
-    GC::RootHashTable<DOM::Node*> visited_ancestors;
-    auto set_value_for_ancestor_anchors = [&](GC::Ref<DOM::Node> node) {
-        node->for_each_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-            if (visited_ancestors.contains(ancestor.ptr()))
-                return IterationDecision::Break;
-            if (auto* anchor = as_if<HTML::HTMLAnchorElement>(*ancestor); anchor && anchor->is_editable()
-                && anchor->has_attribute(HTML::AttributeNames::href))
-                anchor->set_attribute_value(HTML::AttributeNames::href, value);
-            visited_ancestors.set(ancestor.ptr());
-            return IterationDecision::Continue;
-        });
-    };
-    for_each_node_effectively_contained_in_range(active_range(document), DOM::RustFFI::EffectivelyContainedFilter::Any, [&](GC::Ref<DOM::Node> descendant) {
-        set_value_for_ancestor_anchors(descendant);
-        return TraversalDecision::Continue;
-    });
-
-    // 3. Set the selection's value to value.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::createLink.raw_identity(), Utf16String::from_utf16(value).raw_identity());
-
-    // 4. Return true.
-    return true;
-}
 
 // https://w3c.github.io/editing/docs/execCommand/#the-defaultparagraphseparator-command
 bool command_default_paragraph_separator_action(DOM::Document& document, Utf16View input_value)
@@ -344,7 +251,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
     auto& selection = *document.get_selection();
     auto& active_range = *selection.range();
     if (!active_range.collapsed()) {
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
         return true;
     }
 
@@ -430,7 +337,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         MUST(selection.extend(*node, start_offset));
 
         // 3. Delete the selection.
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
         // INTEROP: Backspacing at an inline boundary preserves the following rendered whitespace, including a
         //          trailing space which becomes non-breaking. Insertion keeps the untouched run as authored.
@@ -613,7 +520,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
             MUST(selection.extend(*start_node, start_offset));
 
             // 3. Delete the selection.
-            delete_the_selection(selection);
+            DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
             // 4. Call collapse(node, offset) on the selection.
             MUST(selection.collapse(node, offset));
@@ -676,7 +583,7 @@ bool command_delete_action(DOM::Document& document, Utf16View)
         MUST(selection.extend(*node, 0));
 
         // 7. Delete the selection.
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
         // 8. Call removeAllRanges() on the context object's selection.
         selection.remove_all_ranges();
@@ -713,155 +620,10 @@ bool command_delete_action(DOM::Document& document, Utf16View)
     MUST(selection.extend(*node, offset));
 
     // 19. Delete the selection, with direction "backward".
-    delete_the_selection(selection, true, true, Selection::Direction::Backwards);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Backward);
 
     // 20. Return true.
     return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
-bool command_font_name_action(DOM::Document& document, Utf16View value)
-{
-    // Set the selection's value to value, then return true.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::fontName.raw_identity(), Utf16String::from_utf16(value).raw_identity());
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
-static bool command_font_name_indeterminate(DOM::Document const& document)
-{
-    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::fontName.raw_identity());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
-static Utf16String command_font_name_value(DOM::Document const& document)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::fontName.raw_identity()));
-}
-
-enum class FontSizeMode : u8 {
-    Absolute,
-    RelativePlus,
-    RelativeMinus,
-};
-
-// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
-bool command_font_size_action(DOM::Document& document, Utf16View value)
-{
-    // 1. Strip leading and trailing whitespace from value.
-    auto resulting_value = value.trim_ascii_whitespace();
-
-    // 2. If value is not a valid floating point number, and would not be a valid floating point number if a single
-    //    leading "+" character were stripped, return false.
-    if (!HTML::is_valid_floating_point_number(resulting_value)) {
-        if (!resulting_value.starts_with('+')
-            || !HTML::is_valid_floating_point_number(resulting_value.substring_view(1)))
-            return false;
-    }
-
-    // 3. If the first character of value is "+", delete the character and let mode be "relative-plus".
-    auto mode = FontSizeMode::Absolute;
-    if (resulting_value.starts_with('+')) {
-        resulting_value = resulting_value.substring_view(1);
-        mode = FontSizeMode::RelativePlus;
-    }
-
-    // 4. Otherwise, if the first character of value is "-", delete the character and let mode be "relative-minus".
-    else if (resulting_value.starts_with('-')) {
-        resulting_value = resulting_value.substring_view(1);
-        mode = FontSizeMode::RelativeMinus;
-    }
-
-    // 5. Otherwise, let mode be "absolute".
-    // NOTE: This is the default set in step 3.
-
-    // 6. Apply the rules for parsing non-negative integers to value, and let number be the result.
-    i64 number = HTML::parse_non_negative_integer(resulting_value).release_value();
-
-    // 7. If mode is "relative-plus", add three to number.
-    if (mode == FontSizeMode::RelativePlus)
-        number += 3;
-
-    // 8. If mode is "relative-minus", negate number, then add three to it.
-    if (mode == FontSizeMode::RelativeMinus)
-        number = -number + 3;
-
-    // 9. If number is less than one, let number equal 1.
-    number = AK::max(number, 1);
-
-    // 10. If number is greater than seven, let number equal 7.
-    number = AK::min(number, 7);
-
-    // 11. Set value to the string here corresponding to number:
-    // 1: x-small
-    // 2: small
-    // 3: medium
-    // 4: large
-    // 5: x-large
-    // 6: xx-large
-    // 7: xxx-large
-    auto const& font_sizes = named_font_sizes();
-    resulting_value = font_sizes[number - 1];
-
-    // 12. Set the selection's value to value.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::fontSize.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
-
-    // 13. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
-Utf16String command_font_size_value(DOM::Document const& document)
-{
-    // 1. If the active range is null, return the empty string.
-    auto range = active_range(document);
-    if (!range)
-        return {};
-
-    // 2. Let pixel size be the effective command value of the first formattable node that is effectively contained in
-    //    the active range, or if there is no such node, the effective command value of the active range's start node,
-    //    in either case interpreted as a number of pixels.
-    GC::Ptr<DOM::Node> first_formattable_node = DOM::RustFFI::rust_editing_next_node_effectively_contained(range.ptr(), nullptr, nullptr, DOM::RustFFI::EffectivelyContainedFilter::Formattable);
-    GC::Ref<DOM::Node> node = first_formattable_node ? *first_formattable_node : *range->start_container();
-    auto value = effective_command_value(node, CommandNames::fontSize);
-
-    // 3. Return the legacy font size for pixel size.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(value.value_or({}).into_raw(), node.ptr()));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
-bool command_fore_color_action(DOM::Document& document, Utf16View value)
-{
-    // 1. If value is not a valid CSS color, prepend "#" to it.
-    Utf16View resulting_value = value;
-    Optional<Utf16String> prefixed_resulting_value;
-    if (!parse_a_css_color(resulting_value).has_value()) {
-        prefixed_resulting_value = Utf16String::formatted("#{}", resulting_value);
-        resulting_value = prefixed_resulting_value->utf16_view();
-    }
-
-    // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
-    // AD-HOC: No browser does this. They always return true.
-    if (!parse_a_css_color(resulting_value).has_value() || is_current_color(resulting_value))
-        return true;
-
-    // 3. Set the selection's value to value.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::foreColor.raw_identity(), Utf16String::from_utf16(resulting_value).raw_identity());
-
-    // 4. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
-static bool command_fore_color_indeterminate(DOM::Document const& document)
-{
-    return DOM::RustFFI::rust_editing_standard_inline_indeterminate(active_range(document).ptr(), CommandNames::foreColor.raw_identity());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
-static Utf16String command_fore_color_value(DOM::Document const& document)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_standard_inline_value(active_range(document).ptr(), CommandNames::foreColor.raw_identity()));
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command
@@ -1123,7 +885,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     auto& selection = *document.get_selection();
     auto& active_range = *selection.range();
     if (!active_range.collapsed()) {
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
         return true;
     }
 
@@ -1197,7 +959,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         MUST(selection.extend(node, end_offset));
 
         // 5. Delete the selection.
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
         // 6. Return true.
         return true;
@@ -1219,7 +981,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         MUST(selection.extend(node, offset + 1));
 
         // 3. Delete the selection.
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
         // 4. Return true.
         return true;
@@ -1281,7 +1043,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
         MUST(selection.extend(end_node, end_offset + 1));
 
         // 3. Delete the selection.
-        delete_the_selection(selection);
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
         // 4. Call collapse(node, offset) on the selection.
         MUST(selection.collapse(node, offset));
@@ -1311,7 +1073,7 @@ bool command_forward_delete_action(DOM::Document& document, Utf16View)
     MUST(selection.extend(end_node, end_offset));
 
     // 17. Delete the selection.
-    delete_the_selection(selection);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
     // AD-HOC: Return true.
     return true;
@@ -1347,7 +1109,7 @@ bool command_insert_horizontal_rule_action(DOM::Document& document, Utf16View)
     MUST(selection.extend(end.node, end.offset));
 
     // 6. Delete the selection, with block merging false.
-    delete_the_selection(selection, false);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, false, true, DOM::RustFFI::DeletionDirection::Forward);
 
     // 7. If the active range's start node is neither editable nor an editing host, return true.
     range = active_range(document);
@@ -1487,8 +1249,7 @@ static bool insert_html(DOM::Document& document, Variant<Utf16View, GC::Ref<DOM:
     //     are parsed without the injection-sink check createContextualFragment() makes.
 
     // 2. Delete the selection.
-    auto& selection = *document.get_selection();
-    delete_the_selection(selection);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
     // 3. If the active range's start node is neither editable nor an editing host, return true.
     auto range = active_range(document);
@@ -1564,7 +1325,7 @@ bool command_insert_image_action(DOM::Document& document, Utf16View value)
     //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
     //         https://github.com/w3c/editing/issues/543
     auto& selection = *document.get_selection();
-    delete_the_selection(selection, true, true);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
     // 3. Let range be the active range.
     auto range = active_range(document);
@@ -1649,7 +1410,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
 {
     // 1. Delete the selection, with strip wrappers false.
     auto& selection = *document.get_selection();
-    delete_the_selection(selection, true, false);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, false, DOM::RustFFI::DeletionDirection::Forward);
 
     // 2. If the active range's start node is neither editable nor an editing host, return true.
     // NB: We keep a reference to the range here to preserve the original boundary points even after collapse operations
@@ -1690,7 +1451,7 @@ bool command_insert_linebreak_action(DOM::Document& document, Utf16View)
     //          pre.
     auto resolved_white_space_collapse = resolved_keyword(*start_node, CSS::PropertyID::WhiteSpaceCollapse);
     if (resolved_white_space_collapse.has_value() && first_is_one_of(resolved_white_space_collapse.value(), CSS::Keyword::Preserve, CSS::Keyword::PreserveBreaks, CSS::Keyword::BreakSpaces)
-        && !white_space_is_from_default_style(*start_node)) {
+        && !DOM::RustFFI::rust_editing_white_space_is_from_default_style(start_node.ptr())) {
         if (auto* text_node = as_if<DOM::Text>(*start_node)) {
             DOM::RustFFI::rust_editing_replace_data(&*text_node, start_offset, 0, "\n"_utf16.raw_identity());
             MUST(selection.collapse(start_node, start_offset + 1));
@@ -1781,16 +1542,16 @@ bool command_insert_paragraph_action(DOM::Document& document, Utf16View)
     // 1. Delete the selection.
     auto& selection = *document.get_selection();
     auto selection_was_collapsed = selection.is_collapsed();
-    delete_the_selection(selection);
+    DOM::RustFFI::rust_editing_delete_the_selection(&document, true, true, DOM::RustFFI::DeletionDirection::Forward);
 
     // INTEROP: Deleting the selection can set overrides to keep the formatting of the deleted content. Browsers keep
     //          that formatting in the new paragraph, so keep the overrides that add formatting when the caret moves to
     //          it, unless the new paragraph is of another kind, such as a div after a heading.
-    auto overrides = record_current_overrides(document);
+    RecordedOverrides overrides { document };
     auto keeps_overrides = true;
     ScopeGuard restore_overrides = [&] {
         if (keeps_overrides && selection.is_collapsed())
-            restore_overrides_that_add_formatting(document, overrides);
+            overrides.restore(document, DOM::RustFFI::RestoreOverrides::ThoseThatAddFormatting);
     };
 
     GC::Ref<DOM::Range> active_range = *selection.range();
@@ -2293,7 +2054,9 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
 
     // 1. Delete the selection, with strip wrappers false.
     auto replaces_selection = !selection.is_collapsed();
-    delete_the_selection(selection, true, false);
+    // OPTIMIZATION: Deleting a collapsed selection does nothing. See the INTEROP note in delete_the_selection().
+    if (!selection.is_collapsed())
+        DOM::RustFFI::rust_editing_delete_the_selection(&document, true, false, DOM::RustFFI::DeletionDirection::Forward);
     canonicalize_collapsed_selection_for_editing(selection);
 
     // 2. If the active range's start node is neither editable nor an editing host, return true.
@@ -2362,7 +2125,7 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
     }
 
     // 9. Record current overrides, and let overrides be the result.
-    auto overrides = record_current_overrides(document);
+    RecordedOverrides overrides { document };
 
     // 10. Call collapse(node, offset) on the context object's selection.
     MUST(selection.collapse(node, offset));
@@ -2426,16 +2189,7 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
         if ((at_start && context != InsertTextContext::TextReplacement) || (at_end && context == InsertTextContext::Typing)) {
             node = *anchor->parent();
             offset = anchor->index() + (at_start ? 0 : 1);
-            auto inherits_link_style = document.command_value_override(CommandNames::createLink).has_value();
-            document.clear_command_value_override(CommandNames::createLink);
-            if (inherits_link_style) {
-                document.clear_command_state_override(CommandNames::underline);
-                document.clear_command_value_override(CommandNames::foreColor);
-            }
-            overrides.remove_all_matching([&](auto const& override) {
-                return override.command == CommandNames::createLink
-                    || (inherits_link_style && override.command.is_one_of(CommandNames::underline, CommandNames::foreColor));
-            });
+            overrides.unset_link_overrides(document);
             if (auto* text = as_if<DOM::Text>(node->child_at_index(offset))) {
                 node = *text;
                 offset = 0;
@@ -2482,7 +2236,7 @@ static bool insert_text(DOM::Document& document, Utf16View value, InsertTextCont
     }
 
     // 15. Restore states and values from overrides.
-    restore_states_and_values(document, overrides);
+    overrides.restore(document, DOM::RustFFI::RestoreOverrides::StatesAndValues);
 
     // NB: See the INTEROP note at rebalance_whitespace_in_text_node().
     if (rebalances_whitespace) {
@@ -2549,23 +2303,6 @@ bool command_insert_unordered_list_state(DOM::Document const& document)
 {
     // True if the selection's list state is "ul", false otherwise.
     return DOM::RustFFI::rust_editing_selections_list_state(&document) == DOM::RustFFI::SelectionsListState::Ul;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-italic-command
-bool command_italic_action(DOM::Document& document, Utf16View)
-{
-    // If queryCommandState("italic") returns true, set the selection's value to "normal".
-    if (MUST(document.query_command_state(CommandNames::italic))) {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::italic.raw_identity(), Utf16String::from_utf16(u"normal"sv).raw_identity());
-    }
-
-    // Otherwise set the selection's value to "italic".
-    else {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::italic.raw_identity(), Utf16String::from_utf16(u"italic"sv).raw_identity());
-    }
-
-    // Either way, return true.
-    return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-redo-command
@@ -2689,23 +2426,6 @@ bool command_select_all_action(DOM::Document& document, Utf16View)
     return true;
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-strikethrough-command
-bool command_strikethrough_action(DOM::Document& document, Utf16View)
-{
-    // If queryCommandState("strikethrough") returns true, set the selection's value to null.
-    if (MUST(document.query_command_state(CommandNames::strikethrough))) {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::strikethrough.raw_identity(), 0);
-    }
-
-    // Otherwise set the selection's value to "line-through".
-    else {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::strikethrough.raw_identity(), Utf16String::from_utf16(u"line-through"sv).raw_identity());
-    }
-
-    // Either way, return true.
-    return true;
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#the-stylewithcss-command
 bool command_style_with_css_action(DOM::Document& document, Utf16View value)
 {
@@ -2724,52 +2444,6 @@ bool command_style_with_css_state(DOM::Document const& document)
     return document.css_styling_flag();
 }
 
-// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
-bool command_subscript_action(DOM::Document& document, Utf16View)
-{
-    // 1. Call queryCommandState("subscript"), and let state be the result.
-    auto state = MUST(document.query_command_state(CommandNames::subscript));
-
-    // 2. Set the selection's value to null.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::subscript.raw_identity(), 0);
-
-    // 3. If state is false, set the selection's value to "subscript".
-    if (!state)
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::subscript.raw_identity(), Utf16String::from_utf16(u"subscript"sv).raw_identity());
-
-    // 4. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
-bool command_subscript_indeterminate(DOM::Document const& document)
-{
-    return DOM::RustFFI::rust_editing_subscript_or_superscript_indeterminate(active_range(document).ptr(), CommandNames::subscript.raw_identity());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
-bool command_superscript_action(DOM::Document& document, Utf16View)
-{
-    // 1. Call queryCommandState("superscript"), and let state be the result.
-    auto state = MUST(document.query_command_state(CommandNames::superscript));
-
-    // 2. Set the selection's value to null.
-    DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::superscript.raw_identity(), 0);
-
-    // 3. If state is false, set the selection's value to "superscript".
-    if (!state)
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::superscript.raw_identity(), Utf16String::from_utf16(u"superscript"sv).raw_identity());
-
-    // 4. Return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
-bool command_superscript_indeterminate(DOM::Document const& document)
-{
-    return DOM::RustFFI::rust_editing_subscript_or_superscript_indeterminate(active_range(document).ptr(), CommandNames::superscript.raw_identity());
-}
-
 // https://w3c.github.io/editing/docs/execCommand/#the-undo-command
 bool command_undo_action(DOM::Document& document, Utf16View)
 {
@@ -2779,58 +2453,6 @@ bool command_undo_action(DOM::Document& document, Utf16View)
     //          recent undo step, restore its starting selection, and fire a non-cancelable input event with inputType
     //          "historyUndo" at the step's editing host.
     return DOM::RustFFI::rust_editing_history_apply(&document, DOM::RustFFI::HistoryAction::Undo);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-underline-command
-bool command_underline_action(DOM::Document& document, Utf16View)
-{
-    // If queryCommandState("underline") returns true, set the selection's value to null.
-    if (MUST(document.query_command_state(CommandNames::underline))) {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::underline.raw_identity(), 0);
-    }
-
-    // Otherwise set the selection's value to "underline".
-    else {
-        DOM::RustFFI::rust_editing_set_the_selections_value(&document, CommandNames::underline.raw_identity(), Utf16String::from_utf16(u"underline"sv).raw_identity());
-    }
-
-    // Either way, return true.
-    return true;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
-bool command_unlink_action(DOM::Document& document, Utf16View)
-{
-    // 1. Let hyperlinks be a list of every a element that has an href attribute and is contained in the active range or
-    //    is an ancestor of one of its boundary points.
-    GC::RootVector<GC::Ref<DOM::Element>> hyperlinks;
-    if (auto range = active_range(document)) {
-        auto node_matches = [](GC::Ref<DOM::Node> node) {
-            return is<HTML::HTMLAnchorElement>(*node)
-                && static_cast<HTML::HTMLAnchorElement&>(*node).has_attribute(HTML::AttributeNames::href);
-        };
-        range->for_each_contained([&](GC::Ref<DOM::Node> node) {
-            if (node_matches(node))
-                hyperlinks.append(static_cast<DOM::Element&>(*node));
-            return IterationDecision::Continue;
-        });
-        auto add_matching_ancestors = [&](GC::Ref<DOM::Node> node) {
-            node->for_each_ancestor([&](GC::Ref<DOM::Node> ancestor) {
-                if (node_matches(ancestor))
-                    hyperlinks.append(static_cast<DOM::Element&>(*ancestor));
-                return IterationDecision::Continue;
-            });
-        };
-        add_matching_ancestors(range->start_container());
-        add_matching_ancestors(range->end_container());
-    }
-
-    // 2. Clear the value of each member of hyperlinks.
-    for (auto member : hyperlinks)
-        DOM::RustFFI::rust_editing_clear_the_value(member.ptr(), CommandNames::unlink.raw_identity());
-
-    // 3. Return true.
-    return true;
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#the-usecss-command
@@ -2850,16 +2472,15 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
         CommandDefinition {
             .command = CommandNames::backColor,
-            .action = command_back_color_action,
-            .indeterminate = command_back_color_indeterminate,
-            .value = command_back_color_value,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::backColor.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_inline_command_value(&document, CommandNames::backColor.raw_identity())); },
             .relevant_css_property = CSS::PropertyID::BackgroundColor,
             .mapped_value = "formatBackColor"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-bold-command
         CommandDefinition {
             .command = CommandNames::bold,
-            .action = command_bold_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::bold.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .relevant_css_property = CSS::PropertyID::FontWeight,
             .inline_activated_values = { "bold"sv, "600"sv, "700"sv, "800"sv, "900"sv },
             .mapped_value = "formatBold"_utf16_fly_string,
@@ -2867,7 +2488,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-createlink-command
         CommandDefinition {
             .command = CommandNames::createLink,
-            .action = command_create_link_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::createLink.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .mapped_value = "insertLink"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-delete-command
@@ -2886,25 +2507,23 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
         CommandDefinition {
             .command = CommandNames::fontName,
-            .action = command_font_name_action,
-            .indeterminate = command_font_name_indeterminate,
-            .value = command_font_name_value,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::fontName.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_inline_command_value(&document, CommandNames::fontName.raw_identity())); },
             .relevant_css_property = CSS::PropertyID::FontFamily,
             .mapped_value = "formatFontName"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
         CommandDefinition {
             .command = CommandNames::fontSize,
-            .action = command_font_size_action,
-            .value = command_font_size_value,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::fontSize.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_inline_command_value(&document, CommandNames::fontSize.raw_identity())); },
             .relevant_css_property = CSS::PropertyID::FontSize,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
         CommandDefinition {
             .command = CommandNames::foreColor,
-            .action = command_fore_color_action,
-            .indeterminate = command_fore_color_indeterminate,
-            .value = command_fore_color_value,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::foreColor.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_inline_command_value(&document, CommandNames::foreColor.raw_identity())); },
             .relevant_css_property = CSS::PropertyID::Color,
             .mapped_value = "formatFontColor"_utf16_fly_string,
         },
@@ -2926,9 +2545,8 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-hilitecolor-command
         CommandDefinition {
             .command = CommandNames::hiliteColor,
-            .action = command_back_color_action, // For historical reasons, backColor and hiliteColor behave identically.
-            .indeterminate = command_back_color_indeterminate,
-            .value = command_back_color_value,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::hiliteColor.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
+            .value = [](DOM::Document const& document) { return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_inline_command_value(&document, CommandNames::hiliteColor.raw_identity())); },
             .relevant_css_property = CSS::PropertyID::BackgroundColor,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-indent-command
@@ -2998,7 +2616,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-italic-command
         CommandDefinition {
             .command = CommandNames::italic,
-            .action = command_italic_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::italic.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .relevant_css_property = CSS::PropertyID::FontStyle,
             .inline_activated_values = { "italic"sv, "oblique"sv },
         },
@@ -3068,7 +2686,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-strikethrough-command
         CommandDefinition {
             .command = CommandNames::strikethrough,
-            .action = command_strikethrough_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::strikethrough.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .inline_activated_values = { "line-through"sv },
             .mapped_value = "formatStrikeThrough"_utf16_fly_string,
         },
@@ -3081,22 +2699,20 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
         CommandDefinition {
             .command = CommandNames::subscript,
-            .action = command_subscript_action,
-            .indeterminate = command_subscript_indeterminate,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::subscript.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .inline_activated_values = { "subscript"sv },
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
         CommandDefinition {
             .command = CommandNames::superscript,
-            .action = command_superscript_action,
-            .indeterminate = command_superscript_indeterminate,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::superscript.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .inline_activated_values = { "superscript"sv },
             .mapped_value = "formatSuperscript"_utf16_fly_string,
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-underline-command
         CommandDefinition {
             .command = CommandNames::underline,
-            .action = command_underline_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::underline.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
             .inline_activated_values = { "underline"sv },
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-undo-command
@@ -3108,7 +2724,7 @@ static auto const& command_definitions()
         // https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
         CommandDefinition {
             .command = CommandNames::unlink,
-            .action = command_unlink_action,
+            .action = [](DOM::Document& document, Utf16View value) { return DOM::RustFFI::rust_editing_inline_command_action(&document, CommandNames::unlink.raw_identity(), Utf16String::from_utf16(value).raw_identity()); },
         },
         // https://w3c.github.io/editing/docs/execCommand/#the-usecss-command
         CommandDefinition {

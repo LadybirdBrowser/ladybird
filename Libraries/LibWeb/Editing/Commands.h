@@ -35,16 +35,9 @@ struct CommandDefinition {
 Optional<CommandDefinition const&> find_command_definition(Utf16FlyString const&);
 
 // Command implementations
-bool command_back_color_action(DOM::Document&, Utf16View);
-bool command_bold_action(DOM::Document&, Utf16View);
-bool command_create_link_action(DOM::Document&, Utf16View);
 bool command_default_paragraph_separator_action(DOM::Document&, Utf16View);
 Utf16String command_default_paragraph_separator_value(DOM::Document const&);
 bool command_delete_action(DOM::Document&, Utf16View);
-bool command_font_name_action(DOM::Document&, Utf16View);
-bool command_font_size_action(DOM::Document&, Utf16View);
-Utf16String command_font_size_value(DOM::Document const&);
-bool command_fore_color_action(DOM::Document&, Utf16View);
 bool command_format_block_action(DOM::Document&, Utf16View);
 bool command_format_block_indeterminate(DOM::Document const&);
 Utf16String command_format_block_value(DOM::Document const&);
@@ -62,20 +55,12 @@ bool command_insert_text_action(DOM::Document&, Utf16View);
 bool command_insert_unordered_list_action(DOM::Document&, Utf16View);
 bool command_insert_unordered_list_indeterminate(DOM::Document const&);
 bool command_insert_unordered_list_state(DOM::Document const&);
-bool command_italic_action(DOM::Document&, Utf16View);
 bool command_redo_action(DOM::Document&, Utf16View);
 bool command_remove_format_action(DOM::Document&, Utf16View);
 bool command_select_all_action(DOM::Document&, Utf16View);
-bool command_strikethrough_action(DOM::Document&, Utf16View);
 bool command_style_with_css_action(DOM::Document&, Utf16View);
 bool command_style_with_css_state(DOM::Document const&);
-bool command_subscript_action(DOM::Document&, Utf16View);
-bool command_subscript_indeterminate(DOM::Document const&);
-bool command_superscript_action(DOM::Document&, Utf16View);
-bool command_superscript_indeterminate(DOM::Document const&);
 bool command_undo_action(DOM::Document&, Utf16View);
-bool command_underline_action(DOM::Document&, Utf16View);
-bool command_unlink_action(DOM::Document&, Utf16View);
 bool command_use_css_action(DOM::Document&, Utf16View);
 
 }

@@ -1,0 +1,9 @@
+.5: false foo
++.5: false foo
+-.5: false foo
+2.9: true <font size="2">foo</font>
++-2: false foo
+--2: false foo
++1e3: true <font size="4">foo</font>
+1e400: true <font size="1">foo</font>
+99999999999: true <font size="7">foo</font>
