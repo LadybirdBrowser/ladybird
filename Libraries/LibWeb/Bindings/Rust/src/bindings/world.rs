@@ -275,7 +275,7 @@ impl ToJs for StoredValue {
 
 /// A promise that an object keeps beyond the call that created it, which it returns to script of every world as that
 /// world may see it.
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, PartialEq, Eq, Trace)]
 #[repr(transparent)]
 pub(crate) struct StoredPromise(WebIdlPromise);
 

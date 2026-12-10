@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Value, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Vm};
 use libweb_rust::web_audio::control_message::FfiSharedCppObject;
 use libweb_rust::web_audio::rendering::node_message::SharedCppObject;
 use libweb_rust::web_audio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
@@ -30,10 +30,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::promise::{
-    WebIdlPromise, promise_realm, reject_promise, reject_promise_with_exception, resolve_promise,
-};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::media_capture::media_stream::MediaStream;
 
@@ -69,7 +66,7 @@ pub(crate) struct AudioContext {
     output_latency: f64,
     // FIXME: Reject these promises with InvalidStateError when the document unloads.
     // https://webaudio.github.io/web-audio-api/#unloading-a-document
-    pending_resume_promises: GcRefCell<Vec<WebIdlPromise>>,
+    pending_resume_promises: GcRefCell<Vec<StoredPromise>>,
     suspended_by_user: Cell<bool>,
     #[gc(untraced)]
     renderer: RefCell<Option<Arc<RealtimeAudioRenderer>>>,
@@ -302,7 +299,6 @@ impl AudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-resume
     pub(crate) fn resume(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -316,9 +312,8 @@ impl AudioContext {
 
         // 3. If the [[control thread state]] on the AudioContext is closed reject the promise with InvalidStateError, abort these steps, returning promise.
         if self.context.control_state() == AudioContextState::Closed {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 cx.vm(),
-                promise,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_ascii(b"Audio context is already closed."),
@@ -358,7 +353,7 @@ impl AudioContext {
         self.suspended_by_user.get()
     }
 
-    fn settle_pending_resume_promises(&self, vm: &Vm, mut settle: impl FnMut(WebIdlPromise)) {
+    fn settle_pending_resume_promises(&self, vm: &Vm, mut settle: impl FnMut(StoredPromise)) {
         let mut resumes = self.pending_resume_promises.borrow_mut(vm);
         if resumes.is_empty() {
             return;
@@ -373,7 +368,7 @@ impl AudioContext {
         resumes.clear();
     }
 
-    pub(crate) fn run_control_message_to_resume(&self, vm: &Vm, promise: Option<WebIdlPromise>) {
+    pub(crate) fn run_control_message_to_resume(&self, vm: &Vm, promise: Option<StoredPromise>) {
         // 1. Let promise be the promise passed into this algorithm.
 
         // 2. Attempt to acquire system resources.
@@ -389,8 +384,8 @@ impl AudioContext {
             self.context.queue_a_media_element_task(vm, self.this(), |vm, context| {
                 // 5.1. Reject all promises from [[pending resume promises]] in order, then clear [[pending resume promises]].
                 for promise in &*context.pending_resume_promises.borrow() {
-                    with_temporary_execution_context_and_callbacks(promise_realm(*promise), || {
-                        reject_promise(vm, *promise, Value::NULL);
+                    with_temporary_execution_context_and_callbacks(promise.realm(), || {
+                        promise.reject(vm, world::Value::NULL);
                     });
 
                     // 5.2. Additionally, remove those promises from [[pending promises]].
@@ -412,12 +407,11 @@ impl AudioContext {
                 // 6.2. Resolve all promises from [[pending resume promises]] in order.
                 // 6.3. Clear [[pending resume promises]]. Additionally, remove those promises from [[pending promises]].
                 with_temporary_execution_context_and_callbacks(context.context.realm(), || {
-                    context
-                        .settle_pending_resume_promises(vm, |promise| resolve_promise(vm, promise, Value::UNDEFINED));
+                    context.settle_pending_resume_promises(vm, |promise| promise.resolve(vm, world::Value::UNDEFINED));
 
                     // 6.4. Resolve promise.
                     if let Some(promise) = promise {
-                        resolve_promise(vm, promise, Value::UNDEFINED);
+                        promise.resolve(vm, world::Value::UNDEFINED);
                     }
 
                     // 6.5. If the state attribute of the AudioContext is not already "running":
@@ -436,7 +430,6 @@ impl AudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-suspend
     pub(crate) fn suspend(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -450,9 +443,8 @@ impl AudioContext {
 
         // 3. If the [[control thread state]] on the AudioContext is closed reject the promise with InvalidStateError, abort these steps, returning promise.
         if self.context.control_state() == AudioContextState::Closed {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 cx.vm(),
-                promise,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_ascii(b"Audio context is already closed."),
@@ -477,7 +469,7 @@ impl AudioContext {
         Ok(())
     }
 
-    fn run_control_message_to_suspend(&self, vm: &Vm, promise: WebIdlPromise) {
+    fn run_control_message_to_suspend(&self, vm: &Vm, promise: StoredPromise) {
         // 1. Let promise be the promise passed into this algorithm.
 
         // 2. Attempt to release system resources.
@@ -494,9 +486,9 @@ impl AudioContext {
         // 5. Queue a media element task to execute the following steps:
         self.context
             .queue_a_media_element_task(vm, (self.this(), promise), |vm, (context, promise)| {
-                with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
+                with_temporary_execution_context_and_callbacks(promise.realm(), || {
                     // 5.1. Resolve promise.
-                    resolve_promise(vm, promise, Value::UNDEFINED);
+                    promise.resolve(vm, world::Value::UNDEFINED);
 
                     // AD-HOC: The spec omits removing a settled suspension promise from [[pending promises]].
                     context
@@ -521,7 +513,6 @@ impl AudioContext {
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-close
     pub(crate) fn close(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-        let promise = promise.raw();
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -535,9 +526,8 @@ impl AudioContext {
 
         // 3. If the [[control thread state]] flag on the AudioContext is closed reject the promise with InvalidStateError, abort these steps, returning promise.
         if self.context.control_state() == AudioContextState::Closed {
-            reject_promise_with_exception(
+            promise.reject_with_exception(
                 cx.vm(),
-                promise,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_ascii(b"Audio context is already closed."),
@@ -556,7 +546,7 @@ impl AudioContext {
         Ok(())
     }
 
-    fn run_control_message_to_close(&self, vm: &Vm, promise: WebIdlPromise) {
+    fn run_control_message_to_close(&self, vm: &Vm, promise: StoredPromise) {
         // 1. Attempt to release system resources.
         self.context.shutdown_audio_worklet();
         if let Some(renderer) = &*self.renderer.borrow() {
@@ -574,13 +564,12 @@ impl AudioContext {
         // 4. queue a media element task to execute the following steps:
         self.context
             .queue_a_media_element_task(vm, (self.this(), promise), |vm, (context, promise)| {
-                with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
+                with_temporary_execution_context_and_callbacks(promise.realm(), || {
                     // AD-HOC: As in Chromium and Firefox, reject resumes still waiting for autoplay permission.
                     // This context can no longer start once it closes.
                     context.settle_pending_resume_promises(vm, |promise| {
-                        reject_promise_with_exception(
+                        promise.reject_with_exception(
                             vm,
-                            promise,
                             Exception::Dom(
                                 "InvalidStateError",
                                 Utf16String::from_ascii(b"Audio context closed before it could resume."),
@@ -589,7 +578,7 @@ impl AudioContext {
                     });
 
                     // 4.1. Resolve promise.
-                    resolve_promise(vm, promise, Value::UNDEFINED);
+                    promise.resolve(vm, world::Value::UNDEFINED);
 
                     // 4.2. If the state attribute of the AudioContext is not already "closed":
                     if context.context.state_value() != AudioContextState::Closed {
