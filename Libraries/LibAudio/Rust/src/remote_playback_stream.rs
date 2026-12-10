@@ -55,7 +55,6 @@ pub struct RemotePlaybackStream {
     // Only ever referenced and released on the control thread; see the destructor.
     connection: Option<Arc<ClientConnection>>,
     session: Option<Arc<OutputSession>>,
-    control_loop: EventLoopHandle,
     stream_id: u64,
     sample_specification: SampleSpecification,
     fill_target_frames: usize,
@@ -81,7 +80,6 @@ impl RemotePlaybackStream {
             weak_self: weak_self.clone(),
             connection: Some(connection.clone()),
             session: Some(session),
-            control_loop: connection.event_loop().clone(),
             stream_id,
             sample_specification: specification,
             fill_target_frames: frames_for_latency(ring_latency_ms, specification.sample_rate()),
@@ -110,6 +108,10 @@ impl RemotePlaybackStream {
 
     fn connection(&self) -> &Arc<ClientConnection> {
         self.connection.as_ref().unwrap()
+    }
+
+    fn control_loop(&self) -> &EventLoopHandle {
+        self.connection().event_loop()
     }
 
     pub fn stream_id(&self) -> u64 {
@@ -190,7 +192,7 @@ impl RemotePlaybackStream {
             drop(locker);
             // The loss waited for the callback to return. The control thread finishes it.
             let this = self.strong_self();
-            self.control_loop.deferred_invoke(move || this.finish_loss());
+            self.control_loop().deferred_invoke(move || this.finish_loss());
             return;
         }
         if written == 0 {
@@ -252,6 +254,7 @@ impl Drop for RemotePlaybackStream {
         self.connection().unregister_stream(self);
         let connection = self.connection.take().unwrap();
         let session = self.session.take().unwrap();
+        let control_loop = connection.event_loop().clone();
         let stream_id = self.stream_id;
         // The callbacks are the owner's, whose captures are not for the pump thread to destroy.
         let callbacks = ThreadBound::new_for(
@@ -259,12 +262,12 @@ impl Drop for RemotePlaybackStream {
                 callback: self.callback.get_mut().unwrap().take(),
                 on_output_lost: self.on_output_lost.get_mut().unwrap().take(),
             },
-            self.control_loop.thread(),
+            control_loop.thread(),
         );
         // The last reference may go on the pump thread. The connection is reference counted on its own thread only, so
         // the reference moves into the deferred call and is released there, along with the goodbye. The session goes
         // after it, so the server hears of the stream's end first.
-        run_on_control_loop(&self.control_loop, move || {
+        run_on_control_loop(&control_loop, move || {
             drop(callbacks);
             connection.stream_destroyed(stream_id);
             drop(session);
@@ -284,7 +287,7 @@ impl PlaybackStream for RemotePlaybackStream {
 
     fn resume(&self, completion: PlaybackStreamRequestCompletion) {
         let this = self.strong_self();
-        run_on_control_loop(&self.control_loop, move || {
+        run_on_control_loop(self.control_loop(), move || {
             {
                 let mut locker = this.mutex.lock().unwrap();
                 if locker.state == State::Lost {
@@ -305,7 +308,7 @@ impl PlaybackStream for RemotePlaybackStream {
 
     fn drain_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
         let this = self.strong_self();
-        run_on_control_loop(&self.control_loop, move || {
+        run_on_control_loop(self.control_loop(), move || {
             {
                 let mut locker = this.mutex.lock().unwrap();
                 if locker.state != State::Playing && locker.state != State::Draining {
@@ -330,7 +333,7 @@ impl PlaybackStream for RemotePlaybackStream {
 
     fn discard_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
         let this = self.strong_self();
-        run_on_control_loop(&self.control_loop, move || {
+        run_on_control_loop(self.control_loop(), move || {
             {
                 let mut locker = this.mutex.lock().unwrap();
                 if locker.state == State::Lost || locker.ring.is_none() {
@@ -359,7 +362,7 @@ impl PlaybackStream for RemotePlaybackStream {
 
     fn set_volume(&self, volume: f64, completion: PlaybackStreamRequestCompletion) {
         let this = self.strong_self();
-        run_on_control_loop(&self.control_loop, move || {
+        run_on_control_loop(self.control_loop(), move || {
             let lost = this.mutex.lock().unwrap().state == State::Lost;
             if !lost {
                 this.connection().post(messages::SetStreamVolume {

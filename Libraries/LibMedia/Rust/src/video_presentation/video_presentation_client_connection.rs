@@ -29,7 +29,6 @@ use libipc_rust::wire::Misbehavior;
 use libipc_rust::{Connection, DispatcherSlot};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::thread::ThreadId;
 
 type ClientEndpoint = video_presentation_client::Endpoint;
 type ServerEndpoint = video_presentation_server::Endpoint;
@@ -80,7 +79,6 @@ struct EdgeState {
 
 struct Shared {
     connection: Arc<Connection<ClientEndpoint, ServerEndpoint>>,
-    owner_thread_id: ThreadId,
     event_loop: EventLoopHandle,
     edge_states: Mutex<HashMap<u64, EdgeState>>,
     effects: Mutex<Vec<VideoPresentationClientEffect>>,
@@ -106,7 +104,7 @@ fn effects_for_host(effects: &[DisplayingVideoSinkEffect]) -> Vec<VideoPresentat
 
 impl Shared {
     fn notify_sink_status(&self, edge_id: u64, status: PipelineStatus, checkpoint: PipelineCheckpoint) {
-        assert!(self.owner_thread_id == std::thread::current().id());
+        assert!(self.event_loop.is_current());
         let mut requested_seek_id = 0;
         if let Some(edge_state) = self.edge_states.lock().unwrap().get(&edge_id) {
             requested_seek_id = edge_state.expected_requested_seek_id;
@@ -279,7 +277,6 @@ impl VideoPresentationClientConnection {
         let (connection, dispatcher) = DispatcherSlot::connect(transport, request_dispatch);
         let shared = Arc::new(Shared {
             connection,
-            owner_thread_id: std::thread::current().id(),
             event_loop,
             edge_states: Mutex::new(HashMap::new()),
             effects: Mutex::new(Vec::new()),
