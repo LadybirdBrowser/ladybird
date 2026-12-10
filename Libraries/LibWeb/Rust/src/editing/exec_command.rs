@@ -819,14 +819,7 @@ fn run_command(
     if preserves_selection_offsets {
         core.add_flags(DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT);
     }
-    hooks::finish_editing_command(
-        main_thread,
-        document,
-        affected_editing_host,
-        is_user_edit,
-        tasks,
-        input_event,
-    );
+    hooks::finish_editing_command(main_thread, document, affected_editing_host, tasks, input_event);
     if preserves_selection_offsets {
         document
             .document_core()

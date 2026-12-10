@@ -21,3 +21,4 @@ pub(crate) mod insertion;
 pub(crate) mod replacement;
 pub mod spelling;
 pub(crate) mod visible_position;
+pub mod writing_suggestions;

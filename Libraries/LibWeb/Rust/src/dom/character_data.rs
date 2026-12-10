@@ -17,6 +17,7 @@ use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
 use super::hooks::CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
+use super::hooks::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
 use super::insert::insert;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
@@ -181,6 +182,15 @@ pub(crate) fn replace_data(
             && crate::editing::spelling::did_replace_data(node.document(), node, offset, count, data_length)
         {
             steps |= CHARACTER_DATA_SPELLING_MARKERS_CHANGED;
+        }
+        // NB: Only a document whose writing suggestion follows the caret has one showing.
+        if node
+            .document()
+            .document_core()
+            .has_style_flag(super::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
+            && crate::editing::writing_suggestions::did_change_text(node.document(), node)
+        {
+            steps |= CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
         }
     }
     if steps != 0 {

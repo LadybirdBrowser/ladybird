@@ -214,7 +214,6 @@ set(SOURCES
     Editing/Internal/Algorithms.cpp
     Editing/ReplacementStyleCleanup.cpp
     Editing/TextReplacement.cpp
-    Editing/WritingSuggestionController.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp

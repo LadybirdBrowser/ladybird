@@ -64,7 +64,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
     bool spellcheck() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
-    bool writing_suggestions_are_false() const;
 
     using AutocorrectionState = DOM::RustFFI::AutocorrectionState;
     // https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state

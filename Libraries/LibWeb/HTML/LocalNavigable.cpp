@@ -45,7 +45,6 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -4791,7 +4790,6 @@ void LocalNavigable::end_input_method_composition(Optional<Utf16View> final_text
 
     if (auto document = active_document()) {
         Editing::queue_editing_tasks(*document, DOM::RustFFI::rust_editing_did_end_input_method_composition(document.ptr(), Editing::editing_services(*document)));
-        document->writing_suggestion_controller().did_end_input_method_composition();
     }
 
     // https://w3c.github.io/uievents/#event-type-compositionend
@@ -4894,8 +4892,8 @@ void LocalNavigable::replace_input_method_marked_text(Utf16View text)
     // of text.
     if (!m_input_method_composition_active) {
         document->set_is_input_method_composing(true);
-        if (auto* controller = document->writing_suggestion_controller_if_exists())
-            controller->did_start_input_method_composition();
+        if (document->editing_follows_caret())
+            DOM::RustFFI::rust_editing_did_start_input_method_composition(document.ptr());
         m_input_method_composition_active = true;
         // https://w3c.github.io/uievents/#events-composition-canceling
         // If the initial compositionstart event is canceled then the text composition session SHOULD be terminated.

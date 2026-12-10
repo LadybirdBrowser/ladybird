@@ -422,9 +422,6 @@ public:
     Translation::DocumentTranslator& document_translator();
     Translation::DocumentTranslator* document_translator_if_exists() { return m_document_translator.ptr(); }
     void forget_document_translator();
-    Editing::WritingSuggestionController& writing_suggestion_controller();
-    Editing::WritingSuggestionController* writing_suggestion_controller_if_exists() { return m_writing_suggestion_controller.ptr(); }
-    Editing::WritingSuggestionController const* writing_suggestion_controller_if_exists() const { return m_writing_suggestion_controller.ptr(); }
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
     void recompute_search_text_paint_states(Layout::BegunRead const&);
@@ -2368,7 +2365,6 @@ private:
     Utf16String m_find_in_page_active_match_text;
     Vector<GC::Ref<Range>> m_find_in_page_highlighted_matches;
     OwnPtr<Translation::DocumentTranslator> m_document_translator;
-    OwnPtr<Editing::WritingSuggestionController> m_writing_suggestion_controller;
     Vector<Utf16String> m_find_in_page_highlighted_match_texts;
     u64 m_find_in_page_highlighted_matches_dom_tree_version { 0 };
     u64 m_find_in_page_highlighted_matches_character_data_version { 0 };

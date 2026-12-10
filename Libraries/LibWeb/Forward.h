@@ -503,7 +503,6 @@ class DocumentTranslator;
 namespace Web::Editing {
 
 class EditCommand;
-class WritingSuggestionController;
 enum class HistoryAction : u8;
 
 }

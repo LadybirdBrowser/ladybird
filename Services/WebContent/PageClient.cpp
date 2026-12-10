@@ -42,7 +42,7 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Geolocation/GeolocationCoordinates.h>
@@ -284,8 +284,8 @@ void PageClient::set_has_focus(bool has_focus)
         if (has_focus && navigable->is_local_root())
             document->reset_cursor_blink_cycle();
         // A writing suggestion is for the user typing in the window, so leaving the window drops it.
-        if (auto* controller = document->writing_suggestion_controller_if_exists(); controller && !has_focus)
-            controller->dismiss();
+        if (!has_focus)
+            Web::Editing::dismiss_writing_suggestion(*document);
         Web::Painting::request_document_repaint(*document, Web::InvalidateDisplayList::PaintCommands);
     }
 

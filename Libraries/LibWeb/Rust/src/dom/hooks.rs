@@ -512,7 +512,6 @@ pub struct EditingHooks {
     pub finish_editing_command: unsafe extern "C" fn(
         document: RawNodeRef,
         editing_host: RawNullableNodeRef,
-        is_user_edit: bool,
         tasks: u8,
         input_type: usize,
         data: usize,
@@ -523,6 +522,19 @@ pub struct EditingHooks {
     pub is_accepted_spelling_word: unsafe extern "C" fn(document: RawNodeRef, word: usize) -> bool,
     /// See [`spelling_markers_changed`].
     pub spelling_markers_changed: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`request_writing_suggestion`].
+    pub request_writing_suggestion:
+        unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
+    /// See [`writing_suggestion_changed`].
+    pub writing_suggestion_changed: unsafe extern "C" fn(
+        document: RawNodeRef,
+        old_text: RawNullableNodeRef,
+        new_text: RawNullableNodeRef,
+        offset: usize,
+        remainder: usize,
+    ),
+    /// See [`can_draw_writing_suggestion_at`].
+    pub can_draw_writing_suggestion_at: unsafe extern "C" fn(text: RawNodeRef) -> bool,
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -853,6 +865,9 @@ pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
 pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
 /// The spelling markers of the document changed with the data, see editing/spelling.rs.
 pub const CHARACTER_DATA_SPELLING_MARKERS_CHANGED: u8 = 1 << 3;
+/// The writing suggestion of the document showed in the node, so queue the check whether the caret is still at it, see
+/// editing/writing_suggestions.rs.
+pub const CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 4;
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
 // the values it is given are.
@@ -4969,7 +4984,6 @@ pub(crate) fn finish_editing_command(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     editing_host: Option<NodeRef>,
-    is_user_edit: bool,
     tasks: u8,
     input_event: Option<CommandInputEvent<'_>>,
 ) {
@@ -4981,14 +4995,7 @@ pub(crate) fn finish_editing_command(
     });
     // SAFETY: The callback is called on the main thread with live nodes, and reads the strings during the call.
     unsafe {
-        (hooks(main_thread).editing.finish_editing_command)(
-            document,
-            editing_host.into(),
-            is_user_edit,
-            tasks,
-            input_type,
-            data,
-        );
+        (hooks(main_thread).editing.finish_editing_command)(document, editing_host.into(), tasks, input_type, data);
     }
 }
 
@@ -5028,6 +5035,64 @@ pub(crate) fn is_accepted_spelling_word(
 pub(crate) fn spelling_markers_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).editing.spelling_markers_changed)(document) }
+}
+
+/// Asks the user interface of the page of `document` to predict how `text` continues at `caret_offset`, and to hand the
+/// answer to rust_editing_did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn request_writing_suggestion(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    request_id: u64,
+    text: &ak::Utf16String,
+    caret_offset: u32,
+) {
+    // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
+    unsafe {
+        (hooks(main_thread).editing.request_writing_suggestion)(
+            document,
+            request_id,
+            text.raw_identity(),
+            caret_offset,
+        );
+    }
+}
+
+/// Tells `document` that the writing suggestion that shows left `old_text`, if any, and shows `remainder` at `offset` in
+/// `new_text`, if any: Layout of both nodes' parents is updated, and the suggestion is published to the render state.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn writing_suggestion_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    old_text: Option<NodeRef>,
+    new_text: Option<NodeRef>,
+    offset: usize,
+    remainder: &ak::Utf16String,
+) {
+    // SAFETY: The callback is called on the main thread with live nodes, and reads the string during the call.
+    unsafe {
+        (hooks(main_thread).editing.writing_suggestion_changed)(
+            document,
+            old_text.into(),
+            new_text.into(),
+            offset,
+            remainder.raw_identity(),
+        );
+    }
+}
+
+/// Whether layout draws a writing suggestion in `text`. Text without a box, or that a ::first-letter may split, gets
+/// none, so a suggestion there would be one the user can't see.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn can_draw_writing_suggestion_at(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).editing.can_draw_writing_suggestion_at)(text) }
 }
 
 /// Tells the user interface of the page of `document` whether undo and redo are available.

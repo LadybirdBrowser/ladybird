@@ -65,7 +65,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
-#include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Geolocation/Geolocation.h>
@@ -4212,8 +4211,8 @@ Utf16String Internals::writing_suggestion()
         if (!local_navigable || !local_navigable->active_document())
             continue;
         auto document = local_navigable->active_document();
-        if (auto* controller = document->writing_suggestion_controller_if_exists(); controller && controller->showing().has_value())
-            return controller->showing()->remainder;
+        if (size_t remainder = 0; DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), &remainder))
+            return Utf16String::adopt_raw(remainder);
     }
     return "(none)"_utf16;
 }
