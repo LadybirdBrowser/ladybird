@@ -19,7 +19,6 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use crate::bindings::Exception;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::reject_promise_with_exception;
 use crate::html::message_port::EventLoopReference;
 use crate::web_locks::lock::LockDataRef;
 use crate::web_locks::lock_manager::LockManager;
@@ -136,9 +135,8 @@ pub(crate) fn act_on_notices(vm: &Vm) {
                     // https://w3c.github.io/web-locks/#request-a-lock, step 3.4.1.1.2:
                     // 2. Reject lock’s released promise with an "AbortError" DOMException.
                     with_temporary_execution_context_and_callbacks(lock.realm, || {
-                        reject_promise_with_exception(
+                        lock.released_promise.reject_with_exception(
                             vm,
-                            lock.released_promise,
                             Exception::Dom("AbortError", Utf16String::from_utf8("Lock was stolen")),
                         );
                     });

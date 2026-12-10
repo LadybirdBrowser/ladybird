@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // A lock request of a world other than the main one whose signal of the main world is aborted gets the abort reason
+    // as its own world sees it, whether the signal was aborted before or after the request. This pins the conversion of
+    // the reason, which settling the promise does.
+    asyncTest(async done => {
+        window.marker = "main";
+        internals.evaluateInWorld("extension", `
+            globalThis.marker = "extension";
+            var lines = [];
+            var describe = value => {
+                if (!(value instanceof Object) && typeof value === "object")
+                    return "an object of the world of " + value.constructor.constructor("return this")().marker;
+                return "an object of this world, with the name " + value.name;
+            };
+            for (const name of ["aborted", "waiting"]) {
+                document.body.addEventListener(name, event => {
+                    navigator.locks.request(name, { signal: event.detail }, () => {}).catch(reason => {
+                        lines.push(name + ": " + describe(reason));
+                        document.body.dispatchEvent(new CustomEvent("rejected"));
+                    });
+                });
+            }
+        `);
+        const rejected = () => new Promise(resolve => document.body.addEventListener("rejected", resolve, { once: true }));
+
+        const abortedController = new AbortController();
+        abortedController.abort({ name: "the reason of an aborted signal" });
+        let promise = rejected();
+        document.body.dispatchEvent(new CustomEvent("aborted", { detail: abortedController.signal }));
+        await promise;
+
+        // NB: The held lock keeps the request of the extension waiting until its signal is aborted.
+        let release;
+        await new Promise(granted => {
+            navigator.locks.request("waiting", () => {
+                granted();
+                return new Promise(resolve => { release = resolve; });
+            });
+        });
+        const waitingController = new AbortController();
+        document.body.dispatchEvent(new CustomEvent("waiting", { detail: waitingController.signal }));
+        promise = rejected();
+        waitingController.abort({ name: "the reason of a signal aborted later" });
+        await promise;
+        release();
+
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        done();
+    });
+</script>

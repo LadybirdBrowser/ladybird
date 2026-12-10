@@ -1,0 +1,2 @@
+aborted: an object of this world, with the name the reason of an aborted signal
+waiting: an object of this world, with the name the reason of a signal aborted later
