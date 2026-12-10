@@ -987,8 +987,13 @@ void WebContentPage::did_request_sequential_focus_navigation_into_navigable(Web:
 
 void WebContentPage::did_request_sequential_focus_navigation_out_of_navigable(Web::HTML::CrossProcessId navigable_id, bool forward)
 {
-    if (auto host = page_hosting_container_of(navigable_id))
-        host->async_navigate_focus_sequentially_from_container_of(navigable_id, forward);
+    auto host = page_hosting_container_of(navigable_id);
+    if (!host)
+        return;
+    // The focus leaves the navigable for its parent, so input that follows goes to the parent's host, which runs the
+    // search first.
+    traversable().set_focused_navigable(*hosted_navigable(navigable_id)->parent(), *host);
+    host->async_navigate_focus_sequentially_from_container_of(navigable_id, forward);
 }
 
 void WebContentPage::did_request_window_focus_of_navigable(Web::HTML::CrossProcessId navigable_id)

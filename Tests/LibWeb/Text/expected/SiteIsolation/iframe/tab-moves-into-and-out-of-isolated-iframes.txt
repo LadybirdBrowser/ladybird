@@ -2,9 +2,11 @@ Tab: empty empty:BODY two:-
 Tab: two empty:- two:a1
 Tab: two empty:- two:b1
 Tab: after empty:- two:-
-Tab: before empty:- two:-
+Tab: last empty:- two:-
 Shift+Tab: after empty:- two:-
 Shift+Tab: two empty:- two:b1
 Shift+Tab: two empty:- two:a1
 Shift+Tab: empty empty:BODY two:-
 Shift+Tab: before empty:- two:-
+Two Tabs at once from two:b1: last
+Two Tabs at once from two:b1 to a local frame: c2

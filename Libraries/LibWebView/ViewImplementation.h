@@ -1183,6 +1183,9 @@ protected:
         // Set while an answer of the compositor is still to come for a trip through it that WebContent already finished.
         bool expects_stale_compositor_answer { false };
 
+        // Set once a key event a page dropped went on to the page the focus had moved to meanwhile.
+        bool redirected_after_focus_moved { false };
+
         // A key event stays routed through the compositor until it forwards the event or hands it back. Later input
         // waits until then.
         bool awaits_compositor_dispatch() const { return routed_through_compositor && event.has<Web::KeyEvent>(); }

@@ -2314,6 +2314,24 @@ pub unsafe extern "C" fn rust_html_navigate_focus_sequentially_from_container(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The container is live.
     let container = unsafe { NodeRef::from_cell(container, &main_thread) };
+    let mut document = container.document();
+    // NB: Where the focus has already moved on from the container, as for a second key the user pressed before the
+    //     focus left the content navigable, the navigation goes on from where the focus is now, in the deepest focused
+    //     navigable this process holds.
+    if focused_area(&mut main_thread, document) != Some(container) {
+        while let Some(focused_container) = focused_area(&mut main_thread, document)
+            && focused_container.class_id().is_a(NodeClassId::NavigableContainer)
+            && let (true, Some(active_document)) = hooks::focus_step(
+                &mut main_thread,
+                focused_container,
+                FocusStep::ContentNavigableActiveDocument,
+            )
+            && active_document != focused_container
+        {
+            document = active_document;
+        }
+        return navigate_focus_sequentially(&mut main_thread, document, direction);
+    }
     navigate_focus_sequentially_from(&mut main_thread, container, false, direction)
 }
 
