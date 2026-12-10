@@ -2404,6 +2404,7 @@ void TabBar::drag_tab_loose(Tab& tab, QPixmap card)
 {
     hide_drop_preview();
 
+    QPointer<TabBar> tab_bar = this;
     QPointer<Tab> dragged_tab = &tab;
     auto* drag = new QDrag(this);
     auto* mime_data = new QMimeData;
@@ -2439,6 +2440,17 @@ void TabBar::drag_tab_loose(Tab& tab, QPixmap card)
     auto was_canceled = cancellation_filter.was_canceled();
 
     auto drop_target = s_pending_tab_drop_target;
+
+    // The drag runs an event loop of its own, in which a page can close the window this tab bar is in.
+    if (!tab_bar) {
+        s_active_tab_drag_source = nullptr;
+        s_active_tab_dragged_tab = nullptr;
+        s_pending_tab_drop_target = nullptr;
+        s_pending_tab_drop_index = -1;
+        if (drop_target)
+            drop_target->tab_bar()->clear_drop_preview();
+        return;
+    }
 
     if (auto* source_window = qobject_cast<BrowserWindow*>(window()); source_window && dragged_tab) {
         if (auto current_index = source_window->tab_index(dragged_tab); current_index >= 0) {
