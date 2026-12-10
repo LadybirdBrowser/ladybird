@@ -17,7 +17,7 @@ use libweb_rust::dom::bindings::{
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::html::text_track::{TextTrack, TextTrackKind};
@@ -232,7 +232,8 @@ pub(crate) fn ended(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-play
-pub(crate) fn play(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+pub(crate) fn play(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    let promise = promise.raw();
     // SAFETY: The node is a live media element, and the promise is live.
     unsafe { web_html_media_element_play(this.as_ptr(), promise.as_ptr().cast()) };
     Ok(())

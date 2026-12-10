@@ -44,7 +44,7 @@ use crate::bindings::dom_node::{
 use crate::bindings::dom_range::DomRange;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -1463,7 +1463,8 @@ pub(crate) fn exit_pointer_lock(this: &DomNode, cx: &mut CallContext) -> WebIdlR
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-exitfullscreen
-pub(crate) fn exit_fullscreen(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+pub(crate) fn exit_fullscreen(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    let promise = promise.raw();
     // SAFETY: The node is a live document, and the promise is live.
     unsafe { web_dom_document_exit_fullscreen(document_ptr(this), promise.as_ptr().cast()) };
     Ok(())
@@ -1477,7 +1478,8 @@ pub(crate) fn webkit_exit_fullscreen(this: &DomNode, _: &mut CallContext) -> Web
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
-pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    let promise = promise.raw();
     // SAFETY: The node is a live document, and the promise is live.
     unsafe { web_dom_document_exit_picture_in_picture(document_ptr(this), promise.as_ptr().cast()) };
     Ok(())

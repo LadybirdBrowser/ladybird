@@ -19,6 +19,7 @@ use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, reject_promise, reject_promise_with_exception, resolve_promise};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -68,9 +69,10 @@ impl CredentialsContainer {
     pub(crate) fn get(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         options: CredentialRequestOptions<'_>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // https://w3c.github.io/webappsec-credential-management/#abstract-opdef-request-a-credential
         let vm = cx.vm();
 
@@ -166,9 +168,10 @@ impl CredentialsContainer {
     pub(crate) fn store(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         credential: AnyCredential,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // https://w3c.github.io/webauthn/#sctn-storeCredential
         // The [[Store]](credential, sameOriginWithAncestors) method is not supported for Web Authentication's
         // PublicKeyCredential type, so its implementation of the [[Store]](credential, sameOriginWithAncestors)
@@ -185,9 +188,10 @@ impl CredentialsContainer {
     pub(crate) fn create(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         options: CredentialCreationOptions<'_>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // https://w3c.github.io/webappsec-credential-management/#abstract-opdef-create-a-credential
         let vm = cx.vm();
 
@@ -280,7 +284,8 @@ impl CredentialsContainer {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-preventsilentaccess
-    pub(crate) fn prevent_silent_access(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn prevent_silent_access(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         ak::warnln!("FIXME: Unimplemented CredentialsContainer::prevent_silent_access()");
         reject_not_implemented_promise(cx.vm(), promise, "prevent silent access");
         Ok(())

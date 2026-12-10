@@ -52,7 +52,6 @@ Libraries/LibWeb/Bindings/Rust/src/css/css_font_feature_values_map.rs
 Libraries/LibWeb/Bindings/Rust/src/css/css_numeric_value.rs
 Libraries/LibWeb/Bindings/Rust/src/css/css_rule.rs
 Libraries/LibWeb/Bindings/Rust/src/css/css_style_properties.rs
-Libraries/LibWeb/Bindings/Rust/src/css/css_style_sheet.rs
 Libraries/LibWeb/Bindings/Rust/src/css/css_style_value.rs
 Libraries/LibWeb/Bindings/Rust/src/css/css_transform_component.rs
 Libraries/LibWeb/Bindings/Rust/src/css/highlight.rs

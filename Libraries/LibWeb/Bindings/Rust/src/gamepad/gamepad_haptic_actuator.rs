@@ -22,6 +22,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, deferred_invoke, promise_realm, queue_a_global_task, reject_promise_with_exception,
     resolve_promise,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::gamepad::gamepad::Gamepad;
 use crate::html::visibility_state::VisibilityState;
@@ -286,10 +287,11 @@ impl GamepadHapticActuator {
     pub(crate) fn play_effect(
         this: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         r#type: GamepadHapticEffectType,
         params: GamepadEffectParameters,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. If params does not describe a valid effect of type type, return a promise rejected with a TypeError.
@@ -336,7 +338,8 @@ impl GamepadHapticActuator {
     }
 
     // https://w3c.github.io/gamepad/#dom-gamepadhapticactuator-reset
-    pub(crate) fn reset(this: &Ref<Self>, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn reset(this: &Ref<Self>, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. Let document be the current settings object's relevant global object's associated Document.

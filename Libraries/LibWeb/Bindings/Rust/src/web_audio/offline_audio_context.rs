@@ -32,6 +32,7 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{WebIdlPromise, promise_realm, reject_promise_with_exception, resolve_promise};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 pub(crate) struct OfflineAudioContextOptions {
@@ -188,7 +189,8 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-startrendering
-    pub(crate) fn start_rendering(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn start_rendering(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
             return Err(Exception::Dom(
@@ -403,7 +405,8 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-resume
-    pub(crate) fn resume(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn resume(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // FIXME: 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         // 2. Let promise be a new Promise.
         // NB: The binding creates promise before calling this method.
@@ -435,7 +438,8 @@ impl OfflineAudioContext {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-suspend
-    pub(crate) fn suspend(&self, cx: &mut CallContext, promise: WebIdlPromise, suspend_time: f64) -> WebIdlResult<()> {
+    pub(crate) fn suspend(&self, cx: &mut CallContext, promise: StoredPromise, suspend_time: f64) -> WebIdlResult<()> {
+        let promise = promise.raw();
         if !suspend_time.is_finite() || suspend_time < 0. {
             return Err(Exception::range_error(
                 "Suspend time must be a finite, non-negative number",

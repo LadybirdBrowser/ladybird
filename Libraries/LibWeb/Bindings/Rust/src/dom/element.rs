@@ -36,6 +36,7 @@ use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
@@ -1014,9 +1015,10 @@ fn scroll_with_coordinates(this: &DomNode, kind: ElementScroll, x: f64, y: f64, 
 pub(crate) fn scroll_into_view(
     this: &DomNode,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     arg: BooleanOrScrollIntoViewOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     let (behavior, block, inline, container) = match arg {
         BooleanOrScrollIntoViewOptions::Boolean(align_to_top) => (
             ScrollBehavior::Auto,
@@ -1053,9 +1055,10 @@ pub(crate) fn scroll_into_view(
 pub(crate) fn scroll(
     this: &DomNode,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_options(this, ElementScroll::Scroll, &options, promise);
     Ok(())
 }
@@ -1064,10 +1067,11 @@ pub(crate) fn scroll(
 pub(crate) fn scroll_coordinates(
     this: &DomNode,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_coordinates(this, ElementScroll::Scroll, x, y, promise);
     Ok(())
 }
@@ -1076,9 +1080,10 @@ pub(crate) fn scroll_coordinates(
 pub(crate) fn scroll_by(
     this: &DomNode,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_options(this, ElementScroll::ScrollBy, &options, promise);
     Ok(())
 }
@@ -1087,10 +1092,11 @@ pub(crate) fn scroll_by(
 pub(crate) fn scroll_by_coordinates(
     this: &DomNode,
     _: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     scroll_with_coordinates(this, ElementScroll::ScrollBy, x, y, promise);
     Ok(())
 }
@@ -1129,15 +1135,17 @@ pub(crate) fn has_pointer_capture(this: &DomNode, cx: &mut CallContext, pointer_
 pub(crate) fn request_pointer_lock(
     this: &DomNode,
     cx: &mut CallContext,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     options: crate::pointer_lock::pointer_lock_element_extensions::PointerLockOptions,
 ) -> WebIdlResult<()> {
+    let promise = promise.raw();
     crate::pointer_lock::request_pointer_lock(cx.vm(), *this, promise, options.unadjusted_movement);
     Ok(())
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-pub(crate) fn request_fullscreen(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+pub(crate) fn request_fullscreen(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    let promise = promise.raw();
     // SAFETY: The node is a live element, and the promise is live.
     unsafe { web_dom_element_request_fullscreen(this.as_ptr(), promise.as_ptr().cast()) };
     Ok(())

@@ -34,6 +34,7 @@ use crate::bindings::promise::{
     reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
@@ -423,10 +424,11 @@ impl ServiceWorkerContainer {
     pub(crate) fn register(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         script_url: TrustedScriptURLOrUSVString,
         options: RegistrationOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // NOTE: The register(scriptURL, options) method creates or updates a service worker registration for the given
@@ -485,9 +487,10 @@ impl ServiceWorkerContainer {
     pub(crate) fn get_registration(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         client_url: UsvString,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         // NB: Each early return rejects the promise of step 7.
         let reject = |exception| {
@@ -545,7 +548,8 @@ impl ServiceWorkerContainer {
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-getRegistrations
-    pub(crate) fn get_registrations(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn get_registrations(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // 1. Let client be this's service worker client.

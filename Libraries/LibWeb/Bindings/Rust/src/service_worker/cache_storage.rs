@@ -17,6 +17,7 @@ use super::cache::{CacheQueryOptions, construct_request};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, reject_promise_with_exception};
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::RequestInfo;
 use crate::service_worker::service_worker_container::{ServiceWorkerRequestKind, add_pending_request};
@@ -74,10 +75,11 @@ impl CacheStorage {
     pub(crate) fn r#match(
         _: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         request: RequestInfo,
         options: MultiCacheQueryOptions,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -152,9 +154,10 @@ impl CacheStorage {
     pub(crate) fn has(
         _: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // 1. Let promise be a new promise.
         // 2. Run the following substeps in parallel:
         //    1. For each key → value of the relevant name to cache map:
@@ -176,9 +179,10 @@ impl CacheStorage {
     pub(crate) fn open(
         _: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // 1. Let promise be a new promise.
         // 2. Run the following substeps in parallel:
         //    1. For each key → value of the relevant name to cache map:
@@ -206,9 +210,10 @@ impl CacheStorage {
     pub(crate) fn delete(
         _: &Ref<Self>,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         cache_name: Utf16String,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // 1. Let promise be the result of running the algorithm specified in has(cacheName) method with cacheName.
         // 2. Return the result of reacting to promise with a fulfillment handler that, when called with argument
         //    cacheExists, performs the following substeps:
@@ -231,7 +236,8 @@ impl CacheStorage {
     }
 
     // https://w3c.github.io/ServiceWorker/#cache-storage-keys
-    pub(crate) fn keys(_: &Ref<Self>, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn keys(_: &Ref<Self>, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         // 1. Let promise be a new promise.
         // 2. Run the following substeps in parallel:
         //    1. Let cacheKeys be the result of getting the keys of the relevant name to cache map.

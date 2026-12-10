@@ -28,6 +28,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, deferred_invoke, promise_realm, queue_a_global_task, react_to_promise,
     reject_promise_with_exception, resolve_promise, spin_until_promise_is_settled,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard_item::{ClipboardItem, Representation};
 use crate::file_api::blob::{AnyBlob, Blob};
@@ -448,9 +449,10 @@ impl Clipboard {
     pub(crate) fn read(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         formats: ClipboardUnsanitizedFormats,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -506,7 +508,8 @@ impl Clipboard {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-readtext
-    pub(crate) fn read_text(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    pub(crate) fn read_text(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -552,9 +555,10 @@ impl Clipboard {
     pub(crate) fn write(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         data: MarkedVec<'_, Ref<ClipboardItem>>,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
         let data = WRITE_DATA_CLASS.allocate(vm, |_| WriteData {
@@ -596,9 +600,10 @@ impl Clipboard {
     pub(crate) fn write_text(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         data: Utf16String,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
         let realm = cx.realm();
 

@@ -28,6 +28,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, promise_realm, queue_a_global_task, reject_promise, reject_promise_with_exception,
     resolve_promise,
 };
+use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
 
@@ -330,9 +331,10 @@ impl MediaCapabilities {
     pub(crate) fn decoding_info(
         &self,
         cx: &mut CallContext,
-        promise: WebIdlPromise,
+        promise: StoredPromise,
         configuration: MediaDecodingConfiguration,
     ) -> WebIdlResult<()> {
+        let promise = promise.raw();
         let vm = cx.vm();
 
         // The decodingInfo() method MUST run the following steps:
