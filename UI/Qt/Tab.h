@@ -135,7 +135,8 @@ public:
     void cancel_window_close_preflight();
     Function<void()> prepare_for_window_close();
 
-    QIcon const& favicon() const { return m_favicon; }
+    QIcon favicon() const;
+    QIcon favicon_on_panel() const;
     QIcon tab_icon() const;
     bool is_loading() const { return m_is_loading; }
     // Whether the page being loaded has yet to respond.

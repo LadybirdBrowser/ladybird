@@ -611,4 +611,14 @@ QColor logomark()
     return with_contrast(color, chrome().toolbar, 4.5f, adjustment);
 }
 
+// A favicon in a single color takes the color of the chrome's icons, and clears 3:1 on both the strip and the toolbar,
+// as a tab sits on either.
+QColor single_color_favicon(QWidget const& widget)
+{
+    auto const& colors = chrome(widget);
+    auto adjustment = colors.toolbar.lightnessF() < 0.5f ? Adjustment::Lighten : Adjustment::Darken;
+    auto color = with_contrast(colors.icon, colors.strip, 3, adjustment);
+    return with_contrast(color, colors.toolbar, 3, adjustment);
+}
+
 }
