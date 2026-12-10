@@ -16,8 +16,6 @@ Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs
 Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs
-Libraries/LibWeb/Bindings/Rust/src/clipboard/clipboard.rs
-Libraries/LibWeb/Bindings/Rust/src/clipboard/clipboard_item.rs
 Libraries/LibWeb/Bindings/Rust/src/cookie_store/cookie_store.rs
 Libraries/LibWeb/Bindings/Rust/src/credential_management/credential.rs
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs
