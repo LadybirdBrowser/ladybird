@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Object, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::hooks::{IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState};
 use libweb_rust::dom::node::NodeCell;
@@ -24,8 +24,8 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{
-    OnceSteps, TaskSource, WebIdlPromise, pending_steps, promise_realm, queue_a_global_task, queue_a_microtask,
-    queue_an_element_task, reject_promise_with_exception, resolve_promise, run_pending_steps,
+    OnceSteps, TaskSource, pending_steps, queue_a_global_task, queue_a_microtask, queue_an_element_task,
+    run_pending_steps,
 };
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -178,9 +178,9 @@ struct DecodeWaiter {
     image: CppCell,
     /// The serial of the current request that the call waits for.
     expected_request: u32,
-    promise: WebIdlPromise,
-    /// The relevant global object of the img element as the call started waiting.
-    global: Gc<Object>,
+    promise: StoredPromise,
+    /// The realm of the relevant global object of the img element as the call started waiting.
+    global_realm: Gc<Realm>,
 }
 
 static DECODE_WAITER_CLASS: EmbedderClass<DecodeWaiter> = EmbedderClass::new("DecodeWaiter");
@@ -211,12 +211,12 @@ impl DecodeWaiter {
     fn queue_resolve_task(&self, vm: &Vm) {
         queue_a_global_task(
             vm,
-            self.global,
+            self.global_realm.global_object(),
             TaskSource::DOMManipulation,
             self.promise,
             |vm, promise| {
-                with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                    resolve_promise(vm, promise, Value::UNDEFINED);
+                with_temporary_execution_context_and_callbacks(promise.realm(), || {
+                    promise.resolve(vm, Value::UNDEFINED);
                 });
             },
         );
@@ -227,7 +227,7 @@ impl DecodeWaiter {
     fn queue_reject_task(&self, vm: &Vm, error: DecodeError) {
         queue_a_global_task(
             vm,
-            self.global,
+            self.global_realm.global_object(),
             TaskSource::DOMManipulation,
             (self.promise, error as u8),
             |vm, (promise, error)| reject_now(vm, promise, DecodeError::from_u8(error)),
@@ -235,27 +235,26 @@ impl DecodeWaiter {
     }
 }
 
-fn reject_now(vm: &Vm, promise: WebIdlPromise, error: DecodeError) {
-    with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-        reject_promise_with_exception(vm, promise, error.exception());
+fn reject_now(vm: &Vm, promise: StoredPromise, error: DecodeError) {
+    with_temporary_execution_context_and_callbacks(promise.realm(), || {
+        promise.reject_with_exception(vm, error.exception());
     });
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
 pub(crate) fn decode(this: &DomNode, _: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
-    let promise = promise.raw();
     // 1. Let promise be a new promise.
 
     // 2. Queue a microtask to perform the following steps:
     // NB: The microtask runs in the realm of the promise, which is that of the call.
     let vm = Vm::of_this_thread();
-    queue_a_microtask(vm, promise_realm(promise), (*this, promise), |vm, (image, promise)| {
+    queue_a_microtask(vm, promise.realm(), (*this, promise), |vm, (image, promise)| {
         // 1. Let global be this's relevant global object.
         // NB: The relevant settings object of the node document only names the global object that tasks are queued
         //     for, and the promise settles in its own realm.
         // SAFETY: The node is live, and the bindings run on the main thread.
         let document = node_of(unsafe { dom_bindings::node_document(image.cell()) });
-        let global = document_relevant_realm(document.as_ptr()).global_object();
+        let global_realm = document_relevant_realm(document.as_ptr());
 
         // 2. If any of the following are true:
         //    - this's node document is not fully active;
@@ -275,7 +274,7 @@ pub(crate) fn decode(this: &DomNode, _: &mut CallContext, promise: StoredPromise
             image: image_cell,
             expected_request: facts.serial,
             promise,
-            global,
+            global_realm,
         };
 
         // 3. Otherwise, in parallel wait for one of the following cases to occur, and perform the corresponding

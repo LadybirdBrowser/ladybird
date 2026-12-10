@@ -15,15 +15,12 @@ use ak::{Utf16String, Utf16StringUnits};
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace, MAX_CANVAS_AREA};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, wrap};
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, create_promise, deferred_invoke, queue_a_global_task, reject_promise_with_exception,
-    resolve_promise,
-};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -499,27 +496,26 @@ impl OffscreenCanvas {
         cx: &mut BrandedCallContext<'w>,
         options: ImageEncodeOptions,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(StoredPromise::from(self.convert_to_blob_steps(cx, options)).load(cx))
+        Ok(self.convert_to_blob_steps(cx, options).load(cx))
     }
 
-    fn convert_to_blob_steps(&self, cx: &CallContext, options: ImageEncodeOptions) -> WebIdlPromise {
+    fn convert_to_blob_steps(&self, cx: &CallContext, options: ImageEncodeOptions) -> StoredPromise {
         let vm = cx.vm();
         // NB: The promise is created in the realm of the call, which is that of the world of the caller.
-        let result = create_promise(vm, cx.realm());
+        let result = StoredPromise::create(vm, cx.realm());
 
         // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an
         //    "InvalidStateError" DOMException.
         if self.detached.get() {
-            reject_promise_with_exception(vm, result, invalid_state_error("OffscreenCanvas is detached"));
+            result.reject_with_exception(vm, invalid_state_error("OffscreenCanvas is detached"));
             return result;
         }
 
         // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to
         //    false, then return a promise rejected with a "SecurityError" DOMException.
         if !self.is_origin_clean() {
-            reject_promise_with_exception(
+            result.reject_with_exception(
                 vm,
-                result,
                 Exception::Dom(
                     "SecurityError",
                     Utf16String::from_utf8("OffscreenCanvas is not origin-clean"),
@@ -531,9 +527,8 @@ impl OffscreenCanvas {
         // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero),
         //    then return a promise rejected with an "IndexSizeError" DOMException.
         if self.has_zero_dimension() {
-            reject_promise_with_exception(
+            result.reject_with_exception(
                 vm,
-                result,
                 Exception::Dom(
                     "IndexSizeError",
                     Utf16String::from_utf8("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"),
@@ -549,11 +544,12 @@ impl OffscreenCanvas {
         // NB: See above.
 
         // 6. Let global be this's relevant global object.
-        let global = self.realm.global_object();
+        // NB: The request keeps the realm of the global object.
+        let global_realm = self.realm;
 
         // 7. Run these steps in parallel:
         let request = BlobRequest {
-            global,
+            global_realm,
             result,
             bitmap,
             options,
@@ -567,20 +563,19 @@ impl OffscreenCanvas {
             // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
             queue_a_global_task(
                 vm,
-                request.global,
+                request.global_realm.global_object(),
                 TaskSource::CanvasBlobSerializationTask,
                 BlobResult {
                     result: request.result,
                     file: Rc::new(Cell::new(file)),
                 },
                 |vm, blob_result| {
-                    let realm = crate::bindings::promise::promise_realm(blob_result.result);
+                    let realm = blob_result.result.realm();
                     crate::bindings::interface::with_temporary_execution_context_and_callbacks(realm, || {
                         match blob_result.file.take() {
                             // 1. If file is null, then reject result with an "EncodingError" DOMException.
-                            None => reject_promise_with_exception(
+                            None => blob_result.result.reject_with_exception(
                                 vm,
-                                blob_result.result,
                                 Exception::Dom(
                                     "EncodingError",
                                     Utf16String::from_utf8("Failed to convert OffscreenCanvas to Blob"),
@@ -591,8 +586,7 @@ impl OffscreenCanvas {
                             // NB: The blob is created in the realm of result, which is that of the call.
                             Some((bytes, mime_type)) => {
                                 let blob = allocate(vm, |_| Blob::new(bytes, Utf16String::from_utf8(mime_type)));
-                                let wrapper = wrap(&CallContext::new(vm, realm), blob);
-                                resolve_promise(vm, blob_result.result, Value::from_object(wrapper));
+                                blob_result.result.resolve(vm, blob);
                             }
                         }
                     });
@@ -721,8 +715,8 @@ fn type_is_jpeg(r#type: &Utf16String) -> bool {
 /// What the serialization of convertToBlob() in parallel holds.
 #[derive(Clone, Trace)]
 struct BlobRequest {
-    global: Gc<libjs_rust::api::Object>,
-    result: WebIdlPromise,
+    global_realm: Gc<Realm>,
+    result: StoredPromise,
     #[gc(untraced)]
     bitmap: Option<ImageFrameHandle>,
     #[gc(untraced)]
@@ -735,7 +729,7 @@ type EncodedFile = (Vec<u8>, &'static str);
 /// What the task of convertToBlob() that settles the promise holds.
 #[derive(Clone, Trace)]
 struct BlobResult {
-    result: WebIdlPromise,
+    result: StoredPromise,
     /// The file, until the task takes it. The task runs with a clone of what it captures, which shares the file
     /// rather than copying its bytes.
     #[gc(untraced)]

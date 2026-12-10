@@ -14,18 +14,15 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{with_temporary_execution_context_and_callbacks, wrap};
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, deferred_invoke, pending_steps, promise_realm, queue_a_global_task,
-    reject_promise_with_exception, resolve_promise, run_pending_steps,
-};
+use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
+use crate::bindings::promise::{TaskSource, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps};
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::canvas_2d::canvas::CanvasImageSourceKind;
@@ -118,7 +115,6 @@ pub(crate) fn create_image_bitmap(
     image: ImageBitmapSource,
     options: ImageBitmapOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     create_image_bitmap_steps(cx.vm(), promise, image, None, options);
     Ok(())
 }
@@ -136,7 +132,6 @@ pub(crate) fn create_image_bitmap_with_source_rectangle(
     sh: i32,
     options: ImageBitmapOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     create_image_bitmap_steps(cx.vm(), promise, image, Some((sx, sy, sw, sh)), options);
     Ok(())
 }
@@ -160,12 +155,12 @@ impl ImageBitmapSource {
 /// the call.
 fn create_image_bitmap_steps(
     vm: &Vm,
-    p: WebIdlPromise,
+    p: StoredPromise,
     image: ImageBitmapSource,
     source_rectangle: SourceRectangle,
     options: ImageBitmapOptions,
 ) {
-    let reject = |exception: Exception| reject_promise_with_exception(vm, p, exception);
+    let reject = |exception: Exception| p.reject_with_exception(vm, exception);
 
     // 1. If either sw or sh is given and is 0, then return a promise rejected with a RangeError.
     if let Some((_, _, sw, sh)) = source_rectangle
@@ -325,7 +320,7 @@ fn create_image_bitmap_steps(
             };
             // NB: The pending image decode of the rendering stats begins before the decode is deferred, so that the
             //     stats of the task that calls createImageBitmap() count it. The promise stands for the decode.
-            let settings = settings_object_of_realm(vm, promise_realm(p));
+            let settings = settings_object_of_realm(vm, p.realm());
             // SAFETY: The settings object and the promise are live.
             unsafe { web_html_begin_image_decode_for_image_bitmap(settings.as_ptr(), p.as_ptr().cast()) };
             deferred_invoke(vm, decode, |vm, decode| {
@@ -394,7 +389,7 @@ const NETWORK_EMPTY: u16 = 0;
 /// The steps for an img element or an SVG image, after the check of its natural dimensions.
 fn image_element_bitmap(
     vm: &Vm,
-    p: WebIdlPromise,
+    p: StoredPromise,
     element: CppInterface,
     kind: CanvasImageSourceKind,
     natural_size: Option<(i32, i32)>,
@@ -428,7 +423,7 @@ fn image_element_bitmap(
         }
     };
     let Some(frame) = frame else {
-        reject_promise_with_exception(vm, p, invalid_state_error("Image could not be rendered"));
+        p.reject_with_exception(vm, invalid_state_error("Image could not be rendered"));
         return;
     };
     let bitmap_data = crop_to_the_source_rectangle_with_formatting(
@@ -449,27 +444,23 @@ fn image_element_bitmap(
 
 /// Rejects the promise if there is no bitmap data, as when it cannot be allocated, or creates imageBitmap with the
 /// bitmap data and queues a global task, using the bitmap task source, to resolve promise with imageBitmap.
-fn resolve_with_new_image_bitmap(vm: &Vm, p: WebIdlPromise, bitmap_data: Option<ImageFrameHandle>, origin_clean: bool) {
+fn resolve_with_new_image_bitmap(vm: &Vm, p: StoredPromise, bitmap_data: Option<ImageFrameHandle>, origin_clean: bool) {
     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
     //         Spec issue: https://github.com/whatwg/html/issues/3323
     let Some(bitmap_data) = bitmap_data else {
-        reject_promise_with_exception(vm, p, invalid_state_error("Image size is invalid"));
+        p.reject_with_exception(vm, invalid_state_error("Image size is invalid"));
         return;
     };
     let image_bitmap = ImageBitmap::create(vm, Some(bitmap_data));
     image_bitmap.set_origin_clean(origin_clean);
-    let global = promise_realm(p).global_object();
+    let global = p.realm().global_object();
     queue_a_global_task(
         vm,
         global,
         TaskSource::BitmapTask,
         (p, image_bitmap),
         |vm, (p, image_bitmap)| {
-            let realm = promise_realm(p);
-            with_temporary_execution_context_and_callbacks(realm, || {
-                let wrapper = wrap(&CallContext::new(vm, realm), image_bitmap);
-                resolve_promise(vm, p, Value::from_object(wrapper));
-            });
+            with_temporary_execution_context_and_callbacks(p.realm(), || p.resolve(vm, image_bitmap));
         },
     );
 }
@@ -477,22 +468,24 @@ fn resolve_with_new_image_bitmap(vm: &Vm, p: WebIdlPromise, bitmap_data: Option<
 /// A rejection of the promise with an "InvalidStateError" DOMException with the message.
 #[derive(Clone, Trace)]
 struct Rejection {
-    p: WebIdlPromise,
+    p: StoredPromise,
     #[gc(untraced)]
     message: &'static str,
 }
 
 /// Queues a global task, using the bitmap task source, to reject promise with an "InvalidStateError" DOMException.
-fn queue_rejection(vm: &Vm, p: WebIdlPromise, message: &'static str) {
-    let global = promise_realm(p).global_object();
+fn queue_rejection(vm: &Vm, p: StoredPromise, message: &'static str) {
+    let global = p.realm().global_object();
     queue_a_global_task(
         vm,
         global,
         TaskSource::BitmapTask,
         Rejection { p, message },
         |vm, rejection| {
-            with_temporary_execution_context_and_callbacks(promise_realm(rejection.p), || {
-                reject_promise_with_exception(vm, rejection.p, invalid_state_error(rejection.message));
+            with_temporary_execution_context_and_callbacks(rejection.p.realm(), || {
+                rejection
+                    .p
+                    .reject_with_exception(vm, invalid_state_error(rejection.message));
             });
         },
     );
@@ -501,7 +494,7 @@ fn queue_rejection(vm: &Vm, p: WebIdlPromise, message: &'static str) {
 /// What the steps for a Blob hold while its data is decoded.
 #[derive(Clone, Trace)]
 struct BlobDecode {
-    p: WebIdlPromise,
+    p: StoredPromise,
     blob: crate::file_api::blob::AnyBlob,
     #[gc(untraced)]
     source_rectangle: SourceRectangle,
@@ -658,13 +651,13 @@ fn clamp_to_i32(value: i64) -> i32 {
 /// The bitmap data, or None if it cannot be allocated.
 fn crop_to_the_source_rectangle_with_formatting(
     vm: &Vm,
-    p: WebIdlPromise,
+    p: StoredPromise,
     input: &PixelView,
     source_rectangle: SourceRectangle,
     options: &ImageBitmapOptions,
     image_is_image_element_or_blob: bool,
 ) -> Option<ImageFrameHandle> {
-    let realm = promise_realm(p);
+    let realm = p.realm();
 
     // 1. Let input be the bitmap data being transformed.
 
