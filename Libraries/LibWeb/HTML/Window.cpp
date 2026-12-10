@@ -252,6 +252,10 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_associated_document);
     visitor.visit(m_environment_settings_object);
     visitor.visit(m_current_event);
+    for (auto& [world, event] : m_current_event_of_other_worlds) {
+        visitor.visit(world);
+        visitor.visit(event);
+    }
     visitor.visit(m_screen);
     visitor.visit(m_location);
     visitor.visit(m_navigator);
@@ -855,9 +859,23 @@ void Window::set_environment_settings_object(Badge<WindowEnvironmentSettingsObje
     m_environment_settings_object = &settings_object;
 }
 
-void Window::set_current_event(DOM::Event* event)
+DOM::Event* Window::current_event(Bindings::WrapperWorld const& world) const
 {
-    m_current_event = event;
+    if (world.is_main_world())
+        return m_current_event.ptr();
+    if (auto event = m_current_event_of_other_worlds.get(const_cast<Bindings::WrapperWorld&>(world)); event.has_value())
+        return event->ptr();
+    return nullptr;
+}
+
+void Window::set_current_event(Bindings::WrapperWorld& world, DOM::Event* event)
+{
+    if (world.is_main_world())
+        m_current_event = event;
+    else if (event)
+        m_current_event_of_other_worlds.set(world, *event);
+    else
+        m_current_event_of_other_worlds.remove(world);
 }
 
 GC::Ptr<BrowsingContext const> Window::browsing_context() const
@@ -1414,11 +1432,11 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
 }
 
 // https://dom.spec.whatwg.org/#dom-window-event
-Variant<GC::Ref<DOM::Event>, Empty> Window::event() const
+Variant<GC::Ref<DOM::Event>, Empty> Window::event(Bindings::WrapperWorld const& world) const
 {
     // The event getter steps are to return this’s current event.
-    if (auto* current_event = this->current_event())
-        return GC::Ref<DOM::Event> { const_cast<DOM::Event&>(*current_event) };
+    if (auto* current_event = this->current_event(world))
+        return GC::Ref<DOM::Event> { *current_event };
     return Empty {};
 }
 

@@ -136,9 +136,8 @@ public:
     };
     WebIDL::ExceptionOr<OpenedWindow> window_open_steps_internal(Utf16View url, Utf16View target, Utf16View features);
 
-    DOM::Event* current_event() { return m_current_event.ptr(); }
-    DOM::Event const* current_event() const { return m_current_event.ptr(); }
-    void set_current_event(DOM::Event* event);
+    DOM::Event* current_event(Bindings::WrapperWorld const&) const;
+    void set_current_event(Bindings::WrapperWorld&, DOM::Event* event);
 
     void query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeatureValue>) const;
 
@@ -208,7 +207,7 @@ public:
 
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
 
-    Variant<GC::Ref<DOM::Event>, Empty> event() const;
+    Variant<GC::Ref<DOM::Event>, Empty> event(Bindings::WrapperWorld const&) const;
 
     [[nodiscard]] GC::Ref<CSS::CSSStyleProperties> get_computed_style(DOM::Element&, Optional<Utf16String> const& pseudo_element) const;
 
@@ -315,6 +314,9 @@ private:
     GC::Ptr<WindowEnvironmentSettingsObject> m_environment_settings_object;
 
     GC::Ptr<DOM::Event> m_current_event;
+    // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
+    //         listener of its own world runs. At least one other browser keeps the current event for each world too.
+    HashMap<GC::Ref<Bindings::WrapperWorld>, GC::Ref<DOM::Event>> m_current_event_of_other_worlds;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#resolved-module-set
     // A global object has a resolved module set, a set of specifier resolution records, initially empty.

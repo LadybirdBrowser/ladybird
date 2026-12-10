@@ -32,6 +32,7 @@ struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
 
 WEB_API HTML::Window* window_from_callback(WebIDL::CallbackType&);
+WEB_API WrapperWorld& wrapper_world_from_callback(WebIDL::CallbackType&);
 
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document&);
 WEB_API WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(HTML::EnvironmentSettingsObject&, TrustedTypes::TrustedHTMLOrString const&, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);

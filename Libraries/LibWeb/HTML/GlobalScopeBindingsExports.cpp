@@ -209,7 +209,7 @@ void web_html_invoke_frame_request_callback(WebIDL::CallbackType&, double now);
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
-bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, GlobalScopeObject, ObjectToWrap* result);
+bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
@@ -292,7 +292,7 @@ void web_html_window_move_or_resize(DOM::EventTarget* target, WindowMoveOrResize
     VERIFY_NOT_REACHED();
 }
 
-bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, GlobalScopeObject which, ObjectToWrap* result)
+bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, Bindings::WrapperWorld* wrapper_world, GlobalScopeObject which, ObjectToWrap* result)
 {
     auto value = [&]() -> WebIDL::ExceptionOr<ObjectToWrap> {
         switch (which) {
@@ -323,7 +323,7 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
         case GlobalScopeObject::VisualViewport:
             return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
-            auto event = as_window(target).event();
+            auto event = as_window(target).event(*wrapper_world);
             if (!event.has<GC::Ref<DOM::Event>>())
                 return ObjectToWrap {};
             return object_to_wrap(event.get<GC::Ref<DOM::Event>>());
