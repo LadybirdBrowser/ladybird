@@ -1436,11 +1436,14 @@ fn parse_specific_keyword(value: &ComponentValue, accepted: &[u16]) -> Option<St
 }
 
 fn keyword_sequence(values: &[ComponentValue]) -> Option<Vec<u16>> {
+    keywords_of(values).collect()
+}
+
+fn keywords_of(values: &[ComponentValue]) -> impl Iterator<Item = Option<u16>> {
     values
         .iter()
         .filter(|value| !value.is_whitespace())
         .map(|value| keyword_from_ascii_case_insensitive(value.ident()?))
-        .collect()
 }
 
 fn keyword_value_list(keywords: Vec<u16>) -> StyleValueData {
@@ -3985,7 +3988,7 @@ fn parse_generic_property_keyword(property: u16, values: &[ComponentValue]) -> P
 }
 
 fn parse_display_keyword(values: &[ComponentValue]) -> ParseOutcome {
-    let Some(keywords) = keyword_sequence(values) else {
+    let Some(keywords) = keywords_of(values).collect::<Option<smallvec::SmallVec<[u16; 4]>>>() else {
         return ParseOutcome::Invalid;
     };
     let display = if let [keyword] = keywords.as_slice() {
@@ -6743,11 +6746,12 @@ pub(crate) fn parse_css_value_from_source(
     property_id: u16,
     source: TokenizerInput<'_>,
 ) -> ParseOutcome {
-    let mut source_utf16 = Vec::with_capacity(source.len());
-    source.append_to(&mut source_utf16);
     match component_values_from_source(source) {
         Ok(values) => {
             if property_id == property_id::CUSTOM || contains_arbitrary_substitution_function(&values) {
+                // NB: Only such a value keeps its text, so only it is tokenized with it.
+                let mut source_utf16 = Vec::with_capacity(source.len());
+                source.append_to(&mut source_utf16);
                 match consume_a_list_of_component_values(tokenize_for_parser(source_utf16.as_slice())) {
                     Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, &source_utf16),
                     Err(()) => ParseOutcome::NotHandled,

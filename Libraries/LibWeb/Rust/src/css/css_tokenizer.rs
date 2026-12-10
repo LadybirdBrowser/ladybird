@@ -737,11 +737,11 @@ pub(crate) fn tokenize_for_parser_without_source<'a>(input: impl Into<TokenizerI
         if matches!(token.token_type, TokenType::EndOfFile) {
             return;
         }
-        let mut token = parser_token(token, ParserSource::Empty, |value| ParserString::Inline(value.clone()));
-        if let ParserTokenKind::Ident(name) = &mut token.kind {
-            name.intern();
-        }
-        tokens.push(token);
+        // NB: These tokens are parsed to a value and dropped. No list of them is kept that a later comparison of
+        //     identifiers by identity would be for, so the identifiers are not interned.
+        tokens.push(parser_token(token, ParserSource::Empty, |value| {
+            ParserString::Inline(value.clone())
+        }));
     });
     tokens
 }
