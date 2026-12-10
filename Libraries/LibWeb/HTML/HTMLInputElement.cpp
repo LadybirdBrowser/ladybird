@@ -804,10 +804,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
 
             if (!value.is_empty())
                 ensure_text_node();
-            if (m_text_node) {
+            // NB: The decorations that go with the value are updated with the shadow tree below.
+            if (m_text_node)
                 m_text_node->set_data(value);
-                update_text_input_decorations();
-            }
 
             // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
             relevant_value_was_changed();
@@ -828,10 +827,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
     case DOM::RustFFI::InputStep::ShowResetValue:
         if (!m_text_control_core.value.is_empty())
             ensure_text_node();
-        if (m_text_node) {
+        // NB: The decorations that go with the value are updated with the shadow tree below.
+        if (m_text_node)
             m_text_node->set_data(m_text_control_core.value);
-            update_text_input_decorations();
-        }
 
         // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
         if (flag)
@@ -999,7 +997,7 @@ void HTMLInputElement::update_text_input_decorations()
     auto* text_input_parts = m_text_input_parts.ptr();
     if (!text_input_parts || !text_input_parts->placeholder_element)
         return;
-    if (this->placeholder_value().has_value())
+    if (shows_placeholder())
         set_own_inline_style(*text_input_parts->placeholder_element, placeholder_style_when_visible());
     else
         set_own_inline_style(*text_input_parts->placeholder_element, hidden_text_input_decoration_style());
@@ -1089,15 +1087,13 @@ Utf16String HTMLInputElement::placeholder() const
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder
-Optional<Utf16String> HTMLInputElement::placeholder_value() const
+bool HTMLInputElement::shows_placeholder() const
 {
     if (!relevant_value().is_empty())
-        return {};
+        return false;
     if (!has_type_fact(DOM::RustFFI::INPUT_FACT_PLACEHOLDER_APPLIES))
-        return {};
-    if (!has_attribute(HTML::AttributeNames::placeholder))
-        return {};
-    return placeholder();
+        return false;
+    return has_attribute(HTML::AttributeNames::placeholder);
 }
 
 void HTMLInputElement::create_shadow_tree_if_needed()

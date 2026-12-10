@@ -507,13 +507,11 @@ bool HTMLTextAreaElement::is_mutable() const
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#attr-textarea-placeholder
-Optional<Utf16String> HTMLTextAreaElement::placeholder_value() const
+bool HTMLTextAreaElement::shows_placeholder() const
 {
     if (!m_text_node || !m_text_node->data().is_empty())
-        return {};
-    if (!has_attribute(HTML::AttributeNames::placeholder))
-        return {};
-    return get_attribute_value(HTML::AttributeNames::placeholder);
+        return false;
+    return has_attribute(HTML::AttributeNames::placeholder);
 }
 
 }
